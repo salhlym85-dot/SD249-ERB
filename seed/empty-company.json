@@ -1,0 +1,1536 @@
+{
+  "jeDrafts": [],
+  "company": {
+    "nameEn": "Sumou Al Awael Company Ltd",
+    "nameAr": "شركة سمو الاوائل للمقاولات العامة",
+    "crn": "7007623759",
+    "vatNo": "314858206100003",
+    "street": "Office 22, Building 138, King Fahd St, PO Box 7681",
+    "city": "Al Khobar",
+    "postal": "34425",
+    "phone": "+966 1333 00199"
+  },
+  "fyStart": "2026-01-01",
+  "coa": [
+    {
+      "code": "1000",
+      "name": "Cash on hand",
+      "type": "asset",
+      "kind": ""
+    },
+    {
+      "code": "1100",
+      "name": "Bank – current account",
+      "type": "asset",
+      "kind": ""
+    },
+    {
+      "code": "1200",
+      "name": "Trade receivables",
+      "type": "asset",
+      "kind": ""
+    },
+    {
+      "code": "1210",
+      "name": "Retention receivable",
+      "type": "asset",
+      "kind": ""
+    },
+    {
+      "code": "1300",
+      "name": "VAT input (recoverable)",
+      "type": "asset",
+      "kind": ""
+    },
+    {
+      "code": "1500",
+      "name": "Rental fleet – cost",
+      "type": "asset",
+      "kind": ""
+    },
+    {
+      "code": "1510",
+      "name": "Accumulated depreciation – fleet",
+      "type": "contra",
+      "kind": ""
+    },
+    {
+      "code": "2000",
+      "name": "Trade payables",
+      "type": "liability",
+      "kind": ""
+    },
+    {
+      "code": "2100",
+      "name": "VAT output (payable)",
+      "type": "liability",
+      "kind": ""
+    },
+    {
+      "code": "2200",
+      "name": "Accrued expenses",
+      "type": "liability",
+      "kind": ""
+    },
+    {
+      "code": "3000",
+      "name": "Share Capital",
+      "type": "equity",
+      "kind": "Equity"
+    },
+    {
+      "code": "3100",
+      "name": "Retained Earnings",
+      "type": "equity",
+      "kind": "Equity"
+    },
+    {
+      "code": "4000",
+      "name": "Rental income – cranes",
+      "type": "revenue",
+      "kind": ""
+    },
+    {
+      "code": "4010",
+      "name": "Rental income – earthmoving",
+      "type": "revenue",
+      "kind": ""
+    },
+    {
+      "code": "4020",
+      "name": "Transport & mobilisation income",
+      "type": "revenue",
+      "kind": ""
+    },
+    {
+      "code": "4030",
+      "name": "Operator & other service income",
+      "type": "revenue",
+      "kind": ""
+    },
+    {
+      "code": "5000",
+      "name": "Repairs & maintenance",
+      "type": "expense",
+      "kind": ""
+    },
+    {
+      "code": "5010",
+      "name": "Fuel & lubricants",
+      "type": "expense",
+      "kind": ""
+    },
+    {
+      "code": "5020",
+      "name": "Salaries & wages",
+      "type": "expense",
+      "kind": ""
+    },
+    {
+      "code": "5030",
+      "name": "Depreciation expense",
+      "type": "expense",
+      "kind": ""
+    },
+    {
+      "code": "5040",
+      "name": "Insurance",
+      "type": "expense",
+      "kind": ""
+    },
+    {
+      "code": "5050",
+      "name": "Transport & logistics",
+      "type": "expense",
+      "kind": ""
+    },
+    {
+      "code": "5090",
+      "name": "General & administrative",
+      "type": "expense",
+      "kind": ""
+    },
+    {
+      "code": "5100",
+      "name": "Bank Charges",
+      "type": "expense",
+      "kind": "Expenses"
+    },
+    {
+      "code": "2300",
+      "name": "Salaries payable",
+      "type": "liability",
+      "kind": ""
+    },
+    {
+      "code": "2310",
+      "name": "GOSI payable",
+      "type": "liability",
+      "kind": ""
+    },
+    {
+      "code": "5025",
+      "name": "Employer GOSI contributions",
+      "type": "expense",
+      "kind": ""
+    },
+    {
+      "code": "1010",
+      "name": "Bank-SNB-13904",
+      "type": "asset",
+      "kind": "Bank and Cash"
+    },
+    {
+      "code": "1011",
+      "name": "Bank-SNB-0100",
+      "type": "asset",
+      "kind": "Bank and Cash"
+    },
+    {
+      "code": "1012",
+      "name": "Bank-Al Rajhi",
+      "type": "asset",
+      "kind": "Bank and Cash"
+    },
+    {
+      "code": "1013",
+      "name": "Bank-SABB2425",
+      "type": "asset",
+      "kind": "Bank and Cash"
+    },
+    {
+      "code": "1800",
+      "name": "VAT Receivable",
+      "type": "asset",
+      "kind": "Non-current Assets"
+    },
+    {
+      "code": "1400",
+      "name": "Liquidity Transfer",
+      "type": "asset",
+      "kind": "Current Assets"
+    },
+    {
+      "code": "1401",
+      "name": "Bank Suspense Account",
+      "type": "asset",
+      "kind": "Current Assets"
+    },
+    {
+      "code": "1402",
+      "name": "Outstanding Receipts",
+      "type": "asset",
+      "kind": "Current Assets"
+    },
+    {
+      "code": "1403",
+      "name": "Outstanding Payments",
+      "type": "asset",
+      "kind": "Current Assets"
+    },
+    {
+      "code": "1404",
+      "name": "Main Safe",
+      "type": "asset",
+      "kind": "Current Assets"
+    },
+    {
+      "code": "1405",
+      "name": "Main Safe - Foreign Currency",
+      "type": "asset",
+      "kind": "Current Assets"
+    },
+    {
+      "code": "1406",
+      "name": "Visa & Master Credit Cards",
+      "type": "asset",
+      "kind": "Current Assets"
+    },
+    {
+      "code": "1407",
+      "name": "Gateway Credit Cards",
+      "type": "asset",
+      "kind": "Current Assets"
+    },
+    {
+      "code": "1408",
+      "name": "Manual Visa & Master Cards",
+      "type": "asset",
+      "kind": "Current Assets"
+    },
+    {
+      "code": "1409",
+      "name": "PayPal Account",
+      "type": "asset",
+      "kind": "Current Assets"
+    },
+    {
+      "code": "1410",
+      "name": "VAT Paid to Customs",
+      "type": "asset",
+      "kind": "Current Assets"
+    },
+    {
+      "code": "1014",
+      "name": "Cash",
+      "type": "asset",
+      "kind": "Bank and Cash"
+    },
+    {
+      "code": "1015",
+      "name": "Cash(Faisal)",
+      "type": "asset",
+      "kind": "Bank and Cash"
+    },
+    {
+      "code": "1016",
+      "name": "Cash (Shafeeq)",
+      "type": "asset",
+      "kind": "Bank and Cash"
+    },
+    {
+      "code": "1017",
+      "name": "Cash (Sabir)",
+      "type": "asset",
+      "kind": "Bank and Cash"
+    },
+    {
+      "code": "1018",
+      "name": "Cash (Jasir)",
+      "type": "asset",
+      "kind": "Bank and Cash"
+    },
+    {
+      "code": "1019",
+      "name": "Cash (Mehfooz)",
+      "type": "asset",
+      "kind": "Bank and Cash"
+    },
+    {
+      "code": "1020",
+      "name": "Cash (Misfer)",
+      "type": "asset",
+      "kind": "Bank and Cash"
+    },
+    {
+      "code": "1021",
+      "name": "Cash (Sabeeq)",
+      "type": "asset",
+      "kind": "Bank and Cash"
+    },
+    {
+      "code": "1022",
+      "name": "Cash(M.Shafeer)",
+      "type": "asset",
+      "kind": "Bank and Cash"
+    },
+    {
+      "code": "1023",
+      "name": "Cash(Ahmed)",
+      "type": "asset",
+      "kind": "Bank and Cash"
+    },
+    {
+      "code": "1220",
+      "name": "Accounts Receivable (PoS)",
+      "type": "asset",
+      "kind": "Receivable"
+    },
+    {
+      "code": "1411",
+      "name": "Post Dated Cheques Received",
+      "type": "asset",
+      "kind": "Current Assets"
+    },
+    {
+      "code": "1412",
+      "name": "Other Receivable",
+      "type": "asset",
+      "kind": "Current Assets"
+    },
+    {
+      "code": "1413",
+      "name": "Other Debtors",
+      "type": "asset",
+      "kind": "Current Assets"
+    },
+    {
+      "code": "1221",
+      "name": "Accounts Receivable",
+      "type": "asset",
+      "kind": "Receivable"
+    },
+    {
+      "code": "1414",
+      "name": "Shipment Insurance",
+      "type": "asset",
+      "kind": "Current Assets"
+    },
+    {
+      "code": "1415",
+      "name": "Shipments Documentation Charges",
+      "type": "asset",
+      "kind": "Current Assets"
+    },
+    {
+      "code": "1416",
+      "name": "Shipment Other Charges",
+      "type": "asset",
+      "kind": "Current Assets"
+    },
+    {
+      "code": "1417",
+      "name": "Handling Difference in Inventory",
+      "type": "asset",
+      "kind": "Current Assets"
+    },
+    {
+      "code": "1418",
+      "name": "Items Delivered to Customs on temprary Base",
+      "type": "asset",
+      "kind": "Current Assets"
+    },
+    {
+      "code": "1419",
+      "name": "Prepaid Medical Insurance",
+      "type": "asset",
+      "kind": "Current Assets"
+    },
+    {
+      "code": "1420",
+      "name": "Prepaid Rents",
+      "type": "asset",
+      "kind": "Current Assets"
+    },
+    {
+      "code": "1421",
+      "name": "Prepaid Life Insurance",
+      "type": "asset",
+      "kind": "Current Assets"
+    },
+    {
+      "code": "1422",
+      "name": "Prepaid Other Insurance",
+      "type": "asset",
+      "kind": "Current Assets"
+    },
+    {
+      "code": "1423",
+      "name": "Prepaid License Fees",
+      "type": "asset",
+      "kind": "Current Assets"
+    },
+    {
+      "code": "1424",
+      "name": "Prepaid Maintenance",
+      "type": "asset",
+      "kind": "Current Assets"
+    },
+    {
+      "code": "1425",
+      "name": "Prepaid Site Hosting Fees",
+      "type": "asset",
+      "kind": "Current Assets"
+    },
+    {
+      "code": "1426",
+      "name": "Prepaid Employees Housing",
+      "type": "asset",
+      "kind": "Current Assets"
+    },
+    {
+      "code": "1427",
+      "name": "Prepaid Schooling Fees",
+      "type": "asset",
+      "kind": "Current Assets"
+    },
+    {
+      "code": "1428",
+      "name": "Prepaid Consultancy Fees",
+      "type": "asset",
+      "kind": "Current Assets"
+    },
+    {
+      "code": "1429",
+      "name": "Prepaid Legal Fees",
+      "type": "asset",
+      "kind": "Current Assets"
+    },
+    {
+      "code": "1430",
+      "name": "Prepaid Sponsorship Fees",
+      "type": "asset",
+      "kind": "Current Assets"
+    },
+    {
+      "code": "1431",
+      "name": "PrePaid Advertisement Expenses",
+      "type": "asset",
+      "kind": "Current Assets"
+    },
+    {
+      "code": "1432",
+      "name": "Prepaid Bank Guarantee",
+      "type": "asset",
+      "kind": "Current Assets"
+    },
+    {
+      "code": "1433",
+      "name": "Advance to Suppliers",
+      "type": "asset",
+      "kind": "Current Assets"
+    },
+    {
+      "code": "1434",
+      "name": "Prepaid Finance charge for Loans",
+      "type": "asset",
+      "kind": "Current Assets"
+    },
+    {
+      "code": "1435",
+      "name": "Inventory",
+      "type": "asset",
+      "kind": "Current Assets"
+    },
+    {
+      "code": "1436",
+      "name": "Deposits - Customs",
+      "type": "asset",
+      "kind": "Current Assets"
+    },
+    {
+      "code": "1437",
+      "name": "Deposit to Immigration (Visa)",
+      "type": "asset",
+      "kind": "Current Assets"
+    },
+    {
+      "code": "1438",
+      "name": "Owner Current Account (Misfer Ali Al Marri)",
+      "type": "asset",
+      "kind": "Current Assets"
+    },
+    {
+      "code": "1439",
+      "name": "VAT Input",
+      "type": "asset",
+      "kind": "Current Assets"
+    },
+    {
+      "code": "1024",
+      "name": "Cash(M.Shafeer) (copy)",
+      "type": "asset",
+      "kind": "Bank and Cash"
+    },
+    {
+      "code": "1025",
+      "name": "Cash (Duaykan)",
+      "type": "asset",
+      "kind": "Bank and Cash"
+    },
+    {
+      "code": "1440",
+      "name": "Leasehold Improvement",
+      "type": "asset",
+      "kind": "Current Assets"
+    },
+    {
+      "code": "1600",
+      "name": "Heavy Equipment",
+      "type": "asset",
+      "kind": "Fixed Assets"
+    },
+    {
+      "code": "1601",
+      "name": "Computer Hardware & Software",
+      "type": "asset",
+      "kind": "Fixed Assets"
+    },
+    {
+      "code": "1602",
+      "name": "Motor Vehicles",
+      "type": "asset",
+      "kind": "Fixed Assets"
+    },
+    {
+      "code": "1441",
+      "name": "Work In Progress",
+      "type": "asset",
+      "kind": "Current Assets"
+    },
+    {
+      "code": "1700",
+      "name": "Amortisation on Leasehold Improvement",
+      "type": "contra",
+      "kind": "Current Assets"
+    },
+    {
+      "code": "1701",
+      "name": "Acc. Depreciation Heavy Equipment",
+      "type": "contra",
+      "kind": "Current Assets"
+    },
+    {
+      "code": "1702",
+      "name": "Acc. Deprn.Computer Hardware & Software",
+      "type": "contra",
+      "kind": "Current Assets"
+    },
+    {
+      "code": "1703",
+      "name": "Acc. Depreciation of Motor Vehicles",
+      "type": "contra",
+      "kind": "Fixed Assets"
+    },
+    {
+      "code": "1442",
+      "name": "Registration of Trademarks",
+      "type": "asset",
+      "kind": "Current Assets"
+    },
+    {
+      "code": "1443",
+      "name": "Computer Card Renewal",
+      "type": "asset",
+      "kind": "Current Assets"
+    },
+    {
+      "code": "1603",
+      "name": "Right of use Asset (IFRS 16)",
+      "type": "asset",
+      "kind": "Fixed Assets"
+    },
+    {
+      "code": "1704",
+      "name": "Accumulated Depreciation right use asset (IFRS 16)",
+      "type": "contra",
+      "kind": "Fixed Assets"
+    },
+    {
+      "code": "2010",
+      "name": "Payables",
+      "type": "liability",
+      "kind": "Payable"
+    },
+    {
+      "code": "2400",
+      "name": "Credit Notes to Customers",
+      "type": "liability",
+      "kind": "Current Liabilities"
+    },
+    {
+      "code": "2401",
+      "name": "Accrued Salaries",
+      "type": "liability",
+      "kind": "Current Liabilities"
+    },
+    {
+      "code": "2402",
+      "name": "Leave Tickets Provision",
+      "type": "liability",
+      "kind": "Current Liabilities"
+    },
+    {
+      "code": "2403",
+      "name": "Accrued GOSI",
+      "type": "liability",
+      "kind": "Current Liabilities"
+    },
+    {
+      "code": "2404",
+      "name": "Accrued Commissions",
+      "type": "liability",
+      "kind": "Current Liabilities"
+    },
+    {
+      "code": "2405",
+      "name": "Current Portion of Finance Lease Liability",
+      "type": "liability",
+      "kind": "Current Liabilities"
+    },
+    {
+      "code": "2406",
+      "name": "Accrued Other Personnel Cost",
+      "type": "liability",
+      "kind": "Current Liabilities"
+    },
+    {
+      "code": "2407",
+      "name": "Accrued - Utilities",
+      "type": "liability",
+      "kind": "Current Liabilities"
+    },
+    {
+      "code": "2408",
+      "name": "Misfer Ali Al Marri( Abu Ali)(Due to Related Party)",
+      "type": "liability",
+      "kind": "Current Liabilities"
+    },
+    {
+      "code": "2409",
+      "name": "Accrued - Sponsorship",
+      "type": "liability",
+      "kind": "Current Liabilities"
+    },
+    {
+      "code": "2410",
+      "name": "Accrued Audit Fees",
+      "type": "liability",
+      "kind": "Current Liabilities"
+    },
+    {
+      "code": "2411",
+      "name": "Accrued - Office Rent",
+      "type": "liability",
+      "kind": "Current Liabilities"
+    },
+    {
+      "code": "2412",
+      "name": "Accrued Others",
+      "type": "liability",
+      "kind": "Current Liabilities"
+    },
+    {
+      "code": "2413",
+      "name": "VAT Output",
+      "type": "liability",
+      "kind": "Current Liabilities"
+    },
+    {
+      "code": "2414",
+      "name": "Deferred income",
+      "type": "liability",
+      "kind": "Current Liabilities"
+    },
+    {
+      "code": "2415",
+      "name": "Zakat Provision",
+      "type": "liability",
+      "kind": "Current Liabilities"
+    },
+    {
+      "code": "2416",
+      "name": "Withholding Tax Payable",
+      "type": "liability",
+      "kind": "Current Liabilities"
+    },
+    {
+      "code": "2600",
+      "name": "VAT Payable",
+      "type": "liability",
+      "kind": "Non-current Liabilities"
+    },
+    {
+      "code": "2601",
+      "name": "End of Service Provision",
+      "type": "liability",
+      "kind": "Non-current Liabilities"
+    },
+    {
+      "code": "2602",
+      "name": "Reservations",
+      "type": "liability",
+      "kind": "Non-current Liabilities"
+    },
+    {
+      "code": "2417",
+      "name": "Non-current Portion of Finance Lease Liability",
+      "type": "liability",
+      "kind": "Current Liabilities"
+    },
+    {
+      "code": "4100",
+      "name": "Sales Account",
+      "type": "revenue",
+      "kind": "Income"
+    },
+    {
+      "code": "4101",
+      "name": "Sales of I/C",
+      "type": "revenue",
+      "kind": "Income"
+    },
+    {
+      "code": "4102",
+      "name": "Management Consultancy Fees",
+      "type": "revenue",
+      "kind": "Income"
+    },
+    {
+      "code": "4103",
+      "name": "Sales from Other Region",
+      "type": "revenue",
+      "kind": "Income"
+    },
+    {
+      "code": "4104",
+      "name": "Advertising Income",
+      "type": "revenue",
+      "kind": "Income"
+    },
+    {
+      "code": "4105",
+      "name": "Branding Income",
+      "type": "revenue",
+      "kind": "Income"
+    },
+    {
+      "code": "4106",
+      "name": "Space Rental Income",
+      "type": "revenue",
+      "kind": "Income"
+    },
+    {
+      "code": "4107",
+      "name": "Service Income",
+      "type": "revenue",
+      "kind": "Income"
+    },
+    {
+      "code": "4108",
+      "name": "Interest Revenue",
+      "type": "revenue",
+      "kind": "Income"
+    },
+    {
+      "code": "4109",
+      "name": "Capital Gain",
+      "type": "revenue",
+      "kind": "Income"
+    },
+    {
+      "code": "4110",
+      "name": "Gain On Difference Of Exchange",
+      "type": "revenue",
+      "kind": "Income"
+    },
+    {
+      "code": "4111",
+      "name": "Other Income",
+      "type": "revenue",
+      "kind": "Income"
+    },
+    {
+      "code": "5200",
+      "name": "Rental Equipment Cost",
+      "type": "expense",
+      "kind": "Cost of Revenue"
+    },
+    {
+      "code": "5201",
+      "name": "Cost Of Goods Sold I/C Sales",
+      "type": "expense",
+      "kind": "Cost of Revenue"
+    },
+    {
+      "code": "5202",
+      "name": "Salary Expense",
+      "type": "expense",
+      "kind": "Cost of Revenue"
+    },
+    {
+      "code": "5203",
+      "name": "Salary Expense- Management",
+      "type": "expense",
+      "kind": "Cost of Revenue"
+    },
+    {
+      "code": "5204",
+      "name": "Transportation Allowance",
+      "type": "expense",
+      "kind": "Cost of Revenue"
+    },
+    {
+      "code": "5400",
+      "name": "Leave Ticket",
+      "type": "expense",
+      "kind": "Expenses"
+    },
+    {
+      "code": "5401",
+      "name": "Leave Salary",
+      "type": "expense",
+      "kind": "Expenses"
+    },
+    {
+      "code": "5402",
+      "name": "Iqama Fee",
+      "type": "expense",
+      "kind": "Expenses"
+    },
+    {
+      "code": "5403",
+      "name": "Medical Insurance",
+      "type": "expense",
+      "kind": "Expenses"
+    },
+    {
+      "code": "5404",
+      "name": "GOSI Expense",
+      "type": "expense",
+      "kind": "Expenses"
+    },
+    {
+      "code": "5405",
+      "name": "Sales Commission",
+      "type": "expense",
+      "kind": "Expenses"
+    },
+    {
+      "code": "5406",
+      "name": "Staff Other Allowances",
+      "type": "expense",
+      "kind": "Expenses"
+    },
+    {
+      "code": "5407",
+      "name": "Consumable",
+      "type": "expense",
+      "kind": "Expenses"
+    },
+    {
+      "code": "5408",
+      "name": "Visa Expenses",
+      "type": "expense",
+      "kind": "Expenses"
+    },
+    {
+      "code": "5205",
+      "name": "Equipment Mobilization & Demobilization Cost",
+      "type": "expense",
+      "kind": "Cost of Revenue"
+    },
+    {
+      "code": "5409",
+      "name": "Office Rent",
+      "type": "expense",
+      "kind": "Expenses"
+    },
+    {
+      "code": "5410",
+      "name": "Warehouse Rent",
+      "type": "expense",
+      "kind": "Expenses"
+    },
+    {
+      "code": "5411",
+      "name": "Water & Electricity",
+      "type": "expense",
+      "kind": "Expenses"
+    },
+    {
+      "code": "5412",
+      "name": "Other Utility Cahrges",
+      "type": "expense",
+      "kind": "Expenses"
+    },
+    {
+      "code": "5413",
+      "name": "Telephone",
+      "type": "expense",
+      "kind": "Expenses"
+    },
+    {
+      "code": "5414",
+      "name": "Courrier",
+      "type": "expense",
+      "kind": "Expenses"
+    },
+    {
+      "code": "5415",
+      "name": "Web Site Hosting Fees",
+      "type": "expense",
+      "kind": "Expenses"
+    },
+    {
+      "code": "5416",
+      "name": "Printing & Stationery",
+      "type": "expense",
+      "kind": "Expenses"
+    },
+    {
+      "code": "5417",
+      "name": "Air tickets",
+      "type": "expense",
+      "kind": "Expenses"
+    },
+    {
+      "code": "5418",
+      "name": "Hotel",
+      "type": "expense",
+      "kind": "Expenses"
+    },
+    {
+      "code": "5419",
+      "name": "Meals",
+      "type": "expense",
+      "kind": "Expenses"
+    },
+    {
+      "code": "5420",
+      "name": "Exit - Re Entry Fees",
+      "type": "expense",
+      "kind": "Expenses"
+    },
+    {
+      "code": "5421",
+      "name": "Audit Fees",
+      "type": "expense",
+      "kind": "Expenses"
+    },
+    {
+      "code": "5422",
+      "name": "Sponsorship Fees",
+      "type": "expense",
+      "kind": "Expenses"
+    },
+    {
+      "code": "5423",
+      "name": "Legal fees",
+      "type": "expense",
+      "kind": "Expenses"
+    },
+    {
+      "code": "5424",
+      "name": "Trade License Fees",
+      "type": "expense",
+      "kind": "Expenses"
+    },
+    {
+      "code": "5425",
+      "name": "Others - Gov. Professional Fees",
+      "type": "expense",
+      "kind": "Expenses"
+    },
+    {
+      "code": "5426",
+      "name": "Other - Advertising Expenses",
+      "type": "expense",
+      "kind": "Expenses"
+    },
+    {
+      "code": "5427",
+      "name": "Write Off Receivables & Payables",
+      "type": "expense",
+      "kind": "Expenses"
+    },
+    {
+      "code": "5428",
+      "name": "Write Off Inventory",
+      "type": "expense",
+      "kind": "Expenses"
+    },
+    {
+      "code": "5429",
+      "name": "Amortisation of Preoperating Expenses",
+      "type": "expense",
+      "kind": "Expenses"
+    },
+    {
+      "code": "5430",
+      "name": "Penalties and Fines Expense",
+      "type": "expense",
+      "kind": "Expenses"
+    },
+    {
+      "code": "5431",
+      "name": "Others - Provision & Write off",
+      "type": "expense",
+      "kind": "Expenses"
+    },
+    {
+      "code": "5432",
+      "name": "Vehicle Insurance",
+      "type": "expense",
+      "kind": "Expenses"
+    },
+    {
+      "code": "5433",
+      "name": "Training",
+      "type": "expense",
+      "kind": "Expenses"
+    },
+    {
+      "code": "5434",
+      "name": "Repair and Maintenance Expense",
+      "type": "expense",
+      "kind": "Expenses"
+    },
+    {
+      "code": "5435",
+      "name": "Security & Guard",
+      "type": "expense",
+      "kind": "Expenses"
+    },
+    {
+      "code": "5436",
+      "name": "Lease Fee",
+      "type": "expense",
+      "kind": "Expenses"
+    },
+    {
+      "code": "5437",
+      "name": "Subscriptions",
+      "type": "expense",
+      "kind": "Expenses"
+    },
+    {
+      "code": "5438",
+      "name": "Gifts & Donations",
+      "type": "expense",
+      "kind": "Expenses"
+    },
+    {
+      "code": "5439",
+      "name": "Kitchen and Buffet Expenses",
+      "type": "expense",
+      "kind": "Expenses"
+    },
+    {
+      "code": "5440",
+      "name": "Vehicle Expenses",
+      "type": "expense",
+      "kind": "Expenses"
+    },
+    {
+      "code": "5441",
+      "name": "Convoyance Expenses",
+      "type": "expense",
+      "kind": "Expenses"
+    },
+    {
+      "code": "5442",
+      "name": "Office Expenses",
+      "type": "expense",
+      "kind": "Expenses"
+    },
+    {
+      "code": "5443",
+      "name": "Loss On Fixed Assets Disposal",
+      "type": "expense",
+      "kind": "Expenses"
+    },
+    {
+      "code": "5444",
+      "name": "Loss on Difference on Exchange",
+      "type": "expense",
+      "kind": "Expenses"
+    },
+    {
+      "code": "5445",
+      "name": "Disposal of Business Branch",
+      "type": "expense",
+      "kind": "Expenses"
+    },
+    {
+      "code": "5446",
+      "name": "Income Tax",
+      "type": "expense",
+      "kind": "Expenses"
+    },
+    {
+      "code": "5447",
+      "name": "Previous Year Adjustments Account",
+      "type": "expense",
+      "kind": "Expenses"
+    },
+    {
+      "code": "5448",
+      "name": "Other Non Operating Expenses",
+      "type": "expense",
+      "kind": "Expenses"
+    },
+    {
+      "code": "5449",
+      "name": "Credit Card Charges",
+      "type": "expense",
+      "kind": "Expenses"
+    },
+    {
+      "code": "5450",
+      "name": "Bank Finance & Loan Charges",
+      "type": "expense",
+      "kind": "Expenses"
+    },
+    {
+      "code": "5451",
+      "name": "Air Miles Card Charges",
+      "type": "expense",
+      "kind": "Expenses"
+    },
+    {
+      "code": "5452",
+      "name": "End Of Service Expense",
+      "type": "expense",
+      "kind": "Expenses"
+    },
+    {
+      "code": "5453",
+      "name": "PayPal Charges",
+      "type": "expense",
+      "kind": "Expenses"
+    },
+    {
+      "code": "5454",
+      "name": "Amortization on Leasehold Improvement",
+      "type": "expense",
+      "kind": "Expenses"
+    },
+    {
+      "code": "5300",
+      "name": "Depreciation Heavy Equipment",
+      "type": "expense",
+      "kind": "Depreciation"
+    },
+    {
+      "code": "5301",
+      "name": "Depreciation Of Computer Hard & Soft",
+      "type": "expense",
+      "kind": "Depreciation"
+    },
+    {
+      "code": "5302",
+      "name": "Depreciation Of Motor Vehicles",
+      "type": "expense",
+      "kind": "Depreciation"
+    },
+    {
+      "code": "5455",
+      "name": "Consultancy Fees",
+      "type": "expense",
+      "kind": "Expenses"
+    },
+    {
+      "code": "5456",
+      "name": "Provision for Doubtful Debts",
+      "type": "expense",
+      "kind": "Expenses"
+    },
+    {
+      "code": "5457",
+      "name": "Closing Account",
+      "type": "expense",
+      "kind": "Expenses"
+    },
+    {
+      "code": "5458",
+      "name": "Depreciation on right of use asset (IFRS 16)",
+      "type": "expense",
+      "kind": "Expenses"
+    },
+    {
+      "code": "5459",
+      "name": "Life Insurance",
+      "type": "expense",
+      "kind": "Expenses"
+    },
+    {
+      "code": "5460",
+      "name": "Zakat Expense",
+      "type": "expense",
+      "kind": "Expenses"
+    },
+    {
+      "code": "5461",
+      "name": "Withholding Tax Expense",
+      "type": "expense",
+      "kind": "Expenses"
+    },
+    {
+      "code": "5462",
+      "name": "Others",
+      "type": "expense",
+      "kind": "Expenses"
+    },
+    {
+      "code": "5463",
+      "name": "6437 HTR (Saudi Fransi Leaing )",
+      "type": "expense",
+      "kind": "Expenses"
+    },
+    {
+      "code": "5464",
+      "name": "Mobile Bills",
+      "type": "expense",
+      "kind": "Expenses"
+    },
+    {
+      "code": "5465",
+      "name": "Staff Accommodation Rent",
+      "type": "expense",
+      "kind": "Expenses"
+    },
+    {
+      "code": "5466",
+      "name": "Driving License Issue Charges",
+      "type": "expense",
+      "kind": "Expenses"
+    },
+    {
+      "code": "5467",
+      "name": "Fuel for Vehicles",
+      "type": "expense",
+      "kind": "Expenses"
+    },
+    {
+      "code": "5468",
+      "name": "Lease Charges",
+      "type": "expense",
+      "kind": "Expenses"
+    },
+    {
+      "code": "5469",
+      "name": "Bank Financial Charges",
+      "type": "expense",
+      "kind": "Expenses"
+    },
+    {
+      "code": "4200",
+      "name": "Cash Difference Gain",
+      "type": "revenue",
+      "kind": "Other Income"
+    },
+    {
+      "code": "5470",
+      "name": "Cash Difference Loss",
+      "type": "expense",
+      "kind": "Expenses"
+    },
+    {
+      "code": "4201",
+      "name": "Cash Discount Gain",
+      "type": "revenue",
+      "kind": "Other Income"
+    },
+    {
+      "code": "5471",
+      "name": "Cash Discount Loss",
+      "type": "expense",
+      "kind": "Expenses"
+    },
+    {
+      "code": "3200",
+      "name": "Undistributed Profits/Losses",
+      "type": "equity",
+      "kind": "Current Year Earnings"
+    }
+  ],
+  "journal": [],
+  "journals": [
+    {
+      "seq": 1,
+      "code": "TAX",
+      "name": "Tax Adjustments",
+      "type": "general",
+      "account": ""
+    },
+    {
+      "seq": 5,
+      "code": "INV",
+      "name": "Customer Invoices",
+      "type": "sale",
+      "account": "4100"
+    },
+    {
+      "seq": 6,
+      "code": "BILL",
+      "name": "Vendor Bills",
+      "type": "purchase",
+      "account": "5200"
+    },
+    {
+      "seq": 7,
+      "code": "MISC",
+      "name": "Miscellaneous Operations",
+      "type": "general",
+      "account": ""
+    },
+    {
+      "seq": 8,
+      "code": "INVVAL",
+      "name": "Inventory Valuation",
+      "type": "general",
+      "account": ""
+    },
+    {
+      "seq": 9,
+      "code": "FX",
+      "name": "Exchange Difference",
+      "type": "general",
+      "account": ""
+    },
+    {
+      "seq": 10,
+      "code": "BANK",
+      "name": "Bank",
+      "type": "bank",
+      "account": "1100"
+    },
+    {
+      "seq": 10,
+      "code": "BANK2",
+      "name": "Bank 0100",
+      "type": "bank",
+      "account": "1011"
+    },
+    {
+      "seq": 10,
+      "code": "BANK3",
+      "name": "Bank-Al Rajhi",
+      "type": "bank",
+      "account": "1012"
+    },
+    {
+      "seq": 10,
+      "code": "BANK4",
+      "name": "Bank-SABB2425",
+      "type": "bank",
+      "account": "1013"
+    },
+    {
+      "seq": 10,
+      "code": "CASH",
+      "name": "Cash",
+      "type": "cash",
+      "account": "1000"
+    },
+    {
+      "seq": 10,
+      "code": "CASH-AHMED",
+      "name": "Cash(Ahmed)",
+      "type": "cash",
+      "account": "1023"
+    },
+    {
+      "seq": 10,
+      "code": "CASH-DUAYKAN",
+      "name": "Cash (Duaykan)",
+      "type": "cash",
+      "account": "1025"
+    },
+    {
+      "seq": 10,
+      "code": "CASH-SHAFEEQ",
+      "name": "Cash (Shafeeq)",
+      "type": "cash",
+      "account": "1016"
+    },
+    {
+      "seq": 10,
+      "code": "CASH-SABIR",
+      "name": "Cash(Sabir)",
+      "type": "cash",
+      "account": "1017"
+    },
+    {
+      "seq": 10,
+      "code": "CASH-JASIR",
+      "name": "Cash(Jasir)",
+      "type": "cash",
+      "account": "1018"
+    },
+    {
+      "seq": 10,
+      "code": "CASH-MEHFOOZ",
+      "name": "Cash(Mehfooz)",
+      "type": "cash",
+      "account": "1019"
+    },
+    {
+      "seq": 10,
+      "code": "CASH-MISFER",
+      "name": "Cash (Misfer)",
+      "type": "cash",
+      "account": "1020"
+    },
+    {
+      "seq": 10,
+      "code": "CASH-FAISAL",
+      "name": "Cash(Faisal)",
+      "type": "cash",
+      "account": "1015"
+    },
+    {
+      "seq": 10,
+      "code": "CASH-SABEEQ",
+      "name": "Cash(Sabeeq)",
+      "type": "cash",
+      "account": "1021"
+    },
+    {
+      "seq": 10,
+      "code": "CASH-MSHAFEER",
+      "name": "Cash(M.Shafeer)",
+      "type": "cash",
+      "account": "1022"
+    },
+    {
+      "seq": 10,
+      "code": "CBT",
+      "name": "Cash Basis Taxes",
+      "type": "general",
+      "account": ""
+    },
+    {
+      "seq": 10,
+      "code": "IFRS16",
+      "name": "IFRS 16 Right of Use Asset",
+      "type": "general",
+      "account": ""
+    },
+    {
+      "seq": 10,
+      "code": "OPEN",
+      "name": "Opening Balance",
+      "type": "general",
+      "account": "1100"
+    },
+    {
+      "seq": 10,
+      "code": "ZAKAT",
+      "name": "Zakat",
+      "type": "general",
+      "account": ""
+    }
+  ],
+  "customers": [],
+  "suppliers": [],
+  "items": [],
+  "fleet": [],
+  "contracts": [],
+  "logs": [],
+  "settings": {
+    "shiftHours": 10,
+    "lockDate": ""
+  },
+  "invoices": [],
+  "creditNotes": [],
+  "bills": [],
+  "assets": [],
+  "quotations": [],
+  "customerPos": [],
+  "salesOrders": [],
+  "purchaseOrders": [],
+  "employees": [],
+  "leaves": [],
+  "payrolls": [],
+  "attendance": [],
+  "employeeLoans": [],
+  "employeeExpenses": [],
+  "eosSettlements": [],
+  "gosiRules": [],
+  "seq": {},
+  "icv": 0,
+  "lastHash": "NWZlY2ViNjZmZmM4NmYzOGQ5NTI3ODZjNmQ2OTZjNzljMmRiYzIzOWRkNGU5MWI0NjcyOWQ3M2EyN2ZiNTdlOQ==",
+  "bankRecons": [],
+  "partyRecons": [],
+  "costCenters": [],
+  "projects": [],
+  "budgets": [],
+  "recurringJournals": [],
+  "periodCloses": [],
+  "accountReviews": [],
+  "lineTags": {},
+  "calendarEvents": [],
+  "customerTimesheets": []
+}

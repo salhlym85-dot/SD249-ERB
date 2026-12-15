@@ -1,0 +1,327 @@
+import { Buffer } from 'node:buffer';
+import { gzipSync, gunzipSync } from 'node:zlib';
+import { createHash, pbkdf2Sync, scryptSync, randomBytes, timingSafeEqual } from 'node:crypto';
+import Access from '../public/js/access-policy.js';
+import Integrity from '../server/integrity.js';
+import Discuss from '../server/discuss.js';
+import purchaseApproval from '../server/purchase-approval.js';
+
+export const LIMITS=Object.freeze({dataBytes:12*1024*1024,bodyBytes:16*1024*1024,authBytes:16*1024,historyBytes:256*1024*1024,revisions:300,daily:400,sessions:8,securityLogs:10000,rateKeys:15000,users:250});
+const SESSION_MS=12*3600e3, WINDOW_MS=15*60e3, COOKIE='__Host-erp_sid';
+const KDF_ITERATIONS=600000, CHUNK=1024*1024;
+const SCRYPT_OPTIONS=Object.freeze({N:32768,r:8,p:3,maxmem:48*1024*1024});
+const BASE_META=Object.freeze({rev:0,savedBy:'',savedAt:''});
+export const SEC_HEADERS=Object.freeze({'X-Content-Type-Options':'nosniff','Referrer-Policy':'same-origin','X-Frame-Options':'SAMEORIGIN','Permissions-Policy':'camera=(), microphone=(), geolocation=()','X-Robots-Tag':'noindex, nofollow, noarchive','Cross-Origin-Resource-Policy':'same-origin','Strict-Transport-Security':'max-age=31536000'});
+export const LOGIN_CSP="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; font-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
+const response=(status,data,extra={})=>new Response(JSON.stringify(data),{status,headers:{...SEC_HEADERS,'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store',...extra}});
+const fail=(status,error,extra={})=>response(status,{error,...extra});
+const problem=(code,message)=>Object.assign(new Error(message),{code});
+const cookie=(id,seconds)=>COOKIE+'='+id+'; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age='+Math.floor(seconds);
+const validUsername=u=>typeof u==='string'&&/^[A-Za-z0-9._-]{3,40}$/.test(u);
+const validPassword=p=>typeof p==='string'&&p.length>=10&&p.length<=200;
+const validData=d=>d&&typeof d==='object'&&!Array.isArray(d)&&Array.isArray(d.coa)&&Array.isArray(d.journal);
+const publicUser=u=>({username:u.username,name:u.name,role:u.role,disabledWorkspaces:u.disabledWorkspaces||[],permissions:Access.permissions(u),actionPermissions:Access.actionPermissions(u),disabled:!!u.disabled,createdAt:u.createdAt,lastLogin:u.lastLogin||''});
+const digest=x=>createHash('sha256').update(x).digest('hex');
+const safeEqual=(a,b)=>typeof a==='string'&&typeof b==='string'&&timingSafeEqual(Buffer.from(digest(a),'hex'),Buffer.from(digest(b),'hex'));
+const stamp=()=>new Date().toISOString();
+const userKey=x=>String(x??'').toLowerCase();
+const revName=r=>'rev-'+String(r).padStart(8,'0')+'.json.gz';
+const blobBytes=b=>b instanceof ArrayBuffer?Buffer.from(b):Buffer.from(b);
+const asBlob=b=>b.buffer.slice(b.byteOffset,b.byteOffset+b.byteLength);
+
+export function hashPassword(password){
+ const salt=randomBytes(16),derived=scryptSync(password,salt,32,SCRYPT_OPTIONS);
+ return 'scrypt-32768-8-3$'+salt.toString('hex')+'$'+derived.toString('hex');
+}
+export function verifyPassword(password,stored){
+ const m=typeof stored==='string'&&/^scrypt-32768-8-3\$([a-f0-9]{32})\$([a-f0-9]{64})$/.exec(stored);
+ const legacy=typeof stored==='string'&&/^pbkdf2\$sha256\$600000\$([a-f0-9]{32})\$([a-f0-9]{64})$/.exec(stored);
+ const match=m||legacy,salt=match?Buffer.from(match[1],'hex'):Buffer.alloc(16);
+ const expected=match?Buffer.from(match[2],'hex'):Buffer.alloc(32);
+ const valid=typeof password==='string'&&password.length<=200,pw=valid?password:'invalid-password';
+ // Legacy hashes remain usable on a runtime supporting that PBKDF2 work factor.
+ // Never silently lower the configured work factor or store a weak hash.
+ const result=legacy?pbkdf2Sync(pw,salt,KDF_ITERATIONS,32,'sha256'):scryptSync(pw,salt,32,SCRYPT_OPTIONS);
+ return !!(match&&valid&&timingSafeEqual(result,expected));
+}
+
+async function body(req,limit=LIMITS.bodyBytes){
+ if(!/^application\/json(?:\s*;|$)/i.test(req.headers.get('content-type')||''))throw problem(415,'Content-Type must be application/json');
+ const length=Number(req.headers.get('content-length')||0);if(Number.isFinite(length)&&length>limit)throw problem(413,'Request exceeds the free hosting size limit');
+ if(!req.body)return {};
+ const reader=req.body.getReader();const chunks=[];let size=0;
+ try{while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>limit){await reader.cancel();throw problem(413,'Request exceeds the free hosting size limit');}chunks.push(value)}}finally{reader.releaseLock();}
+ let b;try{b=JSON.parse(Buffer.concat(chunks).toString('utf8')||'{}')}catch{throw problem(400,'Request is not valid JSON')}
+ if(!b||typeof b!=='object'||Array.isArray(b))throw problem(400,'JSON object required');
+ return b;
+}
+export function hardenRequest(req){
+ const method=req.method,origin=req.headers.get('origin'),site=req.headers.get('sec-fetch-site');
+ if(method!=='GET'&&method!=='HEAD'){
+  if(origin&&origin!==new URL(req.url).origin)return fail(403,'Origin not allowed');
+  if(site&&site!=='same-origin'&&site!=='none')return fail(403,'Cross-site request denied');
+  if(req.headers.get('x-erp')!=='1')return fail(403,'Missing request header');
+ }
+ return null;
+}
+
+// The same SQL store is exercised in tests using a real SQLite database.
+// Every company revision and its history are committed in one synchronous transaction.
+export class ErpStore{
+ constructor(storage){
+  this.storage=storage;this.sql=storage.sql;
+  this.tx(()=>{
+   this.exec('CREATE TABLE IF NOT EXISTS meta (id INTEGER PRIMARY KEY CHECK(id=1), rev INTEGER NOT NULL, savedBy TEXT NOT NULL, savedByUser TEXT NOT NULL, savedAt TEXT NOT NULL, bytes INTEGER NOT NULL)');
+   this.exec("INSERT OR IGNORE INTO meta VALUES (1,0,'','','',0)");
+   this.exec('CREATE TABLE IF NOT EXISTS snapshots (rev INTEGER PRIMARY KEY, savedAt TEXT NOT NULL, savedBy TEXT NOT NULL, savedByUser TEXT NOT NULL, bytes INTEGER NOT NULL, storedBytes INTEGER NOT NULL, digest TEXT NOT NULL, note TEXT NOT NULL)');
+   this.exec('CREATE TABLE IF NOT EXISTS chunks (rev INTEGER NOT NULL, idx INTEGER NOT NULL, value BLOB NOT NULL, PRIMARY KEY(rev,idx))');
+   this.exec('CREATE TABLE IF NOT EXISTS daily (day TEXT PRIMARY KEY, rev INTEGER NOT NULL)');
+   this.exec('CREATE TABLE IF NOT EXISTS users (key TEXT PRIMARY KEY, payload TEXT NOT NULL)');
+   this.exec('CREATE TABLE IF NOT EXISTS sessions (hash TEXT PRIMARY KEY, username TEXT NOT NULL, exp INTEGER NOT NULL)');
+   this.exec('CREATE INDEX IF NOT EXISTS session_user ON sessions(username,exp)');
+   this.exec('CREATE INDEX IF NOT EXISTS session_exp ON sessions(exp)');
+   this.exec('CREATE TABLE IF NOT EXISTS attempts (key TEXT PRIMARY KEY, n INTEGER NOT NULL, until INTEGER NOT NULL)');
+   this.exec('CREATE INDEX IF NOT EXISTS attempts_exp ON attempts(until)');
+   this.exec('CREATE TABLE IF NOT EXISTS security (id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, action TEXT NOT NULL, actor TEXT NOT NULL, target TEXT NOT NULL, detail TEXT NOT NULL)');
+  });
+ }
+ exec(sql,...args){return this.sql.exec(sql,...args)}
+ rows(sql,...args){return this.exec(sql,...args).toArray()}
+ one(sql,...args){return this.rows(sql,...args)[0]??null}
+ tx(fn){return this.storage.transactionSync(fn)}
+ meta(){const {id,...m}=this.one('SELECT * FROM meta WHERE id=1');return m.rev===0?{...BASE_META}:m}
+ snapshot(revision){
+  const s=this.one('SELECT * FROM snapshots WHERE rev=?',revision);if(!s)return null;
+  const chunks=this.rows('SELECT value FROM chunks WHERE rev=? ORDER BY idx',revision);
+  if(!chunks.length)throw problem(503,'Stored company data is incomplete; contact the administrator');
+  const text=gunzipSync(Buffer.concat(chunks.map(x=>blobBytes(x.value))),{maxOutputLength:LIMITS.dataBytes});
+  if(text.length!==s.bytes||createHash('sha256').update(text).digest('hex')!==s.digest)throw problem(503,'Stored company data failed integrity verification');
+  const result=JSON.parse(text.toString('utf8'));if(!validData(result))throw problem(503,'Stored company data is invalid');
+  return result;
+ }
+ current(){const meta=this.meta();if(!meta.rev)return {meta,data:null};const data=this.snapshot(meta.rev);if(!data)throw problem(503,'Company revision is missing');return {meta,data}}
+ removeSnapshot(rev){this.exec('DELETE FROM daily WHERE rev=?',rev);this.exec('DELETE FROM chunks WHERE rev=?',rev);this.exec('DELETE FROM snapshots WHERE rev=?',rev)}
+ prune(rev){
+  this.exec('DELETE FROM daily WHERE day NOT IN (SELECT day FROM daily ORDER BY day DESC LIMIT ?)',LIMITS.daily);
+  for(const x of this.rows('SELECT rev FROM snapshots WHERE rev NOT IN (SELECT rev FROM snapshots ORDER BY rev DESC LIMIT ?) AND rev NOT IN (SELECT rev FROM daily)',LIMITS.revisions))this.removeSnapshot(x.rev);
+  let total=Number(this.one('SELECT COALESCE(SUM(storedBytes),0) AS n FROM snapshots').n);
+  if(total>LIMITS.historyBytes){
+   for(const x of this.rows('SELECT rev,storedBytes FROM snapshots WHERE rev<>? ORDER BY rev',rev)){if(total<=LIMITS.historyBytes)break;this.removeSnapshot(x.rev);total-=x.storedBytes}
+  }
+ }
+ commit(data,old,user,note,{strict=false,event='save'}={}){
+  if(!validData(data))throw problem(400,'Not valid ERP data (chart of accounts or journal missing)');
+  Integrity.guard(data,old.data,{strict,locks:!strict});
+  const raw=Buffer.from(JSON.stringify(data),'utf8');if(raw.length>LIMITS.dataBytes)throw problem(413,'Company data exceeds the 12 MiB free deployment limit. Export a verified backup before migrating to a larger host.');
+  const zipped=gzipSync(raw,{level:6}),sum=createHash('sha256').update(raw).digest('hex');
+  const meta={rev:old.meta.rev+1,savedBy:user.name||user.username,savedByUser:user.username,savedAt:stamp(),bytes:raw.length};
+  // A concurrent revision is never written over, including during restore.
+  if(this.meta().rev!==old.meta.rev)throw problem(409,'Newer data exists on the server');
+  this.tx(()=>{
+   this.exec('INSERT INTO snapshots VALUES (?,?,?,?,?,?,?,?)',meta.rev,meta.savedAt,meta.savedBy,meta.savedByUser,meta.bytes,zipped.length,sum,String(note||'').slice(0,1500));
+   for(let start=0,i=0;start<zipped.length;start+=CHUNK,i++)this.exec('INSERT INTO chunks VALUES (?,?,?)',meta.rev,i,asBlob(zipped.subarray(start,start+CHUNK)));
+   this.exec('INSERT OR REPLACE INTO daily VALUES (?,?)',meta.savedAt.slice(0,10),meta.rev);
+   this.exec('UPDATE meta SET rev=?,savedBy=?,savedByUser=?,savedAt=?,bytes=? WHERE id=1',meta.rev,meta.savedBy,meta.savedByUser,meta.savedAt,meta.bytes);
+   this.prune(meta.rev);
+   this.audit(event,user.username,'company','revision '+meta.rev);
+  });
+  return meta;
+ }
+ user(name){const r=this.one('SELECT payload FROM users WHERE key=?',userKey(name));return r?JSON.parse(r.payload):null}
+ users(){return this.rows('SELECT payload FROM users ORDER BY key').map(r=>JSON.parse(r.payload))}
+ countUsers(){return Number(this.one('SELECT COUNT(*) AS n FROM users').n)}
+ saveUser(u){this.exec('INSERT OR REPLACE INTO users VALUES (?,?)',userKey(u.username),JSON.stringify(u))}
+ audit(action,actor,target,detail=''){
+  this.exec('INSERT INTO security(at,action,actor,target,detail) VALUES (?,?,?,?,?)',stamp(),String(action).slice(0,80),String(actor).slice(0,80),String(target).slice(0,100),String(detail).slice(0,2000));
+  const last=this.one('SELECT MAX(id) AS id FROM security').id||0;
+  if(last>LIMITS.securityLogs)this.exec('DELETE FROM security WHERE id<=?',last-LIMITS.securityLogs);
+ }
+ newSession(username){
+  const now=Date.now();this.exec('DELETE FROM sessions WHERE exp<=?',now);
+  const old=this.rows('SELECT hash FROM sessions WHERE username=? ORDER BY exp DESC',username);
+  for(const x of old.slice(LIMITS.sessions-1))this.exec('DELETE FROM sessions WHERE hash=?',x.hash);
+  const id=randomBytes(32).toString('hex');this.exec('INSERT INTO sessions VALUES (?,?,?)',digest(id),username,now+SESSION_MS);return id;
+ }
+ session(req){
+  const m=new RegExp('(?:^|;\\s*)'+COOKIE+'=([a-f0-9]{64})(?:;|$)').exec(req.headers.get('cookie')||'');if(!m)return null;
+  const hash=digest(m[1]),s=this.one('SELECT * FROM sessions WHERE hash=?',hash);if(!s||s.exp<=Date.now())return null;
+  const u=this.user(s.username);if(!u||u.disabled)return null;return {u,hash};
+ }
+ revoke(username,except=''){this.exec('DELETE FROM sessions WHERE username=? AND hash<>?',username,except)}
+ loginRate(keys){
+  const now=Date.now();let allowed=true;this.tx(()=>{
+   this.exec('DELETE FROM attempts WHERE until<=?',now);
+   const count=Number(this.one('SELECT COUNT(*) AS n FROM attempts').n);
+   const rows=keys.map(([k,limit])=>[k,limit,this.one('SELECT n,until FROM attempts WHERE key=?',k)]);
+   if(rows.some(([,limit,r])=>r&&r.n>=limit)||count+rows.filter(([, ,r])=>!r).length>LIMITS.rateKeys){allowed=false;return}
+   for(const [k,,r] of rows)this.exec('INSERT OR REPLACE INTO attempts VALUES (?,?,?)',k,(r?.n||0)+1,r?.until??now+WINDOW_MS);
+  });return allowed;
+ }
+ clearRate(keys){for(const k of keys)this.exec('DELETE FROM attempts WHERE key=?',k)}
+ history(){
+  const revisions=this.rows('SELECT rev FROM snapshots ORDER BY rev DESC LIMIT 200').map(x=>revName(x.rev));
+  const daily=this.rows('SELECT day FROM daily ORDER BY day DESC LIMIT 120').map(x=>x.day+'.json.gz');
+  const log=this.rows('SELECT rev,savedAt AS at,savedByUser AS user,bytes,note FROM snapshots ORDER BY rev DESC LIMIT 500');
+  return {current:this.meta(),revisions,daily,log,storage:{maxDataBytes:LIMITS.dataBytes,historyBytes:Number(this.one('SELECT COALESCE(SUM(storedBytes),0) AS n FROM snapshots').n),maxHistoryBytes:LIMITS.historyBytes,freeHosting:true}};
+ }
+ backup(name){
+  if(/^rev-\d{8}\.json\.gz$/.test(name))return this.snapshot(Number(name.slice(4,12)));
+  if(/^\d{4}-\d{2}-\d{2}\.json\.gz$/.test(name)){const row=this.one('SELECT rev FROM daily WHERE day=?',name.slice(0,10));return row?this.snapshot(row.rev):null}
+  return null;
+ }
+}
+
+// Only this engine handles /api requests. All checks run on the trusted server.
+export class ErpEngine{
+ constructor(storage,env){this.store=new ErpStore(storage);this.discuss=new Discuss.DiscussService(this.store,()=>this.store.users(),(...a)=>this.store.audit(...a));this.env=env;this.tail=Promise.resolve();this.largeReads=0}
+ async fetch(req){
+  // Read bounded request bodies before queueing; a slow upload must not block the company object.
+  // Authorization is checked again after parsing and inside the serialized mutation stage.
+  let parsed={};const path=new URL(req.url).pathname,method=req.method;
+  if(path.startsWith('/api/')&&method!=='GET'&&method!=='HEAD'){
+   const invalid=hardenRequest(req);if(invalid)return invalid;
+   const session=this.store.session(req),large=path==='/api/data'&&['PUT','PATCH'].includes(method),discussion=path.startsWith('/api/discuss/'),upload=discussion&&method==='POST'&&/\/messages\/?$/.test(path),bounded=large||upload;
+   if(path!=='/api/setup'&&path!=='/api/login'&&path!=='/api/logout'&&!session)return fail(401,'Please sign in');
+   if(large&&method==='PUT'&&session?.u.role!=='admin')return fail(403,'Administrator only');
+   if(large&&method==='PATCH'&&!Object.keys(Access.modules).some(m=>Access.can(session?.u,m,'write')))return fail(403,'View-only users cannot save changes');
+   if(bounded&&this.largeReads>=2)return fail(503,'Server is processing uploads; retry shortly');if(bounded)this.largeReads++;
+   try{if(path!=='/api/logout')parsed=await body(req,large?LIMITS.bodyBytes:upload?Discuss.LIMITS.bodyBytes:discussion&&method==='PATCH'&&path.startsWith('/api/discuss/profile/')?Discuss.LIMITS.profileBodyBytes:discussion?80*1024:LIMITS.authBytes)}
+   catch(e){return fail([400,413,415].includes(e?.code)?e.code:400,e?.message||'Invalid request')}finally{if(bounded)this.largeReads--}
+  }
+  const queued=this.tail.then(()=>this.handle(req,parsed));this.tail=queued.catch(()=>{});return queued;
+ }
+ workspaceUser(user){
+  if(!user)return user;
+  const revision=this.store.meta().rev;
+  if(this.workspaceRevision!==revision){
+   this.workspaceConfig=Access.disabledWorkspaces(this.store.current().data);
+   this.workspaceRevision=revision;
+  }
+  return {...user,disabledWorkspaces:this.workspaceConfig};
+ }
+ async handle(req,parsed){
+  const S=this.store,url=new URL(req.url),method=req.method,route=url.pathname.slice(5).replace(/\/+$/,'');let me,phase='request',setupDiagnostic=false;
+  try{
+   if(url.pathname==='/__erp_internal_session')return new Response(null,{status:S.session(req)?204:401,headers:{'Cache-Control':'no-store'}});
+   if(!url.pathname.startsWith('/api/'))return fail(404,'Not found');
+   const invalid=hardenRequest(req);if(invalid)return invalid;
+   let sess=S.session(req);me=sess?.u;
+   const need=role=>!me?fail(401,'Please sign in'):role==='admin'&&me.role!=='admin'?fail(403,'Administrator only'):role==='edit'&&!Object.keys(Access.modules).some(m=>Access.can(me,m,'write'))?fail(403,'View-only users cannot save changes'):null;
+   const ip=String(req.headers.get('cf-connecting-ip')||'unknown').slice(0,64);
+   const logged=u=>response(200,{user:publicUser(u)},{'Set-Cookie':cookie(S.newSession(u.username),SESSION_MS/1000)});
+   const input=()=>parsed;
+   const recheck=()=>{const fresh=S.session(req);if(!fresh)throw problem(401,'Session expired');return fresh.u};
+   if(route==='status'&&method==='GET')return response(200,{cloud:true,version:2,needsSetup:S.countUsers()===0,setupTokenRequired:true,freeHosting:true,authKdf:'scrypt-32768-8-3',pollAfterMs:45000,maxDataBytes:LIMITS.dataBytes});
+   if(route==='setup'&&method==='POST'){
+    phase='setup.check-existing';
+    if(S.countUsers())return fail(409,'Administrator already exists. Please sign in.');
+    const b=await input(),token=this.env.ERP_SETUP_TOKEN;
+    phase='setup.verify-token';
+    setupDiagnostic=typeof token==='string'&&token.length>=32&&safeEqual(b.setupToken,token);
+    phase='setup.rate-limit';
+    if(!S.loginRate([['setup:'+digest(ip),8]]))return fail(429,'Too many failed attempts. Try again in 15 minutes.');
+    if(!setupDiagnostic){S.audit('setup_failed','anonymous','setup');return fail(403,'Setup requires the private server setup token');}
+    if(!validUsername(b.username)||!validPassword(b.password))return fail(400,'A valid user name and password (10–200 characters) are required');
+    phase='setup.password-hash';
+    const u={username:b.username,name:String(b.name||b.username).slice(0,80),role:'admin',pw:hashPassword(b.password),createdAt:stamp(),lastLogin:stamp(),disabled:false};
+    phase='setup.save-user';
+    S.tx(()=>{if(S.countUsers())throw problem(409,'Administrator already exists');S.saveUser(u);S.audit('setup',u.username,u.username);S.clearRate(['setup:'+digest(ip)])});
+    phase='setup.create-session';return logged(u);
+   }
+   if(route==='login'&&method==='POST'){
+    const b=await input(),key='account:'+digest(userKey(b.username).slice(0,40)),ik='ip:'+digest(ip);
+    if(!S.loginRate([[key,8],[ik,30]]))return fail(429,'Too many failed attempts. Try again in 15 minutes.');
+    const u=S.user(String(b.username??'').slice(0,40)),stored=u&&!u.disabled&&validUsername(b.username)?u.pw:null;
+    if(!verifyPassword(b.password,stored)||!u||u.disabled){S.audit('login_failed','anonymous',String(b.username||'').slice(0,40));return fail(401,'Wrong user name or password')}
+    if(stored.startsWith('pbkdf2$'))u.pw=hashPassword(b.password);
+    u.lastLogin=stamp();S.tx(()=>{S.saveUser(u);S.clearRate([key]);S.exec('UPDATE attempts SET n=MAX(0,n-1) WHERE key=?',ik);S.audit('login',u.username,u.username)});return logged(u);
+   }
+   if(route==='logout'&&method==='POST'){if(sess)S.tx(()=>{S.exec('DELETE FROM sessions WHERE hash=?',sess.hash);S.audit('logout',me.username,me.username)});return response(200,{ok:true},{'Set-Cookie':cookie('',0)})}
+   if(route==='me'&&method==='GET'){const x=need();return x||response(200,{user:publicUser(this.workspaceUser(me))})}
+   if(route==='password'&&method==='POST'){
+    const x=need();if(x)return x;const b=await input();me=recheck();
+    const key='password:'+digest(userKey(me.username));if(!S.loginRate([[key,8],['password-ip:'+digest(ip),30]]))return fail(429,'Too many failed attempts. Try again in 15 minutes.');
+    if(!verifyPassword(b.current,me.pw))return fail(400,'Current password is wrong');
+    if(!validPassword(b.password))return fail(400,'New password must be at least 10 characters');
+    me.pw=hashPassword(b.password);S.tx(()=>{S.saveUser(me);S.revoke(me.username,sess.hash);S.clearRate([key]);S.audit('password_changed',me.username,me.username)});return response(200,{ok:true});
+   }
+   if(route.startsWith('discuss/')){const x=need();if(x)return x;me=this.workspaceUser(recheck());if(!Access.discussionRouteEnabled(me,route))return fail(403,'Discussion is disabled for this company');return response(200,this.discuss.handle(route,method,parsed,me,url.searchParams));}
+   if(route==='company-approval'&&method==='GET'){
+    const x=need('admin');return x||response(200,{defaults:purchaseApproval.defaults()});
+   }
+   if(route==='purchase-approval'&&method==='GET'){
+    const x=need();if(x)return x;
+    const result=purchaseApproval(S.current().data,this.workspaceUser(me),url.searchParams);
+    return response(result.status,result.body);
+   }
+   if(route==='rev'&&method==='GET'){const x=need();return x||response(200,{...S.meta(),user:publicUser(this.workspaceUser(me))})}
+   if(route==='data'&&method==='GET'){const x=need();if(x)return x;const old=S.current();return response(200,{rev:old.meta.rev,data:Access.project(old.data,me),savedBy:old.meta.savedBy,savedAt:old.meta.savedAt})}
+   if(route==='data'&&['PUT','PATCH'].includes(method)){
+    const x=need(method==='PUT'?'admin':'edit');if(x)return x;const b=parsed;me=recheck();
+    if(method==='PUT'&&me.role!=='admin')return fail(403,'Administrator only');
+    const old=S.current();
+    if(!Number.isSafeInteger(b.baseRev)||b.baseRev!==old.meta.rev)return fail(409,'Newer data exists on the server',old.meta);
+    if(method==='PUT'){const m=S.commit(b.data,old,me,b.note,{strict:true,event:'company_data_replaced'});return response(200,{rev:m.rev,savedAt:m.savedAt})}
+    if(!old.data)return fail(409,'Company must be initialized by an administrator');
+    let result;try{result=Access.apply(old.data,me,b)}catch(e){S.audit('write_denied',me.username,'company',e.message);return fail(403,e.message)}
+    const {next,changed}=result;if(!validData(next))return fail(400,'Invalid ERP data');
+    if(!changed.length)return response(200,{rev:old.meta.rev,savedAt:old.meta.savedAt});
+    next.audit=[...(Array.isArray(old.data.audit)?old.data.audit:[]),{at:stamp(),by:me.name+' ('+me.username+')',action:'cloud save',ref:'revision '+(old.meta.rev+1),detail:changed.join(', ')}];
+    const m=S.commit(next,old,me,'Changed: '+changed.join(', '));return response(200,{rev:m.rev,savedAt:m.savedAt});
+   }
+   if(route==='archive'&&method==='GET'){
+    const x=need('admin');if(x)return x;
+    const old=S.current();if(!old.data)return fail(404,'Company data not initialized');
+    return response(200,old.data,{'Content-Disposition':'attachment; filename="sumou-company-archive.json"'});
+   }
+   if(route==='integrity'&&method==='GET'){const x=need('admin');if(x)return x;const old=S.current(),issues=old.data?Integrity.inspect(old.data):[];return response(200,{rev:old.meta.rev,initialized:!!old.data,count:issues.length,issues})}
+   if(route==='users'&&method==='GET'){const x=need('admin');return x||response(200,{users:S.users().map(publicUser)})}
+   if(route==='users'&&method==='POST'){
+    const x=need('admin');if(x)return x;const b=await input();me=recheck();
+    if(me.role!=='admin')return fail(403,'Administrator only');
+    if(!validUsername(b.username)||!validPassword(b.password))return fail(400,'A valid user name and password (10–200 characters) are required');
+    if(!Access.roles.includes(b.role)||b.role==='custom'&&!Access.validPermissions(b.permissions)||b.actionPermissions!==undefined&&!Access.validActionPermissions(b.actionPermissions))return fail(400,'Invalid role or permissions');
+    if(S.user(b.username))return fail(409,'That user name already exists');
+    if(S.countUsers()>=LIMITS.users)return fail(409,'Free deployment account limit reached');
+    const u={username:b.username,name:String(b.name||b.username).slice(0,80),role:b.role,permissions:b.role==='custom'?Access.permissions(b):undefined,actionPermissions:['editor','custom'].includes(b.role)?Access.actionPermissions(b):undefined,pw:hashPassword(b.password),createdAt:stamp(),disabled:false};
+    S.tx(()=>{S.saveUser(u);S.audit('user_created',me.username,u.username,JSON.stringify(Access.permissions(u)))});return response(200,{user:publicUser(u)});
+   }
+   const um=/^users\/([A-Za-z0-9._-]{3,40})$/.exec(route);
+   if(um&&method==='PATCH'){
+    const x=need('admin');if(x)return x;const b=await input();me=recheck();if(me.role!=='admin')return fail(403,'Administrator only');
+    const u=S.user(um[1]);if(!u)return fail(404,'No such user');
+    const role=b.role??u.role,perms=b.permissions===undefined?u.permissions:b.permissions;
+    if(!Access.roles.includes(role)||b.disabled!==undefined&&typeof b.disabled!=='boolean'||b.password!==undefined&&!validPassword(b.password)||(role==='custom'&&!Access.validPermissions(perms))||(b.permissions!==undefined&&role!=='custom')||b.actionPermissions!==undefined&&!Access.validActionPermissions(b.actionPermissions))return fail(400,'Invalid role, account status or permissions');
+    const next={...u,role,disabled:b.disabled===undefined?!!u.disabled:b.disabled,permissions:role==='custom'?Access.permissions({role,permissions:perms}):undefined,actionPermissions:['editor','custom'].includes(role)?Access.actionPermissions({role,permissions:perms,actionPermissions:b.actionPermissions??(u.role===role?u.actionPermissions:{})}):undefined};
+    if(b.name!==undefined)next.name=String(b.name).slice(0,80);if(b.password!==undefined)next.pw=hashPassword(b.password);
+    if(userKey(u.username)===userKey(me.username)&&(next.role!=='admin'||next.disabled))return fail(400,'You cannot disable or demote your own administrator account');
+    if(![...S.users().filter(o=>userKey(o.username)!==userKey(u.username)),next].some(o=>o.role==='admin'&&!o.disabled))return fail(400,'Keep at least one active administrator');
+    S.tx(()=>{S.saveUser(next);S.revoke(u.username);S.audit('user_updated',me.username,u.username,JSON.stringify({role:next.role,disabled:next.disabled,permissions:Access.permissions(next),actionPermissions:Access.actionPermissions(next),passwordReset:b.password!==undefined}))});
+    return response(200,{user:publicUser(next)});
+   }
+   if(route==='security-log'&&method==='GET'){const x=need('admin');return x||response(200,{log:S.rows('SELECT at,action,actor,target,detail FROM security ORDER BY id DESC LIMIT 500')})}
+   if(route==='history'&&method==='GET'){const x=need('admin');return x||response(200,S.history())}
+   const hm=/^history\/((?:rev-\d{8}|\d{4}-\d{2}-\d{2})\.json\.gz)$/.exec(route);
+   if(hm&&method==='GET'){
+    const x=need('admin');if(x)return x;const data=S.backup(hm[1]);if(!data)return fail(404,'Not found');
+    return new Response(JSON.stringify(data),{status:200,headers:{...SEC_HEADERS,'Content-Type':'application/json','Content-Disposition':'attachment; filename="'+hm[1].replace('.gz','')+'"','Cache-Control':'no-store'}})
+   }
+   if(route==='restore'&&method==='POST'){
+    const x=need('admin');if(x)return x;const b=await input();me=recheck();if(me.role!=='admin')return fail(403,'Administrator only');
+    const old=S.current();if(!Number.isSafeInteger(b.baseRev)||b.baseRev!==old.meta.rev)return fail(409,'Newer data exists. Refresh the backup list before restoring.',old.meta);
+    const name=String(b.file||''),data=S.backup(name);if(!data)return fail(404,'Backup not found');
+    const m=S.commit(data,old,me,'restored from '+name,{strict:true,event:'restore'});return response(200,{rev:m.rev,restoredFrom:name});
+   }
+   return fail(404,'Unknown API route');
+  }catch(e){
+   if(e?.code===422){try{S.audit('integrity_denied',me?.username||'anonymous','company',e.message)}catch{}return fail(422,e.message,{issues:e.issues})}
+   if([400,401,403,404,405,409,413,415,429,503].includes(e?.code))return fail(e.code,e.message);
+   let detail=String(e?.message||e);
+   for(const secret of [parsed?.password,parsed?.setupToken,parsed?.current])if(typeof secret==='string'&&secret)detail=detail.split(secret).join('[redacted]');
+   detail=detail.replace(/[a-f0-9]{24,}/gi,'[redacted]').slice(0,300);
+   console.error('ERP request failed',phase,detail);
+   const extra=route==='setup'?{reference:phase,...(setupDiagnostic?{diagnostic:detail}:{})}:{};
+   return fail(500,'Server operation failed; no uncommitted data was saved. Retry or contact the administrator.',extra);
+  }
+ }
+}

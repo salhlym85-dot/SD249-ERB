@@ -1,0 +1,138 @@
+/* Render the existing print layouts in the workspace, preserving the normal print entry points. */
+function openErpDocumentDialog(title){
+  const dialog=document.createElement('dialog');
+  dialog.className='erp-doc-preview';
+  dialog.setAttribute('aria-label',title);
+  const head=document.createElement('header');
+  head.className='erp-doc-preview-head';
+  const heading=document.createElement('h2');
+  heading.textContent=title;
+  const tools=document.createElement('div');
+  tools.className='inline';
+  const close=document.createElement('button');
+  close.type='button';
+  close.className='ghost';
+  close.textContent=ERPText.text('Close');
+  close.addEventListener('click',()=>dialog.close());
+  tools.append(close);
+  head.append(heading,tools);
+  dialog.append(head);
+  document.body.append(dialog);
+  dialog.addEventListener('close',()=>dialog.remove(),{once:true});
+  dialog.showModal();
+  return {dialog,tools};
+}
+function showErpDocument(html){
+  const {dialog}=openErpDocumentDialog(ERPText.text('Document preview'));
+  const frame=document.createElement('iframe');
+  frame.className='erp-doc-preview-frame';
+  frame.title=ERPText.text('Document preview');
+  frame.setAttribute('sandbox','allow-scripts allow-modals');
+  frame.srcdoc=html;
+  dialog.append(frame);
+  return dialog;
+}
+function erpPreviewButton(handler,id=''){
+  return '<button type="button" class="ghost" data-doc-preview data-id="'+esc(id)+'" onclick="'+esc(handler)+'">'+esc(ERPText.text('Preview'))+'</button> ';
+}
+async function previewOriginalPo(file){
+  const url=URL.createObjectURL(new Blob([ERPPoAttachment.bytes(file)],{type:file.mime}));
+  const {dialog,tools}=openErpDocumentDialog(file.name);
+  const download=document.createElement('a');
+  download.className='ghost';
+  download.href=url;
+  download.download=file.name;
+  download.textContent=ERPText.text('Download');
+  tools.prepend(download);
+  dialog.addEventListener('close',()=>URL.revokeObjectURL(url),{once:true});
+  const content=document.createElement('div');
+  content.className='erp-doc-preview-page';
+  dialog.append(content);
+  if(file.mime!=='application/pdf'){
+    const image=document.createElement('img');
+    image.src=url;
+    image.alt=file.name;
+    content.append(image);
+    return;
+  }
+
+  const status=document.createElement('span');
+  status.setAttribute('role','status');
+  status.textContent=ERPText.text('Loading PDF…');
+  content.append(status);
+  let task,renderTask;
+  dialog.addEventListener('close',()=>{renderTask?.cancel();closeCustomerPoPdf(task);},{once:true});
+  try{
+    task=await loadCustomerPoPdf(ERPPoAttachment.bytes(file));
+    if(!dialog.open){closeCustomerPoPdf(task);return;}
+    const pdf=await task.promise;
+    if(!dialog.open)return;
+    const prev=document.createElement('button'),next=document.createElement('button'),counter=document.createElement('span');
+    prev.type=next.type='button';
+    prev.className=next.className='ghost';
+    prev.textContent=ERPText.text('Previous');
+    next.textContent=ERPText.text('Next');
+    tools.prepend(prev,counter,next);
+    let number=1;
+    async function draw(){
+      prev.disabled=next.disabled=true;
+      counter.textContent=number+' / '+pdf.numPages;
+      try{
+        const page=await pdf.getPage(number);
+        if(!dialog.open)return;
+        const viewport=page.getViewport({scale:1});
+        const scale=Math.min(2, Math.max(1,(content.clientWidth-28)/viewport.width));
+        const fit=page.getViewport({scale});
+        const canvas=document.createElement('canvas');
+        canvas.width=Math.min(2400,Math.ceil(fit.width));
+        canvas.height=Math.min(3000,Math.ceil(fit.height));
+        const actual=page.getViewport({scale:Math.min(canvas.width/viewport.width,canvas.height/viewport.height)});
+        renderTask=page.render({canvas,viewport:actual});
+        await renderTask.promise;
+        if(!dialog.open)return;
+        content.replaceChildren(canvas);
+        content.scrollTop=0;
+        page.cleanup();
+      }catch(err){
+        if(dialog.open){status.textContent=ERPText.text('Could not preview this PDF. You can download the original.');content.replaceChildren(status);}
+      }finally{
+        renderTask=null;
+        prev.disabled=number<=1;
+        next.disabled=number>=pdf.numPages;
+      }
+    }
+    prev.onclick=()=>{if(number>1){number--;draw();}};
+    next.onclick=()=>{if(number<pdf.numPages){number++;draw();}};
+    await draw();
+  }catch(err){
+    if(dialog.open)status.textContent=ERPText.text('Could not preview this PDF. You can download the original.');
+  }
+}
+function wfOpenAttachment(id){
+  if(!canView('cpo'))return;
+  const attachment=S.customerPos.find(record=>record.id===id)?.sourceAttachment;
+  if(!attachment)return toast('Attachment unavailable',true);
+  previewOriginalPo(attachment).catch(err=>toast(err.message,true));
+}
+
+
+
+function previewGoodsReceipt(id){
+  if(!canView('grn'))return;
+  const receipt=(S.poReceipts||[]).find(record=>record.id===id);
+  if(!receipt)return toast('Document not found',true);
+  const po=S.purchaseOrders.find(record=>record.id===receipt.poId);
+  const label=key=>esc(ERPText.text(key));
+  const rows=(receipt.lines||[]).map(line=>{
+    const item=po?.lines.find(value=>value.id===line.poLineId);
+    return '<tr><td dir="auto">'+esc(item?.desc||line.desc||'')+'</td><td>'+esc(item?.unit||line.unit||'')+
+      '</td><td>'+esc(line.qty)+'</td></tr>';
+  }).join('');
+  dxOpen(receipt.no,'<h1>'+label('Goods receipt')+'</h1>'+dxKV([
+    [{k:label('No.'),v:esc(receipt.no)},{k:label('Date'),v:esc(receipt.date)}],
+    [{k:label('Purchase order'),v:esc(po?.no||receipt.poNo)},{k:label('Supplier'),v:esc(supName(receipt.supplierId))}],
+    [{k:label('Reference'),v:esc(receipt.ref)},{k:label('Delivery note'),v:esc(receipt.dnNo)}],
+    [{k:label('Note'),v:esc(receipt.note),span:3}]
+  ])+'<table class="grid"><thead><tr><th>'+label('Description')+'</th><th>'+label('Unit')+'</th><th>'+
+    label('Received')+'</th></tr></thead><tbody>'+rows+'</tbody></table>',true);
+}

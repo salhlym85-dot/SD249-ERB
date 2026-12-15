@@ -1,0 +1,69 @@
+'use strict';
+const fs=require('fs'),path=require('path'),os=require('os'),assert=require('node:assert/strict');
+const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
+process.env.DATA_DIR=fs.mkdtempSync(path.join(os.tmpdir(),'sumou-addon-'));process.env.NODE_ENV='test';process.env.SECURE_COOKIES='0';
+const {server}=require('../server/server');
+(async()=>{
+ await new Promise(r=>server.listen(0,'127.0.0.1',r));const base='http://127.0.0.1:'+server.address().port;
+ const password='Local-Feature-test-Password-123';
+ async function api(p,method,body,cookie){const r=await fetch(base+'/api/'+p,{method,headers:{'Content-Type':'application/json','X-ERP':'1',...(cookie?{Cookie:cookie}:{})},...(body===undefined?{}:{body:JSON.stringify(body)})});return {status:r.status,body:await r.json(),cookie:r.headers.get('set-cookie')?.split(';')[0]};}
+ const admin=await api('setup','POST',{username:'admin',name:'Test Admin',password});assert.equal(admin.status,200);
+ const seed=JSON.parse(fs.readFileSync(path.join(__dirname,'../seed/empty-company.json'),'utf8'));
+ seed.suppliers=[{id:'s1',name:'TEST SUPPLIER',vatNo:'300000000000003',terms:30}];
+ seed.customers=[{id:'c1',name:'TEST CUSTOMER',vatNo:'300000000000003',terms:30,address:'Test address'}];
+ seed.company={...seed.company,nameEn:'TEST COMPANY',nameAr:'TEST COMPANY AR',vatNo:'300000000000003',crn:'1234567890',street:'Test Street',city:'Test City'};
+ seed.invSettings={...seed.invSettings,nonStock:true,autoReceive:false};
+ seed.supplierTimesheets=[{id:'ts1',no:'TS-TEST',type:'eq',month:'2026-12',supplierId:'s1',status:'approved',startDate:'2026-12-01',endDate:'2026-12-02',holidayDates:['2026-12-02'],rows:[{name:'TEST CRANE',driverName:'TEST DRIVER',days:[8.5,null],overtime:[null,2.5],dayStates:['work','off']}]}];
+ assert.equal((await api('data','PUT',{baseRev:0,data:seed},admin.cookie)).status,200);
+ assert.equal((await api('users','POST',{username:'buyer',name:'Test Buyer',password,role:'custom',permissions:{purchase:'write'}},admin.cookie)).status,200);
+ const browser=await chromium.launch({headless:true,executablePath:process.env.CHROME_PATH,args:['--disable-background-networking']});
+ try{
+  const login=async username=>{const p=await browser.newPage({viewport:{width:1440,height:1000}});await p.goto(base);await p.locator('[name=username]').fill(username);await p.locator('[name=password]').fill(password);await p.locator('#submit').click();await p.waitForSelector('#clUser');await p.waitForFunction(()=>document.querySelector('#nav .appname'));return p;};
+  const p=await login('admin'),errors=[];p.on('pageerror',e=>errors.push(e.message));p.on('dialog',d=>d.accept());
+  const wait=()=>p.waitForFunction(()=>!ERPCloud.state.pending&&!ERPCloud.state.sending);
+  assert.equal(await p.evaluate(()=>S.invSettings.nonStock),true);assert.equal(await p.locator('#rail button[onclick="openApp(\'inventory\')"]').count(),1);
+  await p.evaluate(()=>go('prf'));await p.getByRole('button',{name:'+ New request',exact:true}).click();
+  let form=p.locator('form[onsubmit="return erpPrfSave(event)"]');await form.locator('[name=purpose]').fill('Test procurement');await form.locator('[name=supplierId]').selectOption('s1');
+  await form.locator('.pl-desc').first().fill('Test rental service');await form.locator('.pl-qty').first().fill('2');await form.locator('.pl-price').first().fill('10');
+  await form.getByRole('button',{name:'Submit for approval'}).click();await p.waitForFunction(()=>S.purchaseRequests?.length===1);await wait();
+  await p.getByRole('button',{name:'Approve',exact:true}).click();await p.waitForFunction(()=>S.purchaseRequests[0].status==='approved');await wait();
+  let popPromise=p.waitForEvent('popup');await p.getByRole('button',{name:'Print / PDF',exact:true}).click();let pop=await popPromise;assert.match(await pop.locator('body').innerText(),/PURCHASE REQUEST FORM/);await pop.close();
+  await p.getByRole('button',{name:'Raise PO',exact:true}).click();form=p.locator('#prfConv form');await form.locator('[name=a_0]').selectOption('5200');await form.getByRole('button',{name:'Create purchase order'}).click();await p.waitForFunction(()=>S.purchaseRequests[0].status==='ordered');await wait();
+  assert.equal(await p.evaluate(()=>S.purchaseOrders[0].prfId),await p.evaluate(()=>S.purchaseRequests[0].id));assert.equal(await p.evaluate(()=>S.purchaseOrders[0].status),'draft');
+  console.log('PASS request form, approval, print, draft PO linkage');
+  const extraImports=await p.evaluate(()=>{
+    const common={date:today(),description:'Test imported rental',quantity:'1',unit_price:'20',vat_category:'S',unit:'HR'};
+    const quote={...common,quotation_ref:'TEST-Q-IMPORT',customer:'TEST CUSTOMER',account_code:'4100'};
+    const po={...common,po_ref:'TEST-PO-IMPORT',supplier:'TEST SUPPLIER',account_code:'5200'};
+    for(const [kind,row] of [['quotations',quote],['purchaseorders',po]]){const v=checkImport(kind,[row]);if(v.errs.length)throw Error(v.errs.join(';'));pendingImport={kind,plan:v.plan};applyImport();if(!checkImport(kind,[row]).errs.length)throw Error('Duplicate import not rejected: '+kind);}
+    return {q:S.quotations.find(x=>x.importRef==='TEST-Q-IMPORT'),p:S.purchaseOrders.find(x=>x.importRef==='TEST-PO-IMPORT')};
+  });
+  assert.equal(extraImports.q.status,'draft');assert.equal(extraImports.p.status,'draft');await wait();
+  // Import new-format timesheet with explicit dates, overtime and holiday; no postings.
+  const imports=await p.evaluate(()=>{const row={supplier:'TEST SUPPLIER',month:'2026-12',type:'EQ',start_date:'2026-12-03',end_date:'2026-12-04',equipment_or_name:'TEST LOADER',driver_name:'TEST DRIVER',date:'2026-12-03',hours:'8.50',overtime_hours:'2.50',official_holiday:'yes'};const v=checkImport('supts',[row]);if(v.errs.length)throw Error(v.errs.join(';'));pendingImport={kind:'supts',plan:v.plan};applyImport();return {doc:S.supplierTimesheets.at(-1),duplicate:checkImport('supts',[row]).errs};});
+  assert.deepEqual(imports.doc.holidayDates,['2026-12-03']);assert.equal(imports.doc.rows[0].overtime[0],2.5);assert.equal(imports.doc.status,'draft');assert.ok(imports.duplicate.length);await wait();
+  await p.evaluate(()=>go('invwh'));await p.getByRole('button',{name:'Enable tracked materials'}).click();await p.waitForFunction(()=>S.invSettings.autoReceive===true);await wait();
+  const linked=await p.evaluate(()=>{
+    const item=addItem({code:'TEST-MAT',name:'TEST MATERIAL',type:'material',cat:'S',unit:'EA',price:20,cost:10});
+    const id=(item?.id||S.items.find(x=>x.code==='TEST-MAT').id);
+    const bill=createBill({direct:true,supplierId:'s1',supplierInvNo:'TEST-BILL-01',date:today(),stsId:'ts1',lines:[{itemId:id,desc:'TEST MATERIAL',unit:'EA',qty:5,price:10,cat:'S',account:'5206'}]});
+    let duplicated=false;try{createBill({direct:true,supplierId:'s1',supplierInvNo:'TEST-BILL-02',date:today(),stsId:'ts1',lines:[{desc:'Test rental',qty:1,price:5,cat:'S',account:'5200'}]});}catch(e){duplicated=/unbilled timesheet/.test(e.message);}
+    save();return {bill,ts:S.supplierTimesheets.find(x=>x.id==='ts1'),moves:S.stockMoves.filter(m=>m.src==='BILL:'+bill.id),duplicated,account:S.journal.find(j=>j.id===bill.jeId).lines};
+  });
+  assert.equal(linked.ts.billId,linked.bill.id);assert.equal(linked.bill.stsId,'ts1');assert.equal(linked.moves.reduce((a,m)=>a+m.qty,0),5);assert.ok(linked.duplicated);assert.ok(linked.account.some(l=>l.account==='1435'&&l.debit===50));await wait();
+  assert.equal(await p.evaluate(()=>S.invSettings.allowNegative),false);
+  const sales=await p.evaluate(()=>{const item=S.items.find(i=>i.code==='TEST-MAT');const d={direct:true,customerId:'c1',date:today(),lines:[{itemId:item.id,desc:item.name,account:'4112',qty:2,price:20,cat:'S',unit:'EA'}]};const inv=createInvoice(d);let lowStock=false;try{createInvoice({...d,lines:[{...d.lines[0],qty:4}]});}catch(e){lowStock=true;}save();return {inv,lowStock,qty:S.stockMoves.filter(m=>m.itemId===item.id).reduce((n,m)=>n+m.qty,0),cogs:S.journal.find(j=>j.id===inv.cogsJeId).lines};});
+  assert.ok(sales.lowStock);assert.equal(sales.qty,3);assert.ok(sales.cogs.some(l=>l.account==='5206'&&l.debit===20));await wait();
+  await p.evaluate(()=>go('soprofit'));assert.match(await p.locator('#app').innerText(),/Profit by order & project/);assert.equal(await p.locator('.ax-kpi').nth(0).locator('.v').innerText(),'40.00');assert.equal(await p.locator('.ax-kpi').nth(2).locator('.v').innerText(),'20.00');
+  await p.evaluate(()=>go('balconf'));assert.match(await p.locator('#app').innerText(),/Balance confirmations/);
+  await p.locator('#app').getByRole('button',{name:'Vendors',exact:true}).click();
+  popPromise=p.waitForEvent('popup');await p.locator('button[onclick="erpBcPrint(\'s1\')"]').click();pop=await popPromise;assert.match(await pop.locator('body').innerText(),/BALANCE CONFIRMATION/i);await pop.close();await wait();
+  assert.equal(await p.evaluate(()=>S.balConfirmations.length),1);
+  const attendance=await p.evaluate(()=>{S.employees.push({id:'emp-test',name:'TEST ATTENDANCE',identityNo:'TEST-ID',status:'active'});const row={identity_no:'TEST-ID',date:today(),check_in:'07:00',check_out:'15:30'};const v=checkImport('attendance',[row]);if(v.errs.length)throw Error(v.errs.join(';'));pendingImport={kind:'attendance',plan:v.plan};applyImport();return S.attendance.find(a=>a.empId==='emp-test');});
+  assert.equal(attendance.hours,8.5);await wait();
+  const buyer=await login('buyer');await buyer.evaluate(()=>go('prf'));assert.equal(await buyer.evaluate(()=>ERPAccess.viewAllowed(ERPCloud.state.user,'balconf')),false);assert.equal(await buyer.evaluate(()=>ERPAccess.viewAllowed(ERPCloud.state.user,'soprofit')),false);assert.ok(await buyer.evaluate(()=>S.purchaseRequests.length===1));
+  const denied=await buyer.evaluate(async()=>{const current=S.purchaseRequests.slice();const r=await fetch('api/data',{method:'PATCH',headers:{'Content-Type':'application/json','X-ERP':'1'},body:JSON.stringify({baseRev:ERPCloud.state.rev,changes:{purchaseRequests:[...current,{id:'illegal-approval',no:'ILLEGAL',status:'approved'}]},remove:[]})});return r.status;});assert.equal(denied,403);
+  await buyer.close();assert.deepEqual(errors,[]);
+  console.log('PASS updated timesheet import, atomic bill linkage, stock receipt, report routes, balance letter and permissions');
+ }finally{await browser.close();}
+})().catch(err=>{console.error(err);process.exitCode=1;}).finally(()=>server.close());

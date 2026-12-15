@@ -1,0 +1,274 @@
+/* Single access policy shared by the browser and server. Unknown keys are denied. */
+(function(root,factory){ if(typeof module==='object'&&module.exports) module.exports=factory(); else root.ERPAccess=factory(); })(typeof globalThis!=='undefined'?globalThis:this,function(){
+'use strict';
+const modules={
+ accounting:{label:'Accounting & ledger',ar:'المحاسبة والقيود',keys:'coa journals journal jeDrafts jeDraft recurringJournals periodCloses accountReviews lineTags costCenters projects budgets retiredAccounts bankRecons partyRecons partyTxRecons balConfirmations balConfSettings cashForecastAssumptions assets payments paymentDrafts advanceApplications advanceRefunds taxable vat fyStart fyEnd'},
+ sales:{label:'Sales & CRM',ar:'المبيعات والعملاء',keys:'customers leads quotations customerPos salesOrders customerTimesheets invoices invoiceDrafts directInvoiceDrafts creditNotes deliveryNotes custPrices g1Drivers g1Vehicles invAttachments icv lastHash'},
+ purchase:{label:'Purchasing & suppliers',ar:'المشتريات والموردون',keys:'suppliers purchaseOrders rfqs poReceipts bills billDrafts billAttachments supplierTimesheets purchaseRequests payRequests'},
+ inventory:{label:'Inventory & products',ar:'المخزون والمنتجات',keys:'items warehouses invSettings stockMoves stockLots stockSerials stockDocs stockSeq'},
+ rental:{label:'Equipment rental',ar:'تأجير المعدات',keys:'fleet contracts logs'},
+ hr:{label:'HR & payroll',ar:'الموارد البشرية والرواتب',keys:'employees employeeDocs leaves attendance payrolls salarySlips employeeLoans employeeExpenses eosSettlements gosiRules hrNotices'},
+ calendar:{label:'Calendar',ar:'التقويم',keys:'calendarEvents calendarFired'},
+ settings:{label:'Company settings',ar:'إعدادات الشركة',keys:'company companyProfile2026 settings controlsVersion importKeys indexedDbVerifiedAt'}
+};
+for(const m of Object.values(modules)) m.keys=m.keys.split(' ');
+const levels=['none','read','write'], roles=['admin','editor','viewer','custom'];
+const own=(o,k)=>Object.prototype.hasOwnProperty.call(o,k);
+const obj=o=>o!==null&&typeof o==='object'&&!Array.isArray(o);
+const keys=Object.fromEntries(Object.entries(modules).flatMap(([m,v])=>v.keys.map(k=>[k,m])));
+const workspaceSwitches=[...Object.keys(modules).filter(m=>m!=='settings'),'discuss'];
+function validDisabledWorkspaces(value){return Array.isArray(value)&&new Set(value).size===value.length&&value.every(m=>workspaceSwitches.includes(m));}
+function disabledWorkspaces(data){const value=data?.settings?.disabledWorkspaces;return validDisabledWorkspaces(value)?workspaceSwitches.filter(m=>value.includes(m)):[];}
+function workspaceEnabled(user,m){return !workspaceSwitches.includes(m)||!user?.disabledWorkspaces?.includes(m);}
+function workspaceUser(user,data){return user?{...user,disabledWorkspaces:disabledWorkspaces(data)}:user;}
+function discussionRouteEnabled(user,route){
+ return workspaceEnabled(user,'discuss')||route==='discuss/directory'||/^discuss\/(?:avatar|profile)\//.test(route);
+}
+function permissions(user){
+ const role=user&&user.role;
+ return Object.fromEntries(Object.keys(modules).map(m=>[m,!workspaceEnabled(user,m)?'none':role==='admin'||role==='editor'?'write':role==='viewer'?'read':role==='custom'&&levels.includes(user.permissions?.[m])?user.permissions[m]:'none']));
+}
+function validPermissions(p){return obj(p)&&Object.keys(p).every(k=>own(modules,k)&&levels.includes(p[k]));}
+function level(user,m){return permissions(user)[m]||'none';}
+function can(user,m,action='read'){const l=level(user,m);return action==='write'?l==='write':l==='read'||l==='write';}
+function all(user,action='read'){return Object.keys(modules).every(m=>can(user,m,action));}
+function seqModule(k){
+ if(/^(EMP|LV|PR)$/.test(k))return 'hr';
+ if(/^(SO|CPO|CN|IDR|CTS)$|^QTM-/.test(k))return 'sales';
+ if(/^(BDR|PRQ|RFQ|GRN)$|^POM-|^STSM-/.test(k))return 'purchase';
+ if(/^(SR|SI|ST|SC|GR|itemCode|itemCodeMT)$/.test(k))return 'inventory';
+ if(k==='CT')return 'rental';
+ if(/^(FA|PDR|DRF|JE|PAY|RCV)$/.test(k))return 'accounting';
+ return null;
+}
+function keyCan(user,k,action='read'){
+ if(k==='companyApprovalArtwork'||k==='timesheetApprovalAssets')return user?.role==='admin';
+ if(k==='audit')return action==='read'&&all(user);
+ if(k==='rev')return action==='read';
+ if(k==='company'&&action==='read')return true;
+ if(k==='seq')return Object.keys(modules).some(m=>can(user,m,action));
+ return own(keys,k)?can(user,keys[k],action):user?.role==='admin';
+}
+function project(data,user){
+ if(!data)return null;
+ user=workspaceUser(user,data);
+ if(user.role==='admin'&&all(user))return data;
+ const out={};
+ for(const [k,v] of Object.entries(data)){
+  if(k==='seq'){out.seq=Object.fromEntries(Object.entries(obj(v)?v:{}).filter(([s])=>seqModule(s)?can(user,seqModule(s)):all(user)));continue;}
+  if(keyCan(user,k)){
+   if(k==='company'&&!can(user,'settings'))out.company=Object.fromEntries(Object.entries(v||{}).filter(([n])=>['nameEn','nameAr','crn','vatNo','street','city','postal','phone'].includes(n)));
+   else out[k]=v;
+  }
+ }
+ // operational read-only controls required for displaying documents and enforcing lock dates
+ if(!can(user,'settings')&&obj(data.settings)){
+  out.settings=Object.fromEntries(Object.entries(data.settings).filter(([k])=>['lockDate','salesLock','purchaseLock','taxLock','shiftHours'].includes(k)));
+  if(can(user,'hr'))for(const key of ['gosiCap','annualLeaveDays','hrApprover'])if(Object.hasOwn(data.settings,key))out.settings[key]=data.settings[key];
+  // Commercial modules need the current print templates even for users without Settings access.
+  if(can(user,'sales')){
+   if(obj(data.settings.qt))out.settings.qt=Object.fromEntries(Object.entries(data.settings.qt).filter(([k])=>['terms','materialTerms','contacts'].includes(k)));
+   if(typeof data.settings.terms==='string')out.settings.terms=data.settings.terms;
+  }
+  if(can(user,'purchase')&&obj(data.settings.poWording))out.settings.poWording=data.settings.poWording;
+  if((can(user,'sales')||can(user,'purchase'))&&obj(data.settings.g1))out.settings.g1=Object.fromEntries(Object.entries(data.settings.g1).filter(([k])=>['minMargin','maxDisc','creditMode','deliveredOnly','receivedOnly'].includes(k)));
+ }
+ return out;
+}
+const forbidden=k=>['__proto__','prototype','constructor','audit','rev'].includes(k);
+const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+function delta(before,after){
+ const changes={},remove=[];
+ for(const k of new Set([...Object.keys(before),...Object.keys(after)])){
+  if(forbidden(k)||equal(before[k],after[k]))continue;
+  if(!own(after,k))remove.push(k);else changes[k]=after[k];
+ }
+ return {changes,remove};
+}
+
+const actions=['approve','post','cancel'];
+function validActionPermissions(p){return obj(p)&&Object.keys(p).every(m=>own(modules,m)&&obj(p[m])&&Object.keys(p[m]).every(a=>actions.includes(a)&&typeof p[m][a]==='boolean'));}
+// Full editor means all business operations, not account/security administration.
+// Custom accounts keep explicit approval/post/reversal grants on writable modules.
+function actionPermissions(user){return Object.fromEntries(Object.keys(modules).map(m=>[m,Object.fromEntries(actions.map(a=>[a,can(user,m,'write')&&(user?.role==='admin'||user?.role==='editor'||user?.actionPermissions?.[m]?.[a]===true)]))]));}
+function canAction(user,m,a){return actions.includes(a)&&actionPermissions(user)[m]?.[a]===true;}
+const postingCollections=new Set(['journal','invoices','bills','creditNotes','payments','stockMoves','stockDocs','payrolls','advanceApplications','advanceRefunds','eosSettlements']);
+const statusApprovals=new Set(['approved','manager_approved','confirmed','accepted','signed','reconciled','closed','issued','reviewed']);
+const statusCancel=new Set(['void','voided','cancelled','canceled','rejected','reversed']);
+const workflowDefaults=new Set(['quotations','customerPos','salesOrders','purchaseOrders','supplierTimesheets','purchaseRequests']);
+const financialStatus=new Set(['posted','issued','paid']);
+const sourceModule={INV:'sales',CN:'sales',COGS:'sales',RCPT:'sales',REF:'sales',BILL:'purchase',PAYROLL:'hr',PR:'hr'};
+const linkFields=new Set(['paid','paidTrade','paidRet','netPaid','gosiPaid','payments','creditedBy','refunded','refunds','dnIds','updatedOn','paymentStatus','status','paymentNo','paymentJeId']);
+const dnWorkflow=new Set(['','issued','planned','loaded','transit','delivered','pod','cancelled']);
+function deliveryChange(before,after,p,q,user,changed){
+ // Legacy 'issued' means a prepared delivery note, not a posted invoice.
+ const requirePost=()=>{if(!canAction(user,'sales','post'))throw Error('Missing post permission: sales (delivery invoice link)');};
+ const linked=d=>!!(d?.billedInvId||d?.invId);
+ if(!q){if(linked(p))throw Error('Invoiced delivery note cannot be deleted');return;}
+ if(!obj(q))throw Error('Invalid delivery note');
+ const status=String(q.status||'').toLowerCase();
+ if(!dnWorkflow.has(status))throw Error('Invalid delivery note status');
+ if(status==='pod'&&(!String(q.receivedBy||'').trim()||!/^\d{4}-\d{2}-\d{2}$/.test(String(q.receivedOn||''))))throw Error('Proof of delivery requires receiver and date');
+ if(linked(q)&&status==='cancelled')throw Error('Invoiced delivery note cannot be cancelled');
+ const materialChanged=!p||['no','date','customerId','soId','rows'].some(k=>!equal(p[k],q[k]));
+ const reactivated=p?.status==='cancelled'&&status!=='cancelled';
+ if(materialChanged||reactivated){
+  if(typeof q.id!=='string'||!q.id||typeof q.no!=='string'||!q.no||!(after.customers||[]).some(c=>c.id===q.customerId)||!Array.isArray(q.rows)||!q.rows.length||q.rows.some(r=>!obj(r)||!String(r.desc||'').trim()||typeof r.qty!=='number'||!Number.isFinite(r.qty)||r.qty<=0))throw Error('Delivery note needs a valid customer, number and positive material quantities');
+  if((after.deliveryNotes||[]).some(d=>d.id!==q.id&&d.no===q.no))throw Error('Duplicate delivery note number');
+  if(q.soId){const so=(after.salesOrders||[]).find(s=>s.id===q.soId);if(!so||so.customerId!==q.customerId)throw Error('Delivery note sales order does not match the customer');
+   if((!p||p.soId!==q.soId||!equal(p.rows,q.rows))&&q.rows.some(row=>!row.soLineId))throw Error('Choose a material line from the selected sales order for every delivery row.');
+   const lines=new Map((so.lines||[]).map(l=>[l.id,l]));
+   for(const lineId of new Set(q.rows.map(r=>r.soLineId).filter(Boolean))){const line=lines.get(lineId);if(!line)throw Error('Delivery note has an unknown sales-order line');
+    const qty=(after.deliveryNotes||[]).filter(d=>d.status!=='cancelled').reduce((sum,d)=>sum+(d.rows||[]).filter(r=>r.soLineId===lineId).reduce((n,r)=>n+Number(r.qty||0),0),0);
+    if(qty>Number(line.qty)+1e-6)throw Error('Delivery quantity exceeds the ordered quantity');
+   }
+  }
+ }
+ if(linked(p)){
+  if(status==='cancelled')throw Error('Invoiced delivery note cannot be cancelled');
+  const identity=d=>JSON.stringify([d?.customerId||'',d?.soId||'',d?.invId||'',(d?.rows||[]).map(r=>[r.soLineId||'',Number(r.qty),r.desc||'',r.unit||''])]);
+  if(identity(p)!==identity(q))throw Error('Invoiced delivery note quantities or source cannot be changed');
+ }
+ // Link an actual existing invoice for a manual supporting delivery note, or
+ // allow the normal posting workflow to add the billed link along with invoices.
+ if(q.invId&&q.invId!==p?.invId){const inv=(after.invoices||[]).find(i=>i.id===q.invId);if(!inv||inv.customerId!==q.customerId)throw Error('Delivery note invoice does not match the customer');}
+ if(!equal(p?.billedInvId||'',q.billedInvId||'')||!equal(p?.billedInvNo||'',q.billedInvNo||'')){
+  requirePost();
+  if(p?.billedInvId&&p.billedInvId!==q.billedInvId&&!canAction(user,'sales','cancel'))throw Error('Missing cancellation permission: sales (delivery invoice link)');
+  if(!changed.includes('invoices'))throw Error('Delivery billing links must be updated with the invoice');
+  if(q.billedInvId){const inv=(after.invoices||[]).find(i=>i.id===q.billedInvId||i.no===q.billedInvId);if(!inv||inv.customerId!==q.customerId||!(inv.dnIds||[]).includes(q.id))throw Error('Delivery billing link does not match the invoice');}
+ }
+}
+function authorizeActions(before,after,user,changed){
+ if(user?.role==='admin')return;
+ const require=(m,a,k)=>{if(!canAction(user,m,a))throw Error('Missing '+a+' permission: '+m+' ('+k+')');};
+ const recKey=(r,i)=>String(r?.id??r?.code??r?.no??('@'+i));
+ const rows=a=>Array.isArray(a)?new Map(a.map((r,i)=>[recKey(r,i),r])):new Map();
+ const newPosted=(k,r)=>postingCollections.has(k)||financialStatus.has(String(r?.status||'').toLowerCase())||!!r?.jeId;
+ const status=(k,r)=>String(r?.status??(r&&workflowDefaults.has(k)?'approved':'')).toLowerCase();
+ for(const k of changed){
+  const m=keys[k];if(!m)continue;
+  const a=before[k],b=after[k];
+  if(k==='gosiRules'){
+   const confirmed=rows(a), requested=rows(b);
+   for(const id of new Set([...confirmed.keys(),...requested.keys()])){
+    const old=confirmed.get(id),next=requested.get(id);
+    if((old?.confirmed||next?.confirmed)&&!equal(old,next))require('hr','approve',k);
+   }
+  }
+  if(k==='settings'&&['lockDate','salesLock','purchaseLock','taxLock'].some(f=>!equal(a?.[f],b?.[f])))require('accounting','approve',k);
+  if(!Array.isArray(a)&&!Array.isArray(b))continue;
+  const old=rows(a),next=rows(b);
+  // Avoid key collisions hiding changes in a collection supplied by an untrusted client.
+  if(old.size!==(Array.isArray(a)?a.length:0)||next.size!==(Array.isArray(b)?b.length:0))throw Error('Duplicate record identifiers: '+k);
+  for(const id of new Set([...old.keys(),...next.keys()])){
+   const p=old.get(id),q=next.get(id);if(equal(p,q))continue;
+   if(k==='deliveryNotes'){deliveryChange(before,after,p,q,user,changed);continue;}
+   const ps=status(k,p),qs=status(k,q),previousPosted=p&&newPosted(k,p),nowPosted=q&&newPosted(k,q);
+   if(!q){
+    // Unposted drafts can be discarded as part of preparation; reviewed invoice drafts require approval on issue.
+    if(previousPosted||statusApprovals.has(ps))require(m,'cancel',k);
+    if(k==='invoiceDrafts'&&ps==='review')require(m,changed.includes('invoices')?'approve':'cancel',k);
+    continue;
+   }
+   if(k==='purchaseRequests'&&q&&['ordered','rfq','rejected'].includes(qs)&&qs!==ps)require(m,'approve',k);
+   if(k==='purchaseRequests'&&q&&ps==='approved'&&qs==='ordered')require(m,'approve',k);
+   if(k==='purchaseRequests'&&p&&['approved','ordered','rfq'].includes(ps)&&!equal(Object.fromEntries(Object.entries(p).filter(([f])=>!['status','poId','poNo','rfqId','rfqNo','supplierId'].includes(f))),Object.fromEntries(Object.entries(q||{}).filter(([f])=>!['status','poId','poNo','rfqId','rfqNo','supplierId'].includes(f)))))require(m,'approve',k);
+   // An ordinary standalone RFQ is closed by preparing draft PO(s), not by
+   // approving or posting them. A linked approved request retains its own grant.
+   const rfqDraftClose=k==='rfqs'&&qs==='closed'&&ps!=='closed'&&!q.prfId&&Array.isArray(q.poIds)&&q.poIds.length&&q.poIds.every(id=>(after.purchaseOrders||[]).some(po=>po.id===id&&po.rfqId===q.id&&po.status==='draft'));
+   if(statusApprovals.has(qs)&&!rfqDraftClose){
+    const derived=new Set(['billedQty','invoicedQty','receivedQty','deliveredQty','orderedQty','updatedOn','billedInvId','billedInvNo','billId','billNo','billedOn','revision']);
+    const core=r=>JSON.stringify(r,(f,v)=>derived.has(f)?undefined:v);
+    if(!p||ps!==qs||!previousPosted&&core(p)!==core(q))require(m,'approve',k);
+   }
+   if((q.approved===true&&p?.approved!==true)||(q.approvedAt&&q.approvedAt!==p?.approvedAt))require(m,'approve',k);
+   if(ps==='review'&&qs!==ps&&!statusApprovals.has(qs)&&!nowPosted)require(m,'cancel',k);
+   if(statusCancel.has(qs)&&qs!==ps&&!(k==='purchaseRequests'&&qs==='rejected')||p&&statusApprovals.has(ps)&&!statusApprovals.has(qs)&&!(k==='purchaseRequests'&&['rfq','ordered'].includes(qs))||q.reversedBy&&q.reversedBy!==p?.reversedBy||q.creditedBy&&q.creditedBy!==p?.creditedBy)require(m,'cancel',k);
+   if(nowPosted){
+    require(m,'post',k);
+    if(previousPosted&&k==='journal'){require(m,'cancel',k);}
+    else if(previousPosted&&['invoices','bills','creditNotes','payments','stockDocs','stockMoves','payrolls'].includes(k)){
+     const core=r=>Object.fromEntries(Object.entries(r).filter(([f])=>!linkFields.has(f)));
+     if(!equal(core(p),core(q)))require(m,'cancel',k);
+    }
+    if(k==='journal'&&sourceModule[q.source])require(sourceModule[q.source],'post',k);
+   }
+   if(previousPosted&&!nowPosted)require(m,'cancel',k);
+  }
+ }
+}
+
+function apply(data,user,patch){
+ if(!obj(patch)||!obj(patch.changes)||!Array.isArray(patch.remove)||!patch.remove.every(k=>typeof k==='string'))throw Error('Invalid change set');
+ user=workspaceUser(user,data);
+ const next={...data};const changed=[];
+ for(const k of new Set([...Object.keys(patch.changes),...patch.remove])){
+  if(forbidden(k)||!keyCan(user,k,'write'))throw Error('No write permission: '+k);
+  if(k==='settings'){
+   const previous=data.settings?.disabledWorkspaces;
+   const requested=patch.remove.includes(k)?undefined:patch.changes.settings?.disabledWorkspaces;
+   if(requested!==undefined&&!validDisabledWorkspaces(requested))throw Error('Invalid workspace configuration');
+   if(!equal(previous,requested)&&user.role!=='admin')throw Error('Administrator only: company workspaces');
+  }
+  if(patch.remove.includes(k)){if(user.role!=='admin'||['coa','journal'].includes(k))throw Error('Deleting entire data collections is disabled: '+k);delete next[k];changed.push(k);continue;}
+  const v=patch.changes[k];
+  if(k==='seq'){
+   if(!obj(v))throw Error('Invalid sequence');
+   const old=obj(data.seq)?data.seq:{}, merged={...old};
+   for(const [s,n] of Object.entries(v)){
+    if(forbidden(s)||!Number.isSafeInteger(n)||n<0)throw Error('Invalid sequence');
+    if(equal(old[s],n))continue;
+    const m=seqModule(s);
+    if(!(m?can(user,m,'write'):all(user,'write')))throw Error('No sequence permission: '+s);
+    if(n<(old[s]||0))throw Error('Sequence cannot be decreased: '+s);
+    merged[s]=n;
+   }
+   next.seq=merged;
+  }else{
+   if(Array.isArray(data[k])&&!Array.isArray(v))throw Error('Invalid collection: '+k);
+   next[k]=v;
+  }
+  if(!equal(data[k],next[k]))changed.push(k);
+ }
+ const books=['journal','customers','suppliers','employees','assets','invoices','bills','purchaseOrders','salesOrders','fleet','items'];
+ const cleared=books.filter(k=>Array.isArray(data[k])&&data[k].length&&!next[k]?.length);
+ if(cleared.length>1&&books.every(k=>!next[k]?.length))throw Error('Clearing the company database is not available in a normal save');
+ authorizeActions(data,next,user,changed);
+ return {next,changed};
+}
+// Contact IDs are stable references in the operational and accounting collections.
+function rentalDatesOverlap(a,b){
+ return a.status==='active'&&b.status==='active'&&a.startDate&&b.startDate&&(!a.endDate||b.startDate<=a.endDate)&&(!b.endDate||a.startDate<=b.endDate);
+}
+function referencedPartyIds(data,ids){
+ const wanted=new Set(ids), found=new Set(), queue=[];
+ for(const [key,value] of Object.entries(data||{}))
+  if(!['customers','suppliers','audit','settings','company'].includes(key))queue.push(value);
+ while(queue.length&&found.size<wanted.size){
+  const value=queue.pop();
+  if(typeof value==='string'){if(wanted.has(value))found.add(value);}
+  else if(Array.isArray(value)){for(const item of value)queue.push(item);}
+  else if(obj(value)){for(const [key,item] of Object.entries(value)){if(wanted.has(key))found.add(key);queue.push(item);}}
+ }
+ return found;
+}
+const routes={
+ accounting:'dash financeops je vouch payin payout gll glr stm tbw pl bsh arg apg vatr utl jrn vrev fup coa rep fa fincompare cashforecast balconf',
+ sales:'sdash qt cpo so toinv inv dnote cts crm sper soprofit',
+ purchase:'pdash po bill payreq sts rfq grn prf tobill',
+ inventory:'items invstk invdoc invrcv invlot invled invwh',
+ rental:'fleet contracts logs hbill',
+ hr:'hrdash emp sal leave payroll edocs hrrep attendance hrloans hrgosi hreos hrexp salaryslips',
+ calendar:'calendar',settings:'set imp mods sctl'
+};
+const routeMap=Object.fromEntries(Object.entries(routes).flatMap(([m,vs])=>vs.split(' ').map(v=>[v,m])));
+function viewAllowed(u,v){if(v==='discuss')return !!u&&!u.disabled&&workspaceEnabled(u,'discuss');if(v==='balconf'||v==='soprofit')return ['accounting','sales','purchase'].every(m=>can(u,m));if(v==='parties')return can(u,'sales')||can(u,'purchase');if(v==='imp')return u?.role==='admin';return own(routeMap,v)&&can(u,routeMap[v]);}
+function viewWritable(u,v){if(v==='discuss')return viewAllowed(u,v);if(v==='balconf'||v==='soprofit')return viewAllowed(u,v)&&can(u,v==='balconf'?'accounting':'sales','write');if(v==='parties')return can(u,'sales','write')||can(u,'purchase','write');if(v==='imp')return u?.role==='admin';return own(routeMap,v)&&can(u,routeMap[v],'write');}
+function purchaseDocumentApproved(kind,record){
+ // Older purchase orders were saved without a status and are treated as approved in the purchase list.
+ if(kind==='po')return !!record&&(record.status==null||record.status===''||record.status==='approved');
+ return kind==='prf'&&['approved','rfq','ordered'].includes(record?.status);
+}
+return {workspaceSwitches,validDisabledWorkspaces,disabledWorkspaces,workspaceEnabled,workspaceUser,discussionRouteEnabled,purchaseDocumentApproved,rentalDatesOverlap,referencedPartyIds,modules,levels,roles,permissions,validPermissions,actions,actionPermissions,validActionPermissions,canAction,authorizeActions,can,all,keyCan,seqModule,project,delta,apply,viewAllowed,viewWritable,routeMap};
+});

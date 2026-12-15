@@ -1,0 +1,80 @@
+/* Module navigation 5.1.7. Loaded last; no changes to document/print styles. */
+@media screen {
+  .erp-workspace #rail {
+    position: sticky; top: 0; align-self: flex-start; z-index: 65;
+    box-sizing: border-box; width: 96px; flex: 0 0 96px;
+    height: 100vh; height: 100dvh; padding: 8px 6px;
+    display: flex; flex-direction: column; align-items: center; gap: 2px;
+    background: #0E2A3B; color: #D3E1EA; box-shadow: none;
+    overflow-y: auto; overflow-x: hidden; scrollbar-width: none;
+    font-family: Inter, system-ui, sans-serif;
+  }
+  .erp-workspace #rail::-webkit-scrollbar { display: none; }
+  .erp-workspace #rail button.rail-module {
+    position: relative; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 6px;
+    width: 84px; min-width: 84px; min-height: 68px;
+    flex: 0 0 auto; box-sizing: border-box; padding: 10px 0;
+    margin: 0; border: 0; border-radius: 14px;
+    background: transparent; color: #D3E1EA; box-shadow: none;
+    font: 500 12px/14px Inter, system-ui, sans-serif;
+    text-align: center; white-space: normal; cursor: pointer;
+    transition: background-color 150ms ease, color 150ms ease;
+  }
+  .erp-workspace #rail button.rail-module > svg {
+    display: block; width: 28px; height: 28px; flex: 0 0 28px;
+    color: var(--accent); fill: currentColor;
+  }
+  .erp-workspace #rail .rail-label {
+    display: block; width: 100%; padding: 0 2px; line-height: 14px;
+    text-align: center; white-space: normal; overflow-wrap: normal;
+  }
+  .erp-workspace #rail button[data-module="rental"] { min-height: 82px; }
+  .erp-workspace #rail button[data-module="rental"] .rail-label { max-width: 80px; }
+  .erp-workspace #rail button[data-module="settings"] { margin-top: auto; }
+  .erp-workspace #rail button.gridbtn:not(.on),
+  .erp-workspace #rail button.rail-module:not(.on):hover {
+    background: rgba(255,255,255,0.07); color: #FFFFFF;
+  }
+  .erp-workspace #rail button.rail-module.on {
+    background: rgba(255,255,255,.16);
+    background: color-mix(in srgb, var(--accent) 16%, transparent);
+    color: #FFFFFF; font-weight: 600;
+    box-shadow: inset 0 0 0 1px rgba(255,255,255,.45);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent);
+  }
+  .erp-workspace #rail button.rail-module.on::before { content: none; display: none; }
+  .erp-workspace #rail button.rail-module:focus-visible {
+    outline: 2px solid #FFFFFF; outline-offset: -2px;
+  }
+  .erp-workspace #rail .rail-divider {
+    flex: 0 0 1px; width: 56px; height: 1px; margin: 5px 0;
+    background: rgba(255,255,255,0.12);
+  }
+  /* Keep the same rail and active Apps button visible when the launcher is open. */
+  .erp-workspace #launcher { inset: 0 0 0 96px; z-index: 60; }
+  .erp-workspace #launcher .tile .ic {
+    background: #0E2A3B; color: var(--accent); border: 1px solid rgba(255,255,255,.12);
+  }
+  .erp-workspace #launcher .tile .ic svg { fill: currentColor; color: var(--accent); }
+  .erp-workspace #launcher .tile:focus-visible { outline: 2px solid #FFFFFF; outline-offset: -2px; }
+  /* Preserve the usable full-width workspace on narrow phones, as in the
+     previous responsive design. The same button sizing, icons and states apply. */
+  @media (max-width: 760px) {
+    .erp-workspace #rail {
+      width: 100%; height: auto; flex: none; flex-direction: row;
+      overflow-x: auto; overflow-y: hidden; align-self: auto;
+    }
+    .erp-workspace #rail .rail-divider { width: 1px; height: 56px; flex-basis: 1px; margin: 0 5px; }
+    .erp-workspace #rail button[data-module="settings"] { margin-top: 0; margin-left: auto; }
+    .erp-workspace #launcher { inset: 84px 0 0 0; padding: 66px 14px 24px; }
+    .erp-workspace #rail:has(button[data-module="rental"]) ~ #launcher { top: 98px; }
+    .erp-workspace #launcher .tiles { grid-template-columns: repeat(auto-fit,minmax(116px,1fr)); gap: 10px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .erp-workspace #rail button.rail-module { transition: none; }
+  }
+}
+@media print {
+  #rail, #launcher { display: none !important; }
+}

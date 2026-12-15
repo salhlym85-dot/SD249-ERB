@@ -1,0 +1,18 @@
+[Unit]
+Description=Sumou Finance ERP
+After=network.target
+[Service]
+User=erp
+WorkingDirectory=/opt/erp
+Environment=NODE_ENV=production PORT=8080 HOST=127.0.0.1 DATA_DIR=/var/lib/erp SECURE_COOKIES=1 TRUST_PROXY=1
+EnvironmentFile=-/etc/sumou-erp.env
+ExecStart=/usr/bin/node server/server.js
+Restart=always
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/erp
+[Install]
+WantedBy=multi-user.target

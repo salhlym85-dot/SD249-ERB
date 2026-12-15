@@ -1,0 +1,27 @@
+/* Keep numeric fields, identifiers and keyboard shortcuts readable in either direction. */
+.erp-language-switch {
+  min-height: 34px;
+  white-space: nowrap;
+  flex: none;
+  padding: 6px 11px;
+}
+:where([dir="rtl"]) input:is([type="email"],[type="tel"],[type="url"],[type="number"],[type="date"],[type="month"],[type="time"],[type="password"]),
+:where([dir="rtl"]) :is(.n, kbd, code, pre) {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+[dir="rtl"] .workspace-brand-text { border-left: 0; border-right: 1px solid var(--line); padding-left: 0; padding-right: 14px; }
+[dir="rtl"] .erp-workspace .topbar .appname { border-right: 0; border-left: 1px solid var(--line); padding: 5px 0 5px 12px; }
+[dir="rtl"] .erp-workspace .st-global-search { margin-left: 0; margin-right: auto; }
+[dir="rtl"] :is(.erp-workspace .ddpanel button,.erp-workspace .select-lookup-results button,.cl-box label) { text-align: start; }
+[dir="rtl"] .erp-workspace #app .banner { border-left-width: 1px; border-right: 4px solid #d79424; }
+[dir="rtl"] .erp-workspace #app :is(h1,h2,h3,th,label) { text-align: start; }
+[dir="rtl"] .erp-workspace #app th.n { text-align: right; }
+[dir="rtl"] .erp-workspace :is(.rail-label,.workspace-brand-text,.acc-menu-label) { letter-spacing: normal; }
+@media screen and (min-width: 761px) {
+  [dir="rtl"] .erp-workspace #launcher { inset: 0 96px 0 0; }
+}
+@media screen and (max-width: 760px) {
+  [dir="rtl"] .erp-workspace #rail button[data-module="settings"] { margin-left: 0; margin-right: auto; }
+  [dir="rtl"] .workspace-brand-text { padding-right: 8px; }
+}

@@ -1,0 +1,205 @@
+'use strict';
+const Commercial=require('./commercial-integrity.js');
+const {validConfig:validApprovalArtwork}=require('./purchase-approval.js');
+const {referencedPartyIds,rentalDatesOverlap,validDisabledWorkspaces}=require('../public/js/access-policy.js');
+// Server-side validation of accounting facts, independent of the browser.
+const eq=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+const obj=x=>x&&typeof x==='object'&&!Array.isArray(x);
+const str=x=>typeof x==='string'&&x.trim().length>0;
+const date=x=>typeof x==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(x)&&Number.isFinite(Date.parse(x+'T00:00:00Z'))&&new Date(x+'T00:00:00Z').toISOString().slice(0,10)===x;
+const cents=x=>typeof x==='number'&&Number.isFinite(x)&&x>=0&&Number.isSafeInteger(Math.round(x*100))&&Math.abs(x*100-Math.round(x*100))<0.00001?Math.round(x*100):null;
+const list=(d,k)=>Array.isArray(d?.[k])?d[k]:[];
+const domains={INV:['salesLock','taxLock'],CN:['salesLock','taxLock'],BILL:['purchaseLock','taxLock'],PAY:['purchaseLock'],COGS:['salesLock'],RCPT:['salesLock'],REF:['salesLock']};
+const linked=['invoices','bills','creditNotes','payments'];
+function fleetAvailabilityChanges(next,old){
+  if(!old)return [];
+  const disabled=new Set(list(next,'fleet').filter(unit=>unit?.active===false).map(unit=>unit.id));
+  if(!disabled.size)return [];
+  const oldContracts=new Map(list(old,'contracts').filter(Boolean).map(contract=>[contract.id,contract]));
+  const oldLogs=new Map(list(old,'logs').filter(Boolean).map(log=>[log.id,log]));
+  const today=new Date().toLocaleDateString('en-CA',{timeZone:'Asia/Riyadh'});
+  const issues=[];
+  for(const contract of list(next,'contracts')){
+    if(contract?.status!=='active'||contract.endDate&&contract.endDate<today)continue;
+    const previous=oldContracts.get(contract.id);
+    const before=new Set((previous?.status==='active'?list(previous,'units'):[]).filter(Boolean).map(unit=>unit.unitId));
+    for(const assignment of list(contract,'units')){
+      const id=assignment?.unitId;
+      if(disabled.has(id)&&!before.has(id))
+        issues.push({code:'rental_unit_inactive',ref:contract.id,detail:'Inactive equipment cannot be assigned to an active or upcoming rental contract.'});
+    }
+  }
+  for(const log of list(next,'logs')){
+    if(!disabled.has(log?.unitId)||oldLogs.get(log.id)?.unitId===log.unitId)continue;
+    const contract=oldContracts.get(log.contractId);
+    if(contract?.status!=='active'||!date(log.date)||log.date<contract.startDate||contract.endDate&&log.date>contract.endDate||
+      !list(contract,'units').some(unit=>unit?.unitId===log.unitId))
+      issues.push({code:'rental_unit_inactive',ref:log.id,detail:'Inactive equipment needs an existing active contract for a new usage log.'});
+  }
+  return issues;
+}
+function inspect(d){
+ const issues=[];const add=(code,ref,detail)=>issues.push({code,ref:String(ref),detail});
+ if(d?.companyApprovalArtwork!==undefined&&!validApprovalArtwork(d.companyApprovalArtwork))add('approval_artwork','companyApprovalArtwork','Invalid company approval artwork or print size');
+ if(d?.settings?.disabledWorkspaces!==undefined&&!validDisabledWorkspaces(d.settings.disabledWorkspaces))add('workspace_config','settings','Invalid company workspace configuration');
+ const accounts=new Map(),entries=new Map(),journals=new Set(list(d,'journals').map(j=>j?.code));
+ for(const [i,a] of list(d,'coa').entries()){
+  if(!obj(a)||!str(a.code)){add('account_code','coa:'+i,'Missing account code');continue}
+  if(accounts.has(a.code))add('duplicate_account',a.code,'Duplicate account code');
+  accounts.set(a.code,a);
+ }
+ for(const [i,j] of list(d,'journal').entries()){
+  const ref=str(j?.id)?j.id:'journal:'+i;
+  if(!obj(j)||!str(j.id)){add('journal_id',ref,'Missing journal entry ID');continue}
+  if(entries.has(j.id))add('duplicate_entry',ref,'Duplicate journal entry ID');
+  entries.set(j.id,j);
+  if(!date(j.date))add('invalid_date',ref,'Invalid entry date');
+  if(j.journal&&journals.size&&!journals.has(j.journal))add('unknown_journal',ref,'Unknown journal '+j.journal);
+  if(!Array.isArray(j.lines)||j.lines.length<2){add('entry_lines',ref,'At least two accounting lines are required');continue}
+  let dr=0,cr=0;
+  j.lines.forEach((l,i)=>{
+   if(!obj(l)){add('invalid_line',ref+':'+i,'Invalid accounting line');return}
+   if(!accounts.has(l.account))add('unknown_account',ref+':'+i,'Unknown account '+l.account);
+   const a=cents(l.debit),b=cents(l.credit);
+   if(a===null||b===null||!(a>0&&b===0||b>0&&a===0))add('invalid_amount',ref+':'+i,'Amounts must be nonnegative, two-decimal, and on exactly one side');
+   else {dr+=a;cr+=b}
+  });
+  if(!Number.isSafeInteger(dr)||!Number.isSafeInteger(cr)||dr<=0||dr!==cr)add('unbalanced',ref,'Debit and credit totals must be equal and positive');
+ }
+ const claimed=new Map();
+ const customers=new Set(list(d,'customers').map(r=>r?.id)),suppliers=new Set(list(d,'suppliers').map(r=>r?.id));
+ const invoices=new Map(list(d,'invoices').filter(Boolean).map(r=>[r.id,r])),bills=new Map(list(d,'bills').filter(Boolean).map(r=>[r.id,r]));
+ const credits=new Map(list(d,'creditNotes').filter(Boolean).map(r=>[r.id,r]));
+ for(const [k,m] of [['invoices',invoices],['bills',bills]])for(const r of m.values()){
+  if(r.creditedBy&&!credits.has(r.creditedBy))add('missing_credit_note',k+':'+r.id,'Missing credited document');
+  for(const p of Array.isArray(r.payments)?r.payments:[])if(p?.jeId&&!entries.has(p.jeId))add('missing_payment_entry',k+':'+r.id,'Missing payment entry '+p.jeId);
+ }
+
+ for(const k of linked){
+  if(d[k]!==undefined&&!Array.isArray(d[k])){add('collection_type',k,'Expected array');continue}
+  const ids=new Set();
+  for(const [i,r] of list(d,k).entries()){
+   const ref=k+':'+(r?.id||i);
+   if(!obj(r)||!str(r.id)){add('document_id',ref,'Missing document ID');continue}
+   if(ids.has(r.id))add('duplicate_document',ref,'Duplicate document ID');ids.add(r.id);
+   if((k==='invoices'||k==='creditNotes')&&!customers.has(r.customerId))add('missing_customer',ref,'Unknown customer');
+   if(k==='bills'&&!suppliers.has(r.supplierId))add('missing_supplier',ref,'Unknown supplier');
+   if(k==='creditNotes'&&!list(d,'invoices').some(x=>x?.no===r.origIrn&&x.creditedBy===r.id))add('missing_original_invoice',ref,'Missing original invoice / reciprocal credit link');
+   if(k==='payments'){
+    const incoming=r.kind==='in',outgoing=r.kind==='out',amount=cents(r.amount);
+    if(!incoming&&!outgoing||!(incoming?customers:suppliers).has(r.partnerId))add('missing_payment_partner',ref,'Invalid payment kind or partner');
+    if(amount===null||amount<=0)add('payment_amount',ref,'Invalid payment amount');
+    if(!Array.isArray(r.allocations))add('payment_allocations',ref,'Invalid payment allocation list');
+    else {
+     let total=0;
+     for(const a of r.allocations){
+      const doc=(incoming?invoices:bills).get(a?.docId),value=cents(a?.amount);
+      if(!doc||(incoming?doc.customerId:doc.supplierId)!==r.partnerId)add('allocation_document',ref,'Allocation document is missing or belongs to another partner');
+      if(value===null||value<=0)add('allocation_amount',ref,'Invalid allocated amount');else total+=value;
+     }
+     const advance=cents(r.advance??0);
+     if(advance===null||total+advance!==amount)add('allocation_total',ref,'Allocations plus advance must equal payment amount');
+    }
+   }
+   const j=entries.get(r.jeId);
+   if(!j){add('missing_document_entry',ref,'Missing linked journal entry');continue}
+   if(claimed.has(r.jeId))add('shared_document_entry',ref,'Entry also linked to '+claimed.get(r.jeId));
+   claimed.set(r.jeId,ref);
+   const expected={invoices:'INV',bills:'BILL',creditNotes:'CN',payments:r.kind==='in'?'RCPT':r.kind==='out'?'PAY':null}[k];
+   // Payment journals may also be posted through other legitimate workflows.
+   if(k!=='payments'&&j.source!==expected)add('wrong_document_entry',ref,'Unexpected journal source '+j.source);
+   if(k!=='payments'&&cents(r.total)!==null&&Array.isArray(j.lines)){
+    const gross=j.lines.reduce((n,l)=>n+(cents(l?.debit)??0),0);
+    if(gross!==cents(r.total))add('document_total',ref,'Document total differs from journal debit total');
+   }else if(k!=='payments'&&cents(r.total)===null)add('document_amount',ref,'Invalid document total');
+   if(k==='payments'&&Array.isArray(j.lines)&&cents(r.amount)!==null){
+    const side=r.kind==='in'?'debit':'credit',bank=j.lines.filter(l=>l?.account===r.account).reduce((n,l)=>n+(cents(l[side])??0),0);
+    if(bank!==cents(r.amount))add('payment_journal_total',ref,'Payment amount differs from cash/bank journal lines');
+   }
+   if(r.cogsJeId&&!entries.has(r.cogsJeId))add('missing_cogs_entry',ref,'Missing linked cost-of-sales entry');
+  }
+ }
+ for(const [i,r] of list(d,'payrolls').entries()){
+  const ref='payrolls:'+(r?.id||i),j=entries.get(r?.jeId);
+  if(!r||!j||j.source!=='PAYROLL')add('missing_payroll_entry',ref,'Missing payroll journal');
+  if(j&&cents(r?.grossTotal)!==null&&cents(r?.gosiErTotal)!==null&&Array.isArray(j.lines)){
+   const dr=j.lines.reduce((n,l)=>n+(cents(l?.debit)??0),0);
+   if(dr!==cents(r.grossTotal)+cents(r.gosiErTotal))add('payroll_total',ref,'Payroll expense and journal are inconsistent');
+  }
+  for(const p of Array.isArray(r?.payments)?r.payments:[])if(p?.jeId&&!entries.has(p.jeId))add('missing_payroll_payment',ref,'Missing salary payment journal');
+ }
+ for(const move of list(d,'stockMoves')){
+  const ids=Array.isArray(move?.serialIds)?move.serialIds:[];
+  const numbers=Array.isArray(move?.serials)?move.serials:[];
+  if(new Set(ids).size!==ids.length||new Set(numbers).size!==numbers.length){
+   add('duplicate_stock_serial',move.id,'A stock movement cannot contain the same serial number twice');
+  }
+ }
+ for(const [k,arr] of [['stockDocs',list(d,'stockDocs')],['advanceApplications',list(d,'advanceApplications')],['advanceRefunds',list(d,'advanceRefunds')],['eosSettlements',list(d,'eosSettlements')],['employeeExpenses',list(d,'employeeExpenses')]])for(const r of arr){
+  if(r?.jeId&&!entries.has(r.jeId))add('missing_linked_entry',k+':'+r.id,'Missing linked journal '+r.jeId);
+  if(r?.paymentJeId&&!entries.has(r.paymentJeId))add('missing_linked_payment',k+':'+r.id,'Missing linked payment journal');
+ }
+ for(const asset of list(d,'assets'))if(asset?.disposal?.jeId&&!entries.has(asset.disposal.jeId))
+  add('missing_disposal_entry',asset.id,'Missing asset disposal journal');
+ for(const loan of list(d,'employeeLoans'))for(const repayment of list(loan,'repayments')){
+  if(!entries.has(repayment.jeId))add('missing_loan_settlement',loan.id,'Missing loan settlement journal');
+  if(!list(d,'payrolls').some(p=>p.id===repayment.payrollId))add('missing_settlement_payroll',loan.id,'Missing payroll linked to loan settlement');
+ }
+ for(const j of entries.values()){
+  for(const k of ['reversedBy','reversalOf'])if(j[k]&&(!entries.has(j[k])||entries.get(j[k])[k==='reversedBy'?'reversalOf':'reversedBy']!==j.id))add('missing_reversal',j.id,'Missing reciprocal '+k+' journal entry');
+ }
+ const timesheets=new Map(list(d,'supplierTimesheets').filter(Boolean).map(t=>[t.id,t]));
+ for(const [id,t] of timesheets){
+  if(t.holidayDates!==undefined&&(!Array.isArray(t.holidayDates)||new Set(t.holidayDates).size!==t.holidayDates.length||t.holidayDates.some(x=>!date(x)||!date(t.startDate)||!date(t.endDate)||x<t.startDate||x>t.endDate)))add('invalid_holidays',id,'Official holiday dates must be unique and within the selected period');
+  if(t.billId){const b=bills.get(t.billId);if(!b||b.stsId!==id||b.supplierId!==t.supplierId||(t.status??'approved')!=='approved')add('timesheet_bill_link',id,'Billed timesheet must have one reciprocal bill for its supplier and be approved');}
+ }
+ for(const [id,b] of bills)if(b.stsId){const t=timesheets.get(b.stsId);if(!t||t.billId!==id||t.supplierId!==b.supplierId)add('bill_timesheet_link',id,'Bill must link to its own supplier and reciprocal timesheet');}
+ const bookings=new Map();
+ for(const c of list(d,'contracts')){
+  if(c?.status!=='active')continue;
+  for(const u of list(c,'units')){
+   if(!u?.unitId)continue;
+   const assigned=bookings.get(u.unitId)||[];
+   for(const prior of assigned)if(prior.id!==c.id&&rentalDatesOverlap(prior,c)){
+    add('rental_overlapping_contract',u.unitId+'|'+[prior.id,c.id].sort().join('|'),'Equipment cannot be assigned to overlapping rental contracts');
+   }
+   assigned.push(c);bookings.set(u.unitId,assigned);
+  }
+ }
+ return issues.concat(Commercial.inspectCommercial(d));
+}
+function guard(next,old,{strict=false,locks=true}={}){
+ const after=inspect(next);
+ // Legacy defects remain visible and may be repaired; a write may never introduce more defects.
+ const prior=new Map();
+ if(old&&!strict)for(const x of inspect(old)){const k=JSON.stringify(x);prior.set(k,(prior.get(k)||0)+1)}
+ const bad=after.filter(x=>{const k=JSON.stringify(x),n=prior.get(k)||0;if(n){prior.set(k,n-1);return false}return true});
+ bad.push(...Commercial.transitionCommercial(next,old),...fleetAvailabilityChanges(next,old));
+ if(old){
+  const removed=[];
+  for(const key of ['customers','suppliers']){
+   const currentIds=new Set(list(next,key).map(p=>p?.id));
+   for(const p of list(old,key))if(p?.id&&!currentIds.has(p.id))removed.push(p.id);
+  }
+  if(removed.length){
+   const references=new Set([...(strict?[]:referencedPartyIds(old,removed)),...referencedPartyIds(next,removed)]);
+   for(const id of references)bad.push({code:'contact_in_use',ref:id,detail:'Contact has linked records. Deactivate it to preserve the history.'});
+  }
+ }
+ if(old&&locks){
+  for(const k of ['lockDate','salesLock','purchaseLock','taxLock']){const a=old.settings?.[k]||'',b=next.settings?.[k]||'';if(b&&!date(b)||a&&b<a)bad.push({code:'invalid_lock',ref:k,detail:'Lock date cannot move backwards or be invalid'}); }
+  const before=new Map(list(old,'journal').map(j=>[j?.id,j])),now=new Map(list(next,'journal').map(j=>[j?.id,j]));
+  const accounts=new Map(list(next,'coa').map(a=>[a?.code,a]));
+  for(const id of new Set([...before.keys(),...now.keys()])){
+   const a=before.get(id),b=now.get(id);if(eq(a,b))continue;
+   for(const j of [a,b].filter(Boolean)){
+    const locked=['lockDate',...(domains[j.source]||[])].find(k=>date(old.settings?.[k])&&j.date<=old.settings[k]);
+    if(locked){bad.push({code:'locked_period',ref:id,detail:'Entry falls in a closed period ('+locked+')'});break}
+   }
+   if(b&&Array.isArray(b.lines)&&!eq(a?.lines,b.lines))for(const l of b.lines)if(accounts.get(l?.account)?.active===false)bad.push({code:'inactive_account',ref:id,detail:'Inactive account '+l.account});
+  }
+ }
+ if(bad.length){const e=Error('Accounting integrity check failed: '+bad.slice(0,4).map(x=>x.ref+' — '+x.detail).join('; '));e.code=422;e.issues=bad;throw e}
+ return after;
+}
+module.exports={inspect,guard};

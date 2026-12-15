@@ -1,0 +1,29 @@
+/* Shared profile identity and consistent vector icon system. */
+.erp-icon{width:16px;height:16px;flex:0 0 16px;display:inline-block;vertical-align:middle;overflow:visible}
+.erp-avatar{width:42px;height:42px;flex:0 0 42px;position:relative;display:inline-grid;place-items:center;border-radius:50%;overflow:hidden;background:linear-gradient(145deg,#e4eef4,#d6e4ed);border:1px solid #ccdae5;color:#28536f;font-size:13px;font-weight:750;letter-spacing:.15px;vertical-align:middle}
+.erp-avatar img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:inherit}
+.erp-avatar [hidden]{display:none!important}.erp-avatar-fallback{display:grid;place-items:center;width:100%;height:100%}
+.workspace-profile-button{display:flex!important;align-items:center;gap:9px;border:0!important;background:transparent!important;color:inherit!important;text-align:left;padding:2px 5px!important;min-height:0!important;border-radius:10px;cursor:pointer}
+.workspace-profile-button:hover{background:#e9f2f7!important}.workspace-profile-avatar{width:36px;height:36px;flex-basis:36px}
+.erp-account-avatar{display:inline-flex;flex:0 0 36px}.erp-profile-button-icon{color:#648398;width:14px;height:14px;flex-basis:14px}
+.erp-profile-dialog{box-sizing:border-box;width:min(490px,calc(100vw - 28px));max-width:none;max-height:90dvh;overflow:auto;padding:0;border:1px solid #d7e4ec;border-radius:17px;background:#fff;color:#172b40;box-shadow:0 20px 70px #112f4b42;font-family:inherit}
+.erp-profile-dialog::backdrop{background:#152b42a0}.erp-profile-dialog *{box-sizing:border-box}.erp-profile-dialog [hidden]{display:none!important}
+.erp-profile-head{display:flex;gap:12px;align-items:center;justify-content:space-between;padding:20px 23px 16px;border-bottom:1px solid #e0e9ef}
+.erp-profile-kicker{color:#347d83;font-size:10px;font-weight:800;letter-spacing:1.5px}.erp-profile-head h2{margin:6px 0 0;font-size:20px;color:#173b63}
+.erp-profile-body{padding:21px 23px 23px}.erp-profile-hero{display:flex;gap:18px;align-items:center;padding:0 0 21px;border-bottom:1px solid #e6edf2}
+.erp-profile-photo{width:91px;height:91px;flex-basis:91px;border-radius:23px;font-size:28px;border:2px solid #e0eaf0}
+.erp-profile-ident{min-width:0}.erp-profile-ident h3{font-size:20px;color:#173b63;margin:0;overflow-wrap:anywhere}.erp-profile-ident p{font-size:12px;color:#687d90;margin:5px 0 9px}
+.erp-profile-tag{display:inline-flex;align-items:center;gap:5px;border:1px solid #d8e7e8;background:#f0f7f6;color:#347d83;border-radius:7px;padding:5px 8px;font-size:10px;font-weight:650}.erp-profile-tag .erp-icon{width:13px;height:13px;flex-basis:13px}
+.erp-profile-image-tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:15px 0 18px}
+.erp-profile-dialog button,.erp-profile-dialog .erp-profile-upload{display:inline-flex;gap:7px;align-items:center;justify-content:center;font:inherit;font-size:12px;font-weight:650;cursor:pointer;border-radius:8px;padding:9px 12px;min-height:36px;white-space:normal;line-height:1.3}
+.erp-profile-dialog .erp-profile-ghost,.erp-profile-upload{background:#f1f5f8;border:1px solid #dbe5ec;color:#395972}.erp-profile-dialog .erp-profile-primary{background:#173b63;border:1px solid #173b63;color:white}.erp-profile-dialog .erp-profile-close{padding:8px}
+.erp-profile-dialog .erp-profile-primary:hover{background:#254f76}.erp-profile-dialog button:disabled{opacity:.6;cursor:wait}.erp-profile-dialog input:focus,.erp-profile-dialog button:focus-visible{outline:2px solid #7fb1b7;outline-offset:2px}
+.erp-profile-upload{position:relative;overflow:hidden}.erp-profile-upload input{position:absolute;inset:0;opacity:0;width:100%;cursor:pointer}
+.erp-profile-fields{display:grid;gap:14px}.erp-profile-fields label{display:block;font-size:12px;font-weight:650;color:#37576c}.erp-profile-fields label .erp-icon{margin-inline-end:5px;color:#628599}
+.erp-profile-fields input{display:block;width:100%;padding:11px 12px;border-radius:9px;background:#f9fbfc;border:1px solid #cfdee9;margin-top:7px;color:#172b40;font:inherit;font-size:13px}
+.erp-profile-muted{font-size:11px;line-height:1.55;color:#718296;margin:13px 0}.erp-profile-error{padding:10px;margin:12px 0;border-radius:8px;background:#ffedef;color:#9c2d41;font-size:12px}
+.erp-profile-footer{display:flex;justify-content:flex-end;gap:9px;flex-wrap:wrap;margin-top:18px}
+.erp-profile-contacts{display:grid;gap:9px;margin-top:17px}.erp-profile-contacts>div{display:flex;align-items:center;gap:13px;padding:12px;border-radius:10px;background:#f6f9fb;border:1px solid #e1e9ef}.erp-profile-contacts>div>.erp-icon{width:20px;height:20px;flex-basis:20px;color:#347d83}
+.erp-profile-contacts span{display:flex;flex-direction:column;gap:4px;min-width:0}.erp-profile-contacts small{font-size:11px;color:#708397}.erp-profile-contacts strong{font-size:13px;overflow-wrap:anywhere;display:block}
+.erp-admin-person{display:flex;gap:10px;align-items:center;min-width:150px}.erp-admin-person .erp-avatar{width:38px;height:38px;flex-basis:38px}.erp-admin-person>div{min-width:0}.erp-admin-person strong,.erp-admin-person small{display:block;overflow-wrap:anywhere}.erp-admin-person small{font-size:11px;color:#64758a;margin-top:3px}.erp-admin-profile-link{display:inline-flex!important;gap:6px;align-items:center}
+@media(max-width:430px){.erp-profile-head,.erp-profile-body{padding-left:16px;padding-right:16px}.erp-profile-photo{width:72px;height:72px;flex-basis:72px;font-size:23px}.erp-profile-hero{gap:12px}.erp-profile-ident h3{font-size:17px}.erp-profile-dialog .erp-profile-footer{justify-content:stretch}.erp-profile-footer button{flex:1}}

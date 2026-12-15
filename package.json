@@ -1,0 +1,37 @@
+{
+  "name": "finance-erp-cloud",
+  "version": "5.3.6",
+  "private": true,
+  "description": "Finance / HR / sales ERP \u2014 web app plus a small Node.js server for cloud use (no external packages)",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "scripts": {
+    "start": "node server/server.js",
+    "create-admin": "node server/manage.js create-admin",
+    "build:single": "node tools/build-single.js",
+    "test": "node tests/access.test.cjs",
+    "test:release": "node tests/access.test.cjs && node tests/integrity.test.cjs && node tests/release.test.cjs && node tests/production-start.test.cjs",
+    "test:integrity": "node tests/integrity.test.cjs",
+    "test:free": "node tests/free-engine.test.mjs",
+    "test:legacy-startup": "node tests/legacy-startup.test.cjs",
+    "deploy:free": "npx --yes wrangler@4 deploy",
+    "test:design": "node tests/design-preview.test.cjs",
+    "test:commercial-documents": "node tests/quotation-print.test.cjs && node tests/purchase-order-print.test.cjs",
+    "test:workspaces": "node tests/workspace-navigation.test.cjs",
+    "test:timesheet": "node tests/timesheet-workspace.test.cjs",
+    "test:integrated": "node tests/integrated-features.test.cjs",
+    "test:discuss": "node tests/discuss-api.test.mjs && node tests/discuss-ui.test.cjs",
+    "test:vat-form": "node tests/vat-return-form.test.cjs",
+    "test:sidebar": "node tools/build-single.js && node tests/sidebar-navigation.test.cjs",
+    "test:workflow-permissions": "node tests/workflow-permissions.test.mjs && node tests/workflow-permissions-ui.test.cjs",
+    "test:commercial-workflow": "node tests/commercial-workflow.test.cjs",
+    "test:audit-remediation": "node tests/audit-remediation.test.cjs",
+    "test:directory-language": "node tests/directory-language.test.cjs",
+    "test:document-intake-fleet": "node tests/document-intake-fleet.test.cjs",
+    "test:customer-order-directory": "node tests/customer-order-directory.test.cjs",
+    "test:delivery-source": "node tests/delivery-source-workspace.test.cjs",
+    "test:commercial-terms": "node tests/commercial-terms.test.cjs",
+    "test:operational-reliability": "node tests/operational-reliability.test.cjs"
+  }
+}

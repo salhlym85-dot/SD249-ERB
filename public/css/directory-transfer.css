@@ -1,0 +1,15 @@
+/* Master data import and list exports. */
+.directory-transfer-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-block: 10px 14px; }
+.directory-import-dialog { width: min(760px, calc(100% - 24px)); max-height: 88dvh; border: 1px solid var(--line,#d7e1e8); border-radius: 14px; padding: clamp(14px,3vw,25px); color: var(--ink,#173046); }
+.directory-import-dialog::backdrop { background: #102b3eb3; }
+.directory-import-dialog header, .directory-import-dialog footer { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+.directory-import-dialog header h2 { margin: 0; }
+.directory-import-dialog footer { justify-content: flex-end; }
+.directory-import-dialog details { border-block: 1px solid #dce7ed; padding-block: 12px; }
+.directory-import-dialog summary { cursor: pointer; color: #174a60; font-weight: 650; }
+.directory-import-dialog [data-import-review] { margin-block: 10px; overflow-wrap: anywhere; max-height: 32vh; overflow: auto; }
+.directory-transfer-scroll { max-width: 100%; overflow: auto; }
+.directory-transfer-scroll code { display: inline-block; background: #eef4f8; border-radius: 4px; padding-inline: 4px; font-size: .85em; }
+.directory-transfer-scroll th { text-align: start; }
+.directory-transfer-scroll td { white-space: normal; overflow-wrap: anywhere; }
+

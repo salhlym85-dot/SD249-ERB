@@ -1,0 +1,37 @@
+services:
+  erp:
+    build: .
+    restart: unless-stopped
+    environment:
+      SECURE_COOKIES: "1"
+      PUBLIC_ORIGIN: "https://${DOMAIN:?Set DOMAIN in .env}"
+      ERP_SETUP_TOKEN: "${ERP_SETUP_TOKEN:-}"
+      TRUST_PROXY: "1"
+      SESSION_HOURS: "${SESSION_HOURS:-12}"
+      MAX_BODY_MB: "${MAX_BODY_MB:-80}"
+      HISTORY_KEEP: "${HISTORY_KEEP:-300}"
+      DAILY_KEEP: "${DAILY_KEEP:-400}"
+    volumes:
+      - erp-data:/data
+    expose: ["8080"]
+    read_only: true
+    tmpfs: ["/tmp"]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: ["ALL"]
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports: ["80:80","443:443"]
+    environment:
+      DOMAIN: "${DOMAIN:?Set DOMAIN in .env}"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      erp:
+        condition: service_healthy
+volumes:
+  erp-data:
+  caddy-data:
+  caddy-config:

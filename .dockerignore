@@ -1,0 +1,13 @@
+data/
+backups/
+dist/
+node_modules/
+.git/
+.env
+.env.*
+docs/
+tests/
+*.md
+*.tmp
+*.zip
+*.tar.gz

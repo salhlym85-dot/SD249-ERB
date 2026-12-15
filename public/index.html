@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Sumou Finance ERP | Workspace</title>
+  <link rel="stylesheet" href="css/app.css">
+  <link rel="stylesheet" href="css/workspace.css">
+  <link rel="stylesheet" href="css/discuss.css">
+  <link rel="stylesheet" href="css/profiles.css">
+  <link rel="stylesheet" href="css/accounting-workspace.css">
+  <link rel="stylesheet" href="css/module-sidebar.css">
+  <link rel="stylesheet" href="css/directory.css">
+<link rel="stylesheet" href="css/approval-settings.css">
+  <link rel="stylesheet" href="css/directory-transfer.css">
+  <link rel="stylesheet" href="css/document-preview.css">
+  <link rel="stylesheet" href="css/language-rtl.css">
+  <script src="js/language-ar.js"></script>
+<script src="js/language.js"></script>
+</head>
+<body class="erp-workspace">
+  <aside class="rail" id="rail" data-erp-attributes="aria-label" aria-label="ERP modules"></aside>
+  <div id="launcher" class="launcher"></div>
+  <div id="stCommand" class="st-cmd-backdrop" onclick="if(event.target===this)stCloseCommand()">
+    <div class="st-cmd" role="dialog" aria-modal="true" data-erp-attributes="aria-label" aria-label="Search Sumou">
+      <div class="st-cmd-head">
+        <span>⌕</span>
+        <input id="stCommandInput" data-erp-attributes="placeholder" placeholder="Search menus, customers, invoices, journal entries…" autocomplete="off">
+        <kbd>ESC</kbd>
+      </div>
+      <div id="stCommandResults" class="st-cmd-results"></div>
+      <div class="st-cmd-foot"><kbd>↑ ↓</kbd> <span data-erp-label>Navigate</span> · <span data-erp-label>Enter Open</span> · <span data-erp-label>Ctrl K Search anywhere</span></div>
+    </div>
+  </div>
+  <div class="shell">
+    <header class="workspace-chrome">
+      <div class="workspace-identity">
+        <div class="workspace-brand">
+          <div class="workspace-logo"><img src="login-assets/sumou-logo.png" alt="Sumou"></div>
+          <div class="workspace-brand-text"><strong data-erp-label>Finance ERP</strong><small data-erp-label>Business workspace</small></div>
+        </div>
+        <div class="workspace-tools" id="workspaceTools"><button type="button" id="erpLanguage" class="ghost erp-language-switch">العربية</button></div>
+      </div>
+      <nav class="topbar" id="nav" data-erp-attributes="aria-label" aria-label="Module navigation"></nav>
+    </header>
+    <main id="app"></main>
+  </div>
+  <div id="toast" class="toast"></div>
+  <script src="js/access-policy.js"></script>
+<script src="js/order-attachment.js"></script>
+  <script src="js/profiles.js"></script>
+  <script src="js/cloud.js"></script>
+<script src="js/app/00-letterhead-constants.js"></script>
+<script src="js/app/01-helpers-sha256.js"></script>
+<script src="js/app/02-storage-company.js"></script>
+<script src="js/app/03-ledger-vat-zatca.js"></script>
+<script src="js/app/04-invoices-bills.js"></script>
+<script src="js/app/05-sales-purchase-documents.js"></script>
+<script src="js/app/06-fixed-assets.js"></script>
+<script src="js/app/07-forms-reports-coa-items.js"></script>
+<script src="js/app/08-import.js"></script>
+<script src="js/app/09-statements.js"></script>
+<script src="js/app/10-rental-fleet.js"></script>
+<script src="js/app/11-finance-operations-bank.js"></script>
+<script src="js/app/12-views.js"></script>
+<script src="js/app/13-calendar.js"></script>
+<script src="js/app/14-print-layouts.js"></script>
+<script src="js/app/15-direct-postings-payments.js"></script>
+<script src="js/app/16-journal-editor.js"></script>
+<script src="js/app/17-document-screens-timesheets.js"></script>
+<script src="js/app/17b-timesheet-workspace.js"></script>
+<script src="js/app/17c-company-approval.js"></script>
+<script src="js/app/18-word-print-email.js"></script>
+<script src="js/app/20-hr.js"></script>
+<script src="js/app/21-apps-menus-router.js"></script>
+<script src="js/app/22-crm.js"></script>
+<script src="js/app/23-inventory.js"></script>
+<script src="js/app/24-delivery-vouchers.js"></script>
+<script src="js/app/25-sales-delivery-purchasing.js"></script>
+<script src="js/app/26-reports.js"></script>
+<script src="js/app/27-controls-audit.js"></script>
+<script src="js/app/28-journals.js"></script>
+<script src="js/app/28b-routes.js"></script>
+<script src="js/app/28c-workspace-actions.js"></script>
+<script src="js/app/28d-directory-transfer.js"></script>
+<script src="js/app/29-hr-payroll-extensions.js"></script>
+<script src="js/app/29b-integrated-features.js"></script>
+<script src="js/app/29c-discuss.js"></script>
+<script src="js/app/29d-accounting-vat.js"></script>
+<script src="js/app/29e-commercial-workflow.js"></script>
+<script src="js/app/29f-document-preview.js"></script>
+<script src="js/app/29g-customer-po-pdf.js"></script>
+<script src="js/app/29h-order-customer.js"></script>
+<script src="js/app/30a-workspace-language.js"></script>
+<script src="js/app/30-boot.js"></script>
+<script src="js/ui-enhancements.js"></script>
+
+</body>
+</html>

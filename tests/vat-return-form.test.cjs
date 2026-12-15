@@ -1,0 +1,50 @@
+'use strict';
+const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),assert=require('node:assert/strict'),{pathToFileURL}=require('node:url');
+const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
+(async()=>{
+ const output=process.env.VAT_TEST_OUTPUT||fs.mkdtempSync(path.join(os.tmpdir(),'sumou-vat-'));
+ fs.mkdirSync(output,{recursive:true});
+ const browser=await chromium.launch({headless:true,executablePath:process.env.CHROME_PATH,args:['--disable-background-networking','--disable-component-update','--disable-sync','--disable-default-apps','--disable-extensions','--no-first-run','--no-default-browser-check','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1']});
+ try{
+  const context=await browser.newContext({viewport:{width:1440,height:900},acceptDownloads:true});
+  await context.route('**/*',route=>['file:','data:','blob:','about:'].includes(new URL(route.request().url()).protocol)?route.continue():route.abort('blockedbyclient'));
+  const p=await context.newPage(),errors=[];p.on('pageerror',e=>errors.push(e.message));
+  await p.goto(pathToFileURL(path.join(__dirname,'../public/index.html')).href);
+  await p.waitForFunction(()=>window.ERPReturnForm&&typeof go==='function');
+  const model=await p.evaluate(()=>{
+   S.company={...S.company,nameEn:'TEST CONTRACTING COMPANY LLC.',vatNo:'300000000000003'};
+   S.invoices=[];S.creditNotes=[];S.bills=[{id:'fixture-bill',date:'2026-12-08',byCat:{S:{taxable:7050,vat:1057.5},Z:{taxable:0,vat:0},E:{taxable:0,vat:0},O:{taxable:0,vat:0}}}];S.journal=[];S.jeDrafts=[];
+   return ERPReturnForm.model('2026-12-08','2026-12-08');
+  });
+  assert.equal(model.rows[7][0],7050);assert.equal(model.rows[7][2],1057.5);assert.equal(model.rows[12][2],1057.5);assert.equal(model.rows[13][2],-1057.5);assert.equal(model.rows[16][2],-1057.5);
+  const checked=await p.evaluate(()=>ERPReturnForm.model('2026-12-08','2026-12-08',{'8-0':1000,'8-2':150,correction:100,credit:20}));
+  assert.equal(checked.rows[12][0],8050);assert.equal(checked.rows[16][2],-1127.5);
+  const html=await p.evaluate(m=>ERPReturnForm.html(m),model);
+  const report=await context.newPage();await report.setContent(html);
+  assert.equal(await report.locator('.vat-line').count(),16);
+  assert.equal(await report.locator('.vat-line-16 .vat-number').innerText(),'-1,057.50');
+  assert.equal(await report.locator('.vat-line-7 .vat-number').first().innerText(),'7,050.00');
+  await report.pdf({path:path.join(output,'vat-return-example.pdf'),preferCSSPageSize:true,printBackground:true});
+  const pdfjs=await import(process.env.PDFJS_MODULE?pathToFileURL(process.env.PDFJS_MODULE).href:'pdfjs-dist/legacy/build/pdf.mjs');
+  const pdf=await pdfjs.getDocument({data:new Uint8Array(fs.readFileSync(path.join(output,'vat-return-example.pdf'))),useSystemFonts:true,disableFontFace:true}).promise;
+  assert.equal(pdf.numPages,1);const pg=await pdf.getPage(1),vp=pg.getViewport({scale:1});assert.ok(Math.abs(vp.width-595.3)<2&&Math.abs(vp.height-841.9)<2);
+  const text=(await pg.getTextContent()).items.map(x=>x.str).join(' ');
+  for(const name of ['VAT Return Form','7,050.00','1,057.50','Net VAT due (or claim)','08.12.2026','Adjustment (SAR)'])assert.ok(text.includes(name),name);
+  assert.equal((text.match(/-1,057\.50/g)||[]).length,2);await pdf.destroy();
+  const bytes=await p.evaluate(async m=>Array.from(new Uint8Array(await ERPReturnForm.xlsx(m).arrayBuffer())),model);
+  fs.writeFileSync(path.join(output,'vat-return-example.xlsx'),Buffer.from(bytes));
+  console.log('PASS signed VAT amounts, exact 16-box form, manual correction, one-page A4 PDF and formatted XLSX generated');
+  await p.evaluate(()=>go('dash','accounting'));await p.locator('.accounting-menu').waitFor();
+  await p.locator('.acc-dd .ddtop').filter({hasText:'Reporting'}).click();
+  await p.locator('.acc-dd.is-open .acc-menu-panel').waitFor();assert.ok(await p.locator('.acc-dd.is-open .acc-menu-section').count()>=2);
+  await p.screenshot({path:path.join(output,'accounting-menu.png')});
+  await p.locator('.acc-dd.is-open .acc-menu-item').filter({hasText:'VAT Return'}).click();
+  await p.locator('#vatPeriodForm').waitFor();await p.locator('#vatPeriodForm [name=from]').fill('2026-12-08');await p.locator('#vatPeriodForm [name=to]').fill('2026-12-08');await p.getByRole('button',{name:'Apply period'}).click();
+  assert.equal(await p.locator('#vatPreview .vat-line-7 .vat-number').first().innerText(),'7,050.00');
+  await p.screenshot({path:path.join(output,'vat-workspace.png')});
+  await p.setViewportSize({width:390,height:844});
+  assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),'Mobile width overflow');
+  assert.deepEqual(errors,[]);
+  console.log('PASS redesigned accounting menu, VAT screen, period selection and mobile layout');
+ }finally{await browser.close();}
+})().catch(e=>{console.error(e);process.exitCode=1;});

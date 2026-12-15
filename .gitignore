@@ -1,0 +1,12 @@
+data/
+dist/
+node_modules/
+*.tmp
+.env
+.dev.vars
+.dev.vars.*
+.wrangler/
+.wrangler-state/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
