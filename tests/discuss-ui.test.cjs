@@ -115,10 +115,30 @@ const {server}=require('../server/server');
   await writer.locator('[data-team=bell]').waitFor();
   await admin.locator('#discText').fill('Message alert test');await admin.locator('#discSend').click();
   await writer.waitForFunction(()=>window.toneCount>=4,null,{timeout:20000});
+  await admin.locator('[data-action=options]').click();
+  await admin.locator('[data-pref=files]').click();
+  await admin.locator('#discPaging [data-action=latest]').click();
+  await admin.evaluate(()=>{
+   const get=navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+   navigator.mediaDevices.getUserMedia=async constraints=>{
+    navigator.mediaDevices.getUserMedia=get;
+    throw new DOMException('Requested device not found','NotFoundError');
+   };
+  });
   await admin.locator('[data-team=voice]').click();
+  await admin.locator('.team-call [data-mode=retry]').click();
   await writer.locator('.team-end').filter({hasText:'Decline'}).click({timeout:18000});
   await admin.locator('.team-call').waitFor({state:'detached',timeout:8000});
   console.log('PASS incoming message alert and declined call');
+  await admin.evaluate(()=>{
+    const real=navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+    navigator.mediaDevices.getUserMedia=c=>c.video?Promise.reject(new DOMException('Camera missing','NotFoundError')):real(c);
+  });
+  await admin.locator('[data-team=video]').click();
+  await admin.locator('[data-mode=audio]').click();
+  await writer.locator('.team-end').filter({hasText:'Decline'}).click({timeout:18000});
+  await admin.locator('.team-call').waitFor({state:'detached',timeout:8000});
+  await admin.evaluate(()=>{delete navigator.mediaDevices.getUserMedia});
   for(const kind of ['voice','video']){
    await admin.locator('[data-team='+kind+']').click();
    await writer.locator('.team-call button').filter({hasText:'Answer'}).click({timeout:18000});
@@ -138,6 +158,20 @@ const {server}=require('../server/server');
    console.log('PASS '+kind+' call with synthetic devices, mute and release');
   }
   assert.equal(await reader.locator('.disc-group').count(),0);
+  const dmId=await admin.locator('.disc-group.selected').getAttribute('data-id');
+  const row=admin.locator('.disc-group[data-id="'+dmId+'"]');
+  async function preference(name){
+   await admin.locator('[data-action=options]').click();
+   await admin.locator('[data-pref='+name+']').click();
+   await admin.locator('.disc-dialog').waitFor({state:'hidden'});
+  }
+  await preference('archive');await row.waitFor({state:'hidden'});
+  await admin.locator('[data-filter=archive]').click();await row.click();
+  await preference('restore');await admin.locator('[data-filter=all].selected').waitFor();
+  await preference('clear');await admin.locator('.disc-message').waitFor({state:'hidden'});
+  await admin.locator('[data-team=voice]').waitFor();await preference('hide');await row.waitFor({state:'hidden'});
+  await writer.locator('.disc-body').filter({hasText:'Private reply received.'}).waitFor();
+  console.log('PASS personal conversation controls and camera fallback');
   const adminPanel=await admin.context().newPage();adminPanel.on('pageerror',e=>errors.push('admin panel: '+e.message));
   await adminPanel.goto(url+'/admin.html');await adminPanel.locator('#users [data-profile=writer]').waitFor();assert.match(await adminPanel.locator('#users').innerText(),/writer@example.test/);
   await adminPanel.locator('#users [data-profile=writer]').click();await adminPanel.locator('#erpProfileForm [name=phone]').fill('+966 500 333 333');await adminPanel.locator('#erpProfileForm button[type=submit]').click();await adminPanel.locator('.erp-profile-dialog').waitFor({state:'hidden'});assert.match(await adminPanel.locator('#users').innerText(),/966 500 333 333/);await adminPanel.close();

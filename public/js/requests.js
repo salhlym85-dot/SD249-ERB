@@ -54,7 +54,7 @@
    const pending=review(s,r),run=r.status==='approved'&&s.me===r.officer;
    const next=waiting(s,r);
    const stage=r.payment&&r.status==='pending'?t('Waiting for first approval','بانتظار الاعتماد الأول'):r.status==='second'?t('Waiting for second approval','بانتظار الاعتماد الثاني'):r.status==='checking'?t('Waiting for check','بانتظار التدقيق'):r.payment&&r.status==='approved'?t('Ready to pay','جاهز للسداد'):label(r.status);
-   return '<article data-status="'+esc(r.status)+'"><strong>'+ref(r)+' · '+label(r.kind)+'</strong> <span class="pill">'+stage+'</span>'+(next?'<div class="rqWait">'+t('Waiting on','بانتظار')+' · <bdi>'+esc(next)+'</bdi></div>':'')+'<div class="rqOwner">'+t('Requested by','مقدم الطلب')+' · <bdi>'+esc(r.owner)+'</bdi></div><p>'+esc(r.detail)+'</p>'+(r.amount?fmt(r.amount)+' SAR · ':'')+t('Officer','المنفذ')+' · '+esc(r.officer||t('Management','الإدارة'))+(r.parent?' · '+ref({id:r.parent}):'')+paymentInfo(r)+'<details class="rqLog"><summary>'+t('History','سجل الإجراءات')+' ('+r.events.length+')</summary>'+timeline(r)+'</details><div class="bar">'+
+   return '<article data-status="'+esc(r.status)+'"><strong>'+ref(r)+' · '+label(r.kind)+'</strong> <span class="pill">'+stage+'</span>'+(next?'<div class="rqWait">'+t('Waiting on','بانتظار')+' · <bdi>'+esc(next)+'</bdi></div>':'')+'<div class="rqOwner">'+t('Requested by','مقدم الطلب')+' · <bdi>'+esc(r.owner)+'</bdi></div><p>'+esc(r.detail)+'</p>'+(r.amount?fmt(r.amount)+' SAR · ':'')+t('Officer','المنفذ')+' · '+esc(r.officerName||r.officer||t('Management','الإدارة'))+(r.parent?' · '+ref({id:r.parent}):'')+paymentInfo(r)+'<details class="rqLog"><summary>'+t('History','سجل الإجراءات')+' ('+r.events.length+')</summary>'+timeline(r)+'</details><div class="bar">'+
     (r.status==='approved'&&!r.officer&&s.admin?button('assign',t('Assign officer','تعيين منفذ'),r.id):'')+
     (r.status==='approved'&&r.officer&&(s.admin||s.me===r.owner)?button('remind',t('Remind officer','تذكير المنفذ'),r.id):'')+
     (run?button('note',t('Note to requester','ملاحظة لصاحب الطلب'),r.id):'')+
@@ -76,7 +76,7 @@
   const title=t('Requests & approvals','الطلبات والاعتمادات');
   const typeField='<label>'+t('Request type','نوع الطلب')+'<input required name="kind" list="rqKinds" maxlength="70" placeholder="'+t('Choose or type a request','اختر نوعًا أو اكتب طلبًا')+'"></label>';
   const pendingCount=s.rows.filter(r=>task(s,r)).length;
-  const officers='<option value="">'+t('Choose a person','اختر شخصًا')+'</option>'+opts(s.users);
+  const officers='<option value="">'+t('Choose a person','اختر شخصًا')+'</option>'+s.users.map(u=>'<option value="'+esc(u)+'">'+esc(s.names?.[u]&&s.names[u]!==u?s.names[u]+' (@'+u+')':u)+'</option>').join('');
   const payFields=fields.slice(0,-1).map(([key,en,ar,type])=>`<label>${t(en,ar)}${Array.isArray(type)?'<select name="'+key+'">'+opts(type)+'</select>':'<input name="'+key+'" maxlength="150" type="'+(type||'text')+'" '+(type==='number'?'min="0.01" step=".01" inputmode="decimal"':'')+'>'}</label>`).join('');
   dialog.setAttribute('aria-label',title);
   dialog.dir=t('ltr','rtl');
@@ -90,7 +90,7 @@
      <div class="rqFields">${typeField}
       <label><span id="rqAmountLabel"></span><input name="amount" type="number" inputmode="decimal" step=".01" min="0" max="10000000000" placeholder="0.00"></label>
      </div>
-     <label>${t('Service officer','منفذ الخدمة')}<select name="officer" required>${officers}</select></label>
+     <label>${t('Service officer','منفذ الخدمة')}<select name="officer" required>${officers}</select><small id="rqIdentity" aria-live="polite" dir="auto"></small></label>
      <fieldset id="rqPay" hidden disabled><legend>${t('Payment · check → two approvals → payment','الدفع · تدقيق ثم اعتماد مديرين ثم سداد')}</legend><div class="rqFields">${payFields}</div><label>${t('Attachment · optional · PDF, PNG, JPEG up to 1 MiB','مرفق اختياري · PDF أو صورة حتى 1 ميغابايت')}<input name="attachment" type="file" accept="application/pdf,image/png,image/jpeg"></label></fieldset>
      <label>${t('Employee, purpose and details','الموظف والغرض والتفاصيل')}<textarea maxlength="1200" rows="3" name="detail" required dir="auto" placeholder="${t('Include the employee name, dates and reason','اكتب اسم الموظف والتواريخ وسبب الطلب')}"></textarea></label>
      <div class="rqFoot"><span id="rqOfficer" aria-live="polite"></span>
@@ -129,6 +129,18 @@
    x.requiredBy.min=x.date.value;
   }
   payBox.oninput=calc;payBox.onchange=calc;
+  let lookup=0;
+  async function showOfficer(){
+   const token=++lookup,officer=x.officer.value,out=f.querySelector('#rqIdentity');
+   out.textContent='';
+   if(!officer||x.kind.value.trim()==='Payment')return;
+   out.textContent=t('Loading…','جارٍ التحميل…');
+   try{
+    const details=await api({action:'officerDetails',officer});
+    if(token===lookup)out.textContent=details.officerName+' · '+t('National ID / Iqama','الهوية أو الإقامة')+' · '+(details.officerIdentity||t('Not registered','غير مسجّل'));
+   }catch(e){if(token===lookup)out.textContent=e.message}
+  }
+  x.officer.onchange=showOfficer;
   function syncType(){
    const kind=f.elements.kind.value.trim(),pay=kind==='Payment';
    if(pay!==x.amount.readOnly)x.amount.value='';
@@ -138,6 +150,7 @@
    x.attachment.required=false;
    if(pay)calc();
    if(Object.hasOwn(s.routes,kind))x.officer.value=s.routes[kind];
+   showOfficer();
    f.elements.amount.required=pay;
    f.elements.amount.min=pay?'0.01':'0';
    dialog.querySelector('#rqAmountLabel').textContent=pay?t('Total incl. VAT (SAR)','الإجمالي شامل الضريبة'):t('Amount (SAR) · optional','المبلغ (ر.س) · اختياري');

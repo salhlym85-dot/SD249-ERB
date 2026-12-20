@@ -88,7 +88,7 @@ const {server}=require('../server/server');
    if(v==='coa'&&seen.has(family))continue;
    seen.add(family);
    context=v+' '+key.slice(0,100);
-   if(/sign out|logout|reset.*company|restore|scan with camera|password|openSecuritySettings|archive|delete company/i.test(key)){skip.push(context);continue}
+   if(!(v==='discuss'&&key==='|||Archive||button')&&/sign out|logout|reset.*company|restore|scan with camera|password|openSecuritySettings|archive|delete company/i.test(key)){skip.push(context);continue}
    const hit=await page.evaluate(async({v,key,newForm})=>{
     prepare(v,newForm);
     const b=buttons().find(b=>actionKey(b)===key);

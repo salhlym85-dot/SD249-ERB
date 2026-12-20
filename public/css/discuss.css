@@ -170,3 +170,16 @@
  #discRoot .disc-compose-actions select{min-width:0;max-width:105px}
  #discRoot .disc-composer textarea{font-size:16px}
 }
+#discRoot .disc-sidebar-head{flex-wrap:wrap;gap:8px}
+#discRoot .disc-new-actions{display:flex;gap:6px;width:100%}
+.erp-workspace #app #discRoot .disc-new-actions button{display:flex;flex:1;width:auto;justify-content:center;align-items:center;gap:5px;font-size:12px;min-height:36px}
+#discRoot .disc-new-actions button[hidden]{display:none!important}
+#discRoot .disc-tabs{grid-template-columns:repeat(4,minmax(0,1fr))}
+#discRoot .disc-tabs .erp-icon{display:none}
+#discRoot .disc-header-actions{flex-wrap:wrap}
+.disc-options,.team-call .call-device-options{display:grid;gap:10px;padding:16px;overflow:auto;max-height:55dvh}
+.disc-options h3{overflow-wrap:anywhere}
+.disc-options button,.call-device-options button{min-height:40px;border-radius:9px}
+.disc-options [data-pref=hide],.disc-options [data-pref=clear]{background:#fff2ef;color:#97271e}
+.team-call .call-device-options select{width:100%;max-width:65vw;padding:7px;color:#143451;background:white}
+.team-call:has(.call-device-options){max-height:94dvh;overflow:auto}

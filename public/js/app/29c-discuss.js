@@ -45,7 +45,7 @@ function renderList(){
  window.TeamCalls?.soundButton();
  if(!active())return;
  const q=($d('#discGroupSearch',state.root)?.value||'').trim().toLowerCase();
- const list=state.groups.filter(g=>(state.filter==='all'||g.kind===state.filter)&&(g.title+' '+(g.peer?.username||'')+' '+(g.description||'')).toLowerCase().includes(q))
+ const list=state.groups.filter(g=>(state.filter==='archive'?g.personalArchive||g.hidden:!g.personalArchive&&!g.hidden&&(state.filter==='all'||g.kind===state.filter))&&(g.title+' '+(g.peer?.username||'')+' '+(g.description||'')).toLowerCase().includes(q))
  .sort((a,b)=>Number(a.archived)-Number(b.archived)||String(b.lastMessage?.createdAt||b.createdAt).localeCompare(String(a.lastMessage?.createdAt||a.createdAt)));
  $d('#discNew',state.root).hidden=!state.canCreate;
  state.root.querySelectorAll('[data-filter]').forEach(b=>b.classList.toggle('selected',b.dataset.filter===state.filter));
@@ -67,7 +67,7 @@ function renderEmpty(message){
 function renderHeader(g,data){
  const perms=g.permissions,members=data?.members||[],direct=g.kind==='direct';
  const sub=direct?(g.peer?.unavailable?'User unavailable':'Private conversation · '+(g.peer?.username?'@'+g.peer.username:'')):perms.view?members.length+' members'+(g.archived?' · Archived':perms.write?'':' · Read only')+(g.description?' · '+g.description:''):'Group administration only';
- $d('#discHeader',state.root).innerHTML=`<button type="button" class="ghost disc-mobile-back" data-action="back" aria-label="${ERPText.markupLabel("Back to conversations")}">${icon('arrow')}</button>${direct?`<button type="button" class="disc-header-avatar-btn" data-action="profile" data-id="${esc(g.peer.username)}" title="View profile">${groupAvatar(g,'disc-header-icon')}</button>`:groupAvatar(g,'disc-header-icon')}<div class="disc-header-title"><h3 dir="auto">${esc(g.title)}</h3><p>${direct?icon('lock','disc-lock-icon'):''}${esc(sub)}</p></div><div class="disc-header-actions">${perms.view?`<button type="button" class="ghost disc-mobile-search" data-action="toggle-search" aria-label="Search conversation">${icon('search')}</button>${direct?`<button type="button" class="ghost" data-action="profile" data-id="${esc(g.peer.username)}">${icon('user')} <span>Profile</span></button>`:`<button type="button" class="ghost" data-action="members">${icon('users')} <span>${ERPText.markupLabel("Members")}</span></button>`}`:''}${perms.manage?`<button type="button" class="ghost" data-action="settings">${icon('settings')} <span>${ERPText.markupLabel("Group settings")}</span></button>`:''}<button type="button" class="ghost disc-icon-btn" data-action="refresh" aria-label="${ERPText.markupLabel("Refresh conversation")}" title="${ERPText.markupLabel("Refresh conversation")}">${icon('refresh')}</button></div>`;
+ $d('#discHeader',state.root).innerHTML=`<button type="button" class="ghost disc-mobile-back" data-action="back" aria-label="${ERPText.markupLabel("Back to conversations")}">${icon('arrow')}</button>${direct?`<button type="button" class="disc-header-avatar-btn" data-action="profile" data-id="${esc(g.peer.username)}" title="View profile">${groupAvatar(g,'disc-header-icon')}</button>`:groupAvatar(g,'disc-header-icon')}<div class="disc-header-title"><h3 dir="auto">${esc(g.title)}</h3><p>${direct?icon('lock','disc-lock-icon'):''}${esc(sub)}</p></div><div class="disc-header-actions">${perms.view?`<button type="button" class="ghost" data-action="options" aria-label="${tr('Conversation options','خيارات المحادثة')}">•••</button><button type="button" class="ghost disc-mobile-search" data-action="toggle-search" aria-label="Search conversation">${icon('search')}</button>${direct?`<button type="button" class="ghost" data-action="profile" data-id="${esc(g.peer.username)}">${icon('user')} <span>Profile</span></button>`:`<button type="button" class="ghost" data-action="members">${icon('users')} <span>${ERPText.markupLabel("Members")}</span></button>`}`:''}${perms.manage?`<button type="button" class="ghost" data-action="settings">${icon('settings')} <span>${ERPText.markupLabel("Group settings")}</span></button>`:''}<button type="button" class="ghost disc-icon-btn" data-action="refresh" aria-label="${ERPText.markupLabel("Refresh conversation")}" title="${ERPText.markupLabel("Refresh conversation")}">${icon('refresh')}</button></div>`;
  window.TeamCalls?.header(g);
  $d('#discSearchBar',state.root).hidden=!perms.view;
  P.hydrate(state.root);
@@ -81,12 +81,12 @@ function renderTimeline(g,data,force=false){
  state.data=data;renderHeader(g,data);
  const timeline=$d('#discTimeline',state.root),pinned=$d('#discPinned',state.root),paging=$d('#discPaging',state.root);
  const oldTop=timeline.scrollTop,oldH=timeline.scrollHeight,near=oldH-oldTop-timeline.clientHeight<100;
- const sig=JSON.stringify([g.id,data.messages,data.pinned,g.permissions,state.before,state.query]);
+ const sig=JSON.stringify([g.id,data.messages,data.pinned,g.permissions,state.filesOnly,state.before,state.query]);
  const changed=sig!==state.timelineSig||force;
  if(changed){
   state.timelineSig=sig;
   pinned.innerHTML=data.pinned.length?`<div class="disc-pinned"><span class="disc-pin-label">${ERPText.markupLabel("Pinned")}</span>${data.pinned.map(p=>`<button type="button" data-action="jump" data-id="${p.id}" title="Locate pinned message" dir="auto">${esc(p.body)}</button>`).join('')}</div>`:'';
-  paging.innerHTML=`${state.before||state.query?("<button type=\"button\" class=\"ghost\" data-action=\"latest\">"+ERPText.markupLabel("Back to latest")+"</button>"):''}${data.more?("<button type=\"button\" class=\"ghost\" data-action=\"older\">"+ERPText.markupLabel("Earlier messages")+"</button>"):''}${state.query?`<span>Search: <strong>${esc(state.query)}</strong></span>`:''}`;
+  paging.innerHTML=`${state.filesOnly?tr('Files','الملفات'):''}${state.filesOnly||state.before||state.query?("<button type=\"button\" class=\"ghost\" data-action=\"latest\">"+ERPText.markupLabel("Back to latest")+"</button>"):''}${data.more?("<button type=\"button\" class=\"ghost\" data-action=\"older\">"+ERPText.markupLabel("Earlier messages")+"</button>"):''}${state.query?`<span>Search: <strong>${esc(state.query)}</strong></span>`:''}`;
   let date='';
   timeline.innerHTML=data.messages.length?data.messages.map(m=>{
    const own=m.author===me(),d=day(m.createdAt),divider=d!==date?(date=d,`<div class="disc-date"><span>${esc(d)}</span></div>`):'';
@@ -94,7 +94,7 @@ function renderTimeline(g,data,force=false){
    const mention=!own&&m.body.toLowerCase().includes('@'+me())?' mentioned':'';
    return divider+`<article class="disc-message ${own?'own':'other'}${mention}" data-mid="${m.id}" aria-label="${esc(m.authorName)} at ${esc(time(m.createdAt))}"><button type="button" class="disc-person-btn" data-action="profile" data-id="${esc(m.author)}" aria-label="View profile: ${esc(m.authorName)}">${P.avatar({username:m.author,name:m.authorName,avatarVersion:m.authorAvatarVersion},'disc-person')}</button><div class="disc-bubble"><div class="disc-msg-top"><b dir="auto">${esc(own?'You':m.authorName)}</b>${m.pinned?("<span class=\"disc-mini-pin\">"+ERPText.markupLabel("Pinned")+"</span>"):''}</div>${m.reply?`<button type="button" class="disc-quote" data-action="jump" data-id="${m.reply.id}"><b>${esc(m.reply.authorName)}</b><span dir="auto">${esc(m.reply.body)}</span></button>`:''}${m.deleted?'<i class="disc-removed">Message removed</i>':`<div class="disc-body" dir="auto">${messageText(m.body,data.members)}</div>${m.files.map(f=>`<div class="disc-attachment"><div class="disc-file-icon">${icon('file')}</div><div class="disc-file-text"><b title="${esc(f.name)}" dir="auto">${esc(f.name)}</b><small>${size(f.bytes)}</small></div>${f.type.startsWith('image/')?`<button type="button" class="ghost" data-action="preview" data-id="${esc(f.id)}">${ERPText.markupLabel("View")}</button>`:''}<button type="button" class="ghost" data-action="download" data-id="${esc(f.id)}" aria-label="Download ${esc(f.name)}">${ERPText.markupLabel("Download")}</button></div>`).join('')}`}`
     +`<div class="disc-msg-meta"><span>${esc(time(m.createdAt))}${m.editedAt&&!m.deleted?' · Edited':''}</span>${own&&!m.deleted?`<span class="disc-receipt ${m.readBy.length?'read':''}" title="${esc(m.readBy.map(x=>x.name).join(', '))}">${m.readBy.length?'✓✓ Read by '+(m.readCount??m.readBy.length):'✓ Sent'}</span>`:''}</div>${!m.deleted&&(canWrite||moderate)?`<div class="disc-msg-actions">${canWrite?`<button type="button" data-action="reply" data-id="${m.id}">${icon('reply')} Reply</button>`:''}${own&&canWrite?`<button type="button" data-action="edit" data-id="${m.id}">${icon('edit')} ${ERPText.markupLabel("Edit")}</button>`:''}${pinAllowed?`<button type="button" data-action="pin" data-id="${m.id}">${icon('pin')} ${m.pinned?ERPText.text("Unpin"):ERPText.text("Pin")}</button>`:''}${moderate||own&&canWrite?`<button type="button" data-action="remove" data-id="${m.id}">${icon('trash')} ${ERPText.markupLabel("Remove")}</button>`:''}</div>`:''}</div></article>`;
-  }).join(''):`<div class="disc-empty"><div class="disc-empty-symbol">◇</div><h3>${state.query?'No matching messages':ERPText.text("Start a conversation")}</h3><p>${state.query?'Try another search.':g.permissions.write&&!g.archived?'Send a message to your team.':'Messages from group members will appear here.'}</p></div>`;
+  }).join(''):`<div class="disc-empty"><div class="disc-empty-symbol">◇</div><h3>${state.filesOnly?tr('No matching files','لا توجد ملفات مطابقة'):state.query?'No matching messages':ERPText.text("Start a conversation")}</h3><p>${state.query?'Try another search.':g.permissions.write&&!g.archived?'Send a message to your team.':'Messages from group members will appear here.'}</p></div>`;
  }
  renderComposer(g,data);P.hydrate(state.root);
  if(changed){if(force||near&&!state.before&&!state.query)timeline.scrollTop=timeline.scrollHeight;else timeline.scrollTop=oldTop;}
@@ -118,7 +118,7 @@ function renderComposer(g,data){
  const mention=$d('#discMention',state.root);if(mention.dataset.options!==options){mention.innerHTML=("<option value=\"\">"+ERPText.markupLabel("@ Mention")+"</option>")+options;mention.dataset.options=options;}
 }
 function markRead(){
- if(!active()||document.hidden||state.before||state.query||!state.data?.messages.length)return;
+ if(!active()||document.hidden||state.filesOnly||state.before||state.query||!state.data?.messages.length)return;
  const g=current(),t=$d('#discTimeline',state.root);if(!g?.permissions.view||!t.getClientRects().length||!t.clientHeight||t.scrollHeight-t.scrollTop-t.clientHeight>100)return;
  const through=state.data.messages.at(-1).id;if(through<=state.data.unreadThrough)return;
  const marker=g.id+':'+through;if(state.lastRead===marker)return;
@@ -131,7 +131,7 @@ function maybeRead(){clearTimeout(readTimer);readTimer=setTimeout(markRead,200);
 async function loadMessages(force=false){
  const g=current(),epoch=state.epoch,seq=++state.seq;
  if(!g||!g.permissions.view||!active())return;
- const qs=new URLSearchParams();if(state.before)qs.set('before',state.before);if(state.query)qs.set('q',state.query);
+ const qs=new URLSearchParams();if(state.filesOnly)qs.set('files','1');if(state.before)qs.set('before',state.before);if(state.query)qs.set('q',state.query);
  try{const data=await api(groupPath(g.id)+'/messages?'+qs);
   if(epoch!==state.epoch||seq!==state.seq||!active())return;
   // Use permissions from the server's most recent read, even if they changed
@@ -152,7 +152,8 @@ async function refresh(force=false){
   const result=await api('groups');window.TeamCalls?.update(result);state.lastPoll=Date.now();state.groups=result.groups;state.canCreate=result.canCreate;state.limit=result.limits;
   if(active()){
    if(state.selected&&!current()){closeDialog();state.drafts.delete(state.selected);state.selected='';state.data=null;state.epoch++;state.timelineSig='';}
-   if(!state.selected&&state.groups.length){state.selected=(state.groups.find(g=>g.permissions.view&&!g.archived)||state.groups[0]).id;state.before=0;state.query='';state.epoch++;force=true;}
+   const visible=state.groups.filter(g=>!g.hidden&&!g.personalArchive);
+   if(!state.selected&&visible.length){state.selected=(visible.find(g=>g.permissions.view&&!g.archived)||visible[0]).id;state.before=0;state.filesOnly=false;state.query='';state.epoch++;force=true;}
    renderList();
    const g=current();
    if(state.dialog?.dataset.group&&(!g||g.id!==state.dialog.dataset.group||!g.permissions[state.dialog.dataset.permission]))closeDialog();
@@ -167,7 +168,7 @@ async function refresh(force=false){
 }
 function select(id){
  if(!state.groups.some(g=>g.id===id))return;
- state.selected=id;state.lastRead='';state.before=0;state.query='';state.data=null;state.epoch++;state.timelineSig='';
+ state.selected=id;state.lastRead='';state.before=0;state.filesOnly=false;state.query='';state.data=null;state.epoch++;state.timelineSig='';
  $d('#discSearchInput',state.root).value='';state.root.classList.add('disc-mobile-chat');state.root.classList.remove('disc-show-search');renderList();
  const g=current();renderEmpty(g.permissions.view?'Loading conversation…':'You can manage this group, but cannot read its conversation.');renderHeader(g,null);
  if(g.permissions.view)loadMessages(true);
@@ -188,7 +189,7 @@ function sendMessage(){
  mutate(async()=>{
   if(d.edit)await api(groupPath(id)+'/messages/'+d.edit.id,'PATCH',{body:d.text});
   else{d.nonce ||= crypto.randomUUID();const files=await Promise.all(d.files.map(encodeFile));await api(groupPath(id)+'/messages','POST',{body:d.text,files,replyTo:d.reply?.id||null,nonce:d.nonce});}
-  state.drafts.delete(id);if(state.selected===id){state.before=0;state.query='';$d('#discSearchInput',state.root).value='';}
+  state.drafts.delete(id);if(state.selected===id){state.before=0;state.filesOnly=false;state.query='';$d('#discSearchInput',state.root).value='';}
  });
 }
 function getMessage(id){return state.data?.messages.find(m=>m.id===Number(id));}
@@ -233,7 +234,7 @@ async function settings(create){
   e.preventDefault();const submit=$d('button[type=submit]',form);submit.disabled=true;
   const members=[...form.querySelectorAll('tr[data-user]')].filter(row=>$d('[data-cap=view]',row).checked).map(row=>({username:row.dataset.user,...Object.fromEntries(capNames.slice(1).map(c=>[c,$d('[data-cap="'+c+'"]',row).checked]))}));
   const b={title:form.elements.title.value,description:form.elements.description.value,members,archived:!!form.elements.archived?.checked,version:data.group?.version};
-  try{const r=await api(create?'groups':groupPath(g.id)+'/settings',create?'POST':'PATCH',b);closeDialog();if(create){state.selected=r.group.id;state.epoch++;state.before=0;state.query='';}await refresh(true);}
+  try{const r=await api(create?'groups':groupPath(g.id)+'/settings',create?'POST':'PATCH',b);closeDialog();if(create){state.filter='all';state.selected=r.group.id;state.epoch++;state.before=0;state.filesOnly=false;state.query='';}await refresh(true);}
   catch(err){$d('#discSettingsError',form).textContent=err.message;submit.disabled=false;}
  });
 }
@@ -286,12 +287,46 @@ async function attachment(id,preview){
 function locate(id){
  const el=$d('[data-mid="'+Number(id)+'"]',state.root);if(el){el.scrollIntoView({block:'center',behavior:'smooth'});el.classList.add('disc-focus');setTimeout(()=>el.classList.remove('disc-focus'),1600);return;}
  // Load the page ending with the referenced message.
- state.before=Number(id)+1;state.query='';$d('#discSearchInput',state.root).value='';state.epoch++;loadMessages(true);
+ state.before=Number(id)+1;state.filesOnly=false;state.query='';$d('#discSearchInput',state.root).value='';state.epoch++;loadMessages(true);
+}
+function tr(en,ar){return document.documentElement?.lang?.startsWith('ar')||document.documentElement?.dir==='rtl'?ar:en}
+function chatOptions(g){
+ const actions=[
+  ['files',tr('Search files','البحث في الملفات')],
+  [g.personalArchive||g.hidden?'restore':'archive',g.personalArchive||g.hidden?tr('Restore conversation','استعادة المحادثة'):tr('Archive for me','أرشفة لدي')],
+  ['clear',tr('Clear history for me','تفريغ السجل لدي')],
+  ['hide',tr('Delete conversation for me','حذف المحادثة لدي')],
+  ['close',tr('Cancel','إلغاء')]
+ ];
+ const dialog=openDialog('<div class="disc-options"><h3>'+esc(g.title)+'</h3>'+actions.map(([id,label])=>'<button type="button" data-pref="'+id+'">'+label+'</button>').join('')+'</div>');
+ dialog.dataset.group=g.id;dialog.dataset.permission='view';
+ dialog.onclick=async e=>{
+  const action=e.target.dataset.pref;if(!action)return;
+  if(action==='close')return closeDialog();
+  if(action==='files'){
+   closeDialog();state.filesOnly=true;state.query='';state.before=0;state.epoch++;
+   const input=$d('#discSearchInput',state.root);input.value='';
+   state.root.classList.add('disc-show-search');input.focus();return loadMessages(true);
+  }
+  if(['clear','hide'].includes(action)&&!confirm(tr('Permanently clear your view of previous messages and files? Other members keep their history.','تفريغ الرسائل والملفات السابقة من حسابك نهائيًا؟ سيحتفظ الآخرون بسجلاتهم.')))return;
+  dialog.onclick=null;
+  try{
+   await api(groupPath(g.id)+'/personal','POST',{action,through:g.last});
+   if(state.dialog!==dialog)return;
+   closeDialog();state.epoch++;state.before=0;state.filesOnly=false;state.query='';state.timelineSig='';
+   $d('#discSearchInput',state.root).value='';
+   if(action==='clear'||action==='hide'){state.drafts.delete(g.id);state.data=null;renderEmpty('');}
+   if(action==='hide'||action==='archive'){state.selected='';state.data=null;state.filter='all';}
+   if(action==='restore')state.filter='all';
+   await refresh(true);
+  }catch(error){closeDialog();notice(error.message,true)}
+ };
 }
 function click(e){
  const btn=e.target.closest('[data-action]');if(!btn||!state.root.contains(btn))return;
  const a=btn.dataset.action,id=btn.dataset.id,g=current(),m=getMessage(id);
- if(a==='select')select(id);
+ if(a==='options')chatOptions(g);
+ else if(a==='select')select(id);
  else if(a==='new')settings(true);
  else if(a==='new-direct')peopleDialog();
  else if(a==='profile')openProfile(id);
@@ -301,7 +336,7 @@ function click(e){
  else if(a==='refresh')refresh(false);
  else if(a==='toggle-search'){state.root.classList.toggle('disc-show-search');if(state.root.classList.contains('disc-show-search'))$d('#discSearchInput',state.root).focus();}
  else if(a==='back')state.root.classList.remove('disc-mobile-chat');
- else if(a==='latest'){state.before=0;state.query='';$d('#discSearchInput',state.root).value='';state.epoch++;loadMessages(true);}
+ else if(a==='latest'){state.before=0;state.filesOnly=false;state.query='';$d('#discSearchInput',state.root).value='';state.epoch++;loadMessages(true);}
  else if(a==='older'&&state.data?.messages.length){state.before=state.data.messages[0].id;state.epoch++;loadMessages(true);}
  else if(a==='jump')locate(id);
  else if(a==='download'||a==='preview')attachment(id,a==='preview');
@@ -339,7 +374,7 @@ function ensureSchedule(){
 }
 function leave(){if(state.root){state.root=null;state.data=null;state.epoch++;closeDialog();}badge();ensureSchedule();}
 function html(){
- return `<section id="discRoot" class="disc-workspace" aria-label="Internal discussions"><div class="disc-sidebar"><div class="disc-sidebar-head"><div><span class="disc-eyebrow">SUMOU · TEAM</span><h2>${ERPText.markupLabel("Discuss")}</h2><p>Company conversations</p></div><div class="disc-new-actions"><button type="button" id="discNewDirect" data-action="new-direct" aria-label="${ERPText.markupLabel("New private message")}" title="${ERPText.markupLabel("New private message")}">${icon('message')}</button><button type="button" id="discNew" data-action="new" aria-label="${ERPText.markupLabel("Create discussion group")}" title="${ERPText.markupLabel("Create group")}" hidden>${icon('users')}${icon('plus','disc-plus-mini')}</button></div></div><div class="disc-filter"><div class="disc-filter-input">${icon('search')}<input type="search" id="discGroupSearch" placeholder="${ERPText.markupLabel("Search conversations")}" aria-label="${ERPText.markupLabel("Search conversations")}"></div></div><div class="disc-tabs"><button type="button" class="selected" data-action="filter" data-filter="all">${ERPText.markupLabel("All")}</button><button type="button" data-action="filter" data-filter="direct">${icon('message')} Direct</button><button type="button" data-action="filter" data-filter="group">${icon('users')} Groups</button></div><div class="disc-section-label">${ERPText.markupLabel("CONVERSATIONS")}</div><div id="discGroups" class="disc-groups"></div><div class="disc-side-foot">${icon('lock')} Private company workspace</div></div><div class="disc-conversation"><div id="discHeader" class="disc-header"></div><div id="discNotice" class="disc-notice" role="status" hidden></div><form id="discSearchBar" class="disc-searchbar" hidden><input type="search" id="discSearchInput" maxlength="150" placeholder="Search this conversation" aria-label="${ERPText.markupLabel("Search messages")}"><button type="submit" class="ghost">${ERPText.markupLabel("Search")}</button></form><div id="discPinned"></div><div id="discPaging" class="disc-paging"></div><div id="discTimeline" class="disc-timeline" role="log" aria-label="${ERPText.markupLabel("Messages")}"></div><form id="discComposer" class="disc-composer" hidden><div id="discReadOnly" class="disc-readonly" hidden></div><div id="discComposeFields"><div id="discReplyStrip"></div><div id="discFileChips" class="disc-file-chips"></div><textarea id="discText" rows="2" maxlength="4000" placeholder="Write a message..." dir="auto" aria-label="Message"></textarea><div class="disc-compose-tools"><div class="disc-compose-actions"><label id="discAttach" class="disc-attach">＋ Attachment<input type="file" id="discFileInput" accept=".png,.jpg,.jpeg,.webp,.pdf,.docx,.xlsx,.txt,.csv" multiple></label><select id="discMention" aria-label="Mention a member"><option value="">${ERPText.markupLabel("@ Mention")}</option></select></div><span class="disc-composer-hint">Ctrl + Enter to send</span><button type="submit" id="discSend" disabled>${ERPText.markupLabel("Send")}</button></div></div></form></div></section>`;
+ return `<section id="discRoot" class="disc-workspace" aria-label="Internal discussions"><div class="disc-sidebar"><div class="disc-sidebar-head"><div><span class="disc-eyebrow">SUMOU · TEAM</span><h2>${ERPText.markupLabel("Discuss")}</h2><p>Company conversations</p></div><div class="disc-new-actions"><button type="button" id="discNewDirect" data-action="new-direct" aria-label="${ERPText.markupLabel("New private message")}" title="${ERPText.markupLabel("New private message")}">${icon('message')}${tr('New chat','محادثة جديدة')}</button><button type="button" id="discNew" data-action="new" aria-label="${ERPText.markupLabel("Create discussion group")}" title="${ERPText.markupLabel("Create group")}" hidden>${icon('users')}${tr('New group','مجموعة جديدة')}</button></div></div><div class="disc-filter"><div class="disc-filter-input">${icon('search')}<input type="search" id="discGroupSearch" placeholder="${ERPText.markupLabel("Search conversations")}" aria-label="${ERPText.markupLabel("Search conversations")}"></div></div><div class="disc-tabs"><button type="button" class="selected" data-action="filter" data-filter="all">${ERPText.markupLabel("All")}</button><button type="button" data-action="filter" data-filter="direct">${icon('message')} Direct</button><button type="button" data-action="filter" data-filter="group">${icon('users')} Groups</button><button type="button" data-action="filter" data-filter="archive">${tr('Archive','الأرشيف')}</button></div><div class="disc-section-label">${ERPText.markupLabel("CONVERSATIONS")}</div><div id="discGroups" class="disc-groups"></div><div class="disc-side-foot">${icon('lock')} Private company workspace</div></div><div class="disc-conversation"><div id="discHeader" class="disc-header"></div><div id="discNotice" class="disc-notice" role="status" hidden></div><form id="discSearchBar" class="disc-searchbar" hidden><input type="search" id="discSearchInput" maxlength="150" placeholder="Search this conversation" aria-label="${ERPText.markupLabel("Search messages")}"><button type="submit" class="ghost">${ERPText.markupLabel("Search")}</button></form><div id="discPinned"></div><div id="discPaging" class="disc-paging"></div><div id="discTimeline" class="disc-timeline" role="log" aria-label="${ERPText.markupLabel("Messages")}"></div><form id="discComposer" class="disc-composer" hidden><div id="discReadOnly" class="disc-readonly" hidden></div><div id="discComposeFields"><div id="discReplyStrip"></div><div id="discFileChips" class="disc-file-chips"></div><textarea id="discText" rows="2" maxlength="4000" placeholder="Write a message..." dir="auto" aria-label="Message"></textarea><div class="disc-compose-tools"><div class="disc-compose-actions"><label id="discAttach" class="disc-attach">＋ Attachment<input type="file" id="discFileInput" accept=".png,.jpg,.jpeg,.webp,.pdf,.docx,.xlsx,.txt,.csv" multiple></label><select id="discMention" aria-label="Mention a member"><option value="">${ERPText.markupLabel("@ Mention")}</option></select></div><span class="disc-composer-hint">Ctrl + Enter to send</span><button type="submit" id="discSend" disabled>${ERPText.markupLabel("Send")}</button></div></div></form></div></section>`;
 }
 VIEWS.discuss=()=>window.ERPCloud?.active?html():`<div class="card"><h2>${ERPText.markupLabel("Discuss")}</h2><p>Company conversations require the company ERP server. The offline edition cannot send, receive or synchronize messages. Open the cloud edition and sign in to use Discuss.</p></div>`;
 if(typeof window.addEventListener==='function')window.addEventListener('resize',fitWorkspace);

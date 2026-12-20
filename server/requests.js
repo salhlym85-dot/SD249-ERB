@@ -6,6 +6,10 @@ const key=v=>v.toLowerCase();
 function handle(service,method,b,u){
  const db=service.db,me=key(u.username),admin=u.role==='admin';
  const users=service.listUsers().filter(x=>!x.disabled);
+ function displayIdentity(details,username){
+  if(!admin&&username!==me&&details.officerIdentity)details.officerIdentity='••••••'+details.officerIdentity.slice(-4);
+  return details;
+ }
  const managers=users.filter(x=>x.role==='admin').map(x=>key(x.username));
  db.exec('CREATE TABLE IF NOT EXISTS req_signatures (id TEXT PRIMARY KEY, owner TEXT, image TEXT, active INTEGER)');
  db.exec("CREATE TABLE IF NOT EXISTS req_forms (id INTEGER PRIMARY KEY AUTOINCREMENT, owner TEXT, officer TEXT, status TEXT, payload TEXT, signature TEXT)");
@@ -29,10 +33,16 @@ function handle(service,method,b,u){
   }
   const after=Number(b.after)||0;
   const rows=db.rows('SELECT id,owner,officer,status,payload FROM req_forms WHERE id>? AND '+access+' ORDER BY id LIMIT 201',after,...args);
-  return {me,admin,managers,routes,checker:admin?checker:'',users:users.map(x=>key(x.username)),signed:admin&&!!sig(),more:rows.length>200,rows:rows.slice(0,200).map(r=>({...JSON.parse(r.payload),id:r.id,owner:r.owner,officer:r.officer,status:r.status}))};
+  return {me,admin,managers,routes,checker:admin?checker:'',users:users.map(x=>key(x.username)),names:Object.fromEntries(users.map(x=>[key(x.username),x.name||x.username])),signed:admin&&!!sig(),more:rows.length>200,rows:rows.slice(0,200).map(r=>({...displayIdentity(JSON.parse(r.payload),r.officer),id:r.id,owner:r.owner,officer:r.officer,status:r.status}))};
  }
  if(method!=='POST')fail(405,'Unsupported method');
  const id=Number(b.id)||0,kind=clean(b.kind,70),action=b.action;
+ const officerDetails=username=>{
+  const person=users.find(x=>key(x.username)===username);
+  if(!person)fail(400,'Select an active officer');
+  return {officerName:person.name||person.username,officerIdentity:db.one('SELECT number FROM disc_identity WHERE username=?',username)?.number||''};
+ };
+ if(action==='officerDetails')return displayIdentity(officerDetails(b.officer),b.officer);
  if(action==='attachment'){
   if(!visible(get(id)))fail(403,'No access');
   const file=db.one('SELECT content FROM req_files WHERE id=?',id);
@@ -68,7 +78,7 @@ function handle(service,method,b,u){
    if(!kind||!detail||!Number.isFinite(amount)||amount<0||amount>1e10||kind==='Payment'&&!(amount>0))fail(400,'Check request and amount');
    if(!managers.some(m=>m!==me))fail(409,'A different active manager is required');
    if(!officer||!users.some(x=>key(x.username)===officer))fail(409,'Update the assigned officer');
-   const pay=kind==='Payment',extra={};
+   const pay=kind==='Payment',extra=kind==='Payment'?{}:officerDetails(officer);
    if(pay){
     if(!checker||!users.some(x=>key(x.username)===checker&&x.role!=='admin'))fail(409,'Manager must assign a payment checker');
     if(checker===me||checker===officer||managers.filter(m=>m!==me&&m!==officer).length<2)fail(409,'Use an independent checker, payment officer and two other managers');
@@ -103,6 +113,7 @@ function handle(service,method,b,u){
    if(action==='assign'){
     if(!admin||r.officer||status!=='approved'||!users.some(x=>key(x.username)===b.officer))fail(403,'Cannot assign');
     db.exec('UPDATE req_forms SET officer=? WHERE id=?',b.officer,id);
+    if(!pay)Object.assign(payload,officerDetails(b.officer));
     event.reference=b.officer;
    }else if(action==='remind'||action==='note'){
     if(status!=='approved'||!r.officer||(action==='note'?me!==r.officer:me!==r.owner&&!admin))fail(403,'Not permitted');

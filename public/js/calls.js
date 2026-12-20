@@ -62,9 +62,48 @@ function panel(info){
  c.deadline=setTimeout(()=>failed(c,Error(t('Call timed out','انتهت مهلة الاتصال'))),73000);
  c.timer=setInterval(()=>poll(c),3000);return c;
 }
-async function connect(c){
- if(!navigator.mediaDevices?.getUserMedia||!window.RTCPeerConnection)throw Error(t('Use a browser with HTTPS and WebRTC','يتطلب الاتصال متصفحاً يدعم HTTPS وWebRTC'));
- const stream=await navigator.mediaDevices.getUserMedia({audio:true,video:c.video?{width:{ideal:640},facingMode:'user'}:false});
+async function devices(c,problem){
+ if(c!==live)return;
+ const list=await navigator.mediaDevices.enumerateDevices?.().catch(()=>[])||[];
+ if(c!==live)return;
+ const mics=list.filter(d=>d.kind==='audioinput'),cams=list.filter(d=>d.kind==='videoinput');
+ const reason=problem.name==='NotAllowedError'?t('Allow microphone and camera access in site and device settings.','اسمح بالميكروفون والكاميرا في إعدادات الموقع والجهاز.'):
+ problem.name==='NotReadableError'?t('Close other apps using your microphone or camera.','أغلق التطبيقات التي تستخدم الميكروفون أو الكاميرا.'):
+ !mics.length?t('No microphone detected. Connect one or join to listen.','لم يتم اكتشاف ميكروفون. وصّل ميكروفونًا أو انضم للاستماع.'):
+ c.video&&!cams.length?t('No camera detected. You can continue with audio.','لم يتم اكتشاف كاميرا. يمكنك المتابعة بالصوت.'):
+ t('Device unavailable. Choose another input or reconnect it.','الجهاز غير متاح. اختر جهازًا آخر أو أعد توصيله.');
+ c.status.textContent=reason;
+ const panel=document.createElement('div');panel.className='call-device-options';c.box.querySelector('footer').before(panel);
+ const select=(name,items)=>{
+  const label=document.createElement('label'),picker=document.createElement('select');
+  label.textContent=name;picker.add(new Option(t('System default','الجهاز الافتراضي'),''));
+  items.filter(d=>d.deviceId).forEach((d,i)=>picker.add(new Option(d.label||name+' '+(i+1),d.deviceId)));
+  label.append(picker);panel.append(label);return picker;
+ };
+ const mic=select(t('Microphone','الميكروفون'),mics),cam=c.video?select(t('Camera','الكاميرا'),cams):null;
+ const add=(text,mode)=>{
+  const b=document.createElement('button');b.textContent=text;b.type='button';b.dataset.mode=mode;
+  b.onclick=()=>{panel.remove();c.status.textContent=t('Connecting…','جارٍ الاتصال…');connect(c,mode,mic.value,cam?.value).catch(e=>failed(c,e))};
+  panel.append(b);
+ };
+ add(t('Retry','إعادة المحاولة'),'retry');
+ if(c.video)add(t('Audio only','صوت فقط'),'audio');
+ if(c.video&&cams.length)add(t('Camera without microphone','كاميرا بدون ميكروفون'),'camera');
+ add(t('Listen only','استماع فقط'),'listen');
+}
+async function connect(c,mode='retry',mic='',cam=''){
+ if(!navigator.mediaDevices?.getUserMedia||!window.RTCPeerConnection)throw Error(t('Use a browser with HTTPS and WebRTC','يتطلب الاتصال متصفحًا يدعم HTTPS وWebRTC'));
+ let stream;
+ try{
+  stream=mode==='listen'?new MediaStream():await navigator.mediaDevices.getUserMedia({
+   audio:mode==='camera'?false:mic?{deviceId:{exact:mic}}:true,
+   video:c.video&&mode!=='audio'?(cam?{deviceId:{exact:cam}}:{width:{ideal:640},facingMode:'user'}):false
+  });
+ }catch(e){
+  if(['NotFoundError','DevicesNotFoundError','NotAllowedError','NotReadableError','OverconstrainedError','AbortError'].includes(e.name))return devices(c,e);
+  throw e;
+ }
+ if(!c.incoming&&mode==='audio'){c.video=false;c.remote.parentElement.hidden=true}
  if(live!==c){stream.getTracks().forEach(x=>x.stop());return}
  c.stream=stream;c.local.srcObject=stream;
  let iceServers=window.SUMOU_ICE_SERVERS;
@@ -77,6 +116,10 @@ async function connect(c){
  }
  if(live!==c)return;
  const pc=c.pc=new RTCPeerConnection({iceServers});
+ if(!c.incoming){
+  if(!stream.getAudioTracks().length)pc.addTransceiver('audio',{direction:'recvonly'});
+  if(c.video&&!stream.getVideoTracks().length)pc.addTransceiver('video',{direction:'recvonly'});
+ }
  stream.getTracks().forEach(track=>{
   pc.addTrack(track,stream);
   const title=track.kind==='audio'?t('Mic','الميكروفون'):t('Camera','الكاميرا');
