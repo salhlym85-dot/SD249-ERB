@@ -1,7 +1,7 @@
 (()=>{
  if(typeof window.addEventListener!=='function')return;
  const t=(en,ar)=>document.documentElement?.lang==='ar'?ar:en;
- let state,dialog,audio,previous,offset=0;
+ let state,dialog,previous,offset=0;
  const kinds=['Exit / re-entry','Iqama renewal','Insurance','Payment','General'];
  const words={'Exit / re-entry':'خروج وعودة','Iqama renewal':'تجديد إقامة',Insurance:'تأمين',Payment:'دفع',General:'عام',approved:'معتمد',pending:'بانتظار الموافقة',completed:'منجز',rejected:'مرفوض',approve:'اعتماد',reject:'رفض',complete:'تنفيذ',create:'إنشاء'};
  Object.assign(words,{checking:'بانتظار التدقيق',second:'بانتظار المدير الثاني',check:'تدقيق',remind:'تذكير',note:'ملاحظة',assign:'تعيين',Payment:'طلب دفع'});
@@ -32,10 +32,9 @@
    const latestRow=updatedState.rows.reduce((a,r)=>!a||r.events.at(-1).at>a.events.at(-1).at?r:a,null);
    if(latestRow){
     const ev=latestRow.events.at(-1);
-    if(ev.by.toLowerCase()!==ERPCloud.state.user.username.toLowerCase())toast(ref(latestRow)+' · '+t(ev.action,words[ev.action]||ev.action));
+    if(ev.by.toLowerCase()!==ERPCloud.state.user.username.toLowerCase())window.ERPAlerts?.emit('requests',ref(latestRow)+' · '+t(ev.action,words[ev.action]||ev.action));
     if(dialog?.open&&!dialog.querySelector('details[open]')&&!document.querySelector('#rqDecision')){state=updatedState;renderList()}
    }
-   if(audio){const a=audio.createOscillator(),g=audio.createGain();g.gain.value=.08;a.connect(g);g.connect(audio.destination);a.start();a.stop(audio.currentTime+.22)}
   }
   previous=latest;if(full)return load();
  }
@@ -83,7 +82,7 @@
   dialog.dir=t('ltr','rtl');
   dialog.innerHTML=`
    <header class="rqTop"><h2>${title}</h2><div class="rqTools">
-    ${button('reload','↻')}${button('sound',audio?'🔊':'🔇')}${button('close','×')}</div></header>
+    ${button('reload','↻')}${button('sound',window.ERPAlerts?.sound?'🔔':'🔕')}${button('close','×')}</div></header>
    <div class="rqBody">
    <datalist id="rqKinds">${opts([...new Set([...kinds,...Object.keys(s.routes)])])}</datalist>
    <details id="rqNew"><summary>${t('New request','طلب جديد')}</summary>
@@ -185,7 +184,7 @@
  async function act(action,id){
   if(action==='close')return dialog.close();
   if(action==='reload')return show();
-  if(action==='sound'){if(audio){await audio.close();audio=null}else{audio=new AudioContext();await audio.resume()}dialog.querySelector('[data-do=sound]').textContent=audio?'🔊':'🔇';return}
+  if(action==='sound')return window.ERPAlerts?.settings();
   if(['next','back'].includes(action)){offset+=action==='next'?25:-25;return renderList()}
   const r=state.rows.find(x=>x.id===id);
   if(action==='attachment'){
@@ -248,7 +247,8 @@
    section.querySelector('[data-action=checker] select').focus();
   }
  }).catch(e=>alert(e.message));
- setInterval(()=>{if(!document.hidden)refresh().catch(()=>{})},45000);
+ window.refreshRequests=()=>refresh().catch(()=>{});
+ setInterval(()=>{if(!document.hidden||!window.ERPAlerts?.push)window.refreshRequests()},30000);
  window.addEventListener('load',()=>setTimeout(()=>refresh().catch(()=>{}),1500));
 })();
 function requestReference(r){return (r.payment?'PRF-'+r.payment.date.slice(0,4)+'-':'REQ-')+String(r.id).padStart(6,'0')}

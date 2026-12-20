@@ -1,0 +1,41 @@
+'use strict';
+const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path');
+const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
+process.env.DATA_DIR=fs.mkdtempSync(path.join(os.tmpdir(),'sumou-alert-ui-'));
+process.env.NODE_ENV='test';process.env.SECURE_COOKIES='0';
+const {server}=require('../server/server');
+(async()=>{
+ await new Promise(done=>server.listen(0,'127.0.0.1',done));
+ const baseURL='http://127.0.0.1:'+server.address().port;
+ const b=await chromium.launch({executablePath:process.env.CHROME_PATH,headless:true});
+ try{
+  const page=await b.newPage({baseURL,permissions:['notifications']});
+  const errors=[];page.on('pageerror',e=>errors.push(e.message));
+  page.setDefaultTimeout(10000);
+  const headers={'X-ERP':'1'};
+  const login=await page.request.post('/api/setup',{headers,data:{username:'demo',password:'Example-test-only-2026'}});
+  assert.ok(login.ok());
+  assert.ok((await page.request.put('/api/data',{headers,data:{baseRev:0,data:require('../seed/empty-company.json')}})).ok());
+  await page.goto('/');
+  const btn=page.locator('[data-alert-settings]');
+  await btn.click();
+  const sound=page.locator('#erpAlerts [name=sound]');
+  assert.ok(await sound.isChecked());
+  await sound.uncheck();
+  await page.reload();
+  await btn.click();assert.ok(!await sound.isChecked());
+  await sound.check();
+  await page.locator('#erpAlerts [name=desktop]').check();
+  await page.waitForFunction(()=>!document.querySelector('#erpAlerts [name=desktop]').disabled);
+  await page.click('#erpAlertTest');
+  await page.waitForFunction(async()=>!!(await (await navigator.serviceWorker.ready).getNotifications({tag:'erp-test'})).length);
+  await page.evaluate(async()=>{for(const n of await (await navigator.serviceWorker.ready).getNotifications())n.close()});
+  await page.keyboard.press('Escape');
+  await page.setViewportSize({width:360,height:740});
+  await btn.click();
+  assert.ok(await page.locator('#erpAlerts').evaluate(p=>p.scrollWidth<=p.clientWidth));
+  await page.locator('#erpAlerts [name=desktop]').uncheck();
+  assert.deepEqual(errors,[]);
+  console.log('PASS actual Chromium notification registration, persisted sound and mobile controls');
+ }finally{await b.close()}
+})().catch(e=>{console.error(e);process.exitCode=1}).finally(()=>server.close());

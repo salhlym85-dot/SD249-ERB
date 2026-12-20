@@ -1,5 +1,5 @@
 import { SEC_HEADERS, LOGIN_CSP } from './engine.mjs';
-const PUBLIC_LOGIN=new Set(['/login-assets/login.css','/login-assets/login.js','/login-assets/sumou-logo.png','/js/language.js']);
+const PUBLIC_LOGIN=new Set(['/manifest.webmanifest','/alerts-sw.js','/login-assets/login.css','/login-assets/login.js','/login-assets/sumou-logo.png','/js/language.js']);
 const ENTRY=new Set(['/','/index.html','/admin.html','/login.html']);
 const reject=(code,error)=>new Response(JSON.stringify({error}),{status:code,headers:{...SEC_HEADERS,'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'}});
 async function asset(request,assets,path){

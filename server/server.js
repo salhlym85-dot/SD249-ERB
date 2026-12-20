@@ -33,7 +33,7 @@ const PROD=SECURE||process.env.NODE_ENV==='production';
 const SETUP_TOKEN=process.env.ERP_SETUP_TOKEN||'';
 const PUBLIC_ORIGIN=(process.env.PUBLIC_ORIGIN||'').replace(/\/$/,'');
 const COOKIE_NAME=SECURE?'__Host-erp_sid':'erp_sid';
-const PUBLIC_LOGIN=new Set(['/login-assets/login.css','/login-assets/login.js','/login-assets/sumou-logo.png','/js/language.js']);
+const PUBLIC_LOGIN=new Set(['/manifest.webmanifest','/alerts-sw.js','/login-assets/login.css','/login-assets/login.js','/login-assets/sumou-logo.png','/js/language.js']);
 const LOGIN_CSP="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; font-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 
 const F={users:path.join(DATA,'users.json'),db:path.join(DATA,'erp-data.json'),meta:path.join(DATA,'erp-meta.json'),
@@ -102,7 +102,7 @@ function send(res,code,obj,extra){ const b=JSON.stringify(obj); res.writeHead(co
 function readBody(req,limit=MAX_BODY){ return new Promise((resolve,reject)=>{ let n=0; const ch=[];
   req.on('data',c=>{n+=c.length;if(n>limit){reject(Object.assign(Error('Request is larger than the allowed limit'),{code:413}));ch.length=0;}else ch.push(c);});
   req.on('end',()=>{ try{ const value=ch.length?JSON.parse(Buffer.concat(ch).toString('utf8')):{};if(!value||typeof value!=='object'||Array.isArray(value))throw Error('JSON object required');resolve(value); }catch(e){ reject(Object.assign(new Error('Request is not valid JSON'),{code:400})); } }); req.on('error',reject); }); }
-const MIME={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json','.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.svg':'image/svg+xml','.ico':'image/x-icon','.webp':'image/webp','.woff2':'font/woff2'};
+const MIME={'.webmanifest':'application/manifest+json','.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json','.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.svg':'image/svg+xml','.ico':'image/x-icon','.webp':'image/webp','.woff2':'font/woff2'};
 async function serveStatic(req,res,urlPath){
   let rel=decodeURIComponent(urlPath.split('?')[0]); if(rel.endsWith('/')) rel+='index.html';
   const file=path.resolve(PUB,'.'+rel);

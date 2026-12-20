@@ -1,3 +1,4 @@
+import {Alerts} from './alerts.mjs';
 import activity from '../server/activity.js';
 import Requests from '../server/requests.js';
 import { Buffer } from 'node:buffer';
@@ -226,7 +227,7 @@ export class ErpStore{
 
 // Only this engine handles /api requests. All checks run on the trusted server.
 export class ErpEngine{
- constructor(storage,env){this.store=new ErpStore(storage);this.discuss=new Discuss.DiscussService(this.store,()=>this.store.users(),(...a)=>this.store.audit(...a));this.env=env;this.tail=Promise.resolve();this.largeReads=0}
+ constructor(storage,env,background=promise=>void promise){this.background=background;this.store=new ErpStore(storage);this.discuss=new Discuss.DiscussService(this.store,()=>this.store.users(),(...a)=>this.store.audit(...a));this.env=env;this.tail=Promise.resolve();this.largeReads=0}
  async fetch(req){
   // Read bounded request bodies before queueing; a slow upload must not block the company object.
   // Authorization is checked again after parsing and inside the serialized mutation stage.
@@ -315,8 +316,52 @@ export class ErpEngine{
     }catch{}
     return response(200,fallback);
    }
-   if(route==='requests'){const x=need();if(x)return x;return response(200,Requests.handle(this.discuss,method,method==='GET'?Object.fromEntries(url.searchParams):parsed,this.workspaceUser(recheck())))}
-   if(route.startsWith('discuss/')){const x=need();if(x)return x;me=this.workspaceUser(recheck());if(!Access.discussionRouteEnabled(me,route))return fail(403,'Discussion is disabled for this company');return response(200,this.discuss.handle(route,method,parsed,me,url.searchParams));}
+   if(route==='alerts'){
+    const x=need();if(x)return x;
+    const alerts=new Alerts(S,url.origin);
+    if(method==='GET')return response(200,{publicKey:(await alerts.keys()).publicKey});
+    if(method==='POST'){
+     if(parsed?.test){
+      if(!S.loginRate([['alert-test:'+sess.hash,5]]))return fail(429,'Wait before testing again');
+      const accepted=await alerts.dispatch(new Set([me.username.toLowerCase()]),'test',sess.hash);
+      return response(200,{accepted});
+     }
+     if(parsed?.events)return response(200,{topics:alerts.events(sess.hash)});
+     try{return response(200,alerts.configure(sess.hash,parsed))}catch{return fail(400,'Unsupported push subscription')}
+    }
+    return fail(405,'Method not allowed');
+   }
+   const notify=(topic,recipients)=>{
+    try{
+     const names=new Set(recipients.filter(Boolean).map(n=>n.toLowerCase()));
+     names.delete(me.username.toLowerCase());
+     if(names.size)this.background(new Alerts(S,url.origin).dispatch(names,topic).catch(()=>console.warn('Notification delivery failed')));
+    }catch{console.warn('Notification queue unavailable')}
+   };
+   if(route==='requests'){
+    const x=need();if(x)return x;
+    const result=Requests.handle(this.discuss,method,method==='GET'?Object.fromEntries(url.searchParams):parsed,this.workspaceUser(recheck()));
+    if(method==='POST'&&result.id&&['create','approve','reject','check','assign','note','complete','remind'].includes(parsed.action)){
+     const row=S.one('SELECT * FROM req_forms WHERE id=?',result.id);
+     if(row){
+      const payload=JSON.parse(row.payload);
+      const recipients=S.users().filter(u=>!u.disabled&&u.role==='admin').map(u=>u.username);
+      recipients.push(row.owner);
+      if(row.status==='checking')recipients.push(payload.checker);
+      if(['approved','completed'].includes(row.status))recipients.push(row.officer);
+      notify('requests',recipients);
+     }
+    }
+    return response(200,result);
+   }
+   if(route.startsWith('discuss/')){const x=need();if(x)return x;me=this.workspaceUser(recheck());if(!Access.discussionRouteEnabled(me,route))return fail(403,'Discussion is disabled for this company');const result=this.discuss.handle(route,method,parsed,me,url.searchParams);
+    if(method==='POST'){
+     const message=/^discuss\/groups\/([^/]+)\/messages$/.exec(route);
+     if(message)notify('messages',S.rows('SELECT username FROM disc_members WHERE groupId=?',message[1]).map(m=>m.username));
+     if(route==='discuss/call'&&parsed.action==='offer')notify('calls',[S.one('SELECT peer FROM disc_calls WHERE id=?',result.call.id)?.peer]);
+    }
+    return response(200,result);
+   }
    if(route==='company-approval'&&method==='GET'){
     const x=need('admin');return x||response(200,{defaults:purchaseApproval.defaults()});
    }

@@ -5,7 +5,7 @@ import { routeRequest } from './router.mjs';
 // A single, fixed company object serializes all authoritative data mutations.
 // Never change this name or object class when updating a live deployment.
 export class ErpCompany extends DurableObject {
- constructor(ctx,env){super(ctx,env);this.engine=new ErpEngine(ctx.storage,env);}
+ constructor(ctx,env){super(ctx,env);this.engine=new ErpEngine(ctx.storage,env,p=>ctx.waitUntil(p));}
  fetch(request){return this.engine.fetch(request)}
 }
 export default {

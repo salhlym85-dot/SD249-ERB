@@ -110,6 +110,7 @@ const {server}=require('../server/server');
   await admin.locator('.disc-body').filter({hasText:'Private reply received.'}).waitFor({timeout:25000});
   await admin.screenshot({path:path.join(previewDir,'discuss-direct.png')});
   await writer.evaluate(()=>{window.toneCount=0;const original=AudioContext.prototype.createOscillator;AudioContext.prototype.createOscillator=function(){window.toneCount++;return original.call(this)}});
+  await writer.locator('[data-team=bell]').click();
   await writer.locator('[data-team=silent]').click();
   await writer.locator('[data-team=bell]').waitFor();
   await admin.locator('#discText').fill('Message alert test');await admin.locator('#discSend').click();

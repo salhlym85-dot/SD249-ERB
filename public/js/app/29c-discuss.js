@@ -335,7 +335,7 @@ function mount(){
 }
 function ensureSchedule(){
  if(state.interval||!user()||typeof window.setInterval!=='function')return;
- state.interval=setInterval(()=>{if(!user()||document.hidden)return;const delay=active()?6000:24000;if(Date.now()-state.lastPoll>=delay)refresh(false);},6000);
+ state.interval=setInterval(()=>{if(!user()||document.hidden&&window.ERPAlerts?.push)return;const delay=document.hidden?24000:active()?6000:12000;if(Date.now()-state.lastPoll>=delay)refresh(false);},6000);
 }
 function leave(){if(state.root){state.root=null;state.data=null;state.epoch++;closeDialog();}badge();ensureSchedule();}
 function html(){
@@ -345,5 +345,7 @@ VIEWS.discuss=()=>window.ERPCloud?.active?html():`<div class="card"><h2>${ERPTex
 if(typeof window.addEventListener==='function')window.addEventListener('resize',fitWorkspace);
 if(typeof window.addEventListener==='function')window.addEventListener('erp-profile-updated',()=>{if(active())refresh(true);});
 window.visualViewport?.addEventListener('resize',fitWorkspace);
-window.ERPDiscuss={mount,leave};
+const pollNow=()=>refresh(true).catch(()=>{});
+if(typeof document.addEventListener==='function')document.addEventListener('visibilitychange',()=>{if(!document.hidden)pollNow()});
+window.ERPDiscuss={mount,leave,refresh:pollNow};
 })();

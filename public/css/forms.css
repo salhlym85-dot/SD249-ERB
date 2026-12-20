@@ -79,3 +79,12 @@
 #requestsPanel #rqNew input[hidden]{display:none}
 #requestsPanel article .pill{display:inline-block;margin-inline-start:8px}
 #requestsPanel :is([data-status=checking],[data-status=second]) .pill{background:#fff1cd;color:#734407}
+#erpAlerts{width:min(410px,94vw);max-height:90dvh;overflow:auto;padding:20px;border:0;border-radius:16px;color:#173957;box-shadow:0 20px 80px #09243d44}
+#erpAlerts::backdrop{background:#102c4788}
+#erpAlerts header,#erpAlerts label{display:flex;align-items:center;justify-content:space-between;flex-direction:row;gap:12px;min-height:50px;border-bottom:1px solid #deebf1;font-size:15px}
+#erpAlerts header{padding-bottom:10px;font-size:18px}
+#erpAlerts input{width:22px;height:22px;accent-color:#065e79;cursor:pointer}
+#erpAlerts output{display:block;padding:14px 0;line-height:1.6;overflow-wrap:anywhere}
+#erpAlerts button,#clUser [data-alert-settings]{min-height:42px;min-width:42px;border-radius:10px}
+#clUser [data-alert-settings]{background:#edf5fa;font-size:17px;padding:5px}
+#erpAlertTest{width:100%}

@@ -1,0 +1,11 @@
+{
+ "name":"Sumou Finance ERP",
+ "short_name":"Sumou ERP",
+ "id":"/",
+ "start_url":"/",
+ "scope":"/",
+ "display":"standalone",
+ "theme_color":"#123654",
+ "background_color":"#ffffff",
+ "icons":[{"src":"/login-assets/sumou-logo.png","type":"image/png"}]
+}
