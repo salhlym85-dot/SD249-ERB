@@ -14,7 +14,7 @@ const SESSION_MS=12*3600e3, WINDOW_MS=15*60e3, COOKIE='__Host-erp_sid';
 const KDF_ITERATIONS=600000, CHUNK=1024*1024;
 const SCRYPT_OPTIONS=Object.freeze({N:32768,r:8,p:3,maxmem:48*1024*1024});
 const BASE_META=Object.freeze({rev:0,savedBy:'',savedAt:''});
-export const SEC_HEADERS=Object.freeze({'X-Content-Type-Options':'nosniff','Referrer-Policy':'same-origin','X-Frame-Options':'SAMEORIGIN','Permissions-Policy':'camera=(), microphone=(), geolocation=()','X-Robots-Tag':'noindex, nofollow, noarchive','Cross-Origin-Resource-Policy':'same-origin','Strict-Transport-Security':'max-age=31536000'});
+export const SEC_HEADERS=Object.freeze({'X-Content-Type-Options':'nosniff','Referrer-Policy':'same-origin','X-Frame-Options':'SAMEORIGIN','Permissions-Policy':'camera=(self), microphone=(self), geolocation=()','X-Robots-Tag':'noindex, nofollow, noarchive','Cross-Origin-Resource-Policy':'same-origin','Strict-Transport-Security':'max-age=31536000'});
 export const LOGIN_CSP="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; font-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 const response=(status,data,extra={})=>new Response(JSON.stringify(data),{status,headers:{...SEC_HEADERS,'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store',...extra}});
 const fail=(status,error,extra={})=>response(status,{error,...extra});

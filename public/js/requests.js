@@ -1,5 +1,6 @@
 (()=>{
- const t=(en,ar)=>document.documentElement.lang==='ar'?ar:en;
+ if(typeof window.addEventListener!=='function')return;
+ const t=(en,ar)=>document.documentElement?.lang==='ar'?ar:en;
  let state,dialog,audio,previous,offset=0;
  const kinds=['Exit / re-entry','Iqama renewal','Insurance','Payment','General'];
  const words={'Exit / re-entry':'خروج وعودة','Iqama renewal':'تجديد إقامة',Insurance:'تأمين',Payment:'دفع',General:'عام',approved:'معتمد',pending:'بانتظار الموافقة',completed:'منجز',rejected:'مرفوض',approve:'اعتماد',reject:'رفض',complete:'تنفيذ',create:'إنشاء'};
@@ -94,7 +95,7 @@ function reportPrint(html){
  w.opener=null;w.document.write('<!doctype html><html dir="'+document.documentElement.dir+'"><meta charset="utf-8"><style>@page{size:A4 landscape;margin:12mm}body{font:12px Arial;color:#153955}table{border-collapse:collapse;width:100%;table-layout:fixed}td,th{padding:7px;border:1px solid #adc3d3;overflow-wrap:anywhere}th{background:#e3edf4}thead{display:table-header-group}tr{break-inside:avoid}</style><body>'+html+'</body></html>');w.document.close();Promise.all([...w.document.images].map(i=>i.decode())).then(()=>{w.focus();w.print()});
 }
 let activityPage=0,requestEvents=[],verifiedEvents=null;
-const auditText=(en,ar)=>document.documentElement.lang==='ar'?ar:en;
+const auditText=(en,ar)=>document.documentElement?.lang==='ar'?ar:en;
 function activityPanel(){
  activityPage=0;requestEvents=[];verifiedEvents=null;
  if(window.ERPCloud?.active)setTimeout(async()=>{

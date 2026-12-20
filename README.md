@@ -63,3 +63,11 @@ The cloud workspace bell opens Requests. Active administrators act as managers. 
 An administrator may assign an active officer by exact request type. New requests inherit this assignment. The owner, administrators and the officer after approval can access the form. Unassigned requests stay with management. A linked payment records execution evidence by reference only, without posting to the ledger. Audio is opt-in per browser session and visible tabs check for updates every 45 seconds.
 
 Requests and signature versions reside in req_forms, req_routes and req_signatures in the separate Node discussions.sqlite database or the Worker Durable Object. They are outside financial JSON archives and financial revision restores. Include these tables in backup planning. Activity displays request events separately from financial history. A bulk change retains up to 100 detailed records per section and a summary count for the rest. Existing legacy saves retain the information originally available.
+
+### Discussion calls
+
+The bell next to Discuss toggles sound for this tab. One-to-one writable conversations offer voice and video. The recipient must keep the signed-in ERP visible to receive invitations. The app checks for updates approximately every six seconds in Discuss and every 24 seconds elsewhere. It does not wake closed browsers. Media starts for the caller on initiation and for the recipient only after answering. The site needs HTTPS (or localhost) and browser permissions.
+
+Calls use WebRTC. Signaling is restricted to the two participants. The database retains short-lived negotiation data until the call ends or an expired row is cleaned up on subsequent polling. No recording or media server is included. Default connectivity uses direct ICE candidates only. Networks without a direct path require deployment-specific ICE infrastructure. Integrators may set window.SUMOU_ICE_SERVERS with approved RTCIceServer entries before calling. Never bundle permanent TURN credentials in public assets.
+
+For a pre-release test use node tests/discuss-ui.test.cjs with Playwright and Chrome. The test uses synthetic camera and microphone devices in isolated browser contexts. Confirm real hardware and connectivity between office and cellular networks separately.

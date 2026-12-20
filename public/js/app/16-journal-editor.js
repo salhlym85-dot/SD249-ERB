@@ -552,7 +552,7 @@ function printDoc(id,kind,preview=false){
 
 function ledgerMappingPanel(){
  if(window.ERPCloud?.active&&ERPCloud.state.user?.role!=='admin')return '';
- const ar=document.documentElement.lang==='ar';
+ const ar=document.documentElement?.lang==='ar';
  const field=(key,label,type,codes)=>'<label>'+label+'<select multiple size="6" name="'+key+'">'+S.coa.filter(a=>a.type===type&&!['1300','2100'].includes(a.code)).map(a=>'<option value="'+esc(a.code)+'" '+(codes.includes(a.code)?'selected':'')+'>'+esc(a.code+' · '+a.name)+'</option>').join('')+'</select></label>';
  return '<form class="card" onsubmit="saveLedgerMapping(event)"><h3>'+(ar?'حسابات المطابقة':'Reconciliation accounts')+'</h3><p>'+(ar?'يشمل الفحص دائماً 1300 و2100 وحسابات يوميات البنك والصندوق. اختر الحسابات الإضافية فقط.':'Checks always include 1300, 2100 and active bank and cash journal accounts. Select additional accounts only.')+'</p><div class="grid">'+field('input',ar?'ضريبة المدخلات':'Input VAT','asset',vatLedgerCodes('input'))+field('output',ar?'ضريبة المخرجات':'Output VAT','liability',vatLedgerCodes('output'))+field('cash',ar?'البنك والصندوق':'Bank and cash','asset',S.settings?.extraCashAccounts||[])+'</div><button>'+ERPText.markupLabel('Save')+'</button></form>';
 }

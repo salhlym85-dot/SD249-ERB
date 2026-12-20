@@ -36,6 +36,7 @@ function validateFile(f){
 }
 class DiscussService{
  constructor(db,listUsers,audit=()=>{}){
+  db.exec('CREATE TABLE IF NOT EXISTS disc_calls (id TEXT PRIMARY KEY,gid TEXT,caller TEXT,peer TEXT,video INTEGER,offer TEXT,answer TEXT,expires INTEGER,peerExpiry INTEGER)');
   this.db=db;this.listUsers=listUsers;this.audit=audit;
   db.tx(()=>{
    db.exec('CREATE TABLE IF NOT EXISTS disc_groups (id TEXT PRIMARY KEY, title TEXT NOT NULL, description TEXT NOT NULL, createdBy TEXT NOT NULL, createdAt TEXT NOT NULL, archived INTEGER NOT NULL DEFAULT 0, version INTEGER NOT NULL DEFAULT 1)');
@@ -280,7 +281,8 @@ class DiscussService{
  }
  handle(route,method,b,u,query=new URLSearchParams()){
   if(!u||u.disabled)throw err(401,'Please sign in');
-  if(route==='discuss/groups'&&method==='GET')return {groups:this.listGroups(u),canCreate:u.role==='admin',limits:LIMITS};
+  if(route==='discuss/call'&&method==='POST')return {call:require('./calls')(this,u,b)};
+  if(route==='discuss/groups'&&method==='GET')return {call:require('./calls')(this,u,{}),groups:this.listGroups(u),canCreate:u.role==='admin',limits:LIMITS};
   if(route==='discuss/people'&&method==='GET')return {people:this.people()};
   if(route==='discuss/direct'&&method==='POST')return this.direct(u,b);
   const profile=/^discuss\/profile\/([A-Za-z0-9._-]{3,40})$/.exec(route);

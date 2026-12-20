@@ -114,6 +114,16 @@ try{
  assert.equal(direct.kind,'direct');assert.equal(direct.peer.username,'reader');assert.equal(direct.permissions.manage,false);
  assert.equal((await api('discuss/direct','POST',{username:'writer'},reader)).body.group.id,direct.id);
  const dm='discuss/groups/'+direct.id;
+ const offer={action:'offer',gid:direct.id,video:true,sdp:'v=0'};
+ await api('discuss/call','POST',offer,admin,403);
+ const ring=(await api('discuss/call','POST',offer,writer)).body.call;
+ assert.equal((await api('discuss/call','POST',{action:'poll'},admin)).body.call,null);
+ assert.equal((await api('discuss/call','POST',{action:'poll'},reader)).body.call.id,ring.id);
+ await api('discuss/call','POST',{action:'answer',id:ring.id,sdp:'v=0'},writer,409);
+ await api('discuss/call','POST',{action:'answer',id:ring.id,sdp:'v=0'},reader);
+ await api('discuss/call','POST',{action:'end',id:ring.id},reader);
+ assert.equal((await api('discuss/call','POST',{action:'poll'},writer)).body.call,null);
+ pass('direct call invitation, response and participant isolation');
  await api('discuss/direct','POST',{username:'writer'},writer,400);
  const secret=(await api(dm+'/messages','POST',send('Private single recipient'),writer)).body.id;
  assert.equal((await api(dm+'/messages','GET',undefined,reader)).body.messages[0].body,'Private single recipient');

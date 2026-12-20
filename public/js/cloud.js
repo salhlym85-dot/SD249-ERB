@@ -176,8 +176,7 @@
       view=canView(view)?view:(Object.keys(VIEWS).find(v=>canView(v))||'');
       st.remote=JSON.parse(JSON.stringify(S));st.lastLocal=JSON.parse(JSON.stringify(S));
       lastSaved=JSON.stringify({...S,rev:undefined});hookAudit();installHooks();
-      // Retain the original data upgrades, but only a full-authorized account may persist them.
-      if(Access.all(me,'write'))try{atomicRun(()=>{if((S.controlsVersion||0)<3)applyJournalSetup();if((S.controlsVersion||0)<4){if(!S.company.vatNo)S.company.vatNo=blank().company.vatNo||'';S.controlsVersion=4;}backfillLegacyPaymentRegister();migrateCompanyProfile();});}catch(e){console.warn('Data migration skipped:',e.message);}
+      // Login must not rewrite imported charts, payment registers or company VAT fields.
       render();badge();
       if(st.readOnly&&view!=='discuss')bar('Read-only access: no changes can be saved.','warn',[['OK',()=>bar('')]]);
     }catch(e){

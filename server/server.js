@@ -97,7 +97,7 @@ async function storeData(data,user,note,strict=false){
 function prune(dir,keep){ try{ const n=fs.readdirSync(dir).filter(x=>x.endsWith('.json.gz')).sort(); while(n.length>keep) fs.unlinkSync(path.join(dir,n.shift())); }catch(e){ console.error('prune',e.message); } }
 
 /* ---------- HTTP plumbing ---------- */
-const SEC_HEADERS={'X-Content-Type-Options':'nosniff','Referrer-Policy':'same-origin','X-Frame-Options':'SAMEORIGIN','Permissions-Policy':'camera=(), microphone=(), geolocation=()','X-Robots-Tag':'noindex, nofollow, noarchive','Cross-Origin-Resource-Policy':'same-origin'};
+const SEC_HEADERS={'X-Content-Type-Options':'nosniff','Referrer-Policy':'same-origin','X-Frame-Options':'SAMEORIGIN','Permissions-Policy':'camera=(self), microphone=(self), geolocation=()','X-Robots-Tag':'noindex, nofollow, noarchive','Cross-Origin-Resource-Policy':'same-origin'};
 function send(res,code,obj,extra){ const b=JSON.stringify(obj); res.writeHead(code,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store',...SEC_HEADERS,...(extra||{})}); res.end(b); }
 function readBody(req,limit=MAX_BODY){ return new Promise((resolve,reject)=>{ let n=0; const ch=[];
   req.on('data',c=>{n+=c.length;if(n>limit){reject(Object.assign(Error('Request is larger than the allowed limit'),{code:413}));ch.length=0;}else ch.push(c);});

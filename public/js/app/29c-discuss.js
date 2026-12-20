@@ -33,14 +33,16 @@ function badge(){
  b.hidden=!n;b.textContent=n>99?'99+':String(n);node.setAttribute('aria-label',n?'Discuss, '+n+' unread messages':'Discuss');
 }
 function stopSession(){
+ window.TeamCalls?.stop();
  closeDialog();state.sessionExpired=true;state.groups=[];state.selected='';state.data=null;state.drafts.clear();state.epoch++;badge();
  if(active()){renderList();renderEmpty('Your session has expired. Sign in again to access discussions.');}
 }
-function fitWorkspace(){if(!active())return;const root=state.root;const top=root.getBoundingClientRect().top;root.style.setProperty('--disc-height',Math.max(360,Math.floor(window.innerHeight-top-14))+'px');}
+function fitWorkspace(){if(!active())return;state.root.style.setProperty('--chat-screen',(window.visualViewport?.height||window.innerHeight)+'px');const root=state.root;const top=root.getBoundingClientRect().top;root.style.setProperty('--disc-height',Math.max(360,Math.floor(window.innerHeight-top-14))+'px');}
 function groupAvatar(g,extra=''){
  return g.kind==='direct'?P.avatar(g.peer,'disc-conversation-avatar '+extra):`<span class="disc-group-icon ${extra}">${icon('users')}</span>`;
 }
 function renderList(){
+ window.TeamCalls?.soundButton();
  if(!active())return;
  const q=($d('#discGroupSearch',state.root)?.value||'').trim().toLowerCase();
  const list=state.groups.filter(g=>(state.filter==='all'||g.kind===state.filter)&&(g.title+' '+(g.peer?.username||'')+' '+(g.description||'')).toLowerCase().includes(q))
@@ -55,6 +57,7 @@ function renderList(){
 function renderEmpty(message){
  if(!active())return;
  $d('#discHeader',state.root).innerHTML='';
+
  $d('#discSearchBar',state.root).hidden=true;
  $d('#discPinned',state.root).innerHTML='';
  $d('#discPaging',state.root).innerHTML='';
@@ -65,6 +68,7 @@ function renderHeader(g,data){
  const perms=g.permissions,members=data?.members||[],direct=g.kind==='direct';
  const sub=direct?(g.peer?.unavailable?'User unavailable':'Private conversation · '+(g.peer?.username?'@'+g.peer.username:'')):perms.view?members.length+' members'+(g.archived?' · Archived':perms.write?'':' · Read only')+(g.description?' · '+g.description:''):'Group administration only';
  $d('#discHeader',state.root).innerHTML=`<button type="button" class="ghost disc-mobile-back" data-action="back" aria-label="${ERPText.markupLabel("Back to conversations")}">${icon('arrow')}</button>${direct?`<button type="button" class="disc-header-avatar-btn" data-action="profile" data-id="${esc(g.peer.username)}" title="View profile">${groupAvatar(g,'disc-header-icon')}</button>`:groupAvatar(g,'disc-header-icon')}<div class="disc-header-title"><h3 dir="auto">${esc(g.title)}</h3><p>${direct?icon('lock','disc-lock-icon'):''}${esc(sub)}</p></div><div class="disc-header-actions">${perms.view?`<button type="button" class="ghost disc-mobile-search" data-action="toggle-search" aria-label="Search conversation">${icon('search')}</button>${direct?`<button type="button" class="ghost" data-action="profile" data-id="${esc(g.peer.username)}">${icon('user')} <span>Profile</span></button>`:`<button type="button" class="ghost" data-action="members">${icon('users')} <span>${ERPText.markupLabel("Members")}</span></button>`}`:''}${perms.manage?`<button type="button" class="ghost" data-action="settings">${icon('settings')} <span>${ERPText.markupLabel("Group settings")}</span></button>`:''}<button type="button" class="ghost disc-icon-btn" data-action="refresh" aria-label="${ERPText.markupLabel("Refresh conversation")}" title="${ERPText.markupLabel("Refresh conversation")}">${icon('refresh')}</button></div>`;
+ window.TeamCalls?.header(g);
  $d('#discSearchBar',state.root).hidden=!perms.view;
  P.hydrate(state.root);
 }
@@ -145,7 +149,7 @@ async function refresh(force=false){
  if(state.pulling){if(force)state.refreshQueued=true;return;}
  state.pulling=true;
  try{
-  const result=await api('groups');state.lastPoll=Date.now();state.groups=result.groups;state.canCreate=result.canCreate;state.limit=result.limits;
+  const result=await api('groups');window.TeamCalls?.update(result);state.lastPoll=Date.now();state.groups=result.groups;state.canCreate=result.canCreate;state.limit=result.limits;
   if(active()){
    if(state.selected&&!current()){closeDialog();state.drafts.delete(state.selected);state.selected='';state.data=null;state.epoch++;state.timelineSig='';}
    if(!state.selected&&state.groups.length){state.selected=(state.groups.find(g=>g.permissions.view&&!g.archived)||state.groups[0]).id;state.before=0;state.query='';state.epoch++;force=true;}
@@ -331,7 +335,7 @@ function mount(){
 }
 function ensureSchedule(){
  if(state.interval||!user()||typeof window.setInterval!=='function')return;
- state.interval=setInterval(()=>{if(!user()||document.hidden)return;const delay=active()?12000:60000;if(Date.now()-state.lastPoll>=delay)refresh(false);},12000);
+ state.interval=setInterval(()=>{if(!user()||document.hidden)return;const delay=active()?6000:24000;if(Date.now()-state.lastPoll>=delay)refresh(false);},6000);
 }
 function leave(){if(state.root){state.root=null;state.data=null;state.epoch++;closeDialog();}badge();ensureSchedule();}
 function html(){
@@ -340,5 +344,6 @@ function html(){
 VIEWS.discuss=()=>window.ERPCloud?.active?html():`<div class="card"><h2>${ERPText.markupLabel("Discuss")}</h2><p>Company conversations require the company ERP server. The offline edition cannot send, receive or synchronize messages. Open the cloud edition and sign in to use Discuss.</p></div>`;
 if(typeof window.addEventListener==='function')window.addEventListener('resize',fitWorkspace);
 if(typeof window.addEventListener==='function')window.addEventListener('erp-profile-updated',()=>{if(active())refresh(true);});
+window.visualViewport?.addEventListener('resize',fitWorkspace);
 window.ERPDiscuss={mount,leave};
 })();

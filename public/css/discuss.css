@@ -142,3 +142,31 @@
 .disc-dialog .disc-dm-start:hover{background:#dcecef}.disc-dm-start .erp-icon{width:16px;height:16px;flex-basis:16px}
 @media(max-width:950px){.disc-new-actions{gap:3px}.erp-workspace #app .disc-new-actions button{width:31px;min-width:31px;height:31px}.disc-tabs .erp-icon{display:none}}
 @media(max-width:640px){.disc-tabs .erp-icon{display:inline-block}.disc-header-actions{max-width:162px}.disc-header-actions button{gap:4px}.disc-header-actions .erp-icon{width:13px;height:13px;flex-basis:13px}.disc-header-avatar-btn .erp-avatar{width:32px;height:32px;flex-basis:32px;display:inline-grid!important}.disc-header-avatar-btn{flex:0 0 32px}.disc-header-title h3{font-size:13px}.disc-person-btn .erp-avatar.disc-person{display:inline-grid!important;width:26px;height:26px;flex-basis:26px;font-size:9px}.erp-workspace #app .disc-person-btn{display:inline-flex;flex:0 0 26px;width:26px}.disc-bubble{max-width:calc(100% - 34px)}.disc-msg-actions .erp-icon{width:11px;height:11px;flex-basis:11px}.disc-person-row .disc-dm-start span{display:none}.disc-person-row .disc-member-role{font-size:10px}.disc-person-row{gap:6px}.disc-person-profile .erp-avatar{width:35px;height:35px;flex-basis:35px}.disc-compose-tools #discSend .erp-icon{width:13px;height:13px;flex-basis:13px}}
+
+/* Conversation and call controls */
+#discRoot .disc-sidebar-head h2 {display:flex;align-items:center;gap:8px}
+#discRoot .team-control {display:inline-grid!important;place-items:center;min-height:32px;width:32px;padding:0!important;background:#e6f3f4!important;color:#085467!important;border:1px solid #c4e1e4!important;border-radius:11px!important}
+#discRoot .team-control:hover {background:#cbe7eb!important}
+#discRoot .disc-group.selected {border-inline-start:3px solid #087884!important;background:#e9f5f6!important}
+#discRoot .disc-timeline {background-color:#f4f8fb;background-image:radial-gradient(#c8d8e466 .8px,transparent .8px);background-size:19px 19px}
+#discRoot .disc-bubble {box-shadow:0 2px 5px #1138560a;overflow-wrap:anywhere}
+#discRoot .own .disc-bubble {background:#dff3ef;border-color:#c1e7df}
+#discRoot .disc-body {font-size:14px;line-height:1.62;unicode-bidi:plaintext}
+#discRoot .disc-composer:focus-within {box-shadow:0 -3px 14px #153b6010;border-color:#7caeb8}
+.team-call{position:fixed;inset-inline-end:14px;bottom:calc(16px + env(safe-area-inset-bottom));z-index:999999;box-sizing:border-box;width:min(370px,calc(100vw - 28px));max-height:90dvh;overflow:auto;padding:20px;background:#112e4c;color:white;border:1px solid #31526b;border-radius:20px;box-shadow:0 14px 50px #0f244655}
+.team-call strong{font-size:18px;overflow-wrap:anywhere}.team-call p{color:#b8e8e5;margin:6px 0 14px}
+.team-call>div{position:relative}.team-call video{width:100%;border-radius:12px;background:#081d31;max-height:52dvh}
+.team-call video+video{position:absolute;bottom:12px;right:8px;width:28%;transform:scaleX(-1)}
+.team-call footer{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.team-call footer button{background:#146a71;color:white;border:0;border-radius:10px;padding:10px;cursor:pointer;flex:1}
+.team-call footer .team-end{background:#b32640}.team-call button[aria-pressed=false]{background:#495c75}
+@media(max-width:640px){#discRoot .disc-header-actions:has(.team-control){flex-wrap:nowrap;gap:4px;max-width:110px}#discRoot .disc-header-actions:has(.team-control) [data-action=profile],#discRoot .disc-header-actions:has(.team-control) [data-action=refresh]{display:none}#discRoot .disc-header-title{min-width:0}#discRoot .disc-header-title h3{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}}
+@media(max-width:640px){
+ body:has(#discRoot.disc-mobile-chat){overflow:hidden}
+ #discRoot.disc-mobile-chat{position:fixed;inset:0;z-index:1050;margin:0;width:100vw;height:var(--chat-screen,100dvh);min-height:0;max-height:none;border:none;border-radius:0;padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom)}
+ #discRoot.disc-mobile-chat .disc-header{padding:12px 10px;background:#fff}
+ #discRoot .disc-compose-tools{gap:5px;flex-wrap:nowrap}
+ #discRoot .disc-compose-actions{flex:1;min-width:0}
+ #discRoot .disc-compose-actions select{min-width:0;max-width:105px}
+ #discRoot .disc-composer textarea{font-size:16px}
+}

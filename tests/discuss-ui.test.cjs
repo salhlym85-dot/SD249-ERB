@@ -13,7 +13,7 @@ const {server}=require('../server/server');
  const seed=JSON.parse(fs.readFileSync(path.join(__dirname,'../seed/empty-company.json'),'utf8'));
  await call('data',{baseRev:0,data:seed},adminCookie,'PUT');
  for(const [username,name] of [['writer','Procurement Test'],['reader','Accounts Test'],['outsider','Private outsider']])await call('users',{username,name,password,role:username==='outsider'?'custom':'viewer',permissions:{}},adminCookie);
- const browser=await chromium.launch({headless:true,executablePath:process.env.CHROME_PATH,args:['--disable-background-networking','--disable-component-update','--disable-sync','--disable-default-apps','--disable-extensions','--no-first-run','--no-default-browser-check','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1']});
+ const browser=await chromium.launch({headless:true,executablePath:process.env.CHROME_PATH,args:['--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream','--disable-background-networking','--disable-component-update','--disable-sync','--disable-default-apps','--disable-extensions','--no-first-run','--no-default-browser-check','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1']});
  const errors=[];
  const login=async username=>{
   const context=await browser.newContext({viewport:{width:1440,height:900},acceptDownloads:true}); const page=await context.newPage();
@@ -79,6 +79,7 @@ const {server}=require('../server/server');
   await writer.locator('#discText').waitFor();
   assert.equal(await writer.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+2),true);
   assert.ok((await writer.locator('#discSend').boundingBox()).y+(await writer.locator('#discSend').boundingBox()).height<=844,'Composer visible on mobile');
+  assert.ok((await writer.locator('#discTimeline').boundingBox()).height>350,'Conversation uses mobile viewport');
   await writer.screenshot({path:path.join(previewDir,'discuss-mobile.png')});
   await writer.setViewportSize({width:320,height:740});
   assert.equal(await writer.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+2),true);
@@ -108,6 +109,33 @@ const {server}=require('../server/server');
   await writer.locator('#discText').fill('Private reply received.');await writer.locator('#discSend').click();
   await admin.locator('.disc-body').filter({hasText:'Private reply received.'}).waitFor({timeout:25000});
   await admin.screenshot({path:path.join(previewDir,'discuss-direct.png')});
+  await writer.evaluate(()=>{window.toneCount=0;const original=AudioContext.prototype.createOscillator;AudioContext.prototype.createOscillator=function(){window.toneCount++;return original.call(this)}});
+  await writer.locator('[data-team=silent]').click();
+  await writer.locator('[data-team=bell]').waitFor();
+  await admin.locator('#discText').fill('Message alert test');await admin.locator('#discSend').click();
+  await writer.waitForFunction(()=>window.toneCount>=4,null,{timeout:20000});
+  await admin.locator('[data-team=voice]').click();
+  await writer.locator('.team-end').filter({hasText:'Decline'}).click({timeout:18000});
+  await admin.locator('.team-call').waitFor({state:'detached',timeout:8000});
+  console.log('PASS incoming message alert and declined call');
+  for(const kind of ['voice','video']){
+   await admin.locator('[data-team='+kind+']').click();
+   await writer.locator('.team-call button').filter({hasText:'Answer'}).click({timeout:18000});
+   for(const page of [admin,writer]){
+    await page.locator('.team-call[data-connected=true]').waitFor({timeout:16000});
+    await page.waitForFunction(()=>document.querySelector('.team-call video').srcObject?.getAudioTracks().length);
+    if(kind==='video')await page.waitForFunction(()=>document.querySelector('.team-call video').videoWidth>0);
+    await page.evaluate(()=>window.testTracks=document.querySelector('.team-call video:last-child').srcObject.getTracks());
+   }
+   await admin.locator('.team-call button').filter({hasText:'Mic'}).click();
+   assert.equal(await admin.evaluate(()=>testTracks.find(t=>t.kind==='audio').enabled),false);
+   await writer.locator('.team-end').click();
+   for(const page of [admin,writer]){
+    await page.locator('.team-call').waitFor({state:'detached',timeout:8000});
+    assert.ok(await page.evaluate(()=>testTracks.every(t=>t.readyState==='ended')));
+   }
+   console.log('PASS '+kind+' call with synthetic devices, mute and release');
+  }
   assert.equal(await reader.locator('.disc-group').count(),0);
   const adminPanel=await admin.context().newPage();adminPanel.on('pageerror',e=>errors.push('admin panel: '+e.message));
   await adminPanel.goto(url+'/admin.html');await adminPanel.locator('#users [data-profile=writer]').waitFor();assert.match(await adminPanel.locator('#users').innerText(),/writer@example.test/);
