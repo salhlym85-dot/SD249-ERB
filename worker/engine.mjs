@@ -1,3 +1,5 @@
+import activity from '../server/activity.js';
+import Requests from '../server/requests.js';
 import { Buffer } from 'node:buffer';
 import { gzipSync, gunzipSync } from 'node:zlib';
 import { createHash, pbkdf2Sync, scryptSync, randomBytes, timingSafeEqual } from 'node:crypto';
@@ -236,7 +238,7 @@ export class ErpEngine{
    if(large&&method==='PUT'&&session?.u.role!=='admin')return fail(403,'Administrator only');
    if(large&&method==='PATCH'&&!Object.keys(Access.modules).some(m=>Access.can(session?.u,m,'write')))return fail(403,'View-only users cannot save changes');
    if(bounded&&this.largeReads>=2)return fail(503,'Server is processing uploads; retry shortly');if(bounded)this.largeReads++;
-   try{if(path!=='/api/logout')parsed=await body(req,large?LIMITS.bodyBytes:upload?Discuss.LIMITS.bodyBytes:discussion&&method==='PATCH'&&path.startsWith('/api/discuss/profile/')?Discuss.LIMITS.profileBodyBytes:discussion?80*1024:LIMITS.authBytes)}
+   try{if(path!=='/api/logout')parsed=await body(req,path==='/api/requests'?200000:large?LIMITS.bodyBytes:upload?Discuss.LIMITS.bodyBytes:discussion&&method==='PATCH'&&path.startsWith('/api/discuss/profile/')?Discuss.LIMITS.profileBodyBytes:discussion?80*1024:LIMITS.authBytes)}
    catch(e){return fail([400,413,415].includes(e?.code)?e.code:400,e?.message||'Invalid request')}finally{if(bounded)this.largeReads--}
   }
   const queued=this.tail.then(()=>this.handle(req,parsed));this.tail=queued.catch(()=>{});return queued;
@@ -296,6 +298,7 @@ export class ErpEngine{
     if(!validPassword(b.password))return fail(400,'New password must be at least 10 characters');
     me.pw=hashPassword(b.password);S.tx(()=>{S.saveUser(me);S.revoke(me.username,sess.hash);S.clearRate([key]);S.audit('password_changed',me.username,me.username)});return response(200,{ok:true});
    }
+   if(route==='requests'){const x=need();if(x)return x;return response(200,Requests.handle(this.discuss,method,method==='GET'?Object.fromEntries(url.searchParams):parsed,this.workspaceUser(recheck())))}
    if(route.startsWith('discuss/')){const x=need();if(x)return x;me=this.workspaceUser(recheck());if(!Access.discussionRouteEnabled(me,route))return fail(403,'Discussion is disabled for this company');return response(200,this.discuss.handle(route,method,parsed,me,url.searchParams));}
    if(route==='company-approval'&&method==='GET'){
     const x=need('admin');return x||response(200,{defaults:purchaseApproval.defaults()});
@@ -306,6 +309,7 @@ export class ErpEngine{
     return response(result.status,result.body);
    }
    if(route==='rev'&&method==='GET'){const x=need();return x||response(200,{...S.meta(),user:publicUser(this.workspaceUser(me))})}
+   if(route==='activity'&&method==='GET'){const x=need();if(x)return x;const old=S.current();return response(200,{events:Access.project(old.data,me).audit||[]})}
    if(route==='data'&&method==='GET'){const x=need();if(x)return x;const old=S.current();return response(200,{rev:old.meta.rev,data:Access.project(old.data,me),savedBy:old.meta.savedBy,savedAt:old.meta.savedAt})}
    if(route==='data'&&['PUT','PATCH'].includes(method)){
     const x=need(method==='PUT'?'admin':'edit');if(x)return x;const b=parsed;me=recheck();
@@ -317,7 +321,7 @@ export class ErpEngine{
     let result;try{result=Access.apply(old.data,me,b)}catch(e){S.audit('write_denied',me.username,'company',e.message);return fail(403,e.message)}
     const {next,changed}=result;if(!validData(next))return fail(400,'Invalid ERP data');
     if(!changed.length)return response(200,{rev:old.meta.rev,savedAt:old.meta.savedAt});
-    next.audit=[...(Array.isArray(old.data.audit)?old.data.audit:[]),{at:stamp(),by:me.name+' ('+me.username+')',action:'cloud save',ref:'revision '+(old.meta.rev+1),detail:changed.join(', ')}];
+    next.audit=activity(old.data,next,changed,me);
     const m=S.commit(next,old,me,'Changed: '+changed.join(', '));return response(200,{rev:m.rev,savedAt:m.savedAt});
    }
    if(route==='archive'&&method==='GET'){

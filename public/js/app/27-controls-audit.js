@@ -179,12 +179,10 @@ function runAudit(){ lastAudit=auditBooks(); render(); }
 function auditCard(){
   const r=lastAudit;
   const rows=r?r.checks.map(c=>`<tr><td>${c.ok?("<span class=\"pill paid\">"+ERPText.markupLabel("Pass")+"</span>"):'<span class="pill over">Fail</span>'}</td><td>${esc(c.name)}</td><td>${esc(c.detail)}</td></tr>`).join(''):'';
-  const trail=(S.audit||[]).slice(-30).reverse().map(a=>`<tr><td>${esc(auditRiyadh(a.at))}</td><td>${esc(a.by||"—")}</td><td>${esc(a.action)}</td><td>${esc(a.ref)}</td><td>${esc(a.detail)}</td></tr>`).join('')
-    ||'<tr><td colspan="5" class="muted">No activity yet</td></tr>';
   return `<div class="card"><h3>${ERPText.markupLabel("Books check and audit trail")}</h3>
     ${window.ERPCloud?.active?'<div class="bar"><b>'+esc(ERPCloud.state.user?.username)+'</b>':`<p class="muted">Audit label is a manually entered local identifier, not a verified login or secure user identity.</p><div class="bar"><label>Current audit user / preparer<input id="auditUserLabel" maxlength="80" value="${esc(S.settings?.auditUser||'')}" placeholder="e.g. Finance Manager" onchange="foSetAuditUser(this.value)"></label>`}<button onclick="runAudit()">${ERPText.markupLabel("Run books check")}</button><button class="ghost" onclick="foExportAudit()">${ERPText.markupLabel("Export full audit trail")}</button>${r?`<span class="pill ${r.ok?'paid':'over'}">${r.ok?'All checks pass':'Problems found'}</span>`:''}</div>
     ${r?`<table class="data"><tr><th>${ERPText.markupLabel("Result")}</th><th>Check</th><th>${ERPText.markupLabel("Detail")}</th></tr>${rows}</table>`:'<p class="muted">Run the check to verify balances, customer and supplier ledgers, VAT and allocations.</p>'}
-    <h3>${ERPText.markupLabel("Recent activity (last 30)")}</h3><table class="data"><tr><th>When (Riyadh)</th><th>User</th><th>${ERPText.markupLabel("Action")}</th><th>${ERPText.markupLabel("Reference")}</th><th>${ERPText.markupLabel("Detail")}</th></tr>${trail}</table></div>`;
+    ${activityPanel()}</div>`;
 }
 // every posting and document action goes through the all-or-nothing wrapper
 post=atomicFn(post);

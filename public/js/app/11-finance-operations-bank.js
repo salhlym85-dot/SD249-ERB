@@ -147,11 +147,7 @@ function foExportOutstandingBankItems(){
   });
   xlsDownload(`bank-outstanding-items-${today()}.xlsx`,'Outstanding bank items',H,rows,[6],{title:'Outstanding Bank Reconciliation Items',subtitle:S.company.nameEn});
 }
-function foExportAudit(){
-  const H=['Timestamp (Riyadh)','User / source','Action','Reference','Details'];
-  const rows=(S.audit||[]).map(a=>[auditRiyadh(a.at),a.by||'this browser',a.action,a.ref,a.detail]);
-  xlsDownload(`audit-trail-${today()}.xlsx`,'Audit trail',H,rows,[],{title:'Audit Trail',subtitle:S.company.nameEn});
-}
+function foExportAudit(){activityOutput("excel")}
 function foCreateCenter(e,kind){e.preventDefault();const f=Object.fromEntries(new FormData(e.target));try{atomicRun(()=>{const arr=kind==='project'?S.projects:S.costCenters,name=String(f.name||'').trim(),code=String(f.code||'').trim().toUpperCase();if(!name||!code)throw new Error('Enter a code and name');if(arr.some(x=>x.code===code))throw new Error('That code already exists');arr.push({id:foId(kind),code,name,active:true,description:String(f.description||'').trim()});auditLog(kind,code,`created ${name}`);});foSave(kind==='project'?'Project added':'Cost centre added');}catch(x){toast(x.message,true);}return false;}
 function foTagLine(e){e.preventDefault();const f=Object.fromEntries(new FormData(e.target));try{atomicRun(()=>{const je=S.journal.find(x=>x.id===f.journalId),idx=Number(f.lineIndex);if(!je||!je.lines[idx])throw new Error('Choose a valid journal line');S.lineTags[je.id+'|'+idx]={costCenter:f.costCenter||'',project:f.project||''};auditLog('analytic tag',je.id,`line ${idx+1} tagged`);});foSave('Analytic assignment saved');}catch(x){toast(x.message,true);}return false;}
 function foCreateBudget(e){e.preventDefault();const f=Object.fromEntries(new FormData(e.target));try{atomicRun(()=>{if(!f.month||!/^\d{4}-\d{2}$/.test(f.month))throw new Error('Choose a budget month');if(!acc(f.account))throw new Error('Choose a valid account');const amount=r2(Number(f.amount));if(!(amount>0))throw new Error('Budget must be greater than zero');S.budgets.push({id:foId('BUD'),month:f.month,account:f.account,costCenter:f.costCenter||'',project:f.project||'',amount,notes:String(f.notes||'')});auditLog('budget',f.month,`${f.account} ${fmt(amount)}`);});foSave('Budget saved');}catch(x){toast(x.message,true);}return false;}

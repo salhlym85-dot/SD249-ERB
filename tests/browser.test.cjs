@@ -29,6 +29,49 @@ const {server}=free?require('./free-http-harness.cjs'):require('../server/server
  assert.deepEqual(mapped.settings.vatLedger.input,['1439']);
  for(const code of ['1010','1014'])assert.equal(mapped.accounts.filter(c=>c===code).length,1);
  console.log('PASS administrator saved VAT and cash mapping through Settings');
+ const requester=await api('login','POST',{username:'hrtest',password});
+ assert.equal((await api('requests','POST',{action:'create',kind:'Visa',detail:'Approval test'},requester.cookie)).status,200);
+ await page.locator('#reqOpen').click();
+ await page.locator('#requestsPanel details').last().locator('summary').click();
+ const signature=await page.evaluate(()=>{const c=document.createElement('canvas');c.getContext('2d').fillRect(10,10,20,20);return c.toDataURL().split(',')[1]});
+ await page.locator('#requestsPanel input[type=file]').setInputFiles({name:'test.png',mimeType:'image/png',buffer:Buffer.from(signature,'base64')});
+ await page.locator('#requestsPanel form[data-action=signature] button').click();
+ await page.waitForSelector('#requestsPanel details:last-of-type:not([open])');
+ page.once('dialog',d=>d.accept());
+ await page.locator('#requestsPanel [data-do=approve]').click();
+ await page.locator('#requestsPanel [data-do=preview]').click();
+ await page.waitForFunction(()=>document.querySelector('dialog section img')?.naturalWidth>0);
+ await page.locator('dialog:has(section img) button').last().click();
+ console.log('PASS individual signature upload, approval and signed preview');
+ await page.locator('#rqNew summary').click();
+ await page.locator('#rqNew input[name=kind]').fill('General');
+ await page.locator('#requestsPanel [data-do=close]').click();
+ await page.evaluate(()=>go('vrev'));
+ await page.waitForSelector('#activityTable');
+ await page.waitForFunction(()=>document.querySelector('#activityTable').textContent.includes('REQ-000001'));
+ const counts=await page.evaluate(async()=>{
+   const original=S.audit,oldVerified=verifiedEvents,oldRequests=requestEvents;requestEvents=[];verifiedEvents=null;try{
+    S.audit=Array.from({length:1201},(_,i)=>({at:'2026-01-01T22:30:00Z',by:'user'+i,section:'suppliers',action:'Updated',ref:'ref'+i,detail:'status'}));
+    activityOutput('reset');
+    const count=document.querySelectorAll('#activityTable tbody tr').length;
+    const oldSave=saveFile,oldPrint=reportPrint;
+    let file,printed;
+    try{
+     saveFile=(name,blob)=>{file=blob};reportPrint=html=>{printed=html};
+     activityOutput('excel');activityOutput('print');
+    }finally{saveFile=oldSave;reportPrint=oldPrint}
+    if(!printed.includes('user1200')||!printed.includes('user0<')||!file.size)throw Error('Missing export records');
+    activityOutput('next');
+    const second=document.querySelector('#activityTable tbody tr').textContent;
+    document.querySelector('#activityQuery').value='user1200';activityOutput('reset');
+    const filtered=document.querySelector('#activityTable tbody').textContent;
+    const xml=new TextDecoder().decode(await file.arrayBuffer());
+    if(!xml.includes('user1200')||!xml.includes('user0<'))throw Error('Incomplete worksheet');
+    return {count,second,filtered};
+   }finally{S.audit=original;verifiedEvents=oldVerified;requestEvents=oldRequests}
+ });
+ assert.equal(counts.count,50);assert.match(counts.second,/user1150/);assert.match(counts.filtered,/2026-01-02.*user1200/);
+ console.log('PASS requests panel and 1201 audit records with pagination, search and Riyadh date');
  const routeChecks=await page.evaluate(()=>Object.keys(VIEWS).map(k=>{try{go(k);return {route:k,ok:view===k&&document.querySelector('#app').textContent.trim().length>0};}catch(e){return {route:k,ok:false,error:e.message};}}));assert.deepEqual(routeChecks.filter(x=>!x.ok),[]);console.log('PASS all '+routeChecks.length+' registered admin screens render');
  await page.evaluate(()=>{go('je');post(today(),'Browser verified manual entry',[{account:'1000',debit:100},{account:'4100',credit:100}],'JE');});
  await page.waitForFunction(()=>!ERPCloud.state.pending&&!ERPCloud.state.sending);assert.equal(await page.evaluate(()=>!!ERPCloud.state.conflict),false);

@@ -55,3 +55,11 @@ Before upgrading a Worker, export and verify a portable company JSON backup. The
 Administrators can add extra input VAT, output VAT and cash/bank accounts in Company settings. This changes reconciliation and cash reporting only. It does not reclassify historical entries, change default posting codes or create missing payment journals. Review mappings against the chart before using reports.
 
 Authenticated sales approvals are checked against prior saved policy and prices. A reviewer override is recorded in the security log. Administrative archive restores are a separate operation and do not replay individual approvals.
+
+### Requests, personal signatures and activity
+
+The cloud workspace bell opens Requests. Active administrators act as managers. Each uploads a personal signature under My signature & assignment. The first independent manager to approve signs the request. Changing the signature creates a new version. An approved form contains a reproducible image, not a certificate-based digital signature. Restrict administrator accounts accordingly.
+
+An administrator may assign an active officer by exact request type. New requests inherit this assignment. The owner, administrators and the officer after approval can access the form. Unassigned requests stay with management. A linked payment records execution evidence by reference only, without posting to the ledger. Audio is opt-in per browser session and visible tabs check for updates every 45 seconds.
+
+Requests and signature versions reside in req_forms, req_routes and req_signatures in the separate Node discussions.sqlite database or the Worker Durable Object. They are outside financial JSON archives and financial revision restores. Include these tables in backup planning. Activity displays request events separately from financial history. A bulk change retains up to 100 detailed records per section and a summary count for the rest. Existing legacy saves retain the information originally available.

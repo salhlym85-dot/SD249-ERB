@@ -159,11 +159,12 @@ async function api(req,res,route){
     if(!validPassword(b.password)) return send(res,400,{error:'New password must be at least 10 characters'});
     const nextPassword=await hashPw(b.password);if(!sessionUser(req)||me.disabled||me.pw!==stored)return send(res,401,{error:'Session expired'});me.pw=nextPassword;try{saveUsers()}catch(e){me.pw=stored;throw e} revoke(me.username,sess.sid); security('password_changed',me.username,me.username); return send(res,200,{ok:true}); }
 
-  if(route.startsWith('discuss/')){
+  if(route==='requests'||route.startsWith('discuss/')){
     if(!need())return;
-    const body=method==='GET'?{}:await readBody(req,method==='POST'&&/\/messages$/.test(route)?Discuss.LIMITS.bodyBytes:method==='PATCH'&&route.startsWith('discuss/profile/')?Discuss.LIMITS.profileBodyBytes:80*1024);
+    const body=method==='GET'?{}:await readBody(req,route==='requests'?200000:method==='POST'&&/\/messages$/.test(route)?Discuss.LIMITS.bodyBytes:method==='PATCH'&&route.startsWith('discuss/profile/')?Discuss.LIMITS.profileBodyBytes:80*1024);
     const fresh=sessionUser(req);if(!fresh)return send(res,401,{error:'Session expired'});
     const actor=Access.workspaceUser(fresh.u,committed.data);
+    if(route==='requests'){try{return send(res,200,require('./requests').handle(discussService(),method,method==='GET'?Object.fromEntries(new URL(req.url,'http://localhost').searchParams):body,actor))}catch(e){if(Number.isInteger(e.code))return send(res,e.code,{error:e.message});throw e}}
     if(!Access.discussionRouteEnabled(actor,route))return send(res,403,{error:'Discussion is disabled for this company'});
     try{return send(res,200,discussService().handle(route,method,body,actor,new URL(req.url,'http://localhost').searchParams))}
     catch(e){if([400,401,403,404,405,409,413,429].includes(e.code))return send(res,e.code,{error:e.message});throw e;}
@@ -178,6 +179,7 @@ async function api(req,res,route){
     return send(res,result.status,result.body);
   }
   if(route==='rev'&&method==='GET'){ if(!need()) return; return send(res,200,{rev:meta.rev,savedBy:meta.savedBy,savedAt:meta.savedAt}); }
+  if(route==='activity'&&method==='GET'){if(!need())return;await writing;const fresh=sessionUser(req);if(!fresh)return send(res,401,{error:'Session expired'});return send(res,200,{events:Access.project(committed.data,fresh.u).audit||[]})}
   if(route==='data'&&method==='GET'){ if(!need()) return; await writing; if(!sessionUser(req))return send(res,401,{error:'Session expired'});
     const data=committed.data;
     return send(res,200,{rev:data?meta.rev:0,data:Access.project(data,me),savedBy:meta.savedBy,savedAt:meta.savedAt}); }
@@ -200,7 +202,7 @@ async function api(req,res,route){
       let result;try{result=Access.apply(current,me,b);}catch(e){security('write_denied',me.username,'company',e.message);out=[403,{error:e.message}];return;}
       const {next,changed}=result;if(!validData(next)){out=[400,{error:'Invalid ERP data'}];return;}
       if(!changed.length){out=[200,{rev:meta.rev,savedAt:meta.savedAt}];return;}
-      next.audit=[...(Array.isArray(current.audit)?current.audit:[]),{at:new Date().toISOString(),by:me.name+' ('+me.username+')',action:'cloud save',ref:'revision '+(meta.rev+1),detail:changed.join(', ')}];
+      next.audit=require('./activity')(current,next,changed,me);
       const m=await storeData(next,me,'Changed: '+changed.join(', '));out=[200,{rev:m.rev,savedAt:m.savedAt}];
     }).catch(e=>{if(e.code===422){security('integrity_denied',me.username,'company',e.message);out=[422,{error:e.message,issues:e.issues}]}else{console.error(e);out=[500,{error:'Unable to save data'}]};});
     await writing;return send(res,out[0],out[1]);
