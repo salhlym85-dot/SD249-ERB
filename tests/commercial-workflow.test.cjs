@@ -8,6 +8,7 @@ const {server}=require('../server/server');
  async function api(p,method='GET',data,cookie){const r=await fetch(url+'/api/'+p,{method,headers:{'Content-Type':'application/json','X-ERP':'1',...(cookie?{Cookie:cookie}:{})},...(data===undefined?{}:{body:JSON.stringify(data)})});return {status:r.status,body:await r.json(),cookie:r.headers.get('set-cookie')?.split(';')[0]};}
  const admin=(await api('setup','POST',{username:'admin',name:'Test Admin',password:pw})).cookie;
  const seed=JSON.parse(fs.readFileSync(path.join(__dirname,'../seed/empty-company.json'),'utf8'));
+ seed.company={...seed.company,nameEn:'Synthetic Seller',vatNo:'300000000000003',crn:'0000000000',street:'Test Street',city:'Test City'};
  seed.items=[{id:'catalog-1',code:'AUDIT-MAT',name:'Test material',type:'material',salesAccount:'4100',expenseAccount:'5200',unit:'EA',price:100,cat:'S'}];
  seed.customers=[{id:'c1',name:'Test customer',terms:30}];seed.suppliers=[{id:'s1',name:'Test supplier',terms:30}];seed.settings={...seed.settings,g1:{deliveredOnly:true,receivedOnly:true}};
  const set=await api('data','PUT',{baseRev:0,data:seed},admin);assert.equal(set.status,200,JSON.stringify(set.body));

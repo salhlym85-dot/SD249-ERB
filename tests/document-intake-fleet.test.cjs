@@ -43,6 +43,7 @@ async function main(){
   assert.equal(setup.status,200,JSON.stringify(setup.body));
   const {cookie}=setup;
   const data=JSON.parse(fs.readFileSync(path.join(__dirname,'../seed/empty-company.json'),'utf8'));
+  data.company={...data.company,nameEn:'Synthetic Seller',vatNo:'300000000000003',crn:'0000000000',street:'Test Street',city:'Test City'};
   data.customers=[{id:'buyer',name:'Example Marine Test Co.',terms:30}];
   data.suppliers=[{id:'vendor',name:'Example Test Vendor',vatNo:'312345678901233'}];
   data.fleet=[{id:'unit-a',code:'CR-150-01',category:'Other',status:'available',meter:45,nextService:250,serviceInterval:250},

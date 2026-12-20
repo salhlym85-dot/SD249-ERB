@@ -105,7 +105,7 @@ function readJLines(id){
 function payForm(id,kind){
   const item=kind==='inv'?S.invoices.find(x=>x.id===id):S.bills.find(x=>x.id===id);
   const retSel=kind==='inv'&&item.ret>0?`<select name="kind"><option value="trade">Trade</option><option value="ret">${ERPText.markupLabel("Retention")}</option></select>`:'';
-  return `<form onsubmit="return doPay(event,'${kind}','${id}')"><input name="amount" type="number" step="0.01" min="0" placeholder="${ERPText.markupLabel("Amount")}" required>
+  return `<form onsubmit="return doPay(event,${jsAttrString(kind)},${jsAttrString(id)})"><input name="amount" type="number" step="0.01" min="0" placeholder="${ERPText.markupLabel("Amount")}" required>
     <input name="date" type="date" value="${today()}" required>${retSel}
     <select name="account">${bankJournals().map(j=>`<option value="${j.account}" ${j.code==='BANK'?'selected':''}>${esc(j.name)}</option>`).join('')}</select><button>${ERPText.markupLabel("Record")}</button></form>`;
 }
@@ -335,11 +335,13 @@ function rBS(asOf){
   const m=sums(null,asOf), pm=sums(S.fyStart,asOf);
   const A=accRows(['asset','contra'],m), L=accRows(['liability'],m), Q=accRows(['equity'],m);
   const profit=r2(sumType(pm,'revenue')-sumType(pm,'expense'));
-  const diff=r2(A.t-(L.t+Q.t+profit));
+  const prior=r2(sumType(m,'revenue')-sumType(m,'expense')-profit);
+  const diff=r2(A.t-(L.t+Q.t+prior+profit));
   return `<h3>${ERPText.markupLabel("Assets")}</h3><table>${A.h}<tr class="tot"><td colspan="2">${ERPText.markupLabel("Total assets")}</td><td class="n">${fmt(A.t)}</td></tr></table>
     <h3>${ERPText.markupLabel("Liabilities")}</h3><table>${L.h}<tr class="tot"><td colspan="2">${ERPText.markupLabel("Total liabilities")}</td><td class="n">${fmt(L.t)}</td></tr></table>
-    <h3>${ERPText.markupLabel("Equity")}</h3><table>${Q.h}<tr><td colspan="2">${ERPText.markupLabel("Profit (Loss) to report")}</td><td class="n">${fmt(profit)}</td></tr>
-    <tr class="tot"><td colspan="2">${ERPText.markupLabel("Total equity")}</td><td class="n">${fmt(r2(Q.t+profit))}</td></tr></table>
+    <h3>${ERPText.markupLabel("Equity")}</h3><table>${Q.h}<tr><td colspan="2">${ERPText.markupLabel("Prior-period unclosed earnings")}</td><td class="n">${fmt(prior)}</td></tr>
+    <tr><td colspan="2">${ERPText.markupLabel("Profit (Loss) to report")}</td><td class="n">${fmt(profit)}</td></tr>
+    <tr class="tot"><td colspan="2">${ERPText.markupLabel("Total equity")}</td><td class="n">${fmt(r2(Q.t+prior+profit))}</td></tr></table>
     <p>${Math.abs(diff)<0.005?'<span class="good">Balanced ✓ (assets = liabilities + equity)</span>':("<span class=\"bad\">"+ERPText.markupLabel("Out of balance by")+" ")+fmt(diff)+'</span>'}</p>`;
 }
 function rAging(isAR,asOf){
@@ -361,10 +363,7 @@ function rAging(isAR,asOf){
     <tr class="tot"><td colspan="4">${ERPText.markupLabel("Total")}</td><td class="n">${fmt(r2(Object.values(B).reduce((s,v)=>s+v,0)))}</td><td colspan="2"></td></tr></table>`;
 }
 function rVAT(from,to){
-  const sales=emptyCats(), purch=emptyCats();
-  S.invoices.filter(i=>inRange(i.date,from,to)).forEach(i=>addCats(sales,i.byCat,1));
-  S.creditNotes.filter(n=>inRange(n.issueDate,from,to)).forEach(n=>addCats(sales,n.byCat,-1));
-  S.bills.filter(b=>inRange(b.date,from,to)).forEach(b=>addCats(purch,b.byCat,1));
+  const {sales,purch}=taxDocumentTotals(from,to);
   const outVat=sales.S.vat, inVat=purch.S.vat, net=r2(outVat-inVat);
   const led=sums(from,to), ledNet=r2(balOf(led,'2100')-balOf(led,'1300')), diff=r2(ledNet-net);
   return `<h3>${ERPText.markupLabel("Sales (output)")}</h3><table>
@@ -387,7 +386,7 @@ function rGL(code,from,to){
   S.journal.filter(j=>inRange(j.date,from,to)).sort(byDate).forEach(j=>j.lines.forEach(l=>{
     if(l.account!==code) return;
     run=r2(run+(isDr(a)?l.debit-l.credit:l.credit-l.debit));
-    h+=`<tr><td>${j.date}</td><td>${j.id}</td><td>${esc(j.memo)}</td><td class="n">${l.debit?fmt(l.debit):''}</td>
+    h+=`<tr><td>${j.date}</td><td>${esc(j.id)}</td><td>${esc(j.memo)}</td><td class="n">${l.debit?fmt(l.debit):''}</td>
         <td class="n">${l.credit?fmt(l.credit):''}</td><td class="n">${fmt(run)}</td></tr>`;
   }));
   return `<h3>${a.code} · ${esc(a.name)}</h3><table><tr><th>${ERPText.markupLabel("Date")}</th><th>${ERPText.markupLabel("Entry")}</th><th>${ERPText.markupLabel("Memo")}</th><th class="n">${ERPText.markupLabel("Debit")}</th>

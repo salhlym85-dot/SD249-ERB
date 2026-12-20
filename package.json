@@ -32,6 +32,7 @@
     "test:customer-order-directory": "node tests/customer-order-directory.test.cjs",
     "test:delivery-source": "node tests/delivery-source-workspace.test.cjs",
     "test:commercial-terms": "node tests/commercial-terms.test.cjs",
+    "test:audit-followup": "node tests/audit-followup.test.cjs",
     "test:operational-reliability": "node tests/operational-reliability.test.cjs"
   }
 }

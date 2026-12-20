@@ -99,7 +99,7 @@ function billAttachHtml(b){
     ||'<tr><td colspan="5" class="muted">No file attached to this bill yet</td></tr>';
   return `<h3>${ERPText.markupLabel("Attachments")}</h3>
     <table><tr><th>${ERPText.markupLabel("File")}</th><th>${ERPText.markupLabel("Type")}</th><th class="n">${ERPText.markupLabel("Size")}</th><th>${ERPText.markupLabel("Uploaded")}</th><th>${ERPText.markupLabel("Actions")}</th></tr>${rows}</table>
-    <form onsubmit="return saveBillAttachment(event,'${b.id}')" style="margin-top:8px"><div class="grid">
+    <form onsubmit="return saveBillAttachment(event,${jsAttrString(b.id)})" style="margin-top:8px"><div class="grid">
       <label>${ERPText.markupLabel("Supplier bill file (PDF, JPG or PNG, up to 2 MB)")}<input type="file" name="file" accept="application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png" required></label>
     </div><div class="actions"><button>${ERPText.markupLabel("Attach file")}</button></div></form>`;
 }

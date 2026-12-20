@@ -19,6 +19,7 @@ async function main(){
   assert.equal(setup.status,200);
   const {cookie}=setup;
   const data=JSON.parse(fs.readFileSync(path.join(__dirname,'../seed/empty-company.json'),'utf8'));
+  data.company={...data.company,nameEn:'Synthetic Seller',vatNo:'300000000000003',crn:'0000000000',street:'Test Street',city:'Test City'};
   const date=new Date().toLocaleDateString('en-CA',{timeZone:'Asia/Riyadh'});
   const customer1={id:'alpha',name:'International Test Company',nameAr:'الشركة الدولية التجريبية'};
   const customer2={id:'zeta',name:'Zeta Marine Test Company',nameAr:'شركة الميناء العربية',crn:'1010000099'};

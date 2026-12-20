@@ -54,8 +54,10 @@ function g1SalesGate(o){
   if(cr.block) throw new Error(`${o.stage} blocked by credit control – ${cr.msgs.join(' · ')}`);
   issues.push(...cr.msgs);
   if(!issues.length) return null;
+  const salesApprover=window.ERPCloud?.active?ERPCloud.state.user:null;
+  if(window.ERPCloud?.active&&!ERPAccess.canAction(salesApprover,'sales','approve'))throw new Error('Sales approval permission is required to override the price or credit warning.');
   if(!confirm(`Approval needed for this ${o.stage}:\n\n• ${issues.join('\n• ')}\n\nApprove and continue?`)) throw new Error('Not approved – nothing was saved');
-  const ap={by:(S.settings&&S.settings.auditUser)||'(no user label)',on:today(),stage:o.stage,issues};
+  const ap={by:salesApprover?.username||S.settings?.auditUser||'(no user label)',on:today(),stage:o.stage,issues};
   auditLog('approval',o.ref||o.stage,`${issues.join(' | ')} — approved by ${ap.by}`);
   return ap;
 }

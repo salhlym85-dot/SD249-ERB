@@ -93,15 +93,14 @@ function deleteJE(id){
     save(); render(); toast('Draft deleted'); return;
   }
   const root=(S.journal||[]).find(x=>x.id===id); if(!root) return;
+  if(issuedTaxJournal(id))return toast('An issued tax document and its journals are permanent. Use a credit note to correct an invoice.',true);
   if((S.assets||[]).some(a=>a.jeId===id||a.disposal?.jeId===id||root.source==='FA'&&root.memo?.startsWith('Acquisition '+a.id+' '))||root.source==='DEP')return toast('This journal belongs to the fixed asset register.',true);
   if((S.employeeLoans||[]).some(l=>(l.repayments||[]).some(p=>p.jeId===id)))return toast('This journal belongs to a posted loan settlement.',true);
   const sdoc0=(S.stockDocs||[]).find(d=>d.jeId===id); if(sdoc0){ toast(`This entry belongs to stock document ${sdoc0.no}. Stock documents cannot be deleted; post a counter-document instead.`,true); return; }
   const bill=(S.bills||[]).find(x=>x.jeId===id);
-  const inv=(S.invoices||[]).find(x=>x.jeId===id);
   const pay=(S.payments||[]).find(x=>x.jeId===id||x.id===id);
-  const linkedLabel=bill?`vendor bill ${bill.no}`:inv?`customer invoice ${inv.no}`:pay?`${pay.kind==='out'?'vendor payment':'customer receipt'} ${pay.no||id}`:'linked records';
-  const warning=inv?'\n\nWARNING: This is an issued customer invoice. Its document/ICV/hash sequence will NOT be rolled back; deleting it may affect your ZATCA audit trail. Only proceed if this is an erroneous/duplicate record and you have confirmed the required correction process.':'';
-  const msg=`Delete journal entry ${id} and its linked ${linkedLabel}?\n\nThe ERP will also remove linked bill/invoice/payment history and dependent reversal or cost-of-sales entries where applicable. A deletion audit record will remain. This cannot be undone.${warning}`;
+  const linkedLabel=bill?`vendor bill ${bill.no}`:pay?`${pay.kind==='out'?'vendor payment':'customer receipt'} ${pay.no||id}`:'linked records';
+  const msg=`Delete journal entry ${id} and its linked ${linkedLabel}?\n\nThe ERP will also remove linked bill or payment history and dependent reversal entries where applicable. A deletion audit record will remain. This cannot be undone.`;
   if(!confirm(msg)) return;
   try{
     atomicRun(()=>{
@@ -114,24 +113,15 @@ function deleteJE(id){
       addReversalPair(id);
       const billRec=(S.bills||[]).find(x=>x.jeId===id);
       if(billRec&&S.stockMoves.some(m=>m.src==='BILL:'+billRec.id)) throw new Error('Stock was received against this bill. Reverse it with a stock counter-document before deleting the bill.');
-      const invRec=(S.invoices||[]).find(x=>x.jeId===id);
       const payRec=(S.payments||[]).find(x=>x.jeId===id||x.id===id);
       const docIds=new Set();
       if(billRec) docIds.add(String(billRec.id));
-      if(invRec) docIds.add(String(invRec.id));
-      // Deleting a bill/invoice also removes its directly allocated payments.
+      // Deleting a bill also removes its directly allocated payments.
       const paymentRows=(S.payments||[]).filter(p=>(p.allocations||[]).some(a=>docIds.has(String(a.docId||''))));
-      // A payment shared with other documents cannot be deleted as part of one bill or invoice: that would drop their payment history.
-      const docWord=invRec?'invoice':'bill';
-      const shared=(billRec||invRec)?paymentRows.find(p=>(p.allocations||[]).some(a=>!docIds.has(String(a.docId||'')))):null;
-      if(shared) throw new Error(`Payment ${shared.no||shared.id} is allocated to more than this ${docWord}. Resolve its allocations before deleting the ${docWord}.`);
-      if(invRec){
-        if(invRec.creditedBy || (S.creditNotes||[]).some(c=>c.origIrn===invRec.no||c.originalInvoiceNo===invRec.no))
-          throw new Error('This invoice has a linked credit note. Do not hard-delete it; use the credit-note correction workflow.');
-        if(invRec.cogsJeId) ids.add(invRec.cogsJeId);
-        stkRemoveInvoiceMoves(invRec);
-      }
-      if(billRec || invRec){
+      // A payment shared with other documents cannot be deleted as part of one bill: that would drop their payment history.
+      const shared=billRec?paymentRows.find(p=>(p.allocations||[]).some(a=>!docIds.has(String(a.docId||'')))):null;
+      if(shared) throw new Error(`Payment ${shared.no||shared.id} is allocated to more than this bill. Resolve its allocations before deleting the bill.`);
+      if(billRec){
         paymentRows.forEach(p=>{ if(p.jeId) ids.add(p.jeId); });
       }
       // If a selected payment itself is deleted, its linked history is removed below.
@@ -139,6 +129,7 @@ function deleteJE(id){
       // Include reversal entries for every dependent entry being removed.
       [...ids].forEach(addReversalPair);
       const selected=(S.journal||[]).filter(j=>ids.has(j.id));
+      if(selected.some(j=>issuedTaxJournal(j.id)))throw new Error('An issued tax document journal cannot be deleted.');
       if(!selected.length) throw new Error('No matching journal entry was found');
       // Respect locked accounting periods, including all dependent entries.
       for(const j of selected){ const lk=lockFor(lockSourceOf(j),j.date); if(lk) throw new Error(`${j.id} is in a locked period (${lk.name}, through ${lk.date}). Unlock the period before deleting.`); }
@@ -156,13 +147,6 @@ function deleteJE(id){
         if(po) (billRec.lines||[]).forEach(bl=>{ const pl=po.lines?.find(l=>l.id===(bl.poLineId||bl.sourceLineId||bl.id)); if(pl) pl.billedQty=q4(Math.max(0,(Number(pl.billedQty)||0)-(Number(bl.qty)||0))); });
         S.bills=S.bills.filter(b=>b!==billRec);
       }
-      // Remove the linked customer invoice and release its quantities on the sales order.
-      if(invRec){
-        const so=(S.salesOrders||[]).find(x=>x.id===invRec.soId);
-        if(so) (invRec.lines||[]).forEach(il=>{ const sl=so.lines?.find(l=>l.id===(il.soLineId||il.sourceLineId||il.id)); if(sl) sl.invoicedQty=q4(Math.max(0,(Number(sl.invoicedQty)||0)-(Number(il.qty)||0))); });
-        S.invoices=S.invoices.filter(i=>i!==invRec);
-        // Keep the ZATCA ICV and hash chain consumed; never rewind legal sequence counters.
-      }
       // Remove any direct document links for a selected payment journal.
       if(payRec){
         (S.bills||[]).forEach(b=>{ b.payments=removeHistory(b.payments); b.paid=r2((b.payments||[]).reduce((a,h)=>a+(Number(h.applied??h.amount)||0),0)); });
@@ -172,9 +156,8 @@ function deleteJE(id){
       selected.forEach(j=>{ if(j.reversalOf&&!ids.has(j.reversalOf)){ const orig=(S.journal||[]).find(x=>x.id===j.reversalOf); if(orig&&orig.reversedBy===j.id) delete orig.reversedBy; } });
       S.journal=(S.journal||[]).filter(j=>!selectedSet.has(j.id));
       // Keep an audit trail with the original journal lines and affected linked records.
-      selected.forEach(j=>auditLog('delete journal',j.id,JSON.stringify({memo:j.memo||'',date:j.date,source:j.source||'',lines:j.lines||[],linkedBill:billRec?.no||'',linkedInvoice:invRec?.no||'',linkedPayment:removedPayIds.has(j.id)})));
+      selected.forEach(j=>auditLog('delete journal',j.id,JSON.stringify({memo:j.memo||'',date:j.date,source:j.source||'',lines:j.lines||[],linkedBill:billRec?.no||'',linkedPayment:removedPayIds.has(j.id)})));
       if(billRec) auditLog('delete linked vendor bill',billRec.id,`Deleted with journal ${id}; bill ${billRec.no}`);
-      if(invRec) auditLog('delete linked customer invoice',invRec.id,`Deleted with journal ${id}; invoice ${invRec.no}; ZATCA ICV/hash sequence retained`);
       removedPaymentRows.forEach(p=>auditLog('delete linked payment',p.id||p.no,`Deleted with journal ${p.jeId||id}; amount ${Number(p.amount)||0}`));
     });
     save(); render(); toast('Journal entry and linked records deleted');

@@ -270,19 +270,32 @@ function calResize(ev,id){
   document.addEventListener('mousemove',mv); document.addEventListener('mouseup',up);
 }
 /* ----- reminders ----- */
+const calendarReminderCache=new Map();
 function calCheckReminders(){
-  if(window.ERPCloud?.active&&!ERPAccess.can(ERPCloud.state.user,'calendar','write'))return;
-  try{
-    if(!S||!S.calendarEvents||!S.calendarEvents.length) return;
-    const n=calNowParts(), now=calAbs(n.iso,n.min); S.calendarFired=S.calendarFired||{}; let changed=false;
-    calExpand(cAdd(n.iso,-3),cAdd(n.iso,3)).forEach(e=>{
-      if(e.reminder===''||e.reminder===undefined||e.reminder===null) return;
-      const startMin=e.allDay?9*60:cMin(e.start), start=calAbs(e.date,startMin), trig=start-Number(e.reminder), endAt=e.allDay?calAbs(e.end,24*60):calAbs(e.date,cMin(e.endTime));
-      if(now>=trig&&now<=endAt&&!S.calendarFired[e.key]){ S.calendarFired[e.key]=n.iso; changed=true; toast(`🔔 ${e.title} — ${e.allDay?'today':calT(e.start)}${e.location?' · '+e.location:''}`); }
-    });
-    Object.keys(S.calendarFired).forEach(k=>{ if(S.calendarFired[k]<cAdd(n.iso,-10)){ delete S.calendarFired[k]; changed=true; } });
-    if(changed) save();
-  }catch(err){}
+  const cloud=window.ERPCloud?.active;
+  const user=cloud?ERPCloud.state.user:null;
+  if(cloud&&!ERPAccess.can(user,'calendar'))return;
+  if(!S?.calendarEvents?.length)return;
+  const key='sumou-calendar-reminders:'+String(user?.username||'local').toLowerCase();
+  let fired=calendarReminderCache.get(key)||{};
+  try{fired={...fired,...JSON.parse(localStorage.getItem(key)||'{}')};}catch{}
+  const n=calNowParts(), now=calAbs(n.iso,n.min);
+  let changed=false;
+  for(const e of calExpand(cAdd(n.iso,-3),cAdd(n.iso,3))){
+    if(e.reminder===''||e.reminder===undefined||e.reminder===null)continue;
+    const start=calAbs(e.date,e.allDay?9*60:cMin(e.start));
+    const endAt=e.allDay?calAbs(e.end,24*60):calAbs(e.date,cMin(e.endTime));
+    if(now<start-Number(e.reminder)||now>endAt||Object.hasOwn(fired,e.key))continue;
+    fired[e.key]=n.iso;
+    changed=true;
+    toast(`🔔 ${e.title} — ${e.allDay?'today':calT(e.start)}${e.location?' · '+e.location:''}`);
+  }
+  if(changed){
+    const cutoff=cAdd(n.iso,-10);
+    fired=Object.fromEntries(Object.entries(fired).filter(([,day])=>day>=cutoff));
+    calendarReminderCache.set(key,fired);
+    try{localStorage.setItem(key,JSON.stringify(fired));}catch{}
+  }
 }
 /* ----- .ics ----- */
 function calExportIcs(){

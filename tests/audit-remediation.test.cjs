@@ -19,6 +19,8 @@ async function main(){
   const setup=await api('setup','POST',{username:'admin',name:'Test Administrator',password,setupToken:process.env.ERP_SETUP_TOKEN});
   assert.equal(setup.status,200);
   const admin=setup.cookie,seed=JSON.parse(fs.readFileSync(path.join(__dirname,'../seed/empty-company.json'),'utf8'));
+  const testImage='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+WMq0AAAAASUVORK5CYII=';
+  seed.companyApprovalArtwork={signature:testImage,stamp:testImage};
   seed.customers=[{id:'customer-1',name:'Customer fixture'}];
   seed.suppliers=[{id:'supplier-1',name:'Supplier fixture',attention:'Supplier contact',crn:'0123456789',unifiedNo:'7000123456'}];
   seed.employees=[{id:'employee-1',name:'Employee fixture',basic:3000,status:'active'}];
@@ -140,7 +142,7 @@ async function main(){
     });
     assert.equal(await artwork.locator('[name=signatureMm]').inputValue(),'39');
     assert.equal(await artwork.locator('[data-approval-preview] img[alt="Company stamp"]').evaluate(i=>i.style.width),'40mm');
-    assert.equal((await read(admin)).data.companyApprovalArtwork,undefined);
+    assert.deepEqual((await read(admin)).data.companyApprovalArtwork,seed.companyApprovalArtwork);
     await adminPage.setViewportSize({width:375,height:800});
     assert.equal(await adminPage.evaluate(()=>document.documentElement.scrollWidth>innerWidth+2),false);
     await adminPage.setViewportSize({width:1440,height:900});

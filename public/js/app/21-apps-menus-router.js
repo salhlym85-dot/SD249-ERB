@@ -2,8 +2,8 @@
 const APPS={
   discuss:{name:'Discuss',items:[['discuss','Conversations']]},
   accounting:{name:'Accounting',items:[['dash','Dashboard'],['parties','Customers'],['bill','Vendors'],['je','Accounting'],['vouch','Vouchers'],['vrev','Review'],['fup','Follow-Ups'],['tbw','Reporting'],['coa','Configuration']]},
-  sales:{name:'Sales',items:[['sdash','Sales dashboard'],['qt','Quotations'],['cpo','Customer POs'],['so','Sales orders'],['toinv','To Invoice'],['inv','Invoices'],['dnote','Delivery notes'],['items','Products'],['parties','Customers'],['crm','Leads & opportunities'],['sper','Sales persons']]},
-  purchase:{name:'Purchase',items:[['po','Purchase orders'],['bill','Vendor bills'],['payreq','Payment requests'],['parties','Suppliers']]},
+  sales:{name:'Sales',items:[['sdash','Sales dashboard'],['qt','Quotations'],['cpo','Customer POs'],['so','Sales orders'],['dnote','Delivery notes'],['cts','Customer timesheets'],['toinv','To Invoice'],['inv','Customer invoices'],['items','Products'],['parties','Customers'],['crm','Leads & opportunities'],['sper','Sales persons'],['soprofit','Profit by order']]},
+  purchase:{name:'Purchase',items:[['prf','Purchase requests'],['rfq','RFQs & supplier quotes'],['po','Purchase orders'],['grn','Goods receipts'],['sts','Supplier timesheets'],['tobill','To Bill'],['bill','Vendor bills'],['payreq','Payment requests'],['parties','Suppliers']]},
   timesheet:{name:'Timesheet',items:[['logs','Equipment timesheets'],['sts','Supplier timesheets']]},
   inventory:{name:'Inventory',items:[['items','Products'],['invstk','Stock on hand'],['invdoc','Stock documents'],['invrcv','Receive against bills'],['invlot','Lots & expiry'],['invled','Stock ledger'],['invwh','Warehouses & settings']]},
   hr:{name:'HR',items:[['hrdash','HR Dashboard'],['emp','Employee Master'],['sal','Salary Management'],['leave','Leave Management'],['payroll','Payroll'],['edocs','Employee Documents'],['hrrep','HR Reports']]},
@@ -167,8 +167,9 @@ function go(v,workspace){
 document.addEventListener('keydown',e=>{if(e.key==='Escape') toggleLauncher(false);});
 
 /* ---------- Odoo-inspired universal command palette ---------- */
-function stCommandItems(q){
-  q=String(q||'').trim().toLowerCase();
+let commandIndex=null;
+function invalidateCommandIndex(){commandIndex=null;}
+function buildCommandIndex(){
   const out=[];
   const add=(group,label,meta,viewName,icon='•')=>out.push({group:ERPText.text(group),label,meta,viewName,icon});
   const routes=[['Dashboard','dash','⌂'],['Calendar','calendar','▦'],['Customers & Suppliers','parties','♙'],['Customer Invoices','inv','▤'],['Vendor Bills','bill','▧'],['Quotations','qt','◇'],['Monthly Timesheets','sts','?'],['Purchase Orders','po','▣'],['Journal Entries','je','≡'],['General Ledger','gll','≋'],['Trial Balance','tbw','Σ'],['Bank Reconciliation','financeops','▤'],['Finance Operations','financeops','⚙'],['Comparative Statements','fincompare','▤'],['Cash-flow Forecast','cashforecast','↗'],['Fixed Assets','fa','▦'],['VAT & ZATCA','vatr','%'],['Reports','tbw','▥'],['Company & Data','set','⚙']];
@@ -178,18 +179,26 @@ function stCommandItems(q){
   (S.invoices||[]).forEach(x=>add('Customer invoices',x.no||x.number||'Invoice',`${x.customer||x.party||''} · ${x.date||''}`,'inv','▤'));
   (S.bills||[]).forEach(x=>add('Vendor bills',x.no||x.number||'Bill',`${x.supplier||x.party||''} · ${x.date||''}`,'bill','▧'));
   (S.journal||[]).forEach(x=>add('Journal entries',x.id||x.no||'Journal entry',`${x.date||''} · ${x.memo||''}`,'je','≡'));
-  const allowed=out.filter(x=>canView(x.viewName));
-  if(!q)return allowed.slice(0,18);
-  return allowed.filter(x=>(x.label+' '+x.meta+' '+x.group).toLowerCase().includes(q)).slice(0,35);
+  return out.filter(x=>canView(x.viewName)).map(x=>({...x,searchText:(x.label+' '+x.meta+' '+x.group).toLowerCase()}));
+}
+function stCommandItems(query){
+  const q=String(query||'').trim().toLowerCase();
+  const index=commandIndex||=buildCommandIndex();
+  if(!q)return index.slice(0,18);
+  const matches=[];
+  for(const item of index){
+    if(item.searchText.includes(q))matches.push(item);
+    if(matches.length===35)break;
+  }
+  return matches;
 }
 function stRenderCommand(q){
   const root=document.getElementById('stCommandResults'); if(!root)return;
-  const items=stCommandItems(q); if(!items.length){root.innerHTML=("<div class=\"st-cmd-empty\">"+ERPText.markupLabel("No matching menus or records found.")+"</div>");return;}
+  const items=stCommandItems(q); window._stCmdItems=items; if(!items.length){root.innerHTML=("<div class=\"st-cmd-empty\">"+ERPText.markupLabel("No matching menus or records found.")+"</div>");return;}
   let last='';root.innerHTML=items.map((x,i)=>`${x.group!==last?(last=x.group,`<div class="st-cmd-group">${esc(x.group)}</div>`):''}<button class="st-cmd-item" onclick="stChooseCommand(${i})"><span class="st-cmd-icon">${x.icon}</span><span>${esc(x.label)}</span><span class="st-cmd-meta">${esc(x.meta)}</span></button>`).join('');
-  window._stCmdItems=items;
 }
-function stOpenCommand(){const el=document.getElementById('stCommand');if(!el)return;el.classList.add('open');const inp=document.getElementById('stCommandInput');inp.value='';stRenderCommand('');setTimeout(()=>inp.focus(),20);}
-function stCloseCommand(){document.getElementById('stCommand')?.classList.remove('open');}
+function stOpenCommand(){const el=document.getElementById('stCommand');if(!el)return;invalidateCommandIndex();el.classList.add('open');const inp=document.getElementById('stCommandInput');inp.value='';stRenderCommand('');setTimeout(()=>inp.focus(),20);}
+function stCloseCommand(){invalidateCommandIndex();window._stCmdItems=[];document.getElementById('stCommand')?.classList.remove('open');}
 function stChooseCommand(i){const x=(window._stCmdItems||[])[i];if(!x)return;stCloseCommand();go(x.viewName,ERPAccess.routeMap[x.viewName]||'sales');}
 document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();stOpenCommand();}if(e.key==='Escape')stCloseCommand();});
 document.addEventListener('input',e=>{if(e.target&&e.target.id==='stCommandInput')stRenderCommand(e.target.value);});

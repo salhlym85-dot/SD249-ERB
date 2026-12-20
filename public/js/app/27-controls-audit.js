@@ -33,7 +33,7 @@ function atomicFn(fn){
 const atomicRun=fn=>atomicFn(fn)();
 function auditLog(action,ref,detail){
   S.audit=S.audit||[];
-  S.audit.push({at:new Date().toISOString(),by:(S.settings&&S.settings.auditUser)||'Unidentified local browser',action,ref:String(ref||''),detail:String(detail||'')});
+  S.audit.push({at:new Date().toISOString(),by:window.ERPCloud?.state?.user?.username||S.settings?.auditUser||'Unidentified local browser',action,ref:String(ref||''),detail:String(detail||'')});
 }
 // entries must have a real date, no later than today, and no earlier than the previous fiscal year
 function checkEntryDate(date){
@@ -73,7 +73,7 @@ function refundCredit(invId,{amount,date,account}){
 }
 function refundForm(id){
   const i=S.invoices.find(x=>x.id===id), max=creditRefundable(i);
-  return `<form onsubmit="return doRefund(event,'${id}')" style="margin-top:4px"><span class="muted">Owed back ${fmt(max)}</span>
+  return `<form onsubmit="return doRefund(event,${jsAttrString(id)})" style="margin-top:4px"><span class="muted">Owed back ${fmt(max)}</span>
     <input name="amount" type="number" step="0.01" min="0" max="${max}" placeholder="${ERPText.markupLabel("Refund")}" required>
     <input name="date" type="date" value="${today()}" required>
     <select name="account">${bankJournals().map(j=>`<option value="${j.account}" ${j.code==='BANK'?'selected':''}>${esc(j.name)}</option>`).join('')}</select><button>${ERPText.markupLabel("Refund")}</button></form>`;

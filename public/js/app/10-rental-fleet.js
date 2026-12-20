@@ -503,10 +503,10 @@ function rUtil(from,to){
 /* ---------- module coverage (from the Odoo module list supplied) ---------- */
 const MODULE_MAP=[
  ['account','Invoicing','Included','Sales invoices (tax & simplified), credit notes, receipts, supplier bills, journal, VAT return.'],
- ['om_account_accountant / base_accounting_kit','Accounting, financial reports, follow-up, fixed assets','Partly','Core ledger and reports plus Finance Operations: CSV bank reconciliation, customer/supplier statement comparison, clickable report drill-down, Excel exports and audit trail export. Finance Operations includes a staged close-pack workflow with preparer, independent review, manager approval and period lock. Names are manual labels only; authenticated multi-user controls still require a backend.'],
+ ['om_account_accountant / base_accounting_kit','Accounting, financial reports, follow-up, fixed assets','Partly','Core ledger and reports plus Finance Operations: CSV bank reconciliation, customer/supplier statement comparison, clickable report drill-down, Excel exports and audit trail export. Finance Operations includes a staged close-pack workflow with preparer, independent review, manager approval and period lock. Cloud close approvals use authenticated role separation.'],
  ['accounting_excel_reports / om_dynamic_reports','Excel & PDF accounting reports','Included','Trial balance, income statement, balance sheet and general ledger can be printed or exported as XLSX; table-level Excel exports are also available where supported.'],
- ['sale_management','Quotations to invoices','Partly','Rental contracts and hourly billing. No quotation document yet.'],
- ['purchase','Purchase orders','Partly','Supplier bills and payments. No purchase orders yet.'],
+ ['sale_management','Quotations to invoices','Included','Equipment and material quotations, customer POs, sales orders, delivery and service evidence, and invoicing.'],
+ ['purchase','Purchase orders','Included','Requests, RFQs, supplier orders, receipts, timesheets, supplier bills and payments.'],
  ['contacts','Address book','Included','Customers and suppliers with VAT numbers, terms and statements.'],
  ['timesheet_grid','Time & cost tracking','Included','Equipment usage logs with hour meters, standby hours, fuel and approval before billing.'],
  ['maintenance','Equipment maintenance','Partly','Service due alerts by hour meter. Maintenance request workflow not yet.'],
@@ -520,10 +520,10 @@ const MODULE_MAP=[
  ['stock / repair','Inventory: batch, lot & serial tracking','Included','Lot or batch numbers with expiry dates, serial numbers per unit, and MTC / SDS / CoC certificate type and number recorded per lot. Certificate files are referenced, not stored.'],
  ['stock / repair','Inventory: barcode & mobile scanning','Partly','Barcode per product with USB or Bluetooth scanner entry (type then Enter) and camera scanning in Chrome or Edge. No native mobile app.'],
  ['stock / repair','Inventory: valuation & reorder alerts','Included','Weighted-average or FIFO costing, minimum stock with suggested order quantity, expiry alerts, and a reconciliation of stock value to the ledger.'],
- ['hr_expense','Staff expenses','Not yet','Planned.'],
+ ['hr_expense','Staff expenses','Included','Employee expense claims and payment tracking.'],
  ['crm','Leads & opportunities','Partly','Pipeline of leads and opportunities with stages, follow-up dates and links to customers and quotations. No automatic email or call logging.'],
  ['industry_fsm / taqnix_field_service','Field service','Not yet','Planned: site visits and technician jobs.'],
- ['hr_payroll / hr_payroll_community / om_hr_payroll','Payroll','Not yet','Needs a dedicated payroll build (GOSI, WPS, end-of-service).'],
+ ['hr_payroll / hr_payroll_community / om_hr_payroll','Payroll','Included','Payroll and salary payments, GOSI configuration, WPS review export and end-of-service estimates.'],
 ];
 const MODULE_OUT_OF_SCOPE='Not needed for a rental finance system: '+[
  'Website, eCommerce, Point of Sale and restaurant POS, mass mailing, SMS marketing, live chat, events, eLearning, surveys, social marketing, marketing automation, marketing card, email marketing, lunch, Discuss, Calendar, To-Do, Knowledge, Sign, Helpdesk, Subscriptions, Appointments, Planning, Manufacturing, PLM, quality control, Amazon connector, cash-on-delivery, Umrah marketplace, real estate (3 modules), RTO exam preparation, NEETPrep, Taqnix app builder / app designs / app studio / mobile API / gateway / WhatsApp widget / resume builder, B2B logistics marketplace, Owl tutorial, training, JobMaster, MahirFix, data recycle, Spiffy backend theme, Studio, timesheets Uninstallable core modules.'

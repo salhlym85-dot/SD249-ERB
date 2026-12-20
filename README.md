@@ -1,6 +1,14 @@
-# Sumou Finance ERP 4.9.2 — Users & Access Management
+# Sumou Finance ERP 5.3.6
 
-This version upgrades the 4.8 cloud project without changing the offline accounting source files or importing live company records.
+The repository includes the Node.js application, the Cloudflare Workers runtime, and the offline build. Earlier release notes below document how the system evolved.
+
+## Accounting controls after the 5.3.6 audit
+
+- Enter the registered company details and payment bank account in **Settings → Company & data** before issuing documents. Installations that previously relied on the bundled bank details must save them in Settings. Set quotation sales contacts in the quotation settings.
+- Issued tax documents, their journals, and their tax sequence are retained. Correct an issued invoice with a credit note. A backup that would discard an issued fiscal document is rejected.
+- The balance sheet includes prior-period earnings that have not been posted to a retained earnings account. The reporting change does not post an accounting entry.
+- Cloud period closes use the signed-in preparer, reviewer, and manager. An open close pack created under legacy operator labels can be restarted by an authorized accounting approver.
+- Run `node tests/audit-followup.test.cjs` for the fiscal-document, balance sheet, QR, export, and close-approval regression checks. The invoice QR encoder is bundled under its MIT license. The XML and internal hash chain are not a certified ZATCA Phase 2 integration.
 
 ## Start on your Windows computer
 1. Extract this archive. Install Node.js 22 LTS or compatible newer if it is not installed.

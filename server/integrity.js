@@ -1,7 +1,9 @@
 'use strict';
 const Commercial=require('./commercial-integrity.js');
+const {closeIssues,quotationApprovalIssues}=require('./closing-controls.js');
+const {createHash}=require('node:crypto');
 const {validConfig:validApprovalArtwork}=require('./purchase-approval.js');
-const {referencedPartyIds,rentalDatesOverlap,validDisabledWorkspaces}=require('../public/js/access-policy.js');
+const {referencedPartyIds,rentalDatesOverlap,validDisabledWorkspaces,validTransactionNumber}=require('../public/js/access-policy.js');
 // Server-side validation of accounting facts, independent of the browser.
 const eq=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const obj=x=>x&&typeof x==='object'&&!Array.isArray(x);
@@ -11,6 +13,7 @@ const cents=x=>typeof x==='number'&&Number.isFinite(x)&&x>=0&&Number.isSafeInteg
 const list=(d,k)=>Array.isArray(d?.[k])?d[k]:[];
 const domains={INV:['salesLock','taxLock'],CN:['salesLock','taxLock'],BILL:['purchaseLock','taxLock'],PAY:['purchaseLock'],COGS:['salesLock'],RCPT:['salesLock'],REF:['salesLock']};
 const linked=['invoices','bills','creditNotes','payments'];
+const firstTaxHash=Buffer.from(createHash('sha256').update('0').digest('hex'),'ascii').toString('base64');
 function fleetAvailabilityChanges(next,old){
   if(!old)return [];
   const disabled=new Set(list(next,'fleet').filter(unit=>unit?.active===false).map(unit=>unit.id));
@@ -51,6 +54,7 @@ function inspect(d){
  for(const [i,j] of list(d,'journal').entries()){
   const ref=str(j?.id)?j.id:'journal:'+i;
   if(!obj(j)||!str(j.id)){add('journal_id',ref,'Missing journal entry ID');continue}
+  if(!validTransactionNumber(j.id))add('transaction_number',ref,'Transaction numbers must contain 1–40 letters, digits, periods, underscores, slashes or hyphens');
   if(entries.has(j.id))add('duplicate_entry',ref,'Duplicate journal entry ID');
   entries.set(j.id,j);
   if(!date(j.date))add('invalid_date',ref,'Invalid entry date');
@@ -81,6 +85,7 @@ function inspect(d){
   for(const [i,r] of list(d,k).entries()){
    const ref=k+':'+(r?.id||i);
    if(!obj(r)||!str(r.id)){add('document_id',ref,'Missing document ID');continue}
+   if(r.no!==undefined&&!validTransactionNumber(r.no))add('transaction_number',ref,'Invalid internal transaction number');
    if(ids.has(r.id))add('duplicate_document',ref,'Duplicate document ID');ids.add(r.id);
    if((k==='invoices'||k==='creditNotes')&&!customers.has(r.customerId))add('missing_customer',ref,'Unknown customer');
    if(k==='bills'&&!suppliers.has(r.supplierId))add('missing_supplier',ref,'Unknown supplier');
@@ -168,13 +173,57 @@ function inspect(d){
  }
  return issues.concat(Commercial.inspectCommercial(d));
 }
-function guard(next,old,{strict=false,locks=true}={}){
+function issuedDocumentChanges(next,old,strict){
+ const bad=[];
+ const additions=[];
+ const mutable=new Set(['paidTrade','paidRet','paid','payments','creditedBy','refunded','refunds','paymentStatus']);
+ const journals=new Map(list(old,'journal').filter(Boolean).map(row=>[row.id,row]));
+ const nextJournals=new Map(list(next,'journal').filter(Boolean).map(row=>[row.id,row]));
+ for(const key of ['invoices','creditNotes']){
+  const nextDocs=new Map(list(next,key).filter(Boolean).map(row=>[row.id,row]));
+  const priorDocs=list(old,key).filter(Boolean), priorIds=new Set(priorDocs.map(row=>row.id));
+  for(const doc of nextDocs.values())if(!priorIds.has(doc.id)&&(doc.irn||doc.hash||doc.icv))additions.push(doc);
+  for(const doc of priorDocs){
+   // An explicit backup restore may replace legacy non-fiscal records.
+   if(strict&&!doc.irn&&!doc.hash&&!doc.icv)continue;
+   const current=nextDocs.get(doc.id);
+   const protectedFields=Object.keys(doc).filter(field=>!mutable.has(field));
+   if(!current||protectedFields.some(field=>!eq(doc[field],current[field]))||
+    Object.keys(current).some(field=>!mutable.has(field)&&!Object.hasOwn(doc,field))){
+    bad.push({code:'issued_document_immutable',ref:doc.id,detail:'Issued tax documents cannot be deleted or amended. Correct invoices with a credit note.'});
+    continue;
+   }
+   for(const id of [doc.jeId,doc.cogsJeId].filter(Boolean)){
+    const previous=journals.get(id), entry=nextJournals.get(id);
+    if(previous&&(!entry||['date','source','lines'].some(field=>!eq(previous[field],entry[field]))))
+     bad.push({code:'issued_journal_immutable',ref:id,detail:'The journal of an issued tax document cannot be removed, renumbered or changed.'});
+   }
+  }
+ }
+ const previousIcv=old?.icv||0;
+ if(previousIcv&&((next.icv||0)<previousIcv||next.icv===previousIcv&&!eq(next.lastHash,old.lastHash)))
+  bad.push({code:'tax_sequence_history',ref:'ICV',detail:'The issued tax sequence and last hash cannot be rolled back or replaced.'});
+ if(old&&!strict&&(additions.length||!eq(next.icv,old.icv)||!eq(next.lastHash,old.lastHash))){
+  let number=previousIcv,hash=old.lastHash||firstTaxHash;
+  for(const doc of additions.sort((a,b)=>a.icv-b.icv)){
+   number++;
+   if(doc.icv!==number||doc.pih!==hash||!str(doc.hash)||!str(doc.irn)||doc.no!==doc.irn)
+    bad.push({code:'invalid_tax_append',ref:doc.id,detail:'A tax document must extend the current counter and hash chain exactly once.'});
+   hash=doc.hash;
+  }
+  if(next.icv!==number||next.lastHash!==hash)
+   bad.push({code:'tax_sequence_history',ref:'ICV',detail:'The counter and last hash must match the new tax documents.'});
+ }
+ return bad;
+}
+function guard(next,old,{strict=false,locks=true,user}={}){
  const after=inspect(next);
  // Legacy defects remain visible and may be repaired; a write may never introduce more defects.
  const prior=new Map();
  if(old&&!strict)for(const x of inspect(old)){const k=JSON.stringify(x);prior.set(k,(prior.get(k)||0)+1)}
  const bad=after.filter(x=>{const k=JSON.stringify(x),n=prior.get(k)||0;if(n){prior.set(k,n-1);return false}return true});
- bad.push(...Commercial.transitionCommercial(next,old),...fleetAvailabilityChanges(next,old));
+ bad.push(...Commercial.transitionCommercial(next,old),...fleetAvailabilityChanges(next,old),...issuedDocumentChanges(next,old,strict));
+ if(user&&old&&!strict)bad.push(...closeIssues(next,old,user),...quotationApprovalIssues(next,old,user));
  if(old){
   const removed=[];
   for(const key of ['customers','suppliers']){

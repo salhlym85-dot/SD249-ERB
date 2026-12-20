@@ -4,6 +4,7 @@ const fmt=n=>(Number(n)||0).toLocaleString('en-US',{minimumFractionDigits:2,maxi
 const r2=n=>Math.round((Number(n)||0)*100)/100;
 const amt=n=>(Number(n)||0).toFixed(2);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const jsAttrString=value=>esc(JSON.stringify(String(value??'')));
 const ymd=x=>`${x.getFullYear()}-${String(x.getMonth()+1).padStart(2,'0')}-${String(x.getDate()).padStart(2,'0')}`;
 const today=()=>new Date().toLocaleDateString('en-CA',{timeZone:RIYADH});
 const nowTime=()=>new Date().toLocaleTimeString('en-GB',{timeZone:RIYADH,hour12:false});

@@ -13,14 +13,7 @@ const currency=n=>Number(n||0).toLocaleString('en-US',{minimumFractionDigits:2,m
 const dateLabel=d=>String(d||'').split('-').reverse().join('.');
 const canReport=()=>!window.ERPCloud?.active||['accounting','sales','purchase'].every(m=>ERPAccess.can(ERPCloud.state.user,m));
 function baseModel(from,to){
- const sales=emptyCats(),purch=emptyCats();let unclassified=0;
- const add=(dest,doc,sign)=>{let by=doc.byCat;
-  if(!by||typeof by!=='object'){by=emptyCats();const lines=doc.lines||[];if(!lines.length||lines.some(l=>!Object.hasOwn(by,l.cat)||!Number.isFinite(Number(l.net))||!Number.isFinite(Number(l.vat)))){unclassified++;return;}for(const l of lines){by[l.cat].taxable=r2(by[l.cat].taxable+Number(l.net));by[l.cat].vat=r2(by[l.cat].vat+Number(l.vat));}}
-  addCats(dest,by,sign);
- };
- (S.invoices||[]).filter(i=>inRange(i.date,from,to)).forEach(i=>add(sales,i,1));
- (S.creditNotes||[]).filter(n=>inRange(n.issueDate||n.date,from,to)).forEach(n=>add(sales,n,-1));
- (S.bills||[]).filter(b=>inRange(b.date,from,to)).forEach(b=>add(purch,b,1));
+ const {sales,purch,unclassified}=taxDocumentTotals(from,to);
  const value=(x,k)=>r2(Number(x?.[k])||0);
  return {sales,purch,unclassified,rows:{
   1:[value(sales.S,'taxable'),0,value(sales.S,'vat')],2:[0,0,null],3:[value(sales.Z,'taxable'),0,null],4:[0,0,null],5:[value(sales.E,'taxable'),0,null],
@@ -103,7 +96,7 @@ function vatXlsx(m){
   'xl/workbook.xml':wb,'xl/worksheets/sheet1.xml':sheet,'xl/styles.xml':styles,
   'xl/_rels/workbook.xml.rels':xml+`<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${R}/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="${R}/styles" Target="styles.xml"/></Relationships>`
  };
- const enc=new TextEncoder();return zipStore(Object.entries(files).map(([name,v])=>({name,data:enc.encode(v)})));
+ const enc=new TextEncoder();return zipStore(Object.entries(files).map(([name,v])=>({name,data:enc.encode(v)})),XLSX_MIME);
 }
 function makeModel(){return vatModel(state.from,state.to,state.manual);}
 function refreshPreview(){

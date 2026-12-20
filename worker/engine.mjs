@@ -111,7 +111,7 @@ export class ErpStore{
  }
  commit(data,old,user,note,{strict=false,event='save'}={}){
   if(!validData(data))throw problem(400,'Not valid ERP data (chart of accounts or journal missing)');
-  Integrity.guard(data,old.data,{strict,locks:!strict});
+  Integrity.guard(data,old.data,{strict,locks:!strict,user});
   const raw=Buffer.from(JSON.stringify(data),'utf8');if(raw.length>LIMITS.dataBytes)throw problem(413,'Company data exceeds the 12 MiB free deployment limit. Export a verified backup before migrating to a larger host.');
   const zipped=gzipSync(raw,{level:6}),sum=createHash('sha256').update(raw).digest('hex');
   const meta={rev:old.meta.rev+1,savedBy:user.name||user.username,savedByUser:user.username,savedAt:stamp(),bytes:raw.length};

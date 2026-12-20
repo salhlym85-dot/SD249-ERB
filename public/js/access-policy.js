@@ -139,6 +139,22 @@ function deliveryChange(before,after,p,q,user,changed){
   if(q.billedInvId){const inv=(after.invoices||[]).find(i=>i.id===q.billedInvId||i.no===q.billedInvId);if(!inv||inv.customerId!==q.customerId||!(inv.dnIds||[]).includes(q.id))throw Error('Delivery billing link does not match the invoice');}
  }
 }
+const validTransactionNumber=value=>typeof value==='string'&&/^[A-Za-z0-9._/-]{1,40}$/.test(value);
+const closeTransitions=Object.freeze({
+ submit:Object.freeze({from:'prepared',to:'review',by:'submittedBy',at:'submittedAt'}),
+ review:Object.freeze({from:'review',to:'approved',by:'reviewedBy',at:'reviewedAt',note:'reviewNote'}),
+ approve:Object.freeze({from:'approved',to:'manager_approved',by:'approvedBy',at:'approvedAt',note:'approvalNote'}),
+ lock:Object.freeze({from:'manager_approved',to:'closed',by:'closedBy',at:'closedAt'})
+});
+function canActOnClose(record,action,actor){
+ const step=Object.hasOwn(closeTransitions,action)?closeTransitions[action]:null;
+ if(!step||record.status!==step.from||!actor)return false;
+ const same=value=>actor.toLowerCase()===String(value||'').toLowerCase();
+ if(action==='submit')return same(record.preparedBy);
+ if(action==='review')return !!record.preparedBy&&!same(record.preparedBy);
+ if(action==='approve')return !!record.reviewedBy&&!same(record.preparedBy)&&!same(record.reviewedBy);
+ return record.managerApproved===true&&same(record.approvedBy);
+}
 function authorizeActions(before,after,user,changed){
  if(user?.role==='admin')return;
  const require=(m,a,k)=>{if(!canAction(user,m,a))throw Error('Missing '+a+' permission: '+m+' ('+k+')');};
@@ -270,5 +286,5 @@ function purchaseDocumentApproved(kind,record){
  if(kind==='po')return !!record&&(record.status==null||record.status===''||record.status==='approved');
  return kind==='prf'&&['approved','rfq','ordered'].includes(record?.status);
 }
-return {workspaceSwitches,validDisabledWorkspaces,disabledWorkspaces,workspaceEnabled,workspaceUser,discussionRouteEnabled,purchaseDocumentApproved,rentalDatesOverlap,referencedPartyIds,modules,levels,roles,permissions,validPermissions,actions,actionPermissions,validActionPermissions,canAction,authorizeActions,can,all,keyCan,seqModule,project,delta,apply,viewAllowed,viewWritable,routeMap};
+return {closeTransitions,canActOnClose,validTransactionNumber,workspaceSwitches,validDisabledWorkspaces,disabledWorkspaces,workspaceEnabled,workspaceUser,discussionRouteEnabled,purchaseDocumentApproved,rentalDatesOverlap,referencedPartyIds,modules,levels,roles,permissions,validPermissions,actions,actionPermissions,validActionPermissions,canAction,authorizeActions,can,all,keyCan,seqModule,project,delta,apply,viewAllowed,viewWritable,routeMap};
 });

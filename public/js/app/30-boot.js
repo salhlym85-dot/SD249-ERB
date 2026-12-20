@@ -16,8 +16,9 @@ async function bootStorage(){
     }
     // Run the existing Sumou data migrations only after the saved database has loaded.
     if((S.controlsVersion||0)<3){ try{ atomicRun(applyJournalSetup); }catch(e){ console.warn('journal setup skipped: '+e.message); } }
-    if((S.controlsVersion||0)<4){ try{ atomicRun(()=>{ if(!S.company.vatNo) { S.company.vatNo='314858206100003'; auditLog('setup','company','VAT number set'); } S.controlsVersion=4; }); }catch(e){ console.warn('VAT setup skipped: '+e.message); } }
+    if((S.controlsVersion||0)<4){ try{ atomicRun(()=>{ S.controlsVersion=4; }); }catch(e){ console.warn('VAT setup skipped: '+e.message); } }
     try{ atomicRun(backfillLegacyPaymentRegister); }catch(e){ console.warn('legacy payment register migration skipped: '+e.message); }
+    if(ensureInventory())await queuePrimaryWrite(S);
     try{localStorage.setItem(REV_KEY,String(loadedRev));}catch(e){}
     lastSaved=JSON.stringify({...S,rev:undefined});
     hr43Init();

@@ -20,7 +20,7 @@ function addEmployee(d,existing){
   // Editing an existing employee: a changed salary is a correction if no payroll or salary receipt has used it yet,
   // otherwise it is recorded as a new salary from the chosen date. Posted payroll keeps its own amounts.
   let basic,housing,transport,other,salChange=null;
-  if(existing){ ({basic,housing,transport,other}=existing);
+  if(existing){ ({basic,housing,transport,other}=currentSalary(existing));
     if(d.basic!==undefined&&d.basic!==null&&String(d.basic).trim()!==''){
       const nb=r2(Number(d.basic)), nh=r2(Number(d.housing)||0), nt=r2(Number(d.transport)||0), no=r2(Number(d.other)||0);
       if(!(nb>0)) throw new Error('Basic salary must be positive');
@@ -98,22 +98,39 @@ function hrDue(){
   });
   return out;
 }
-function hrScan(){
-  S.hrNotices=S.hrNotices||[]; let n=0;
-  hrDue().forEach(x=>{
-    const key=`${x.e.id}|${x.kind}|${x.expiry}`;
-    if(S.hrNotices.some(k=>k.key===key)) return;
-    S.hrNotices.push({id:uid('ntc'),key,empId:x.e.id,empName:x.e.name,identityNo:x.e.identityNo||'',kind:x.kind,label:x.label,expiry:x.expiry,createdOn:today(),ack:false});
-    n++;
-  });
-  return n;
+function hrNoticeRows(){
+  const recorded=new Map((S.hrNotices||[]).map(notice=>[notice.key,notice]));
+  for(const {e,kind,label,expiry} of hrDue()){
+    const key=[e.id,kind,expiry].join('|');
+    if(!recorded.has(key)) recorded.set(key,{id:key,key,empId:e.id,empName:e.name,identityNo:e.identityNo||'',kind,label,expiry,createdOn:'',ack:false});
+  }
+  return [...recorded.values()];
 }
-function ackNotice(id){ const n=(S.hrNotices||[]).find(x=>x.id===id); if(!n) return; n.ack=true; save(); render(); }
-/* Salary: the salary in effect is the latest revision whose effective date has arrived. Revisions are applied on every render and before payroll. */
+function ackNotice(id){
+  const notice=hrNoticeRows().find(row=>row.id===id);
+  if(!notice||!erpModuleWrite('hr'))return;
+  S.hrNotices=S.hrNotices||[];
+  const stored=S.hrNotices.find(row=>row.key===notice.key);
+  if(stored)stored.ack=true;
+  else S.hrNotices.push({...notice,id:uid('ntc'),createdOn:today(),ack:true});
+  save();render();
+}
+/* The latest effective revision supplies the current salary. */
 const salaryEntry=(effective,s,note)=>({id:uid('sal'),effective,basic:r2(s.basic),housing:r2(s.housing||0),transport:r2(s.transport||0),other:r2(s.other||0),note:String(note||'').trim(),recordedOn:today()});
 function salaryLog(e){
   if(!Array.isArray(e.salaryHistory)||!e.salaryHistory.length) e.salaryHistory=[salaryEntry(e.hireDate,e,'Initial salary')];
   return e.salaryHistory;
+}
+function salaryHistoryRows(employee){
+  return employee.salaryHistory?.length?employee.salaryHistory:[{...employee,effective:employee.hireDate,note:'Initial salary'}];
+}
+function currentSalary(employee,date=today()){
+  return salaryHistoryRows(employee).reduce((latest,row)=>
+    row.effective&&row.effective<=date&&(!latest||row.effective>=latest.effective)?row:latest,null)||employee;
+}
+function employeeWithCurrentSalary(employee){
+  const {basic,housing,transport,other}=currentSalary(employee);
+  return {...employee,basic,housing,transport,other};
 }
 function applySalaryRevisions(){
   let changed=0; const t=today();
@@ -127,7 +144,7 @@ function applySalaryRevisions(){
   return changed;
 }
 function salaryStatuses(e){
-  const t=today(), sorted=salaryLog(e).slice().sort((a,b)=>a.effective.localeCompare(b.effective));
+  const t=today(), sorted=salaryHistoryRows(e).slice().sort((a,b)=>a.effective.localeCompare(b.effective));
   let cur=null; sorted.forEach(x=>{ if(x.effective<=t) cur=x; });
   return sorted.map(x=>({x,status:x.effective>t?'Scheduled':(x===cur?'In effect':'Superseded')})).reverse();
 }
@@ -176,7 +193,7 @@ function vSalary(){
       <label>${ERPText.markupLabel("Note")}<input name="note" placeholder="e.g. annual increase"></label>
     </div>
     <div class="actions"><button>${ERPText.markupLabel("Save revision")}</button><button type="button" class="ghost" onclick="toggleNew('sal')">${ERPText.markupLabel("Discard")}</button></div></form></div>`:'';
-  const cur=active.map(e=>{ const log=salaryLog(e);
+  const cur=active.map(employeeWithCurrentSalary).map(e=>{ const log=salaryHistoryRows(e);
     const since=log.filter(x=>x.effective<=t).reduce((m,x)=>x.effective>m?x.effective:m,'')||e.hireDate;
     const next=log.filter(x=>x.effective>t).map(x=>x.effective).sort()[0]||'—';
     return `<tr><td>${e.no}</td><td>${esc(e.name)}</td><td class="n">${fmt(e.basic)}</td><td class="n">${fmt(e.housing)}</td><td class="n">${fmt(e.transport)}</td><td class="n">${fmt(e.other)}</td>
@@ -257,7 +274,7 @@ function xlsxBlob(sheet,headers,rows,numIdx,opts){
     ['xl/styles.xml',styles],
     ['xl/worksheets/sheet1.xml',sheetXml]
   ];
-  return zipStore(files.map(([name,xml])=>({name,data:enc.encode(xml)})));
+  return zipStore(files.map(([name,xml])=>({name,data:enc.encode(xml)})),XLSX_MIME);
 }
 async function saveFile(fileName,blob){
   if(folderHandle && !needsReconnect){
@@ -285,7 +302,7 @@ function xlsDownload(fileName,sheet,headers,rows,numIdx,opts){
 }
 function exportEmployees(){
   const H=['Employee code','Name (English)','Name (Arabic)','Identity type','Identity number','Nationality','Designation','Department','Mobile','Email','Bank IBAN','Joining date','Iqama expiry','Exit/re-entry expiry','Basic salary','Housing','Transportation','Other allowances','Total salary','Status'];
-  const rows=S.employees.map(e=>[e.no,e.name,e.nameAr||'',ID_TYPES[e.identityType]||'',e.identityNo||'',e.nationality||'',e.jobTitle||'',e.department||'',
+  const rows=S.employees.map(employeeWithCurrentSalary).map(e=>[e.no,e.name,e.nameAr||'',ID_TYPES[e.identityType]||'',e.identityNo||'',e.nationality||'',e.jobTitle||'',e.department||'',
     e.mobile||'',e.email||'',e.iban||'',e.hireDate,e.iqamaExpiry||'',e.exitReentryExpiry||'',e.basic,e.housing||0,e.transport||0,e.other||0,empMonthly(e),e.status==='active'?'Active':'Inactive']);
   const nums=[14,15,16,17,18];
   const tot=H.map((_,i)=>i===0?'Total':nums.includes(i)?r2(rows.reduce((s,r)=>s+Number(r[i]||0),0)):'');
@@ -488,7 +505,7 @@ function empTotalUpdate(f){
 }
 function quickNew(view,key){ go(view); ui.newOpen[key]=true; render(); }
 function vEmp(){
-  const t=today(), open=showing('emp'), ed=draft.empEdit?S.employees.find(x=>x.id===draft.empEdit):null, v0=ed||{};
+  const t=today(), open=showing('emp'), ed=draft.empEdit?S.employees.find(x=>x.id===draft.empEdit):null, v0=ed?employeeWithCurrentSalary(ed):{};
   const opt=(cur,list)=>list.map(([val,lbl])=>`<option value="${val}" ${cur===val?'selected':''}>${esc(ERPText.text(lbl))}</option>`).join('');
   const total=fmt(r2((Number(v0.basic)||0)+(Number(v0.housing)||0)+(Number(v0.transport)||0)+(Number(v0.other)||0)));
   const natList=`<datalist id="dlNat">${NATIONALITIES.map(n=>`<option value="${esc(n)}"></option>`).join('')}</datalist>`;
@@ -536,7 +553,7 @@ function vEmp(){
       </div>
       <div class="actions"><button>${ed?ERPText.text("Save changes"):'Save employee'}</button><button type="button" class="ghost" onclick="${ed?'cancelEmpEdit()':"toggleNew('emp')"}">${ERPText.markupLabel("Discard")}</button></div>
     </form></div>`:'';
-  const cards=S.employees.slice().reverse().map(e=>{
+  const cards=S.employees.slice().reverse().map(employeeWithCurrentSalary).map(e=>{
     const active=e.status==='active';
     const days=e.iqamaExpiry?daysBetween(t,e.iqamaExpiry):null;
     const alert=active&&days!==null&&days<=NOTICE_DAYS;
@@ -629,8 +646,8 @@ function vHRDash(){
     <button class="hrd-tile" onclick="quickNew('leave','leave')">${ERPText.markupLabel("New Leave Application")}</button>
     <button class="hrd-tile" onclick="quickNew('payroll','payroll')">${ERPText.markupLabel("Generate Payroll")}</button>
     <button class="hrd-tile" onclick="exportPayroll()">${ERPText.markupLabel("Export Payroll (Excel)")}</button></div></div></div>`;
-  const notices=(S.hrNotices||[]).slice().reverse().map(n=>`<tr><td>${esc(n.empName)}</td><td>${esc(n.identityNo)}</td><td>${n.label}</td><td>${n.expiry}</td><td>${n.createdOn}</td>
-    <td>${n.ack?'<span class="muted">Seen</span>':`<button class="ghost" onclick="ackNotice('${n.id}')">${ERPText.markupLabel("Mark as seen")}</button>`}</td></tr>`).join('')
+  const notices=hrNoticeRows().reverse().map(n=>`<tr><td>${esc(n.empName)}</td><td>${esc(n.identityNo)}</td><td>${n.label}</td><td>${n.expiry}</td><td>${n.createdOn}</td>
+    <td>${n.ack?'<span class="muted">Seen</span>':`<button class="ghost" onclick="ackNotice(${jsAttrString(n.id)})">${ERPText.markupLabel("Mark as seen")}</button>`}</td></tr>`).join('')
     ||'<tr><td colspan="6" class="muted">No notifications yet</td></tr>';
   const history=`<div class="hrd-card"><div class="hrd-ch">Notification History</div><div class="hrd-cb">
     <p class="muted" style="margin-top:0">Each expiry is notified once. A renewed expiry date creates a new notification.</p>
@@ -952,7 +969,7 @@ function hrReport(kind){
     rows:S.employees.map(e=>[e.no,e.name,e.nameAr||'',ID_TYPES[e.identityType]||'',e.identityNo||'',e.nationality||'',e.jobTitle||'',e.hireDate,e.iqamaExpiry||'',e.exitReentryExpiry||'',e.mobile||'',e.email||'',e.status==='active'?'Active':'Inactive'])};
   if(kind==='salary') return {title:'Employee salary',note:'',nums:[3,4,5,6,7],
     H:['Employee code','Name (English)','Name (Arabic)','Basic salary','Housing','Transportation','Other allowances','Total salary','In effect since','Next revision'],
-    rows:act.map(e=>{const log=salaryLog(e);
+    rows:act.map(employeeWithCurrentSalary).map(e=>{const log=salaryHistoryRows(e);
       const since=log.filter(x=>x.effective<=t).reduce((m,x)=>x.effective>m?x.effective:m,'')||e.hireDate;
       const next=log.filter(x=>x.effective>t).map(x=>x.effective).sort()[0]||'';
       return [e.no,e.name,e.nameAr||'',e.basic,e.housing||0,e.transport||0,e.other||0,empMonthly(e),since,next];})};

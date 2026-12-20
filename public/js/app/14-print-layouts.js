@@ -22,10 +22,10 @@ function dpParts(kind,r){
   return {party:S.suppliers.find(s=>s.id===supplierId),buyer:false,lines,ref,payTerms,supplierInvNo:r.supplierInvNo||''};
 }
 /* ---------- invoice print layout: same design as the quotation and PO ---------- */
-const BANK_DEFAULT={accName:'Sumou Al Awael Company ltd',accNo:'959000000913904',bank:'SNB',iban:'SA0310000095900000913904'};
-const INV_NOTE_EN='Note: After submission of Invoice if any errors, please inform within 7 days. Hence, error will not be considered. Kindly send payment notification to our official E-mail ID: info@sumoua.com';
-const INV_NOTE_AR='ملاحظة: بعد تقديم الفاتورة في حالة وجود أي أخطاء، يرجى إبلاغنا في غضون 7 أيام. لن يتم النظر في الخطأ أو مراجعته بعد هذه المدة. نأمل ارسال إشعار الدفع إلى بريدنا الإلكتروني: info@sumoua.com';
-function bankOf(){const b={...BANK_DEFAULT,...((S.company&&S.company.bank)||{})}; if(b.accName==='Sumou Al Awael General Contracting East.') b.accName=BANK_DEFAULT.accName; return b;}
+const BANK_DEFAULT={accName:'',accNo:'',bank:'',iban:''};
+const INV_NOTE_EN='Note: After submission of Invoice if any errors, please inform within 7 days. Hence, error will not be considered. Kindly send payment confirmation to the company’s designated contact.';
+const INV_NOTE_AR='يرجى إبلاغنا بأي خطأ خلال سبعة أيام من استلام الفاتورة وإرسال إشعار السداد إلى جهة الاتصال المعتمدة لدى الشركة.';
+function bankOf(){return {...BANK_DEFAULT,...(S.company?.bank||{})};}
 function invPartyCell(p){p=p||{};return `<div class="nm">${esc(p.name||'—')}</div>${p.nameAr?`<div dir="rtl" style="text-align:left">${esc(p.nameAr)}</div>`:''}${p.address?`<div>${esc(p.address).replace(/\n/g,'<br>')}</div>`:''}${p.city?`<div>${esc(p.city)}</div>`:''}${p.vatNo?`<div dir="ltr">${p.bilingual?'VAT | الرقم الضريبي':ERPText.text("VAT")} : ${esc(p.vatNo)}</div>`:''}`;}
 function invSellerCell(c){c=c||{};const addr=`${c.street||''} ${c.city||''}${c.postal?'-'+c.postal:''}`.trim();return `<div class="nm">${esc(c.nameEn||'')}</div>${c.nameAr?`<div dir="rtl" style="text-align:left">${esc(c.nameAr)}</div>`:''}${c.crn?`<div>C.R : ${esc(c.crn)}</div>`:''}${c.vatNo?`<div>VAT : ${esc(c.vatNo)}</div>`:''}${addr?`<div>${esc(addr)}</div>`:''}${c.phone?`<div>${esc(c.phone)}</div>`:''}`;}
 function invSellerCellCompact(c){c=c||{};return `<div class="nm">${esc(c.nameEn||'')}</div>${c.nameAr?`<div dir="rtl" style="text-align:left">${esc(c.nameAr)}</div>`:''}${c.vatNo?`<div>VAT : ${esc(c.vatNo)}</div>`:''}`;}
@@ -49,9 +49,7 @@ function invPrintHtml(o){
   let n=0; const sec=t=>o.noSections?'':`<div class="sec">${++n}. ${t}</div>`;
   const rows=o.rows.map((l,i)=>`<tr><td class="c">${i+1}</td><td>${l.descAr?`<span dir="auto">${esc(l.descAr)}</span><br>`:''}${esc(l.desc)}</td><td class="c" dir="auto">${esc(commercialUnitLabel(l.unit))}</td><td class="c">${l.qty}</td><td class="r">${SR}${fmt(l.price)}</td><td class="r">${SR}${fmt(l.net)}</td><td class="c">${(CATRATE[l.cat]*100).toFixed(0)}%</td><td class="r">${SR}${fmt(l.vat)}</td><td class="r">${SR}${fmt(r2(l.net+l.vat))}</td></tr>`).join('');
   const vp=Math.round(vatRate()*10000)/100;
-  const qr=o.qr?`${sec('ELECTRONIC TAX DOCUMENT')}<div class="qrbox"><div id="qr"></div></div>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"><\/script>
-  <script>window.addEventListener('load',function(){var q=${JSON.stringify(o.qr.text||'')};var el=document.getElementById('qr');if(window.QRCode){new QRCode(el,{text:q,width:120,height:120});}else{el.textContent=q;}});<\/script>`:'';
+  const qr=o.qr?`${sec('ELECTRONIC TAX DOCUMENT')}<div class="qrbox">${invoiceQrSvg(o.qr.text,120)}</div>`:'';
   const cs=o.qr?'4':'8';
   const qrCell=o.qr?`<td colspan="4" rowspan="3" class="qrcell">${qr}</td>`:'';
   const tot=`<tr class="tot">${qrCell}<td colspan="${cs}" class="r">Subtotal (excl. VAT) | الإجمالي قبل الضريبة</td><td class="r">${SR}${fmt(o.net)}</td></tr>
@@ -67,7 +65,7 @@ function invPrintHtml(o){
   const wordsRow=o.words?`<tr class="words"><td colspan="9"><b>Amount in words:</b> ${esc(amountWordsEN(payable))}<br><span dir="rtl"><b>المبلغ بالكلمات:</b> ${esc(amountWordsAR(payable))}</span></td></tr>`:'';
   const items=`${sec('ITEMS &amp; AMOUNTS')}<table class="tbl items"><thead><tr><th class="c">#</th><th>DESCRIPTION | الوصف</th><th class="c">${bl('UOM','الوحدة')}</th><th class="c">${bl('QTY','الكمية')}</th><th class="r">${bl('UNIT PRICE','سعر الوحدة')}</th><th class="r">${bl('AMOUNT','المبلغ')}</th><th class="c">${bl('VAT %','نسبة الضريبة')}</th><th class="r">${bl('VAT','قيمة الضريبة')}</th><th class="r">${bl('TOTAL','الإجمالي')}</th></tr></thead><tbody>${rows}${tot}${wordsRow}</tbody></table>`;
   const b=bankOf();
-  const bank=o.bank?`${sec('PAYMENT &amp; BANK DETAILS')}<table class="tbl"><thead><tr><th>${bl('ACCOUNT NAME','اسم الحساب')}</th><th>${bl('ACCOUNT NUMBER','رقم الحساب')}</th><th>${bl('BANK NAME','اسم البنك')}</th><th>${bl('IBAN','رقم الآيبان')}</th></tr></thead><tbody><tr><td>${esc(b.accName)}</td><td>${esc(b.accNo)}</td><td>${esc(b.bank)}</td><td>${esc(b.iban)}</td></tr></tbody></table>`:'';
+  const bank=o.bank&&Object.values(b).some(Boolean)?`${sec('PAYMENT &amp; BANK DETAILS')}<table class="tbl"><thead><tr><th>${bl('ACCOUNT NAME','اسم الحساب')}</th><th>${bl('ACCOUNT NUMBER','رقم الحساب')}</th><th>${bl('BANK NAME','اسم البنك')}</th><th>${bl('IBAN','رقم الآيبان')}</th></tr></thead><tbody><tr><td>${esc(b.accName)}</td><td>${esc(b.accNo)}</td><td>${esc(b.bank)}</td><td>${esc(b.iban)}</td></tr></tbody></table>`:'';
   const notes=o.note?`${sec('NOTES')}<table class="notes${o.compactNote?' sm':''}"><tr><td>${esc(INV_NOTE_EN)}</td><td dir="rtl">${esc(INV_NOTE_AR)}</td></tr></table>`:'';
   const sign=o.sign?(o.signStamp?`<div class="sigstamp"><div class="sb"><div class="t">${bl('Authorized Signature','التوقيع المعتمد')}</div><div class="row"><div class="sigl"></div><div class="stp">${bl('Company stamp','ختم الشركة')}</div></div></div><div class="sb"><div class="t">${bl('Receiver Signature','توقيع المستلم')}</div><div class="row"><div class="sigl"></div><div class="stp">${bl('Receiver stamp','ختم المستلم')}</div></div></div></div>`:`<div class="sig"><span>Authorized Signature: ______________________</span><span>Receiver Signature: ______________________</span></div>`):'';
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${esc(o.docNo||o.title)}</title><style>
@@ -222,17 +220,17 @@ function vInv(){
     const over=c.outTrade>0.005&&i.due<t;
     const st=over?'over':c.status, lbl=over?'Overdue':c.status[0].toUpperCase()+c.status.slice(1);
     const canCN=!i.creditedBy, refundDue=creditRefundable(i);
-    return `<tr><td>${i.no}</td><td>${i.subtype==='standard'?ERPText.text("Tax invoice"):'Simplified'}</td><td>${i.date}</td><td>${esc(cu?.name)}</td><td>${i.soNo||'—'}</td><td>${i.due}</td>
+    return `<tr><td>${esc(i.no)}</td><td>${i.subtype==='standard'?ERPText.text("Tax invoice"):'Simplified'}</td><td>${i.date}</td><td>${esc(cu?.name)}</td><td>${i.soNo||'—'}</td><td>${i.due}</td>
       <td class="n">${fmt(i.total)}</td><td class="n">${fmt(c.out)}</td><td><span class="pill ${st}">${lbl}</span></td>
       <td class="inline">${c.out>0.005&&!i.creditedBy?payForm(i.id,'inv'):''}
-      <button class="ghost" onclick="invOpen=invOpen==='${i.id}'?'':'${i.id}';render()">${ERPText.markupLabel("Details")}</button>
-      ${erpPreviewButton(`printDoc('${i.id}','inv',true)`)}<button class="ghost" onclick="printDoc('${i.id}','inv')">${ERPText.markupLabel("Print")}</button> <button class="ghost" onclick="openEmailDoc('inv','${i.id}')">${ERPText.markupLabel("Email")}</button>
-      <button class="ghost" onclick="downloadXml('${i.id}','inv')">XML</button>
-      ${canCN?`<button class="ghost" onclick="promptCN('${i.id}')">${ERPText.markupLabel("Credit note")}</button>`:''}${refundDue>0.005?refundForm(i.id):''}</td></tr>${invOpen===i.id?`<tr><td colspan="10">${invDetailHtml(i)}</td></tr>`:''}`;
+      <button class="ghost" onclick="invOpen=invOpen===${jsAttrString(i.id)}?'':${jsAttrString(i.id)};render()">${ERPText.markupLabel("Details")}</button>
+      ${erpPreviewButton(`printDoc(${JSON.stringify(i.id)},'inv',true)`)}<button class="ghost" onclick="printDoc(${jsAttrString(i.id)},'inv')">${ERPText.markupLabel("Print")}</button> <button class="ghost" onclick="openEmailDoc('inv',${jsAttrString(i.id)})">${ERPText.markupLabel("Email")}</button>
+      <button class="ghost" onclick="downloadXml(${jsAttrString(i.id)},'inv')">XML</button>
+      ${canCN?`<button class="ghost" onclick="promptCN(${jsAttrString(i.id)})">${ERPText.markupLabel("Credit note")}</button>`:''}${refundDue>0.005?refundForm(i.id):''}</td></tr>${invOpen===i.id?`<tr><td colspan="10">${invDetailHtml(i)}</td></tr>`:''}`;
   }).join('')||'<tr><td colspan="10" class="muted">No invoices yet</td></tr>';
-  const cns=S.creditNotes.slice().reverse().map(n=>`<tr><td>${n.no}</td><td>${n.issueDate}</td><td>${n.origIrn}</td>
+  const cns=S.creditNotes.slice().reverse().map(n=>`<tr><td>${esc(n.no)}</td><td>${n.issueDate}</td><td>${n.origIrn}</td>
       <td>${esc(n.reason)}</td><td class="n">${fmt(n.total)}</td>
-      <td class="inline">${erpPreviewButton(`printDoc('${n.id}','cn',true)`)}<button class="ghost" onclick="printDoc('${n.id}','cn')">${ERPText.markupLabel("Print")}</button> <button class="ghost" onclick="openEmailDoc('cn','${n.id}')">${ERPText.markupLabel("Email")}</button><button class="ghost" onclick="downloadXml('${n.id}','cn')">XML</button></td></tr>`).join('')
+      <td class="inline">${erpPreviewButton(`printDoc(${JSON.stringify(n.id)},'cn',true)`)}<button class="ghost" onclick="printDoc(${jsAttrString(n.id)},'cn')">${ERPText.markupLabel("Print")}</button> <button class="ghost" onclick="openEmailDoc('cn',${jsAttrString(n.id)})">${ERPText.markupLabel("Email")}</button><button class="ghost" onclick="downloadXml(${jsAttrString(n.id)},'cn')">XML</button></td></tr>`).join('')
       ||'<tr><td colspan="6" class="muted">No credit notes</td></tr>';
   const draftCard=invDraftsCard(); const formI=open?`<div class="card"><h3>${draft.invEdit?'Edit invoice draft':'New invoice from a sales order'}</h3>
     <label>${ERPText.markupLabel("Sales order")}<select onchange="pickDoc('so',this.value)">${soOpts}</select></label>
@@ -265,7 +263,7 @@ function billEditFormHtml(b){
   </tr>`).join('');
   return `<div class="card" id="bill-edit-${b.id}"><h3>${ERPText.markupLabel("Edit vendor bill")} ${esc(b.no)}</h3>
     <p class="muted">Supplier: <b>${esc(su.name||'')}</b> · Supplier cannot be changed because payments and ledger entries are linked to this supplier. Existing payment records will be retained.</p>
-    <form onsubmit="return saveBillEdit(event,'${b.id}')">
+    <form onsubmit="return saveBillEdit(event,${jsAttrString(b.id)})">
       <div class="grid">
         <label>${ERPText.markupLabel("Supplier invoice no.")}<input name="supplierInvNo" value="${esc(b.supplierInvNo)}" required></label>
         <label>${ERPText.markupLabel("Bill date")}<input name="date" type="date" value="${b.date}" required></label>
@@ -274,7 +272,7 @@ function billEditFormHtml(b){
       <h3>${ERPText.markupLabel("Bill lines (amounts excluding VAT)")}</h3>
       <div style="overflow-x:auto"><table><tr><th>${ERPText.markupLabel("Description")}</th><th>${ERPText.markupLabel("Account")}</th><th>${ERPText.markupLabel("VAT")}</th><th>${ERPText.markupLabel("Qty")}</th><th>${ERPText.markupLabel("Unit price")}</th><th>${ERPText.markupLabel("VATEX reason")}</th></tr>${lines}</table></div>
       <p class="muted">${direct?'Direct bill:':'Purchase-order bill:'} Line count is fixed for this edit. ${b.poId?'Quantities remain subject to the purchase order balance.':''} The corrected bill total cannot be less than the amount already paid.</p>
-      <div class="actions"><button>${ERPText.markupLabel("Save changes &amp; update ledger")}</button><button type="button" class="ghost" onclick="openBillEdit('${b.id}')">${ERPText.markupLabel("Cancel")}</button></div>
+      <div class="actions"><button>${ERPText.markupLabel("Save changes &amp; update ledger")}</button><button type="button" class="ghost" onclick="openBillEdit(${jsAttrString(b.id)})">${ERPText.markupLabel("Cancel")}</button></div>
     </form></div>`;
 }
 function saveBillEdit(ev,id){
@@ -359,9 +357,9 @@ function vBill(){
     const over=out>0.005&&b.due<t;
     const st=over?'over':out<=0.005?'paid':b.paid>0?'partial':'open';
     const lbl=over?'Overdue':out<=0.005?'Paid':b.paid>0?'Partial':'Open';
-    return `<tr><td>${b.no}</td><td>${esc(b.supplierInvNo)}</td><td>${b.poNo||'—'}</td><td>${b.date}</td><td>${esc(su?.name)}</td><td class="n">${fmt(b.total)}</td>
+    return `<tr><td>${esc(b.no)}</td><td>${esc(b.supplierInvNo)}</td><td>${b.poNo||'—'}</td><td>${b.date}</td><td>${esc(su?.name)}</td><td class="n">${fmt(b.total)}</td>
       <td class="n">${fmt(out)}</td><td><span class="pill ${st}">${lbl}</span></td>
-      <td class="inline">${erpPreviewButton(`printBill('${b.id}',true)`)}<button class="ghost" onclick="printBill('${b.id}')">${ERPText.markupLabel("Print")}</button> <button class="ghost" onclick="openEmailDoc('bill','${b.id}')">${ERPText.markupLabel("Email")}</button> <button class="ghost" onclick="billOpen=billOpen==='${b.id}'?'':'${b.id}';billEdit='';render()">${ERPText.markupLabel("Details")}</button> <button class="ghost" onclick="openBillEdit('${b.id}')">${ERPText.markupLabel("Edit")}</button> <button class="ghost" onclick="resetBillToDraft('${b.id}')">${ERPText.markupLabel("Reset to draft")}</button> ${out>0.005?payForm(b.id,'bill'):''}</td></tr>${billOpen===b.id?`<tr><td colspan="9">${billDetailHtml(b)}</td></tr>`:''}${billEdit===b.id?`<tr><td colspan="9">${billEditFormHtml(b)}</td></tr>`:''}`;
+      <td class="inline">${erpPreviewButton(`printBill(${JSON.stringify(b.id)},true)`)}<button class="ghost" onclick="printBill(${jsAttrString(b.id)})">${ERPText.markupLabel("Print")}</button> <button class="ghost" onclick="openEmailDoc('bill',${jsAttrString(b.id)})">${ERPText.markupLabel("Email")}</button> <button class="ghost" onclick="billOpen=billOpen===${jsAttrString(b.id)}?'':${jsAttrString(b.id)};billEdit='';render()">${ERPText.markupLabel("Details")}</button> <button class="ghost" onclick="openBillEdit(${jsAttrString(b.id)})">${ERPText.markupLabel("Edit")}</button> <button class="ghost" onclick="resetBillToDraft(${jsAttrString(b.id)})">${ERPText.markupLabel("Reset to draft")}</button> ${out>0.005?payForm(b.id,'bill'):''}</td></tr>${billOpen===b.id?`<tr><td colspan="9">${billDetailHtml(b)}</td></tr>`:''}${billEdit===b.id?`<tr><td colspan="9">${billEditFormHtml(b)}</td></tr>`:''}`;
   }).join('')||'<tr><td colspan="9" class="muted">No bills yet</td></tr>';
   const formB=open?`<div class="card"><h3>${ERPText.markupLabel("New bill from a purchase order")}</h3>
     <label>${ERPText.markupLabel("Purchase order")}<select onchange="pickDoc('po',this.value)">${poOpts}</select></label>

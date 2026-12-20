@@ -109,7 +109,7 @@ function jePartnerName(e){
 }
 function jeDetail(e){
   return `<table>${e.lines.map(l=>`<tr><td>${l.account} · ${esc(acc(l.account)?.name||'')}</td><td>${esc(l.desc||'')}</td><td>${esc(jePartnerName({lines:[l]}))}</td><td class="n">${l.debit?fmt(l.debit):''}</td><td class="n">${l.credit?fmt(l.credit):''}</td></tr>`).join('')}</table>
-    ${e.source==='JE'&&e.status!=='draft'?`<button class="ghost noprint" onclick="reverseJE('${e.id}')">${ERPText.markupLabel("Reverse")}</button>`:''}`;
+    ${e.source==='JE'&&e.status!=='draft'?`<button class="ghost noprint" onclick="reverseJE(${jsAttrString(e.id)})">${ERPText.markupLabel("Reverse")}</button>`:''}`;
 }
 // Journal entries: the list filter, shared by the table and the Excel export
 function jeRows(){
@@ -126,13 +126,6 @@ function syncLinkedDocumentNumber(jeId, oldNumber, newNumber){
       const previous=String(b.no||oldNumber);
       b.no=newNumber;
       docMap.set(String(b.id),{oldNo:previous,newNo:newNumber});
-    }
-  });
-  (S.invoices||[]).forEach(inv=>{
-    if(inv.jeId===jeId){
-      const previous=String(inv.no||oldNumber);
-      inv.no=newNumber;
-      docMap.set(String(inv.id),{oldNo:previous,newNo:newNumber});
     }
   });
   // Payment/receipt registers use the journal number as their displayed number.
@@ -172,15 +165,16 @@ function syncLinkedDocumentNumber(jeId, oldNumber, newNumber){
 function renameJournalNumber(oldId){
   const entry=(S.journal||[]).find(x=>x.id===oldId);
   if(!entry){toast('Posted journal entry not found',true);return;}
+  if(issuedTaxJournal(oldId)){toast('The number on an issued tax document or its journals cannot be changed.',true);return;}
   const proposed=prompt('Enter the new transaction number. It will be used in every linked register:',oldId);
   if(proposed===null)return;
   const newId=String(proposed).trim();
-  if(!newId){toast('Transaction number cannot be blank',true);return;}
+  if(!ERPAccess.validTransactionNumber(newId)){toast('Use 1–40 letters, digits, periods, underscores, slashes or hyphens.',true);return;}
   if(newId===oldId)return;
   if((S.journal||[]).some(x=>x.id===newId)||(S.jeDrafts||[]).some(x=>x.id===newId)){
     toast('This number is already in use',true);return;
   }
-  if(!confirm(`Change transaction number from ${oldId} to ${newId}?\n\nThe existing posted entry will be renamed in place. Linked bills, invoices, payments and receipts will display the same number. No new journal entry will be created and accounting amounts will not change.`))return;
+  if(!confirm(`Change transaction number from ${oldId} to ${newId}?\n\nThe existing posted entry will be renamed in place. Linked vendor bills, payments and receipts will display the updated references. No new journal entry will be created and accounting amounts will not change.`))return;
   try{
     atomicRun(()=>{
       const current=(S.journal||[]).find(x=>x.id===oldId);
@@ -224,7 +218,7 @@ function vJE(){
   const from=rows.length?jePage*JE_PAGE+1:0, to=jePage*JE_PAGE+slice.length;
   const body=slice.map(e=>{
     const total=r2(e.lines.reduce((s,l)=>s+l.debit,0));
-    return `<tr style="cursor:pointer" onclick="jeOpen=jeOpen==='${e.id}'?'':'${e.id}';render()"><td>${e.date}</td><td>${esc(e.id)}</td><td>${esc(jePartnerName(e))}</td><td>${esc(e.memo)}</td><td>${esc(jrnName(jrnOf(e)))}</td><td class="n">${fmt(total)}</td><td>${e.status==='draft'?("<span class=\"pill\">"+ERPText.markupLabel("Draft")+"</span>"):("<span class=\"pill paid\">"+ERPText.markupLabel("Posted")+"</span>")}</td><td class="noprint" onclick="event.stopPropagation()">${e.status==='draft'?`<button class="ghost" onclick="jeEdit('${e.id}')">${ERPText.markupLabel("Edit")}</button> <button class="ghost" onclick="jePostDraft('${e.id}')">${ERPText.markupLabel("Post")}</button> <button class="ghost btn-del" onclick="deleteJE('${e.id}')">${ERPText.markupLabel("Delete")}</button>`:`${e.source==='JE'?`<button class="ghost" onclick="jeEdit('${e.id}')">${ERPText.markupLabel("Edit")}</button> <button class="ghost" onclick="jeResetToDraft('${e.id}')">${ERPText.markupLabel("Reset to draft")}</button>`:''} <button class="ghost btn-del" onclick="deleteJE('${e.id}')">${ERPText.markupLabel("Delete")}</button>`}</td></tr>`+
+    return `<tr style="cursor:pointer" onclick="jeOpen=jeOpen===${jsAttrString(e.id)}?'':${jsAttrString(e.id)};render()"><td>${e.date}</td><td>${esc(e.id)}</td><td>${esc(jePartnerName(e))}</td><td>${esc(e.memo)}</td><td>${esc(jrnName(jrnOf(e)))}</td><td class="n">${fmt(total)}</td><td>${e.status==='draft'?("<span class=\"pill\">"+ERPText.markupLabel("Draft")+"</span>"):("<span class=\"pill paid\">"+ERPText.markupLabel("Posted")+"</span>")}</td><td class="noprint" onclick="event.stopPropagation()">${e.status==='draft'?`<button class="ghost" onclick="jeEdit(${jsAttrString(e.id)})">${ERPText.markupLabel("Edit")}</button> <button class="ghost" onclick="jePostDraft(${jsAttrString(e.id)})">${ERPText.markupLabel("Post")}</button> <button class="ghost btn-del" onclick="deleteJE(${jsAttrString(e.id)})">${ERPText.markupLabel("Delete")}</button>`:`${e.source==='JE'?`<button class="ghost" onclick="jeEdit(${jsAttrString(e.id)})">${ERPText.markupLabel("Edit")}</button> <button class="ghost" onclick="jeResetToDraft(${jsAttrString(e.id)})">${ERPText.markupLabel("Reset to draft")}</button>`:''} ${issuedTaxJournal(e.id)?'':`<button class="ghost btn-del" onclick="deleteJE(${jsAttrString(e.id)})">${ERPText.markupLabel("Delete")}</button>`}`}</td></tr>`+
       (jeOpen===e.id?`<tr><td colspan="8">${jeDetail(e)}</td></tr>`:'');
   }).join('');
   const jOpts=`<option value="">All journals</option>${(S.journals||[]).map(j=>`<option value="${j.code}" ${j.code===jeFilter?'selected':''}>${esc(j.name)}</option>`).join('')}`;
@@ -505,7 +499,7 @@ async function importData(e){
   const bad=archiveProblems(d);if(bad)throw Error('Archive not restored: '+bad);
   if(!confirm('Replace the current company data with this archive?'))return;
   if(window.ERPCloud?.active){await ERPCloud.restoreArchive(d);return;}
-  atomicRun(()=>{S={...blank(),...d,rev:storedRev()}; loadedRev=storedRev(); if((S.controlsVersion||0)<2) migratePartnerTags(); if((S.controlsVersion||0)<3) applyJournalSetup(); if((S.controlsVersion||0)<4){if(!S.company.vatNo)S.company.vatNo='314858206100003';S.controlsVersion=4;} auditLog('restore','archive','restored from file');});
+  atomicRun(()=>{S={...blank(),...d,rev:storedRev()}; loadedRev=storedRev(); if((S.controlsVersion||0)<2) migratePartnerTags(); if((S.controlsVersion||0)<3) applyJournalSetup(); if((S.controlsVersion||0)<4){S.controlsVersion=4;} ensureInventory(); auditLog('restore','archive','restored from file');});
   render();toast('Archive restored');
  }catch(err){toast(err.message,true);}
  finally{input.value='';}
@@ -549,10 +543,7 @@ function printDoc(id,kind,preview=false){
     <tr class="tot"><td colspan="7">Total incl. VAT | الإجمالي شامل الضريبة</td><td class="n">${fmt(d.total)}</td></tr>
     ${d.ret?`<tr><td colspan="7">Retention withheld (${d.retPct}%) | المبلغ المحتجز</td><td class="n">${fmt(d.ret)}</td></tr>`:''}
   </table>
-  <div class="foot"><div id="qr"></div><div>Electronic tax document | مستند ضريبي إلكتروني<br>Hash: ${esc(d.hash.slice(0,32))}…</div></div>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"><\/script>
-  <script>window.addEventListener('load',function(){var q=${JSON.stringify(d.qr)};var el=document.getElementById('qr');
-    if(window.QRCode){new QRCode(el,{text:q,width:140,height:140});}else{el.textContent=q;}});<\/script>
+  <div class="foot"><div>${invoiceQrSvg(d.qr,140)}</div><div>Electronic tax document | مستند ضريبي إلكتروني<br>Hash: ${esc(d.hash.slice(0,32))}…</div></div>
   </body></html>`;
   return dpOpen(html,preview);
 }

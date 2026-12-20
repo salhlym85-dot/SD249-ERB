@@ -256,9 +256,6 @@ function wfTermsCard(){return erpModuleWrite('settings')?("<div class=\"card\"><
 VIEWS.cpo=wfCPO;VIEWS.toinv=wfToInvoice;VIEWS.cts=wfCTSView;VIEWS.tobill=wfBillQueue;
 const wfOldSet=VIEWS.set;VIEWS.set=()=>wfOldSet()+wfTermsCard();
 const wfOldSts=VIEWS.sts;VIEWS.sts=()=>wfOldSts()+wfStsCard();
-/* Ordered module navigation; shared invoice screens are the same records as Finance. */
-APPS.sales.items=[['sdash','Sales dashboard'],['qt','Quotations'],['cpo','Customer POs'],['so','Sales orders'],['dnote','Delivery notes'],['cts','Customer timesheets'],['toinv','To Invoice'],['inv','Customer invoices'],['items','Products'],['parties','Customers'],['crm','Leads & opportunities'],['sper','Sales persons'],['soprofit','Profit by order']];
-APPS.purchase.items=[['prf','Purchase requests'],['rfq','RFQs & supplier quotes'],['po','Purchase orders'],['grn','Goods receipts'],['sts','Supplier timesheets'],['tobill','To Bill'],['bill','Vendor bills'],['payreq','Payment requests'],['parties','Suppliers']];
 function wfPRFRemaining(r,i){return Math.max(0,q4(Number(r.lines[i]?.qty||0)-(S.purchaseOrders||[]).filter(p=>p.prfId===r.id&&wfNotCancelled(p)).flatMap(p=>p.lines||[]).filter(l=>l.prfLineIndex===i).reduce((n,l)=>n+wfNum(l.qty),0)));}
 function wfFromQuote(id,k){
  if(!erpModuleWrite('sales'))return;

@@ -461,7 +461,7 @@ function createQuotation(d, existing){
   const q={id:no,no,kind,date:d.date,validUntil:d.validUntil||addDays(d.date,30),customerId:cu.id,attention:String(d.attention||'').trim(),subject:String(d.subject||'').trim(),payTerms:String(d.payTerms||'').trim(),vatShow:!!d.vatShow,contact:d.contact||null,
     useTimesheet:!!d.useTimesheet,timesheet,transport,conditions:String(d.conditions||'').trim(),
     lines:c.rows.map((l,i)=>({...l,id:`${no}-L${i+1}`,mob:mobs[i]||''})),net:c.net,vat:c.vat,total:c.total,note:String(d.note||''),status:d.status==='review'?'review':'draft'};
-  if(approval||existing?.approvals) q.approvals=[...(existing?.approvals||[]),...(approval?[approval]:[])];
+  if(approval||keep&&existing?.approvals) q.approvals=[...(keep?existing?.approvals||[]:[]),...(approval?[approval]:[])];
   if(existing){ const bump=!!d.asRevision; q.rev=(existing.rev||0)+(bump?1:0); q.revisedOn=bump?today():(existing.revisedOn||''); S.quotations[S.quotations.indexOf(existing)]=q; }
   else { q.rev=0; S.quotations.push(q); }
   return q;

@@ -25,9 +25,13 @@ function post(date,memo,lines,source='',journal='',keepId=''){
   if(Math.abs(dr-cr)>0.005) throw new Error(`Entry does not balance: debits ${fmt(dr)} vs credits ${fmt(cr)}`);
   if(source==='JE'){ const sig=entrySig(date,memo,ls); const dup=S.journal.find(j=>j.source==='JE'&&entrySig(j.date,j.memo,j.lines)===sig); if(dup) throw new Error(`Duplicate journal entry: ${dup.id} already has the same date, memo and lines`); }
   const selectedJournal=journalFor(source,ls,journal);
+  if(keepId&&!ERPAccess.validTransactionNumber(keepId)) throw new Error('Use 1–40 letters, digits, periods, underscores, slashes or hyphens for the transaction number.');
   if(keepId&&S.journal.some(j=>j.id===keepId)) throw new Error(`Number ${keepId} is already used by another entry`);
   const je={id:keepId||nextJournalId(source,date,selectedJournal),date,memo,source,journal:selectedJournal,lines:ls};
   S.journal.push(je); auditLog('post',je.id,`${source||'entry'} ${date} ${fmt(dr)}`); return je;
+}
+function issuedTaxJournal(id){
+  return [...(S.invoices||[]),...(S.creditNotes||[])].some(doc=>doc.jeId===id||doc.cogsJeId===id);
 }
 function sums(from,to){
   const m={};
@@ -126,20 +130,47 @@ function buildXml(doc,qr){
     +`<cbc:PayableAmount currencyID="SAR">${amt(doc.total)}</cbc:PayableAmount></cac:LegalMonetaryTotal>`;
   const lt=cn?'CreditNoteLine':'InvoiceLine', qt=cn?'CreditedQuantity':'InvoicedQuantity';
   doc.lines.forEach((l,i)=>{
-    x+=`<cac:${lt}><cbc:ID>${i+1}</cbc:ID><cbc:${qt} unitCode="EA">${l.qty}</cbc:${qt}><cbc:LineExtensionAmount currencyID="SAR">${amt(l.net)}</cbc:LineExtensionAmount>`
+    const unit=doc.xmlUnitVersion===1?invoiceXmlUnit(l.unit):'EA';
+    x+=`<cac:${lt}><cbc:ID>${i+1}</cbc:ID><cbc:${qt} unitCode="${unit}">${l.qty}</cbc:${qt}><cbc:LineExtensionAmount currencyID="SAR">${amt(l.net)}</cbc:LineExtensionAmount>`
       +`<cac:TaxTotal><cbc:TaxAmount currencyID="SAR">${amt(l.vat)}</cbc:TaxAmount><cbc:RoundingAmount currencyID="SAR">${amt(l.net+l.vat)}</cbc:RoundingAmount></cac:TaxTotal>`
       +`<cac:Item><cbc:Name>${esc(l.descAr||l.desc)}</cbc:Name><cac:ClassifiedTaxCategory><cbc:ID>${l.cat}</cbc:ID><cbc:Percent>${(CATRATE[l.cat]*100).toFixed(2)}</cbc:Percent><cac:TaxScheme><cbc:ID>${ERPText.markupLabel("VAT")}</cbc:ID></cac:TaxScheme></cac:ClassifiedTaxCategory></cac:Item>`
       +`<cac:Price><cbc:PriceAmount currencyID="SAR">${amt(l.price)}</cbc:PriceAmount></cac:Price></cac:${lt}>`;
   });
   return x+`</${root}>`;
 }
-const tlv=(tag,val)=>{const b=enc(val);return [tag,b.length,...b];};
+const invoiceUnits=Object.freeze({
+  HOURLY:'HUR',DAILY:'DAY',WEEKLY:'WEE',MONTHLY:'MON',MINUTES:'MIN',
+  MTR:'MTR',M2:'MTK',M3:'MTQ',MM:'MMT',CM:'CMT',KM:'KMT',
+  KG:'KGM',TON:'TNE',G:'GRM',LB:'LBR',OZ:'ONZ',LTR:'LTR',ML:'MLT',
+  IN:'INH',FT:'FOT',YD:'YRD',MI:'SMI',FT2:'FTK',IN3:'INQ',FT3:'FTQ',
+  FLOZ_US:'OZA',QT_US:'QT',GAL_US:'GLL',KWH:'KWH',PCS:'PCE',DOZENS:'DZN',SET:'SET'
+});
+function invoiceXmlUnit(value){
+  const unit=qtUnitCode(value);
+  if(Object.hasOwn(invoiceUnits,unit))return invoiceUnits[unit];
+  return Object.values(invoiceUnits).includes(unit)?unit:'EA';
+}
+const tlv=(tag,val)=>{
+  const bytes=enc(val);
+  if(bytes.length>255)throw new Error('A tax QR field exceeds the supported 255-byte length.');
+  return [tag,bytes.length,...bytes];
+};
 function qrFor(doc){
   const s=doc.seller;
-  return b64([...tlv(1,s.nameAr||s.nameEn),...tlv(2,s.vatNo),...tlv(3,`${doc.issueDate}T${doc.issueTime}Z`),...tlv(4,amt(doc.total)),...tlv(5,amt(doc.vat))]);
+  const timestamp=new Date(`${doc.issueDate}T${doc.issueTime}+03:00`).toISOString().replace('.000Z','Z');
+  return b64([...tlv(1,s.nameAr||s.nameEn),...tlv(2,s.vatNo),...tlv(3,timestamp),...tlv(4,amt(doc.total)),...tlv(5,amt(doc.vat))]);
+}
+function invoiceQrSvg(text,size){
+  if(typeof text!=='string'||!text)return '';
+  const matrix=qrcode(0,'M');
+  matrix.addData(text,'Byte');
+  matrix.make();
+  return matrix.createSvgTag({cellSize:2,margin:8,scalable:true})
+    .replace('<svg ','<svg role="img" aria-label="QR code" style="width:'+size+'px;height:'+size+'px" ');
 }
 const docHash=doc=>btoa(sha256Hex(enc(buildXml(doc,''))));
 function finalizeDoc(doc){
+  doc.xmlUnitVersion=1;
   doc.hash=docHash(doc);
   doc.qr=qrFor(doc);
   doc.xml=buildXml(doc,doc.qr);
@@ -150,10 +181,38 @@ function chainCheck(){
   let prev=INITIAL_PIH;
   for(const d of docs){
     if(d.pih!==prev) return `break before ${d.irn}`;
-    if(docHash(d)!==d.hash) return `hash mismatch at ${d.irn}`;
+    const unsignedXml=typeof d.xml==='string'&&d.qr?d.xml.replace(
+      `<cac:AdditionalDocumentReference><cbc:ID>QR</cbc:ID><cac:Attachment><cbc:EmbeddedDocumentBinaryObject mimeCode="text/plain">${d.qr}</cbc:EmbeddedDocumentBinaryObject></cac:Attachment></cac:AdditionalDocumentReference>`,''):null;
+    const hash=unsignedXml?btoa(sha256Hex(enc(unsignedXml))):docHash(d);
+    if(hash!==d.hash) return `hash mismatch at ${d.irn}`;
     prev=d.hash;
   }
+  if((S.icv||0)!==(docs.at(-1)?.icv||0)||S.lastHash!==prev)return 'chain tip mismatch';
   return 'intact';
+}
+
+function taxDocumentTotals(from,to){
+  const sales=emptyCats(), purch=emptyCats();
+  let unclassified=0;
+  function collect(rows,target,sign){
+    for(const doc of rows||[]){
+      if(!inRange(doc.issueDate||doc.date,from,to))continue;
+      if(doc.byCat&&typeof doc.byCat==='object'){addCats(target,doc.byCat,sign);continue;}
+      const categories=emptyCats(), lines=Array.isArray(doc.lines)?doc.lines:[];
+      if(!lines.length||lines.some(line=>!line||!Object.hasOwn(categories,line.cat)||
+        !Number.isFinite(Number(line.net))||!Number.isFinite(Number(line.vat)))){unclassified++;continue;}
+      for(const line of lines){
+        const item=categories[line.cat];
+        item.taxable=r2(item.taxable+Number(line.net));
+        item.vat=r2(item.vat+Number(line.vat));
+      }
+      addCats(target,categories,sign);
+    }
+  }
+  collect(S.invoices,sales,1);
+  collect(S.creditNotes,sales,-1);
+  collect(S.bills,purch,1);
+  return {sales,purch,unclassified};
 }
 
 /* ---------- parties ---------- */

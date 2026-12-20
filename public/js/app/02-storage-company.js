@@ -46,7 +46,7 @@ const TB_HEADERS=['Code','Account','Opening Dr','Opening Cr','Debit','Credit','C
 let rptOpt={kind:'tb',target:'posted',display:'all',from:'',to:'',journals:null,acc:'1000',accs:[],partners:[],ib:false,show:false};
 let jePre='', jeFilter='';
 function blank(){
-  return {jeDrafts:[],company:{nameEn:'Sumou Al Awael Company Ltd',nameAr:'شركة سمو الاوائل للمقاولات العامة',crn:'7007623759',vatNo:'314858206100003',street:'Office 22, Building 138, King Fahd St, PO Box 7681',city:'Al Khobar',postal:'34425',phone:'+966 1333 00199'},
+  return {jeDrafts:[],company:{nameEn:'Sumou Al Awael Company Ltd',nameAr:'شركة سمو الاوائل للمقاولات العامة',crn:'',vatNo:'',street:'',city:'',postal:'',phone:''},
           fyStart:`${new Date().getFullYear()}-01-01`,coa:DEFAULT_COA.map(a=>({...a})),
           journal:[],journals:DEFAULT_JOURNALS.map(j=>({...j})),customers:[],suppliers:[],items:[],fleet:[],contracts:[],logs:[],settings:{shiftHours:10,lockDate:''},invoices:[],creditNotes:[],bills:[],assets:[],
           quotations:[],customerPos:[],salesOrders:[],customerTimesheets:[],purchaseOrders:[],employees:[],leaves:[],payrolls:[],attendance:[],employeeLoans:[],employeeExpenses:[],eosSettlements:[],gosiRules:[],
@@ -120,7 +120,17 @@ async function readFolderFile(){
   return {...blank(),...d};
 }
 function idbOpen(){return new Promise((res,rej)=>{const r=indexedDB.open('finance-erp-local',1);r.onupgradeneeded=()=>r.result.createObjectStore('kv');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error);});}
-async function idbTx(mode,fn){const db=await idbOpen();return new Promise((res,rej)=>{const t=db.transaction('kv',mode);const out=fn(t.objectStore('kv'));t.oncomplete=()=>res(out.result);t.onerror=()=>rej(t.error);});}
+async function idbTx(mode,fn){
+  const db=await idbOpen();
+  try{
+    return await new Promise((resolve,reject)=>{
+      const transaction=db.transaction('kv',mode);
+      const request=fn(transaction.objectStore('kv'));
+      transaction.oncomplete=()=>resolve(request.result);
+      transaction.onabort=()=>reject(transaction.error||new Error('IndexedDB transaction aborted'));
+    });
+  }finally{db.close();}
+}
 const idbPut=(k,v)=>idbTx('readwrite',st=>st.put(v,k));
 const idbGet=k=>idbTx('readonly',st=>st.get(k));
 const idbDel=k=>idbTx('readwrite',st=>st.delete(k));
@@ -128,7 +138,7 @@ const REV_KEY=KEY+'-revision';
 let idbWriteQueue=Promise.resolve();
 function queuePrimaryWrite(data){
   const snapshot=JSON.parse(JSON.stringify(data));
-  idbWriteQueue=idbWriteQueue.then(()=>idbPut('appData',snapshot));
+  idbWriteQueue=idbWriteQueue.catch(()=>{}).then(()=>idbPut('appData',snapshot));
   idbWriteQueue.catch(e=>{console.error('Primary IndexedDB save failed:',e);toast('Database save failed. Do not close this page; export an archive and check browser storage.',true);});
   return idbWriteQueue;
 }
@@ -253,7 +263,7 @@ function nextJournalId(source,date,journalCode){
 // Only entry IDs and their stored references are changed; dates, journal lines and balances remain untouched.
 function migrateJournalReferences(){
   if((S.controlsVersion||0)>=5) return 0;
-  const entries=(S.journal||[]).filter(j=>/^JE-\d{5}$/.test(String(j.id||'')) || /^(PAY|RCV|BILL|INV)-\d{5}$/.test(String(j.id||'')));
+  const entries=(S.journal||[]).filter(j=>!issuedTaxJournal(j.id)&&(/^(JE|PAY|RCV|BILL)-\d{5}$/.test(String(j.id||''))));
   const idMap={};
   entries.sort((a,b)=>String(a.date||'').localeCompare(String(b.date||'')));
   entries.forEach(j=>{

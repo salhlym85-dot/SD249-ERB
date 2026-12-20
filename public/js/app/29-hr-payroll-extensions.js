@@ -227,7 +227,7 @@ function vHr43Gosi(){
 function hr43EosCalc(empId,endDate,reason){
   const e=S.employees.find(x=>x.id===empId); if(!e) throw new Error('Employee not found');
   if(!validDate(e.hireDate)||!validDate(endDate)||endDate<e.hireDate) throw new Error('Check the joining date and termination date.');
-  const wage=r2(empMonthly(e));
+  const wage=r2(empMonthly(currentSalary(e)));
   const start=new Date(e.hireDate+'T00:00:00Z'),end=new Date(endDate+'T00:00:00Z');
   const days=Math.max(0,Math.floor((end-start)/86400000)+1), years=days/365;
   const first=Math.min(years,5),later=Math.max(0,years-5);
@@ -267,7 +267,7 @@ function hr43WpsCsv(pr){
     const e=S.employees.find(x=>x.id===l.empId)||{};
     return [e.no||'',e.name||'',e.iban||'',l.basic||0,l.housing||0,r2((l.transport||0)+(l.other||0)+(l.overtime||0)),r2((l.absence||0)+(l.otherDed||0)+(l.gosiEmp||0)),l.net||0,pr.period];
   });
-  const cell=v=>{const z=String(v??'');return /[",\r\n]/.test(z)?'"'+z.replace(/"/g,'""')+'"':z;};
+  const cell=v=>{const text=String(v??'');const z=typeof v==='string'&&/^(?:\s*[=+@-]|[\t\r\n])/.test(text)?"'"+text:text;return /[",\r\n]/.test(z)?'"'+z.replace(/"/g,'""')+'"':z;};
   return [H,...rows].map(r=>r.map(cell).join(',')).join('\r\n');
 }
 function exportHr43Wps(id){

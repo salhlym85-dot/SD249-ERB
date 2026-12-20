@@ -1,7 +1,9 @@
 /* ---------- purchase order as a native Word file (.docx), built in the browser ---------- */
 const CRC_T=(()=>{const t=new Uint32Array(256);for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0;}return t;})();
 function crc32u(buf){let c=0xFFFFFFFF;for(let i=0;i<buf.length;i++)c=CRC_T[(c^buf[i])&0xFF]^(c>>>8);return (c^0xFFFFFFFF)>>>0;}
-function zipStore(files){ // files: [{name, data:Uint8Array}] -> Blob (ZIP, no compression)
+const DOCX_MIME='application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+const XLSX_MIME='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+function zipStore(files,type=DOCX_MIME){ // files: [{name, data:Uint8Array}] -> Blob (ZIP, no compression)
   const enc=new TextEncoder(), parts=[], central=[]; let offset=0;
   files.forEach(f=>{
     const name=enc.encode(f.name), crc=crc32u(f.data), size=f.data.length;
@@ -18,7 +20,7 @@ function zipStore(files){ // files: [{name, data:Uint8Array}] -> Blob (ZIP, no c
   const cdSize=central.reduce((n,c)=>n+c.length,0);
   const end=new DataView(new ArrayBuffer(22));
   end.setUint32(0,0x06054b50,true); end.setUint16(8,files.length,true); end.setUint16(10,files.length,true); end.setUint32(12,cdSize,true); end.setUint32(16,offset,true);
-  return new Blob([...parts,...central,new Uint8Array(end.buffer)],{type:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'});
+  return new Blob([...parts,...central,new Uint8Array(end.buffer)],{type});
 }
 function dataUriBytes(uri){const b=atob(uri.split(',')[1]);const u=new Uint8Array(b.length);for(let i=0;i<b.length;i++)u[i]=b.charCodeAt(i);return u;}
 function wRun(t,o={}){
@@ -343,7 +345,7 @@ function vPO(){
 /* ---------- quotation print: contact person and standard terms (editable on the Quotations screen) ---------- */
 const QT_TERMS="Working Hours: The quoted rates are based on 10 working hours per day, 6 days per week, equivalent to 260 working hours per month.\nMinimum Daily Charge: Any working period of less than 10 hours per day shall be considered and charged as a full working day.\nFuel & Maintenance: Fuel shall be provided by the Client. Equipment maintenance shall be the responsibility of Sumou Al Awael Company.\nFood, Accommodation & Transportation: The Client shall provide food, accommodation, and site transportation for equipment operators/personnel.\nVAT: All quoted prices are exclusive of VAT. VAT at the applicable rate of 15% shall be added to the invoice.\nMobilization: Equipment shall be mobilized within three (3) days from the date of receipt of the Purchase Order (P.O.).\nStandby & Delay Charges: Any delays, standby time, or work stoppages caused by circumstances beyond the control of Sumou Al Awael Company, including but not limited to waiting for client permission, work permits, gate passes, cargo arrival, or adverse weather conditions such as rain, heavy winds, or floods, shall be considered chargeable working hours.\nPayment Terms: Payment shall be made within thirty (30) days from the invoice date.";
 const QT_DEFAULT={
-  contacts:[{name:'Mr. Sabir Mohamed Ali', title:'Marketing Executive', email:'sabir.ali@sumoua.com / info@sumoua.com'}],
+  contacts:[],
   terms:QT_TERMS
 };
 function qtCfg(){

@@ -67,14 +67,15 @@ function rptData(kind,o){
     const asOf=o.to||today();
     const r=tbCompute({...o,journals:js,from:'',to:asOf,display:'all'});
     const pm=tbCompute({...o,journals:js,from:S.fyStart,to:asOf,display:'all'});
-    const profit=r2(pm.rows.filter(x=>x.type==='revenue').reduce((s,x)=>s+x.vals[3]-x.vals[2],0)-pm.rows.filter(x=>x.type==='expense').reduce((s,x)=>s+x.vals[2]-x.vals[3],0));
+    const earnings=(rows,dr,cr)=>r2(rows.filter(x=>['revenue','expense'].includes(x.type)).reduce((n,x)=>n+x.vals[cr]-x.vals[dr],0));
+    const profit=earnings(pm.rows,2,3), prior=r2(earnings(r.rows,4,5)-profit);
     const line=x=>{const dr=r2(x.vals[4]-x.vals[5]); return [x.code,x.name,(x.type==='liability'||x.type==='equity')?-dr:dr];};
     const sec=types=>r.rows.filter(x=>types.includes(x.type)).map(x=>({x,l:line(x)})).filter(y=>dispOk(y.x,y.l[2],o)).map(y=>y.l);
     const A=sec(['asset','contra']), L=sec(['liability']), Q=sec(['equity']);
     const sumOf=arr=>r2(arr.reduce((s,a)=>s+a[2],0));
-    const TA=sumOf(A), TL=sumOf(L), TQ=sumOf(Q), TE=r2(TQ+profit), diff=r2(TA-(TL+TE));
+    const TA=sumOf(A), TL=sumOf(L), TQ=sumOf(Q), TE=r2(TQ+prior+profit), diff=r2(TA-(TL+TE));
     const rows=[{h:'Assets'},...A,{t:['','Total assets',TA]},{h:'Liabilities'},...L,{t:['','Total liabilities',TL]},
-      {h:'Equity'},...Q,['','Profit (Loss) to report',profit],{t:['','Total equity',TE]},{t:['','Total liabilities and equity',r2(TL+TE)]}];
+      {h:'Equity'},...Q,['','Prior-period unclosed earnings',prior],['','Profit (Loss) to report',profit],{t:['','Total equity',TE]},{t:['','Total liabilities and equity',r2(TL+TE)]}];
     return {...base,H:['Code','Account','Amount'],nums:[2],rows,
       foot:`<p>${Math.abs(diff)<0.005?'<span class="good">Balanced ✓ (assets = liabilities + equity)</span>':("<span class=\"bad\">"+ERPText.markupLabel("Out of balance by")+" ")+fmt(diff)+'</span>'}</p>`};
   }
@@ -134,10 +135,7 @@ function rptData(kind,o){
   }
   if(kind==='vat'){
     const f=o.from||null, t=o.to||null;
-    const sales=emptyCats(), purch=emptyCats();
-    S.invoices.filter(i=>inRange(i.date,f,t)).forEach(i=>addCats(sales,i.byCat,1));
-    S.creditNotes.filter(n=>inRange(n.issueDate,f,t)).forEach(n=>addCats(sales,n.byCat,-1));
-    S.bills.filter(b=>inRange(b.date,f,t)).forEach(b=>addCats(purch,b.byCat,1));
+    const {sales,purch}=taxDocumentTotals(f,t);
     const outVat=sales.S.vat, inVat=purch.S.vat, net=r2(outVat-inVat);
     const led=tbCompute({journals:null,target:'posted',display:'all',from:f||'',to:t||''});
     const mv=code=>led.rows.find(x=>x.code===code)||{vals:[0,0,0,0,0,0]};
@@ -325,30 +323,22 @@ function vAR(){ return rptView('ar'); }
 function vAP(){ return rptView('ap'); }
 function vVAT(){ return rptView('vat'); }
 function vUTL(){ return rptView('util'); }
-function migrateCompanyProfile(){
-  const c=S.company||{};
-  if(S.companyProfile2026) return false;
-  S.companyProfile2026=true;
-  if(c.street==='7681 Prince Fahd Street'){ S.company={...c,street:'Office 22, Building 138, King Fahd St, PO Box 7681'}; }
-  return true;
-}
 const hiddenWorkspaceNotices=new Set();
 function hideWorkspaceNotice(k){hiddenWorkspaceNotices.add(k);render();}
 function render(){
+  invalidateCommandIndex();
   const cloud=window.ERPCloud?.active, user=cloud?ERPCloud.state.user:null;
   if(cloud&&!user)return;
   g1Menus();
-  if(!cloud){if(migrateCompanyProfile())save();if(ensureInventory())save();}
   if(cloud&&!canView(view)){view=Object.keys(VIEWS).find(v=>canView(v))||'';}
   if(!view){$('#nav').innerHTML='';$('#rail').innerHTML='';$('#app').innerHTML=("<div class=\"card\"><h2>"+ERPText.markupLabel("No assigned workspaces")+"</h2><p>"+ERPText.markupLabel("Contact your administrator to request access.")+"</p></div>");return;}
   $('#nav').innerHTML=navHtml(); refreshRail(); $('#launcher').innerHTML=launcherInner();
   if(view==='discuss'){if(!cloud||!document.querySelector('#app #discRoot'))$('#app').innerHTML=VIEWS.discuss();if(cloud)window.ERPDiscuss?.mount();else window.ERPDiscuss?.leave();return;}
   window.ERPDiscuss?.leave();
-  if(!cloud||(ERPAccess.can(user,'hr','write')&&ERPAccess.viewWritable(user,view)&&(ERPAccess.all(user,'write')||ERPAccess.routeMap[view]==='hr'))){if(applySalaryRevisions())save();if(hrScan())save();}
   const activeWorkspace=appOfView(view);
   const issues=companyIssues();
   const banner=issues.length&&['inv','so','toinv'].includes(view)?`<div class="banner">Company profile incomplete – invoices cannot be issued until you add: ${esc(issues.join('; '))}. <a href="#" onclick="go('set');return false">${ERPText.markupLabel("Open Company &amp; data")}</a></div>`:'';
-  const hrOpen=(S.hrNotices||[]).filter(n=>!n.ack).length;
+  const hrOpen=activeWorkspace==='hr'?hrNoticeRows().filter(n=>!n.ack).length:0;
   const hrBanner=activeWorkspace==='hr'&&!hiddenWorkspaceNotices.has('hr')&&hrOpen&&(!cloud||canView('hrdash'))?`<div class="banner">${hrOpen} ${ERPText.markupLabel("Iqama or exit/re-entry visa alert(s) need attention.")} <a href="#" onclick="go('hrdash');return false">${ERPText.markupLabel("Open HR dashboard")}</a> <button type="button" class="ghost notice-dismiss" onclick="hideWorkspaceNotice('hr')">${ERPText.markupLabel("Hide")}</button></div>`:'';
   const missingMappings=(!cloud||ERPAccess.can(user,'accounting'))?(S.journals||[]).filter(j=>j.account&&!acc(j.account)):[];
   const mappingBanner=activeWorkspace==='accounting'&&['jrn','coa'].includes(view)&&!hiddenWorkspaceNotices.has('jrn')&&missingMappings.length?`<div class="banner"><b>${ERPText.markupLabel("Journal account configuration:")}</b> ${missingMappings.length} ${ERPText.markupLabel("journal(s) refer to missing ledger accounts. Unlinked bank/cash journals are excluded from balance totals until corrected. Review")} ${esc(missingMappings.map(j=>j.code+' ('+j.account+')').join(', '))}. ${canView('jrn')?("<a href=\"#\" onclick=\"go(&quot;jrn&quot;);return false\">"+ERPText.markupLabel("Open Journals")+"</a>"):''} <button type="button" class="ghost notice-dismiss" onclick="hideWorkspaceNotice('jrn')">${ERPText.markupLabel("Hide")}</button></div>`:'';

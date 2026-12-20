@@ -8,6 +8,7 @@ const {server}=free?require('./free-http-harness.cjs'):require('../server/server
 (async()=>{
  await new Promise(r=>server.listen(0,'127.0.0.1',r));const url='http://127.0.0.1:'+server.address().port;
  const password='Test-password-12345',seed=JSON.parse(fs.readFileSync(path.join(__dirname,'../seed/empty-company.json'),'utf8'));
+ seed.company={...seed.company,nameEn:'Synthetic Seller',vatNo:'300000000000003',crn:'0000000000',street:'Test Street',city:'Test City'};
  seed.customers=[{id:'private-customer',name:'Test Customer',terms:30}];seed.suppliers=[{id:'supplier-test',name:'Test Supplier',terms:30,vatNo:'310000000000003'}];seed.employees=[{id:'private-hr',name:'Sensitive HR Test',salary:12345,basic:3000,housing:500,transport:200,other:0,gosiEmpPct:0,gosiErPct:2,status:'active'}];
  async function api(p,method,body,cookie){const r=await fetch(url+'/api/'+p,{method,headers:{'Content-Type':'application/json','X-ERP':'1',...(cookie?{Cookie:cookie}:{})},body:JSON.stringify(body)});return {status:r.status,body:await r.json(),cookie:r.headers.get('set-cookie')?.split(';')[0]};}
  const admin=await api('setup','POST',{username:'admin',name:'Test Admin',password,...(free?{setupToken:process.env.ERP_SETUP_TOKEN}:{})});
