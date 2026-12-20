@@ -114,7 +114,7 @@ try{
  await api('discuss/profile/writer','PATCH',{version:updated.version,identityNumber:'1000000001'},admin);
  assert.ok(!('identityNumber' in (await api('discuss/profile/writer','GET',undefined,reader)).body.profile));
  const who=(await api('requests','POST',{action:'officerDetails',officer:'writer'},reader)).body;
- assert.equal(who.officerIdentity,'••••••0001');
+ assert.equal(who.officerIdentity,'1000000001');
  assert.equal((await api('requests','POST',{action:'officerDetails',officer:'writer'},admin)).body.officerIdentity,'1000000001');assert.equal(who.officerName,own.name);
  const serviceId=(await api('requests','POST',{action:'create',officer:'writer',kind:'Statement',detail:'Summary',officerIdentity:'wrong'},reader)).body.id;
  assert.equal((await api('requests','GET',undefined,reader)).body.rows.find(x=>x.id===serviceId).officerIdentity,who.officerIdentity);

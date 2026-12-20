@@ -217,7 +217,8 @@
      <div><strong>${esc(company.nameEn)}</strong><br>${esc(company.nameAr||'')}<br>${esc([company.street,company.city,company.phone].filter(Boolean).join(' · '))}
      <br>${esc([company.crn&&'CR '+company.crn,company.vatNo&&'VAT '+company.vatNo].filter(Boolean).join(' · '))}</div></header>
     <h2>${label(r.kind)} · <bdi>${ref(r)}</bdi></h2>
-    <p>${label(r.status)} · ${t('Requester','مقدم الطلب')}: ${esc(r.owner)} · ${t('Officer','المنفذ')}: ${esc(r.officer||'—')}</p>
+    <p>${label(r.status)} · ${t('Requester','مقدم الطلب')}: ${esc(r.owner)} · ${t('Officer','المنفذ')}: ${esc(r.officerName||r.officer||'—')}</p>
+    ${r.officerIdentity?'<p>'+t('National ID / Iqama','رقم الهوية أو الإقامة')+' · <bdi>'+esc(r.officerIdentity)+'</bdi></p>':''}
     <p style="white-space:pre-wrap">${esc(r.detail)}</p>${paymentInfo(r)}
     <strong>${r.amount?fmt(r.amount)+' SAR':''}</strong>
     ${r.parent?'<div>'+t('Related request','الطلب المرتبط')+' · '+ref({id:r.parent})+'</div>':''}

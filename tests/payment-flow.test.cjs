@@ -46,7 +46,7 @@ const {server}=require('../server/server');
   await f.locator('#rqChoice').selectOption('__custom');
   await f.locator('[name=kind]').fill('Statement');
   await f.locator('[name=officer]').selectOption('cashier');
-  await f.locator('#rqIdentity').filter({hasText:'••••••0001'}).waitFor();
+  await f.locator('#rqIdentity').filter({hasText:'2000000001'}).waitFor();
   assert.match(await f.locator('#rqIdentity').innerText(),/cashier/);
   await f.locator('#rqChoice').selectOption('Payment');
   assert.equal(await f.locator('#rqIdentity').innerText(),'');
@@ -78,6 +78,14 @@ const {server}=require('../server/server');
   await cashier.page.fill('#rqDecision input[type=date]','2035-01-01');
   await cashier.page.click('#rqDecision [type=submit]');
   await cashier.page.waitForSelector('article[data-status=completed]');
+  const service=await author.api('requests',{action:'create',kind:'Statement',detail:'Summary',officer:'cashier'});
+  await mgr.api('requests',{action:'approve',id:service.id});
+  for(const actor of [author,mgr,cashier]){
+   await actor.page.click('[data-do=reload]');
+   await actor.page.locator('article[data-status=approved] [data-do=preview]').click();
+   await actor.page.locator('dialog[open] section bdi').filter({hasText:'2000000001'}).waitFor();
+   await actor.page.keyboard.press('Escape');
+  }
   assert.deepEqual(errors,[]);
   console.log('PASS five separate sessions, checker routing, two signatures, privacy, payment completion');
  }finally{await browser.close()}
