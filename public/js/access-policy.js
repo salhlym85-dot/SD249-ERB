@@ -180,6 +180,7 @@ function authorizeActions(before,after,user,changed){
   if(old.size!==(Array.isArray(a)?a.length:0)||next.size!==(Array.isArray(b)?b.length:0))throw Error('Duplicate record identifiers: '+k);
   for(const id of new Set([...old.keys(),...next.keys()])){
    const p=old.get(id),q=next.get(id);if(equal(p,q))continue;
+   if(!q&&p&&['deliveryNotes','poReceipts'].includes(k))throw Error('Only an administrator can delete delivery notes or goods receipts');
    if(k==='deliveryNotes'){deliveryChange(before,after,p,q,user,changed);continue;}
    const ps=status(k,p),qs=status(k,q),previousPosted=p&&newPosted(k,p),nowPosted=q&&newPosted(k,q);
    if(!q){

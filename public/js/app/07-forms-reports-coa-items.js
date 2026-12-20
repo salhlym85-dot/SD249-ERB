@@ -298,7 +298,7 @@ function addAccount(d){
   if(!String(d.name||'').trim()) throw new Error('Account name is required');
   const cls=OTYPE_CLASS[d.type]?classFor(d.type,null):(TYPES[d.type]?d.type:null);
   if(!cls) throw new Error('Choose an account type');
-  const account={code,name:String(d.name).trim(),type:cls,otype:OTYPE_CLASS[d.type]?d.type:undefined,active:d.active!==false};
+  const account={code,name:String(d.name).trim(),nameAr:String(d.nameAr||'').trim(),type:cls,otype:OTYPE_CLASS[d.type]?d.type:undefined,active:d.active!==false};
   S.coa.push(account);
   S.coa.sort((a,b)=>a.code.localeCompare(b.code));
   return account;
@@ -654,7 +654,7 @@ function accReferenced(code){
 }
 function accDeleteBlock(code){
   if(!acc(code)) return 'account not found';
-  if(SYSTEM_ACCOUNTS.includes(String(code))) return 'system accounts cannot be deleted; deactivate it instead';
+  if(SYSTEM_ACCOUNTS.includes(String(code))) return 'system accounts cannot be deleted or deactivated';
   if(accUsed(code)) return 'it has posted entries; deactivate it instead';
   if(accReferenced(code)) return 'it is used by a journal, item, asset or other setting; change that first';
   return '';
@@ -671,17 +671,24 @@ function deleteAccount(code){
 function updateAccount(code,f){
   const a=acc(code); if(!a) throw new Error('Account not found');
   const name=String(f.name||'').trim(); if(!name) throw new Error('Name is required');
-  const label=f.type||otypeOf(a), cls=OTYPE_CLASS[label]?classFor(label,a.type):(TYPES[label]?label:null);
+  const label=f.type||otypeOf(a), cls=label===otypeOf(a)?a.type:OTYPE_CLASS[label]?classFor(label,a.type):(TYPES[label]?label:null);
   if(!cls) throw new Error('Invalid account type');
-  if(cls!==a.type&&accUsed(code)) throw new Error(`Account ${code} already has postings, so its class cannot change`);
+  if(cls!==a.type&&(SYSTEM_ACCOUNTS.includes(code)||accUsed(code))) throw new Error(`Account ${code} already has postings, so its class cannot change`);
   const active=f.active!=='no';
   if(!active&&SYSTEM_ACCOUNTS.includes(code)) throw new Error(`Account ${code} is used by the system and cannot be deactivated`);
   a.name=name; a.type=cls; if(OTYPE_CLASS[label]) a.otype=label; a.active=active;
 }
 function saveAccEdit(e,code){
   e.preventDefault(); const f=Object.fromEntries(new FormData(e.target));
-  try{updateAccount(code,f);save();render();toast('Account updated');}catch(err){toast(err.message,true);}
+  try{if(!erpModuleWrite('accounting'))throw Error('Edit access required');updateAccount(code,f);if(f.nameAr!==undefined)acc(code).nameAr=f.nameAr.trim();ledgerEditCode='';save();render();toast('Account updated');}catch(err){toast(err.message,true);}
   return false;
+}
+let ledgerEditCode='';
+function openLedgerRow(code){
+ if(!erpModuleWrite('accounting'))return;
+ ledgerEditCode=code;render();
+ const field=document.querySelector('#app input[form][name="name"]');
+ if(code&&field){field.scrollIntoView({block:'center'});field.focus()}
 }
 let coaSort='code';
 const COA_SORTS={
@@ -694,15 +701,16 @@ function vCOA2(){
   const all=sums(null,today());
   const list=[...S.coa].sort(COA_SORTS[coaSort]||COA_SORTS.code);
   const typeOpts=(sel)=>OTYPES.map(k=>`<option value="${k}" ${k===sel?'selected':''}>${esc(ERPText.text(k))}</option>`).join('');
-  const forms=list.map(a=>`<form id="f-${a.code}" onsubmit="return saveAccEdit(event,'${a.code}')"></form>`).join('');
+  const forms=list.filter(a=>ledgerEditCode===a.code).map(a=>`<form id="f-${a.code}" onsubmit="return saveAccEdit(event,'${a.code}')"></form>`).join('');
   const rows=list.map(a=>{
+    if(!erpModuleWrite('accounting')||ledgerEditCode!==a.code)return `<tr><td>${esc(a.code)}</td><td>${esc(a.name)}${a.nameAr?'<br><bdi dir="rtl">'+esc(a.nameAr)+'</bdi>':''}</td><td>${esc(ERPText.text(otypeOf(a)))}</td><td>${ERPText.markupLabel(a.active===false?'Inactive':'Active')}</td><td class="n">${fmt(balOf(all,a.code))}</td><td>${erpModuleWrite('accounting')?'<button class="ghost" type="button" data-code="'+esc(a.code)+'" onclick="openLedgerRow(this.dataset.code)">'+ERPText.markupLabel("Edit")+'</button>':''}</td></tr>`;
     const sys=SYSTEM_ACCOUNTS.includes(a.code), locked=accUsed(a.code), why=accDeleteBlock(a.code);
-    return `<tr style="${a.active===false?'opacity:.55':''}"><td>${a.code}</td>
-      <td><input form="f-${a.code}" name="name" value="${esc(a.name)}" style="width:100%"></td>
-      <td><select form="f-${a.code}" name="type">${typeOpts(otypeOf(a))}</select></td>
+    return `<tr class="editing-account"><td>${a.code}</td>
+      <td><input form="f-${a.code}" name="name" value="${esc(a.name)}" required style="width:100%"><input form="f-${a.code}" name="nameAr" dir="rtl" aria-label="Arabic name" placeholder="الاسم بالعربية" value="${esc(a.nameAr||'')}" style="width:100%"></td>
+      <td><select form="f-${a.code}" name="type" ${locked||sys?"disabled":""}>${typeOpts(otypeOf(a))}</select></td>
       <td><select form="f-${a.code}" name="active" ${sys?'disabled':''}><option value="yes" ${a.active!==false?'selected':''}>${ERPText.markupLabel("Active")}</option><option value="no" ${a.active===false?'selected':''}>${ERPText.markupLabel("Inactive")}</option></select>${sys?'<span class="muted">system</span>':''}</td>
       <td class="n">${fmt(balOf(all,a.code))}</td>
-      <td><button form="f-${a.code}">${ERPText.markupLabel("Save")}</button> <button class="ghost" type="button" onclick="deleteAccount('${a.code}')" ${why?`disabled title="${esc(why)}"`:''}>${ERPText.markupLabel("Delete")}</button></td></tr>`;
+      <td><button form="f-${a.code}">${ERPText.markupLabel("Save")}</button> <button class="ghost" type="button" onclick="openLedgerRow('')">${ERPText.markupLabel("Cancel")}</button> <button class="ghost" type="button" onclick="deleteAccount('${a.code}')" ${why?`disabled title="${esc(why)}"`:''}>${ERPText.markupLabel("Delete")}</button></td></tr>`;
   }).join('');
   const opts=typeOpts('Expenses');
   return `<h2>${ERPText.markupLabel("Chart of accounts")}</h2>${directoryTransferBar('coa')}
@@ -710,6 +718,7 @@ function vCOA2(){
     <form class="grid" onsubmit="return saveAcc(event)">
       <label>${ERPText.markupLabel("Code (4–6 digits)")}<input name="code" required pattern="\\d{4,6}"></label>
       <label>${ERPText.markupLabel("Name")}<input name="name" required></label>
+      <label>${document.documentElement?.lang==="ar"?"الاسم بالعربية":"Arabic name"}<input name="nameAr" dir="rtl"></label>
       <label>${ERPText.markupLabel("Type")}<select name="type">${opts}</select></label><button>${ERPText.markupLabel("Add account")}</button>
     </form>
     <p class="muted">Accounts used in posted entries can be renamed and deactivated but not re-typed. System accounts cannot be deactivated or deleted. An unused account can be deleted; its code is never reused.</p></div>

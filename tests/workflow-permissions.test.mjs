@@ -21,6 +21,11 @@ try{
  await patch({deliveryNotes:[{...dn,status:'loaded'}]},sales);
  let notes=[{...dn,status:'delivered'},{...dn,id:'DN-NEW',no:'DN-NEW',status:'planned',rows:[{desc:'New material',qty:1,unit:'EA'}]}];
  await patch({deliveryNotes:notes},sales);
+ await patch({deliveryNotes:[notes[1]]},sales,403);
+ await patch({deliveryNotes:[notes[1]]},editor,403);
+ await patch({deliveryNotes:[notes[1]]},{cookie:admin});
+ await patch({deliveryNotes:notes},{cookie:admin});
+ console.log('PASS deletion denied for sales and full editor, permitted for administrator');
  await patch({deliveryNotes:[...notes,{...dn,id:'DN-OVER',no:'DN-OVER',status:'planned',soId:'SO1',rows:[{desc:'Test',unit:'EA',qty:6,soLineId:'L1'}]}]},sales,403);
  notes[1]={...notes[1],status:'pod',receivedBy:'Test Receiver',receivedOn:'2026-01-01'};await patch({deliveryNotes:notes},sales);
  await patch({deliveryNotes:notes.map(x=>({...x,status:'cancelled'}))},reader,403);

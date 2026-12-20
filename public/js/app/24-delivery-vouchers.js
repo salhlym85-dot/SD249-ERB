@@ -155,7 +155,11 @@ function dnSave(e){
   }catch(err){ toast(err.message,true); } return false;
 }
 function dnEdit(id){ if(!erpModuleWrite('sales'))return toast('Sales edit access is required.',true);const d=(S.deliveryNotes||[]).find(x=>x.id===id); if(!d) return; ui.dn={rows:d.rows.map(r=>({...r,qty:String(r.qty)})),so:d.soId||'',inv:d.invId||'',edit:id,customerId:d.customerId,fields:{}}; ui.newOpen.dn=true; render(); }
-function dnDelete(id){ if(!erpModuleWrite('sales'))return toast('Sales edit access is required.',true);const d=(S.deliveryNotes||[]).find(x=>x.id===id); if(d&&(d.billedInvId||d.invId||wfEvidenceUsed('dn',d.id))){ toast(`${d.no} is invoiced and cannot be deleted`,true); return; } if(!d||!confirm(`Delete delivery note ${d.no}?`)) return;try{atomicRun(()=>{S.deliveryNotes=S.deliveryNotes.filter(x=>x!==d);auditLog('delete delivery note',d.no,'Deleted');});render();toast('Delivery note deleted');}catch(e){render();toast(e.message,true);} }
+function deliveryBilled(d){
+ return !!(d.billedInvId||d.invId||(S.invoices||[]).some(i=>i.dnIds?.includes(d.id)||i.fulfillment?.some(f=>f.kind==='dn'&&f.id===d.id)));
+}
+function canDeleteShipment(){return !window.ERPCloud?.active||ERPCloud.state.user?.role==='admin'}
+function dnDelete(id){if(!canDeleteShipment())return toast('Administrator access required',true); if(!erpModuleWrite('sales'))return toast('Sales edit access is required.',true);const d=(S.deliveryNotes||[]).find(x=>x.id===id); if(d&&(deliveryBilled(d))){ toast(`${d.no} is invoiced and cannot be deleted`,true); return; } if(!d||!confirm(`Delete delivery note ${d.no}?`)) return;try{atomicRun(()=>{S.deliveryNotes=S.deliveryNotes.filter(x=>x!==d);auditLog('delete delivery note',d.no,'Deleted');});render();toast('Delivery note deleted');}catch(e){render();toast(e.message,true);} }
 function dnMark(id){ const d=(S.deliveryNotes||[]).find(x=>x.id===id); if(!d) return;g1DnStatus(id,g1DnSt(d)==='delivered'?'planned':'delivered'); }
 function dnPrint(id,preview=false){
   const d=(S.deliveryNotes||[]).find(x=>x.id===id); if(!d) return;
@@ -224,8 +228,8 @@ function dnPrint(id,preview=false){
 function dnActions(d){
   const print=`${erpPreviewButton(`dnPrint('${d.id}',true)`)}<button class="ghost" onclick="dnPrint('${d.id}')">${ERPText.markupLabel("Print")}</button>`;
   if(!erpModuleWrite('sales'))return print;
-  const linked=!!(d.billedInvId||d.invId||wfEvidenceUsed('dn',d.id));
-  return print+` <select aria-label="Change delivery status" onchange="if(this.value)g1DnStatus('${d.id}',this.value)"><option value="">Status…</option>${G1_DN_ST.filter(x=>x[0]!==g1DnSt(d)&&(!linked||x[0]!=='cancelled')).map(([k,l])=>`<option value="${k}">${l}</option>`).join('')}</select> ${d.soId&&['delivered','pod'].includes(g1DnSt(d))&&wfDnReady(d)>0?`<button class="ghost" onclick="g1DnInvoice('${d.id}')">${ERPText.markupLabel("Invoice")}</button>`:''} <button class="ghost" onclick="dnEdit('${d.id}')">${ERPText.markupLabel("Edit")}</button> ${linked?'':`<button class="ghost btn-del" onclick="dnDelete('${d.id}')">${ERPText.markupLabel("Delete")}</button>`}`;
+  const linked=!!(deliveryBilled(d));
+  return print+` <select aria-label="Change delivery status" onchange="if(this.value)g1DnStatus('${d.id}',this.value)"><option value="">Status…</option>${G1_DN_ST.filter(x=>x[0]!==g1DnSt(d)&&(!linked||x[0]!=='cancelled')).map(([k,l])=>`<option value="${k}">${l}</option>`).join('')}</select> ${d.soId&&['delivered','pod'].includes(g1DnSt(d))&&wfDnReady(d)>0?`<button class="ghost" onclick="g1DnInvoice('${d.id}')">${ERPText.markupLabel("Invoice")}</button>`:''} <button class="ghost" onclick="dnEdit('${d.id}')">${ERPText.markupLabel("Edit")}</button> ${linked||!canDeleteShipment()?'':`<button class="ghost btn-del" onclick="dnDelete('${d.id}')">${ERPText.markupLabel("Delete")}</button>`}`;
 }
 function vDN(){
   const writable=erpModuleWrite('sales'),open=writable&&!!ui.newOpen.dn, u=ui.dn, ed=u.edit?(S.deliveryNotes||[]).find(x=>x.id===u.edit):null;

@@ -421,13 +421,15 @@ async function stkCamScan(btn){
   const cancel=document.createElement('button'); cancel.type='button'; cancel.className='ghost'; cancel.textContent=ERPText.text("Cancel");
   wrap.append(v,cancel); document.body.appendChild(wrap);
   let done=false;
-  const stop=()=>{ done=true; stream.getTracks().forEach(t=>t.stop()); wrap.remove(); };
+  const stop=()=>{if(done)return;done=true;stream.getTracks().forEach(t=>t.stop());v.srcObject=null;wrap.remove();window.removeEventListener('pagehide',stop);};
+  window.addEventListener('pagehide',stop);
   cancel.onclick=stop;
-  try{ await v.play(); }catch(e){}
-  const det=new BarcodeDetector({formats:['code_128','ean_13','ean_8','upc_a','upc_e','code_39','qr_code']});
+  let det;
+  try{await v.play();if(done)return;det=new BarcodeDetector({formats:['code_128','ean_13','ean_8','upc_a','upc_e','code_39','qr_code']});}
+  catch(e){if(!done){stop();toast('Camera scanning unavailable. Enter the barcode manually.',true)}return;}
   const loop=async()=>{
     if(done) return;
-    try{ const codes=await det.detect(v); if(codes.length){ const code=codes[0].rawValue; stop(); row.querySelector('.sk-bc').value=code; stkBcSet(row,code); return; } }catch(e){}
+    try{ const codes=await det.detect(v); if(done)return; if(codes.length){ const code=codes[0].rawValue; stop(); row.querySelector('.sk-bc').value=code; stkBcSet(row,code); return; } }catch(e){if(!done){stop();toast('Barcode scan failed. Enter the barcode manually.',true)}return;}
     setTimeout(loop,250);
   };
   loop();

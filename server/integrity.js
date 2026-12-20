@@ -225,6 +225,19 @@ function guard(next,old,{strict=false,locks=true,user,onSalesApprovals}={}){
  if(old&&!strict)for(const x of inspect(old)){const k=JSON.stringify(x);prior.set(k,(prior.get(k)||0)+1)}
  const bad=after.filter(x=>{const k=JSON.stringify(x),n=prior.get(k)||0;if(n){prior.set(k,n-1);return false}return true});
  bad.push(...Commercial.transitionCommercial(next,old),...fleetAvailabilityChanges(next,old),...issuedDocumentChanges(next,old,strict));
+ if(old&&!strict){
+  for(const key of ['deliveryNotes','poReceipts']){
+   if(old[key]===next[key])continue;
+   const kept=new Set(list(next,key).map(x=>x.id));
+   for(const doc of list(old,key)){
+    if(kept.has(doc.id))continue;
+    const linked=key==='deliveryNotes'
+     ?doc.invId||doc.billedInvId||list(old,'invoices').some(i=>list(i,'dnIds').includes(doc.id)||list(i,'fulfillment').some(f=>f.kind==='dn'&&f.id===doc.id))
+     :doc.billId||list(old,'bills').some(b=>b.poId&&b.poId===doc.poId&&list(b,'lines').some(l=>l.poLineId&&list(doc,'lines').some(row=>row.poLineId===l.poLineId)));
+    if(linked)bad.push({code:'linked_fulfillment',ref:doc.no||doc.id,detail:'A billed delivery or receipt cannot be deleted.'});
+   }
+  }
+ }
  bad.push(...attachmentIssues(next,old));
  const mapping=data=>[data?.settings?.vatLedger,data?.settings?.extraCashAccounts];
  const changedMapping=JSON.stringify(mapping(next))!==JSON.stringify(mapping(old));

@@ -1,5 +1,7 @@
 /* ---------- import (CSV always; Excel .xlsx via SheetJS when online) ---------- */
 const TEMPLATES={
+  bills:{h:['supplier','supplier_invoice_no','bill_date','description','quantity','unit_price','account_code','vat_category','exemption_reason','note'],
+    ex:[['Sample Supplier','BILL-EXAMPLE-01','2026-01-05','Equipment rental','1','1000','5200','S','','']]},
   bank:{h:['date','description','reference','amount','account_code'],ex:[['2026-01-05','Customer payment ABC','TRX-1001','12500',''],['2026-01-06','Fuel purchase','TRX-1002','-850','5010']]},
   coa:{h:['code','name','type','active'],ex:[['6000','Sample expense','expense','yes']]},
   customers:{h:['name','name_ar','vat_no','city','terms_days'],ex:[['Sample Customer','','','Riyadh','30']]},
@@ -14,9 +16,10 @@ const IMPORT_LABEL={bank:'Bank and cash statements (Excel or CSV)',bills:'Vendor
 const csvCell=v=>{const s=String(v??'');return /[",\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s;};
 function downloadTemplate(kind){
   const t=TEMPLATES[kind];
+  if(!Array.isArray(t?.h))return toast('Select a supported import type',true);
   const text=[t.h.join(','),...t.ex.map(r=>r.map(csvCell).join(','))].join('\n');
   const a=document.createElement('a');
-  a.href=URL.createObjectURL(new Blob(['\ufeff'+text],{type:'text/csv;charset=utf-8'})); a.download=`template-${kind}.csv`; a.click();
+  a.href=URL.createObjectURL(new Blob(['\ufeff'+text],{type:'text/csv;charset=utf-8'})); a.download=`template-${kind}.csv`; a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000);
 }
 function parseCsv(text){
   const rows=[]; let row=[], cell='', q=false;

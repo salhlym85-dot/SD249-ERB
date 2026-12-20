@@ -113,7 +113,7 @@
   .erp-workspace #app table td select{min-height:32px;max-width:260px;font-size:12px}
   .erp-workspace #app td.n,.erp-workspace #app th.n,.erp-workspace #app .r{text-align:right;font-variant-numeric:tabular-nums}
   .erp-workspace #app td.c,.erp-workspace #app th.c{text-align:center}
-  .erp-workspace #app .empty-table-cell{color:#667e8d;text-align:center;padding:26px 12px!important;background:#fbfdfe!important}
+  .erp-workspace #app .empty-table-cell{color:#486478;text-align:center;padding:26px 12px!important;background:#fbfdfe!important}
   .erp-workspace #app .stack{display:flex;flex-direction:column;gap:7px;min-width:0}
   .erp-workspace #app .line,.erp-workspace #app .row.je{padding:12px;border-radius:11px;background:#f5f8fa;border:1px solid #dfe8ed;align-items:start;margin-bottom:9px;gap:9px}
   .erp-workspace #app .line>*{min-width:0}

@@ -107,7 +107,7 @@
 .disc-filter-input{display:flex;align-items:center;gap:7px;padding:0 9px;background:#f6f9fb;border:1px solid #dde7ed;border-radius:9px;color:#7290a1}
 .erp-workspace #app .disc-filter-input input{border:0!important;box-shadow:none!important;background:transparent!important;padding:7px 0!important;min-height:32px!important;min-width:0}
 .disc-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px;margin:0 12px 4px;padding:3px;background:#edf3f7;border:1px solid #dce7ee;border-radius:9px}
-.erp-workspace #app .disc-tabs button{display:flex;gap:4px;align-items:center;justify-content:center;border:0!important;background:transparent;color:#57778c;padding:6px 3px!important;font-size:10px;font-weight:700;border-radius:6px;min-width:0;min-height:29px}
+.erp-workspace #app .disc-tabs button{display:flex;gap:4px;align-items:center;justify-content:center;border:0!important;background:transparent;color:#486478;padding:6px 3px!important;font-size:10px;font-weight:700;border-radius:6px;min-width:0;min-height:29px}
 .erp-workspace #app .disc-tabs button.selected{background:#fff;color:#173b63;box-shadow:0 1px 4px #183f5f16}
 .disc-tabs .erp-icon{width:13px;height:13px;flex-basis:13px}
 .disc-conversation-avatar{width:41px;height:41px;flex-basis:41px}

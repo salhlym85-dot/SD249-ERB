@@ -252,9 +252,12 @@ function g1SaveGrn(e){ e.preventDefault(); if(!erpModuleWrite('purchase'))return
       g={id:uid('grn'),no,date:f.date,poId:po.id,poNo:po.no,supplierId:po.supplierId,ref:String(f.ref||'').trim(),direct:f.direct==='yes',dnNo:String(f.dnNo||'').trim(),note:String(f.note||'').trim(),lines};
       S.poReceipts.push(g); auditLog('goods receipt',no,`Against ${po.no}${g.direct?' · delivered direct to customer site':''}`); });
     ui.grn={poId:''}; save(); render(); toast(`${g.no} recorded`); }catch(err){ toast(err.message,true); } return false; }
-function g1DeleteGrn(id){ if(!erpModuleWrite('purchase'))return toast('Purchase edit access is required.',true); const g=(S.poReceipts||[]).find(x=>x.id===id); if(!g) return;
+function receiptBilled(g){
+ return !!g.billId||(S.bills||[]).some(b=>b.poId&&b.poId===g.poId&&(b.lines||[]).some(l=>l.poLineId&&(g.lines||[]).some(row=>row.poLineId===l.poLineId)));
+}
+function g1DeleteGrn(id){if(!canDeleteShipment())return toast('Administrator access required',true); if(!erpModuleWrite('purchase'))return toast('Purchase edit access is required.',true); const g=(S.poReceipts||[]).find(x=>x.id===id); if(!g) return;
   const po=S.purchaseOrders.find(p=>p.id===g.poId);
-  const bad=po&&g.lines.some(l=>{ const pl=po.lines.find(x=>x.id===l.poLineId); return pl&&(pl.billedQty||0)>q4(g1PoLineReceived(pl.id)+wfSupplierEvidence(po,pl)-l.qty)+1e-9; });
+  const bad=receiptBilled(g)||po&&g.lines.some(l=>{ const pl=po.lines.find(x=>x.id===l.poLineId); return pl&&(pl.billedQty||0)>q4(g1PoLineReceived(pl.id)+wfSupplierEvidence(po,pl)-l.qty)+1e-9; });
   if(bad){ toast('This receipt is already matched to a supplier bill and cannot be deleted',true); return; }
   if(!confirm(`Delete receipt ${g.no}?`)) return; S.poReceipts=S.poReceipts.filter(x=>x!==g); auditLog('delete goods receipt',g.no,'Deleted'); save(); render(); }
 function g1MatchRows(){
@@ -278,7 +281,7 @@ function vGRN(){
       <table class="data"><tr><th>${ERPText.markupLabel("Line")}</th><th>${ERPText.markupLabel("Unit")}</th><th class="n">${ERPText.markupLabel("Ordered")}</th><th class="n">Received so far</th><th class="n">Received now</th></tr>
       ${po.lines.map(l=>{ const rec=g1PoLineReceived(l.id), rem=wfReceiptRemaining(po,l); return `<tr><td>${esc(l.desc)}</td><td>${esc(l.unit||'')}</td><td class="n">${l.qty}</td><td class="n">${rec}</td><td class="n">${rem>0?`<input type="number" name="q_${l.id}" value="${rem}" min="0" max="${rem}" step="any" style="width:90px">`:'—'}</td></tr>`; }).join('')}</table>
       <div class="actions"><button>${ERPText.markupLabel("Save receipt")}</button></div></form>`:''}</div>`;
-  const list=(S.poReceipts||[]).slice().reverse().map(g=>`<tr><td>${esc(g.no)}</td><td>${g.date}</td><td>${esc(g.poNo)}</td><td>${esc((S.suppliers.find(s=>s.id===g.supplierId)||{}).name||'')}</td><td>${esc(g.ref||'')}</td><td>${g.direct?'Customer site':'Our yard'}</td><td class="n">${g.lines.reduce((a,l)=>a+l.qty,0)}</td><td>${erpPreviewButton("previewGoodsReceipt(this.dataset.id)",g.id)}<button class="ghost btn-del" onclick="g1DeleteGrn('${g.id}')">${ERPText.markupLabel("Delete")}</button></td></tr>`).join('')||'<tr><td colspan="8" class="muted">No receipts yet</td></tr>';
+  const list=(S.poReceipts||[]).slice().reverse().map(g=>`<tr><td>${esc(g.no)}</td><td>${g.date}</td><td>${esc(g.poNo)}</td><td>${esc((S.suppliers.find(s=>s.id===g.supplierId)||{}).name||'')}</td><td>${esc(g.ref||'')}</td><td>${g.direct?'Customer site':'Our yard'}</td><td class="n">${g.lines.reduce((a,l)=>a+l.qty,0)}</td><td>${erpPreviewButton("previewGoodsReceipt(this.dataset.id)",g.id)}${canDeleteShipment()&&!receiptBilled(g)?`<button class="ghost btn-del" onclick="g1DeleteGrn(${jsAttrString(g.id)})">${ERPText.markupLabel("Delete")}</button>`:''}</td></tr>`).join('')||'<tr><td colspan="8" class="muted">No receipts yet</td></tr>';
   const m=g1MatchRows().filter(x=>x.st!=='OK'||x.r>0||x.s>0||x.b>0);
   const match=m.map(x=>`<tr><td>${esc(x.po.no)}</td><td>${esc(x.l.desc)}</td><td class="n">${x.o}</td><td class="n">${x.r}</td><td class="n">${x.s}</td><td class="n">${x.b}</td><td class="n">${fmt(x.l.price)}</td><td><span class="pill ${x.cls}">${x.st}</span></td></tr>`).join('')||'<tr><td colspan="8" class="muted">Nothing to match yet</td></tr>';
   return `<div class="pagehead"><h2>${ERPText.markupLabel("Receipts against PO")}</h2></div>${form}

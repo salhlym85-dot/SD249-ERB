@@ -107,3 +107,19 @@ assert.equal(run("vatLedgerNet(c=>[0,0,({1300:5,1439:7})[c]||0,({2100:19,2110:4}
 context.bankJournals=()=>[{account:'1000'},{account:'1000'}];
 assert.equal(run('reconciliationAccounts().length'),1);
 console.log('PASS supplemental VAT movements and deduplicated bank accounts');
+
+for(const section of ['deliveryNotes','poReceipts']){
+ const item={id:'DOC',status:'delivered'},before={[section]:[item]},after={[section]:[]};
+ assert.throws(()=>Access.authorizeActions(before,after,editor,[section]),/administrator/);
+ assert.doesNotThrow(()=>Access.authorizeActions(before,after,reviewer,[section]));
+}
+console.log('PASS administrator-only deletion for delivery and receiving records');
+
+for(const [key,other,doc] of [
+ ['deliveryNotes','invoices',{id:'I',dnIds:['DOC']}],
+ ['poReceipts','bills',{id:'B',poId:'P',lines:[{poLineId:'L'}]}]
+]){
+ const base={...baseline,[key]:[{id:'DOC',poId:'P',lines:[{poLineId:'L'}]}],[other]:[doc]};
+ assert.throws(()=>Integrity.guard({...base,[key]:[]},base),issue('linked_fulfillment'));
+}
+console.log('PASS billed receipts and deliveries cannot be deleted even by administrators');
