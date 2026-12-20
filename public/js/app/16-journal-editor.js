@@ -462,6 +462,7 @@ function vSet(){
   ${taxCard()}
   ${companyApprovalSettingsCard()}
   ${workspaceSettingsCard()}
+  ${window.ERPCloud?.state?.user?.role==='admin'?'<div class="card"><button type="button" onclick="openRequests(true)">'+(document.documentElement?.lang==='ar'?'مدقق الدفع وتوجيه الطلبات':'Payment checker & request routing')+'</button></div>':''}
   ${companyArchiveCard()}`;
 }
 function workspaceSettingsCard(){

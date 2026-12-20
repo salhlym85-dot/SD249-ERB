@@ -30,13 +30,13 @@ const {server}=free?require('./free-http-harness.cjs'):require('../server/server
  for(const code of ['1010','1014'])assert.equal(mapped.accounts.filter(c=>c===code).length,1);
  console.log('PASS administrator saved VAT and cash mapping through Settings');
  const requester=await api('login','POST',{username:'hrtest',password});
- assert.equal((await api('requests','POST',{action:'create',kind:'Visa',detail:'Approval test'},requester.cookie)).status,200);
+ assert.equal((await api('requests','POST',{action:'create',kind:'Visa',officer:'admin',detail:'Approval test'},requester.cookie)).status,200);
  await page.locator('#reqOpen').click();
- await page.locator('#requestsPanel details').last().locator('summary').click();
+ await page.locator('#requestsPanel .rqAdmin').locator('summary').click();
  const signature=await page.evaluate(()=>{const c=document.createElement('canvas');c.getContext('2d').fillRect(10,10,20,20);return c.toDataURL().split(',')[1]});
- await page.locator('#requestsPanel input[type=file]').setInputFiles({name:'test.png',mimeType:'image/png',buffer:Buffer.from(signature,'base64')});
+ await page.locator('#requestsPanel [data-action=signature] input[type=file]').setInputFiles({name:'test.png',mimeType:'image/png',buffer:Buffer.from(signature,'base64')});
  await page.locator('#requestsPanel form[data-action=signature] button').click();
- await page.waitForSelector('#requestsPanel details:last-of-type:not([open])');
+ await page.waitForSelector('#requestsPanel .rqAdmin:not([open])');
  page.once('dialog',d=>d.accept());
  await page.locator('#requestsPanel [data-do=approve]').click();
  await page.locator('#requestsPanel [data-do=preview]').click();
@@ -44,7 +44,20 @@ const {server}=free?require('./free-http-harness.cjs'):require('../server/server
  await page.locator('dialog:has(section img) button').last().click();
  console.log('PASS individual signature upload, approval and signed preview');
  await page.locator('#rqNew summary').click();
- await page.locator('#rqNew input[name=kind]').fill('General');
+ const rq=page.locator('#rqNew form');
+ await rq.locator('#rqChoice').selectOption('Payment');
+ await rq.locator('[name=net]').fill('85000');
+ assert.equal(await rq.locator('[name=amount]').inputValue(),'97750.00');
+ for(const width of [360,390,768,1440]){
+  await page.setViewportSize({width,height:800});
+  for(const dir of ['rtl','ltr']){
+   await page.locator('#requestsPanel').evaluate((p,d)=>p.dir=d,dir);
+   assert.ok(await page.locator('#requestsPanel').evaluate(p=>p.scrollWidth<=p.clientWidth+1),'Payment layout '+width+' '+dir);
+  }
+ }
+ await rq.locator('#rqChoice').selectOption('General');
+ assert.ok(await rq.locator('#rqPay').isHidden());
+ console.log('PASS responsive payment form and VAT');
  await page.locator('#requestsPanel [data-do=close]').click();
  await page.evaluate(()=>go('vrev'));
  await page.waitForSelector('#activityTable');

@@ -13,26 +13,47 @@ function handle(service,method,b,u){
  const routes=Object.fromEntries(db.rows('SELECT * FROM req_routes').map(x=>[x.kind,x.officer]));
  const sig=()=>db.one('SELECT * FROM req_signatures WHERE owner=? AND active=1',me);
  const get=id=>db.one('SELECT * FROM req_forms WHERE id=?',id);
- const visible=r=>r&&(admin||r.owner===me||r.officer===me&&['approved','completed'].includes(r.status));
+ db.exec('CREATE TABLE IF NOT EXISTS req_config (name TEXT PRIMARY KEY,value TEXT)');
+ db.exec('CREATE TABLE IF NOT EXISTS req_files (id INTEGER PRIMARY KEY,content TEXT NOT NULL)');
+ const checker=db.one("SELECT value FROM req_config WHERE name='checker'")?.value||'';
+ const access="(?=1 OR owner=? OR (officer=? AND status IN ('approved','completed')) OR (status='checking' AND json_extract(payload,'$.checker')=?))";
+ const args=[+admin,me,me,me];
+ const visible=r=>r&&(admin||r.owner===me||r.officer===me&&['approved','completed'].includes(r.status)||r.status==='checking'&&JSON.parse(r.payload).checker===me);
  if(method==='GET'){
   if(b.summary==='1'){
-   return db.one(`SELECT count(*) AS visibleCount,coalesce(sum(CASE WHEN (status='pending' AND ?=1 AND owner!=?) OR (status='approved' AND (officer=? OR (officer='' AND ?=1))) THEN 1 ELSE 0 END),0) AS pending,
-    max(json_extract(payload,'$.events[#-1].at')) AS updated FROM req_forms WHERE ?=1 OR owner=? OR (officer=? AND status IN ('approved','completed'))`,+admin,me,me,+admin,+admin,me,me);
+   return db.one(`SELECT count(*) AS visibleCount,coalesce(sum(CASE WHEN
+    (status IN ('pending','second') AND ?=1 AND owner!=? AND coalesce(json_extract(payload,'$.first'),'')!=?)
+    OR (status='checking' AND json_extract(payload,'$.checker')=?)
+    OR (status='approved' AND officer=?) THEN 1 ELSE 0 END),0) AS pending,
+    max(json_extract(payload,'$.events[#-1].at')) AS updated FROM req_forms WHERE ${access}`,+admin,me,me,me,me,...args);
   }
   const after=Number(b.after)||0;
-  const rows=db.rows("SELECT id,owner,officer,status,payload FROM req_forms WHERE id>? AND (?=1 OR owner=? OR (officer=? AND status IN ('approved','completed'))) ORDER BY id LIMIT 201",after,+admin,me,me);
-  return {me,admin,managers,routes,users:admin?users.map(x=>key(x.username)):[],signed:admin&&!!sig(),more:rows.length>200,rows:rows.slice(0,200).map(r=>({...JSON.parse(r.payload),id:r.id,owner:r.owner,officer:r.officer,status:r.status}))};
+  const rows=db.rows('SELECT id,owner,officer,status,payload FROM req_forms WHERE id>? AND '+access+' ORDER BY id LIMIT 201',after,...args);
+  return {me,admin,managers,routes,checker:admin?checker:'',users:users.map(x=>key(x.username)),signed:admin&&!!sig(),more:rows.length>200,rows:rows.slice(0,200).map(r=>({...JSON.parse(r.payload),id:r.id,owner:r.owner,officer:r.officer,status:r.status}))};
  }
  if(method!=='POST')fail(405,'Unsupported method');
  const id=Number(b.id)||0,kind=clean(b.kind,70),action=b.action;
+ if(action==='attachment'){
+  if(!visible(get(id)))fail(403,'No access');
+  const file=db.one('SELECT content FROM req_files WHERE id=?',id);
+  if(!file)fail(404,'Attachment unavailable');
+  return file;
+ }
  if(action==='preview'){
   const r=get(id);if(!visible(r)||!r.signature)fail(403,'Signed form unavailable');
-  return {image:db.one('SELECT image FROM req_signatures WHERE id=?',r.signature).image};
+  const image=id=>db.one('SELECT image FROM req_signatures WHERE id=?',id)?.image;
+  const p=JSON.parse(r.payload);
+  return {image:image(r.signature),firstImage:p.firstSignature?image(p.firstSignature):null};
  }
  let result;
  db.tx(()=>{
   const at=new Date().toISOString(),event={at,by:u.username,action};
-  if(action==='signature'){
+  if(action==='checker'){
+   if(!admin)fail(403,'Manager only');
+   if(!users.some(x=>key(x.username)===b.officer&&x.role!=='admin'))fail(400,'Choose a non-manager checker');
+   db.exec("INSERT OR REPLACE INTO req_config VALUES ('checker',?)",b.officer);
+   result=b.officer;
+  }else if(action==='signature'){
    if(!admin)fail(403,'Manager only');
    const image=clean(b.image,190000),bytes=Buffer.from(image.split(',')[1]||'','base64');
    if(!image.startsWith('data:image/png;base64,')||bytes.length<40||bytes.length>131072||bytes.subarray(0,8).toString('hex')!=='89504e470d0a1a0a'||bytes.subarray(12,16).toString()!=='IHDR'||bytes.readUInt32BE(16)>2048||bytes.readUInt32BE(20)>2048||image!=='data:image/png;base64,'+bytes.toString('base64'))fail(400,'Choose a valid PNG signature');
@@ -43,35 +64,73 @@ function handle(service,method,b,u){
    if(!kind||!users.some(x=>key(x.username)===b.officer))fail(400,'Select an active officer');
    db.exec('INSERT OR REPLACE INTO req_routes VALUES (?,?)',kind,b.officer);
   }else if(action==='create'){
-   const officer=Object.hasOwn(routes,kind)?routes[kind]:'',detail=clean(b.detail,1200),amount=Number(b.amount||0);
+   const officer=key(clean(b.officer,40))||(Object.hasOwn(routes,kind)?routes[kind]:''),detail=clean(b.detail,1200),amount=Number(b.amount||0);
    if(!kind||!detail||!Number.isFinite(amount)||amount<0||amount>1e10||kind==='Payment'&&!(amount>0))fail(400,'Check request and amount');
    if(!managers.some(m=>m!==me))fail(409,'A different active manager is required');
-   if(officer&&!users.some(x=>key(x.username)===officer))fail(409,'Update the assigned officer');
+   if(!officer||!users.some(x=>key(x.username)===officer))fail(409,'Update the assigned officer');
+   const pay=kind==='Payment',extra={};
+   if(pay){
+    if(!checker||!users.some(x=>key(x.username)===checker&&x.role!=='admin'))fail(409,'Manager must assign a payment checker');
+    if(checker===me||checker===officer||managers.filter(m=>m!==me&&m!==officer).length<2)fail(409,'Use an independent checker, payment officer and two other managers');
+    const net=Math.round(Number(b.net)*100),vat=b.vat===15?Math.round(net*.15):0;
+    if(!Number.isSafeInteger(net)||net<=0||![0,15].includes(b.vat)||net+vat!==Math.round(amount*100))fail(400,'Invalid payment total');
+    const payment={net:net/100,vat:vat/100,rate:b.vat};
+    for(const k of ['payee','payeeType','method','account','requiredBy','priority','bill','iban','date'])payment[k]=clean(b[k],150);
+    if(!payment.payee||!payment.account||!payment.method||!payment.date||!payment.requiredBy||payment.requiredBy<payment.date||payment.method==='Transfer'&&!payment.iban)fail(400,'Check payment information');
+    if(!['Transfer','Cheque','Cash'].includes(payment.method))fail(400,'Select payment method');
+    if(b.attachment){
+     const [prefix,data]=String(b.attachment).split(',');
+     const type=new Map([['data:application/pdf;base64','255044462d'],['data:image/png;base64','89504e470d0a1a0a'],['data:image/jpeg;base64','ffd8ff']]).get(prefix);
+     const raw=Buffer.from(data||'','base64');
+     if(!type||raw.length>1048576||!raw.subarray(0,8).toString('hex').startsWith(type)||prefix+','+raw.toString('base64')!==b.attachment)fail(400,'Invalid attachment');
+     extra.extension=type==='255044462d'?'pdf':type==='ffd8ff'?'jpg':'png';
+    }
+    Object.assign(extra,{payment,checker});
+   }
    if(id){
     const parent=get(id);
-    if(!visible(parent)||parent.status!=='approved'||kind!=='Payment'||JSON.parse(parent.payload).kind==='Payment')fail(403,'Invalid source request');
+    if(!visible(parent)||parent.officer!==me||parent.status!=='approved'||kind!=='Payment'||JSON.parse(parent.payload).kind==='Payment')fail(403,'Invalid source request');
     if(db.one("SELECT id FROM req_forms WHERE json_extract(payload,'$.parent')=? AND status!='rejected'",id))fail(409,'Payment request already exists');
    }
-   db.exec("INSERT INTO req_forms(owner,officer,status,payload) VALUES (?,?,'pending',?)",me,officer,JSON.stringify({kind,detail,amount,parent:id,events:[event]}));
+   db.exec("INSERT INTO req_forms(owner,officer,status,payload) VALUES (?,?,?,?)",me,officer,pay?'checking':'pending',JSON.stringify({...extra,kind,detail,amount,parent:id,events:[event]}));
    result=db.one('SELECT max(id) AS id FROM req_forms').id;
+   if(extra.extension)db.exec('INSERT INTO req_files VALUES (?,?)',result,b.attachment);
   }else{
    const r=get(id);if(!visible(r))fail(403,'No access');
    const payload=JSON.parse(r.payload);
-   let status,signature=r.signature;
-   if(action==='complete'){
-    if(!admin&&me!==r.officer)fail(403,'Assigned officer only');
-    if(r.status!=='approved')fail(409,'Not approved');
-    if(db.one("SELECT id FROM req_forms WHERE json_extract(payload,'$.parent')=? AND status IN ('pending','approved')",id))fail(409,'Complete the linked payment first');
+   let status=r.status,signature=r.signature;
+   const pay=payload.kind==='Payment';
+   if(action==='assign'){
+    if(!admin||r.officer||status!=='approved'||!users.some(x=>key(x.username)===b.officer))fail(403,'Cannot assign');
+    db.exec('UPDATE req_forms SET officer=? WHERE id=?',b.officer,id);
+    event.reference=b.officer;
+   }else if(action==='remind'||action==='note'){
+    if(status!=='approved'||!r.officer||(action==='note'?me!==r.officer:me!==r.owner&&!admin))fail(403,'Not permitted');
+    event.reference=clean(b.reference);
+    if(action==='note'&&!event.reference)fail(400,'Enter a note');
+   }else if(action==='complete'){
+    if(me!==r.officer)fail(403,'Assigned officer only');
+    if(status!=='approved')fail(409,'Not approved');
+    if(db.one("SELECT id FROM req_forms WHERE json_extract(payload,'$.parent')=? AND status NOT IN ('completed','rejected')",id))fail(409,'Complete the linked payment first');
     event.reference=clean(b.reference,150);if(!event.reference)fail(400,'Provide execution reference');
+    if(pay){
+     if(!payload.firstSignature||!signature)fail(409,'Two signatures required');
+     event.date=clean(b.date,10);event.account=clean(b.account,150);
+     if(!event.date||!event.account)fail(400,'Payment date and account required');
+    }
     status='completed';
    }else{
-    if(!admin||me===r.owner)fail(403,'Independent manager required');
-    if(r.status!=='pending')fail(409,'Already decided');
-    if(action==='approve'){
-     signature=sig()?.id;if(!signature)fail(400,'Upload your signature first');
-     status='approved';
-    }else if(action==='reject'&&clean(b.reference)){status='rejected';event.reference=clean(b.reference)}
-    else fail(400,'Provide rejection reason');
+    const checking=status==='checking';
+    if(checking?me!==payload.checker:!admin||me===r.owner||payload.first===me||pay&&me===r.officer)fail(403,'Independent reviewer required');
+    if(!['checking','pending','second'].includes(status))fail(409,'Already decided');
+    if(action==='reject'&&clean(b.reference)){status='rejected';event.reference=clean(b.reference)}
+    else if(checking&&action==='check'){event.reference=clean(b.reference);status='pending'}
+    else if(!checking&&action==='approve'){
+     const stamp=sig()?.id;if(!stamp)fail(400,'Upload your signature first');
+     if(pay&&!payload.events.some(e=>e.action==='check'))fail(409,'Payment requires checking');
+     if(pay&&status==='pending'){payload.first=me;payload.firstSignature=stamp;status='second'}
+     else{signature=stamp;status='approved'}
+    }else fail(400,'Invalid decision or missing reason');
    }
    payload.events.push(event);
    db.exec('UPDATE req_forms SET status=?,payload=?,signature=? WHERE id=?',status,JSON.stringify(payload),signature,id);

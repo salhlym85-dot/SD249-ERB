@@ -1,0 +1,81 @@
+@media screen {
+ :is(.erp-workspace #app,body:not(.erp-workspace)) form:not(table form) label:has(> :is(input:not([type=radio],[type=checkbox],[type=hidden]),select,textarea)):not([hidden],td label,.chk){
+   display:flex;flex-direction:column;align-items:stretch;gap:6px;min-width:0;line-height:1.5;text-align:start;color:#26465e;font-size:13px;font-weight:600
+ }
+ .erp-workspace #app .grid:has(>label){gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(235px,100%),1fr))}
+ .erp-workspace #app .grid>label>:is(input:not([type=checkbox],[type=radio]),textarea,select){width:100%;min-width:0;box-sizing:border-box}
+ .erp-workspace #app form label:focus-within{color:#005b76}
+ .erp-workspace #app .card:has(>form)>h3{padding-block-end:12px;border-bottom:1px solid #e1eaf0;margin-block-end:16px}
+ :is(#app,dialog,form) :is(button,input,textarea,select,summary):focus-visible{outline:3px solid #08728c;outline-offset:2px}
+ #requestsPanel,#rqDecision{box-sizing:border-box;width:min(820px,96vw);max-width:96vw;max-height:92dvh;border:0;border-radius:18px;background:#f2f6fa;color:#123451;padding:0;overflow:auto;overscroll-behavior:contain;box-shadow:0 22px 72px #071e3655;font-size:14px;line-height:1.55}
+ #requestsPanel::backdrop,#rqDecision::backdrop{background:#081f39a8}
+ #requestsPanel * ,#rqDecision *{box-sizing:border-box;min-width:0}
+ #requestsPanel :is(h2,h3,p),#rqDecision h3{margin:0}
+ #requestsPanel :is(.rqTop,.rqTools,.rqFoot,.bar,.rqFilter),#rqDecision .bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+ #requestsPanel .rqTop,#requestsPanel .rqFoot{justify-content:space-between}
+ #requestsPanel .rqTop{position:sticky;top:0;z-index:3;background:#123654;color:white;padding:14px 22px;flex-wrap:nowrap}
+ #requestsPanel h2{color:inherit;font-size:19px;line-height:1.35}
+ #requestsPanel .rqTools{flex-wrap:nowrap;flex:none;gap:5px}
+ #requestsPanel .rqTools button{background:#ffffff16;color:white;border:1px solid #ffffff44;font-size:19px;width:42px;padding:0}
+ #requestsPanel .rqTools button:hover{background:#ffffff33}
+ #requestsPanel .rqBody{padding:20px;display:grid;gap:14px}
+ #requestsPanel :is(details,article,.rqEmpty){background:white;border:1px solid #d4e1eb;border-radius:12px;overflow-wrap:anywhere}
+ #requestsPanel summary{cursor:pointer;padding:15px 18px;display:flex;align-items:center;gap:8px;font-size:15px;font-weight:700;flex-wrap:wrap}
+ #requestsPanel summary::-webkit-details-marker{display:none}
+ #requestsPanel summary:after{content:'+';margin-inline-start:auto;font-size:20px;line-height:1}
+ #requestsPanel details[open] summary:after{content:'−'}
+ #requestsPanel #rqNew{border-inline-start:4px solid #00738b}
+ #requestsPanel #rqNew summary{color:#005d76}
+ #requestsPanel summary small,#requestsPanel .rqOwner,#requestsPanel #rqOfficer{font-size:13px;color:#52697a;font-weight:500}
+ #requestsPanel form,#rqDecision form{display:grid;gap:16px;padding:18px;border-top:1px solid #e1eaf0;margin:0}
+ #requestsPanel .rqFields,#requestsPanel form[data-action=signature]{display:grid;grid-template-columns:1fr 1fr;gap:14px;align-items:end}
+ #requestsPanel form[data-action=signature]{grid-template-columns:1fr auto}
+ #requestsPanel form>button{justify-self:end}
+ #requestsPanel form label,#rqDecision label{display:grid;gap:6px;color:#26465e;font-weight:600;font-size:14px}
+ #requestsPanel form :is(input,select,textarea),#rqDecision textarea{font:inherit;font-weight:400;width:100%;min-height:44px;max-width:100%;background:white;border:1px solid #b9cbd8;border-radius:8px;padding:10px;color:#133953;resize:vertical}
+ #requestsPanel form input:read-only:not([type=file],[list]){background:#f4f8fb}
+ #requestsPanel button,#rqDecision button{min-height:42px;border-radius:9px;padding:9px 16px;font-size:14px}
+ #requestsPanel .rqFilter{flex-direction:row;cursor:pointer;min-height:40px}
+ #requestsPanel #rqTasks{width:19px;height:19px;accent-color:#006580}
+ #requestsPanel #rqList{display:grid;gap:12px}
+ #requestsPanel .rqEmpty{text-align:center;color:#51687c;padding:32px 10px;border-style:dashed}
+ #requestsPanel article{padding:18px;color:#466176;font-size:13px}
+ #requestsPanel article strong,#requestsPanel article p{font-size:15px;color:#143954}
+ #requestsPanel article p{white-space:pre-wrap;margin:10px 0}
+ #requestsPanel article .bar:not(:empty){margin-top:14px;padding-top:12px;border-top:1px solid #e1eaf0}
+ #requestsPanel [data-do=reject]{color:#9e2835;background:#fff4f4;border:1px solid #efc8cc}
+ #requestsPanel article[data-status=pending] .pill{background:#fff1cd;color:#734407}
+ #requestsPanel #rqPages{text-align:center}
+ #requestsPanel #rqPages:empty{display:none}
+ #rqDecision{width:min(460px,95vw);background:white}
+ #rqDecision .bar{justify-content:flex-end}
+}
+@media screen and (max-width:680px){
+ .erp-workspace #app .grid:has(>label){grid-template-columns:minmax(0,1fr);gap:12px}
+ .erp-workspace #app form:not(table form) label>:is(input:not([type=checkbox],[type=radio],[type=hidden]),select,textarea):not(td *),#requestsPanel form :is(input,textarea,select),#rqDecision textarea{font-size:16px;min-height:44px;max-width:100%}
+ .erp-workspace #app form>.actions>button,#requestsPanel button,#rqDecision button{min-height:44px}
+ #requestsPanel{max-height:96dvh;border-radius:13px}
+ #requestsPanel .rqTop{padding:10px}
+ #requestsPanel h2{font-size:16px}
+ #requestsPanel .rqBody{padding:10px 10px max(14px,env(safe-area-inset-bottom));gap:10px}
+ #requestsPanel :is(summary,form,article){padding:13px}
+ #requestsPanel .rqFields,#requestsPanel form[data-action=signature]{grid-template-columns:minmax(0,1fr)}
+ #requestsPanel form button{width:100%}
+ #requestsPanel .bar button{flex:1 1 125px;white-space:normal}
+ #requestsPanel .rqTop{position:static}
+}
+#requestsPanel #rqPay{padding:14px;border:1px solid #ccdfe6;border-radius:10px;margin:0}
+#requestsPanel #rqPay[hidden],#requestsPanel form label[hidden]{display:none}
+#requestsPanel #rqPay legend{padding-inline:6px;font-weight:650}
+.rqInfo{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(165px,100%),1fr));gap:10px;background:#f4f8fb;padding:12px;border-radius:8px}
+.rqInfo dd{margin:0;font-weight:bold;overflow-wrap:anywhere}
+#rqDecision :is(input,select){min-height:44px;width:100%;font-size:16px}
+#requestsPanel .rqWait{color:#005971;background:#ecf7fa;border-radius:8px;padding:8px 12px;margin-block:10px;font-weight:650}
+#requestsPanel .rqScope{display:flex;align-items:center;gap:12px;font-weight:650}
+#requestsPanel .rqScope select{flex:1;min-height:44px;font-size:16px}
+#requestsPanel .rqLog{margin-top:12px;background:#f8fafc}
+#requestsPanel .rqLog summary{font-size:13px;padding:10px 12px}
+#requestsPanel .rqLog>div{padding:10px 12px;border-top:1px solid #dae5eb}
+#requestsPanel #rqNew input[hidden]{display:none}
+#requestsPanel article .pill{display:inline-block;margin-inline-start:8px}
+#requestsPanel :is([data-status=checking],[data-status=second]) .pill{background:#fff1cd;color:#734407}

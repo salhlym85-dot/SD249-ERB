@@ -1,0 +1,77 @@
+'use strict';
+const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path');
+const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
+process.env.DATA_DIR=fs.mkdtempSync(path.join(os.tmpdir(),'sumou-prf-'));
+process.env.NODE_ENV='test';process.env.SECURE_COOKIES='0';
+const {server}=require('../server/server');
+(async()=>{
+ await new Promise(done=>server.listen(0,'127.0.0.1',done));
+ const base='http://127.0.0.1:'+server.address().port;
+ const browser=await chromium.launch({executablePath:process.env.CHROME_PATH,headless:true});
+ try{
+  const errors=[],password='UI-test-Sumou-2026';
+  async function actor(username,admin=false){
+   const page=await browser.newPage({baseURL:base,viewport:{width:390,height:850}});
+   page.setDefaultTimeout(12000);
+   page.on('pageerror',e=>errors.push(e.message));
+   page.on('dialog',async d=>{if(d.type()!=='confirm')errors.push(d.message());await d.accept()});
+   const api=async(route,data,method='POST')=>{
+    const r=await page.request.fetch('/api/'+route,{method,data,headers:{'X-ERP':'1'}});
+    assert.ok(r.ok(),route+' '+r.status());return r.json();
+   };
+   await api(admin?'setup':'login',{username,password});
+   return {page,api,open:async()=>{
+    await page.goto('/');
+    await page.locator('#reqOpen').click();
+    await page.waitForSelector('#requestsPanel[open]');
+   }};
+  }
+  const mgr=await actor('manager',true);
+  await mgr.api('data',{baseRev:0,data:require('../seed/empty-company.json')},'PUT');
+  for(const username of ['second','checker','author','cashier'])
+   await mgr.api('users',{username,name:username,role:username==='second'?'admin':'viewer',password});
+  const second=await actor('second'),checker=await actor('checker'),author=await actor('author'),cashier=await actor('cashier');
+  const image='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/a7sAAAAASUVORK5CYII=';
+  for(const m of [mgr,second])await m.api('requests',{action:'signature',image});
+  await mgr.open();
+  await mgr.page.click('.rqAdmin summary');
+  await mgr.page.selectOption('[data-action=checker] select','checker');
+  await mgr.page.click('[data-action=checker] button');
+  await mgr.page.waitForSelector('.rqAdmin:not([open])');
+  await author.open();
+  const p=author.page;
+  await p.click('#rqNew summary');
+  const f=p.locator('#rqNew form');
+  await f.locator('#rqChoice').selectOption('Payment');
+  await f.locator('[name=officer]').selectOption('cashier');
+  await f.locator('[name=method]').selectOption('Cash');
+  for(const [name,value] of Object.entries({payee:'Sample company',net:'85000',requiredBy:'2035-01-01',account:'1010',detail:'Monthly hire'}))
+   await f.locator('[name='+name+']').fill(value);
+  assert.equal(await f.locator('[name=amount]').inputValue(),'97750.00');
+  await f.locator('button:not([type=reset])').click();
+  await p.waitForSelector('article[data-status=checking]');
+  await checker.open();
+  await checker.page.click('[data-do=check]');
+  await checker.page.click('#rqDecision [type=submit]');
+  await checker.page.waitForSelector('#rqList .rqEmpty');
+  await mgr.page.click('[data-do=reload]');
+  await mgr.page.click('[data-do=approve]');
+  await mgr.page.waitForSelector('article[data-status=second]');
+  await cashier.open();
+  await cashier.page.waitForSelector('#rqList .rqEmpty');
+  await second.open();
+  await second.page.click('[data-do=approve]');
+  await second.page.waitForSelector('article[data-status=approved]');
+  await cashier.page.click('[data-do=reload]');
+  await cashier.page.click('[data-do=preview]');
+  await cashier.page.waitForSelector('dialog section figure:nth-of-type(2) img');
+  await cashier.page.keyboard.press('Escape');
+  await cashier.page.click('[data-do=complete]');
+  await cashier.page.fill('#rqDecision textarea','TEST-REFERENCE');
+  await cashier.page.fill('#rqDecision input[type=date]','2035-01-01');
+  await cashier.page.click('#rqDecision [type=submit]');
+  await cashier.page.waitForSelector('article[data-status=completed]');
+  assert.deepEqual(errors,[]);
+  console.log('PASS five separate sessions, checker routing, two signatures, privacy, payment completion');
+ }finally{await browser.close()}
+})().catch(e=>{console.error(e);process.exitCode=1}).finally(()=>server.close());

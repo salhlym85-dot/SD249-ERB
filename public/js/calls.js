@@ -70,7 +70,16 @@ async function connect(c){
  const stream=await navigator.mediaDevices.getUserMedia({audio:true,video:c.video?{width:{ideal:640},facingMode:'user'}:false});
  if(live!==c){stream.getTracks().forEach(x=>x.stop());return}
  c.stream=stream;c.local.srcObject=stream;
- const pc=c.pc=new RTCPeerConnection({iceServers:window.SUMOU_ICE_SERVERS||[]});
+ let iceServers=window.SUMOU_ICE_SERVERS;
+ if(!iceServers){
+  iceServers=[{urls:'stun:stun.cloudflare.com:3478'}];
+  try{
+   const r=await fetch('/api/call-config',{cache:'no-store',headers:{'X-ERP':'1'}});
+   if(r.ok){const config=await r.json();if(config.iceServers?.length)iceServers=config.iceServers}
+  }catch{}
+ }
+ if(live!==c)return;
+ const pc=c.pc=new RTCPeerConnection({iceServers});
  stream.getTracks().forEach(track=>{
   pc.addTrack(track,stream);
   const title=track.kind==='audio'?t('Mic','الميكروفون'):t('Camera','الكاميرا');
@@ -84,7 +93,11 @@ async function connect(c){
  };
  if(c.incoming)await pc.setRemoteDescription({type:'offer',sdp:c.sdp});
  await pc.setLocalDescription(c.incoming?await pc.createAnswer():await pc.createOffer());
- if(pc.iceGatheringState!=='complete')await new Promise(resolve=>{pc.onicegatheringstatechange=()=>{if(pc.iceGatheringState==='complete')resolve()};setTimeout(resolve,4500)});
+ if(pc.iceGatheringState!=='complete')await new Promise(resolve=>{
+  const done=()=>{clearTimeout(timer);pc.onicegatheringstatechange=null;resolve()};
+  const timer=setTimeout(done,7000);
+  pc.onicegatheringstatechange=()=>{if(pc.iceGatheringState==='complete')done()};
+ });
  if(live!==c)return;
  const result=await signal(c.incoming?'answer':'offer',{id:c.id,gid:c.gid,video:c.video,sdp:pc.localDescription.sdp});
  if(!c.incoming){c.id=result.id;if(live!==c)await signal('end',{id:c.id})}

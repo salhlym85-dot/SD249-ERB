@@ -159,9 +159,13 @@ async function api(req,res,route){
     if(!validPassword(b.password)) return send(res,400,{error:'New password must be at least 10 characters'});
     const nextPassword=await hashPw(b.password);if(!sessionUser(req)||me.disabled||me.pw!==stored)return send(res,401,{error:'Session expired'});me.pw=nextPassword;try{saveUsers()}catch(e){me.pw=stored;throw e} revoke(me.username,sess.sid); security('password_changed',me.username,me.username); return send(res,200,{ok:true}); }
 
+  if(route==='call-config'&&method==='GET'){
+    if(!need())return;
+    return send(res,200,{iceServers:[{urls:'stun:stun.cloudflare.com:3478'}]});
+  }
   if(route==='requests'||route.startsWith('discuss/')){
     if(!need())return;
-    const body=method==='GET'?{}:await readBody(req,route==='requests'?200000:method==='POST'&&/\/messages$/.test(route)?Discuss.LIMITS.bodyBytes:method==='PATCH'&&route.startsWith('discuss/profile/')?Discuss.LIMITS.profileBodyBytes:80*1024);
+    const body=method==='GET'?{}:await readBody(req,route==='requests'?1500000:method==='POST'&&/\/messages$/.test(route)?Discuss.LIMITS.bodyBytes:method==='PATCH'&&route.startsWith('discuss/profile/')?Discuss.LIMITS.profileBodyBytes:80*1024);
     const fresh=sessionUser(req);if(!fresh)return send(res,401,{error:'Session expired'});
     const actor=Access.workspaceUser(fresh.u,committed.data);
     if(route==='requests'){try{return send(res,200,require('./requests').handle(discussService(),method,method==='GET'?Object.fromEntries(new URL(req.url,'http://localhost').searchParams):body,actor))}catch(e){if(Number.isInteger(e.code))return send(res,e.code,{error:e.message});throw e}}

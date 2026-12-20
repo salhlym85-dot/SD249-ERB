@@ -238,7 +238,7 @@ export class ErpEngine{
    if(large&&method==='PUT'&&session?.u.role!=='admin')return fail(403,'Administrator only');
    if(large&&method==='PATCH'&&!Object.keys(Access.modules).some(m=>Access.can(session?.u,m,'write')))return fail(403,'View-only users cannot save changes');
    if(bounded&&this.largeReads>=2)return fail(503,'Server is processing uploads; retry shortly');if(bounded)this.largeReads++;
-   try{if(path!=='/api/logout')parsed=await body(req,path==='/api/requests'?200000:large?LIMITS.bodyBytes:upload?Discuss.LIMITS.bodyBytes:discussion&&method==='PATCH'&&path.startsWith('/api/discuss/profile/')?Discuss.LIMITS.profileBodyBytes:discussion?80*1024:LIMITS.authBytes)}
+   try{if(path!=='/api/logout')parsed=await body(req,path==='/api/requests'?1500000:large?LIMITS.bodyBytes:upload?Discuss.LIMITS.bodyBytes:discussion&&method==='PATCH'&&path.startsWith('/api/discuss/profile/')?Discuss.LIMITS.profileBodyBytes:discussion?80*1024:LIMITS.authBytes)}
    catch(e){return fail([400,413,415].includes(e?.code)?e.code:400,e?.message||'Invalid request')}finally{if(bounded)this.largeReads--}
   }
   const queued=this.tail.then(()=>this.handle(req,parsed));this.tail=queued.catch(()=>{});return queued;
@@ -297,6 +297,23 @@ export class ErpEngine{
     if(!verifyPassword(b.current,me.pw))return fail(400,'Current password is wrong');
     if(!validPassword(b.password))return fail(400,'New password must be at least 10 characters');
     me.pw=hashPassword(b.password);S.tx(()=>{S.saveUser(me);S.revoke(me.username,sess.hash);S.clearRate([key]);S.audit('password_changed',me.username,me.username)});return response(200,{ok:true});
+   }
+   if(route==='call-config'&&method==='GET'){
+    const x=need();if(x)return x;
+    if(!Access.discussionRouteEnabled(this.workspaceUser(recheck()),'discuss/call'))return fail(403,'Discussion disabled');
+    const {TURN_KEY_ID:id,TURN_KEY_API_TOKEN:token}=this.env;
+    const fallback={iceServers:[{urls:'stun:stun.cloudflare.com:3478'}]};
+    if(!id||!token)return response(200,fallback);
+    try{
+     const res=await fetch('https://rtc.live.cloudflare.com/v1/turn/keys/'+encodeURIComponent(id)+'/credentials/generate-ice-servers',{
+      method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({ttl:3600}),signal:AbortSignal.timeout(4000)
+     });
+     if(res.ok){
+      const {iceServers}=await res.json();
+      if(Array.isArray(iceServers)&&iceServers.length)return response(200,{iceServers},{'Cache-Control':'no-store'});
+     }
+    }catch{}
+    return response(200,fallback);
    }
    if(route==='requests'){const x=need();if(x)return x;return response(200,Requests.handle(this.discuss,method,method==='GET'?Object.fromEntries(url.searchParams):parsed,this.workspaceUser(recheck())))}
    if(route.startsWith('discuss/')){const x=need();if(x)return x;me=this.workspaceUser(recheck());if(!Access.discussionRouteEnabled(me,route))return fail(403,'Discussion is disabled for this company');return response(200,this.discuss.handle(route,method,parsed,me,url.searchParams));}
