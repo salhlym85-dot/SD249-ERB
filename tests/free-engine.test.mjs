@@ -74,6 +74,18 @@ try{
  h.storage.failChunk=true;r=await api('data','PATCH',{baseRev:rev,changes:{leads:[{id:'ROLLBACK'}]},remove:[]},admin);
  ok(r.status===500&&(await api('data','GET',undefined,admin)).body.rev===rev,'injected SQLite failure rolls back state and revision');
  const h1=await api('history','GET',undefined,admin);ok(!h1.body.revisions.includes('rev-'+String(rev+1).padStart(8,'0')+'.json.gz'),'failed transaction leaves no phantom backup');
+ const pdf=Buffer.from('%PDF-1.4\n%%EOF');
+ const doc={id:'TESTFILE',empId:'EMP1',name:'example.pdf',mime:'application/pdf',data:pdf.toString('base64'),size:pdf.length};
+ await patch({employees:[{id:'EMP1',name:'Test'}],employeeDocs:[doc]},admin);
+ const fileRev=rev;
+ await patch({employeeDocs:[doc,{...doc,id:'COPY'}]},admin);
+ ok(h.storage.db.prepare('SELECT count(*) AS n FROM attachment_blobs').get().n===1,'duplicate file data stored once across revisions');
+ await patch({employeeDocs:[{...doc,size:99}]},admin,422);
+ await patch({employeeDocs:[{...doc,empId:'missing'}]},admin,422);
+ await patch({employeeDocs:[]},admin);
+ const restoredFile=await api('history/rev-'+String(fileRev).padStart(8,'0')+'.json.gz','GET',undefined,admin);
+ assert.deepEqual(restoredFile.body.employeeDocs,[doc]);
+ ok(true,'portable historical attachment remains readable after removal');
  const large=randomBytes(1500000).toString('hex');await patch({testAttachment:large},admin);ok(h.storage.db.prepare('SELECT COUNT(*) AS n FROM chunks WHERE rev=?').get(rev).n>1,'compressed snapshot safely spans multiple SQL rows');
  ok((await api('data','GET',undefined,admin)).body.data.testAttachment===large,'chunked snapshot reconstructs exactly');
  await patch({testAttachment:'x'.repeat(LIMITS.dataBytes)},admin,413);ok((await api('data','GET',undefined,admin)).body.rev===rev,'oversize state rejected without changing current revision');

@@ -112,6 +112,8 @@ function deleteJE(id){
       };
       addReversalPair(id);
       const billRec=(S.bills||[]).find(x=>x.jeId===id);
+      if(billRec&&(S.billAttachments||[]).some(file=>file.billId===billRec.id))
+        throw Error('Remove the vendor bill attachments before deleting the bill.');
       if(billRec&&S.stockMoves.some(m=>m.src==='BILL:'+billRec.id)) throw new Error('Stock was received against this bill. Reverse it with a stock counter-document before deleting the bill.');
       const payRec=(S.payments||[]).find(x=>x.jeId===id||x.id===id);
       const docIds=new Set();

@@ -43,7 +43,7 @@ function g1CreditIssues(custId,add){
 }
 /* Asks for approval when a price, discount or customer's credit needs it; the approval is written to the audit log. */
 function g1SalesGate(o){
-  if(g1Silent) return null;
+  if(g1Silent||window.ERPCloud?.active&&['quotation','sales order'].includes(o.stage)) return null;
   const cfg=g1Cfg(), issues=[];
   if(o.checkPrice!==false) (o.lines||[]).forEach(l=>{
     if((Number(l.disc)||0)>cfg.maxDisc) issues.push(`${l.desc}: discount ${l.disc}% is above the ${cfg.maxDisc}% limit`);
@@ -349,11 +349,11 @@ function g1SaveCfg(e){ e.preventDefault(); const f=Object.fromEntries(new FormDa
   try{ const g={minMargin:n('minMargin',0,100),maxDisc:n('maxDisc',0,100),creditMode:f.creditMode==='block'?'block':'warn',deliveredOnly:f.deliveredOnly==='yes',receivedOnly:f.receivedOnly==='yes',allowDirectSO:f.allowDirectSO==='yes',allowDirectInvoice:f.allowDirectInvoice==='yes',allowDirectBill:f.allowDirectBill==='yes'};
     S.settings={...(S.settings||{}),g1:g}; S.invSettings=S.invSettings||{}; S.invSettings.nonStock=f.nonStock==='yes';
     auditLog('settings','sales & purchase controls',JSON.stringify({...g,nonStock:S.invSettings.nonStock})); save(); render(); toast('Controls saved'); }catch(err){ toast(err.message,true); } return false; }
-function g1AddCustPrice(e){ e.preventDefault(); const f=Object.fromEntries(new FormData(e.target));
+function g1AddCustPrice(e){ e.preventDefault(); if(!erpModuleAction("sales","approve"))return; const f=Object.fromEntries(new FormData(e.target));
   try{ if(!f.customerId||!f.itemId) throw new Error('Choose a customer and a product'); const p=r2(Number(f.price)); if(!(p>0)) throw new Error('Enter a price above zero');
     S.custPrices=(S.custPrices||[]).filter(x=>!(x.customerId===f.customerId&&x.itemId===f.itemId)); S.custPrices.push({id:uid('cpr'),customerId:f.customerId,itemId:f.itemId,price:p,validTo:f.validTo||''});
     auditLog('customer price',custName(f.customerId),`${(S.items.find(i=>i.id===f.itemId)||{}).name}: ${fmt(p)}`); save(); render(); toast('Customer price saved'); }catch(err){ toast(err.message,true); } return false; }
-function g1DelCustPrice(id){ S.custPrices=(S.custPrices||[]).filter(x=>x.id!==id); save(); render(); }
+function g1DelCustPrice(id){ if(!erpModuleAction("sales","approve"))return; S.custPrices=(S.custPrices||[]).filter(x=>x.id!==id); save(); render(); }
 function g1AddMaster(e,kind){ e.preventDefault(); const f=Object.fromEntries(new FormData(e.target));
   if(kind==='drv'){ if(!String(f.name||'').trim()){ toast('Driver name is required',true); return false; } (S.g1Drivers=S.g1Drivers||[]).push({id:uid('drv'),name:f.name.trim(),idNo:String(f.idNo||'').trim(),phone:String(f.phone||'').trim()}); }
   else { if(!String(f.plate||'').trim()){ toast('Plate no. is required',true); return false; } (S.g1Vehicles=S.g1Vehicles||[]).push({id:uid('veh'),plate:f.plate.trim(),type:String(f.type||'').trim(),owner:String(f.owner||'').trim()}); }
@@ -373,7 +373,7 @@ function vSalesCtl(){
     <label class="chk"><input type="checkbox" name="receivedOnly" value="yes" ${c.receivedOnly?'checked':''}> Require matched purchase receipts / approved service evidence</label>
     <label class="chk"><input type="checkbox" name="allowDirectSO" value="yes" ${c.allowDirectSO?'checked':''}> Allow direct sales orders</label><label class="chk"><input type="checkbox" name="allowDirectInvoice" value="yes" ${c.allowDirectInvoice?'checked':''}> Allow direct customer invoices</label><label class="chk"><input type="checkbox" name="allowDirectBill" value="yes" ${c.allowDirectBill?'checked':''}> Allow direct vendor bills</label><label class="chk"><input type="checkbox" name="nonStock" value="yes" ${ns?'checked':''}> Buy-and-sell, no stock (supplier bills post to cost of sales; inventory workspace remains available)</label>
     <div class="actions"><button>${ERPText.markupLabel("Save controls")}</button></div></form>
-    <p class="muted">Checks run at quotation, sales order and delivery note. Approvals are written to the audit log with the current audit user label. This is a local check, not a secure login.</p></div>
+    <p class="muted">${window.ERPCloud?.active?"The server checks approved quotations, confirmed orders, deliveries and invoices using the signed-in account.":"Checks run at quotation, sales order and delivery note. Approvals are written to the audit log with the current audit user label. This is a local check, not a secure login."}</p></div>
   <div class="card"><h3>${ERPText.markupLabel("Customer prices")}</h3><form class="grid" onsubmit="return g1AddCustPrice(event)">
     <label>${ERPText.markupLabel("Customer")}<select name="customerId"><option value="">${ERPText.markupLabel("Select…")}</option>${S.customers.map(x=>`<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select></label>
     <label>${ERPText.markupLabel("Product")}<select name="itemId"><option value="">${ERPText.markupLabel("Select…")}</option>${S.items.map(x=>`<option value="${x.id}">${esc(x.code)} · ${esc(x.name)}</option>`).join('')}</select></label>

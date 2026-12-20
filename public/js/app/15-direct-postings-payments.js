@@ -43,7 +43,7 @@ function saveInvDirect(e){e.preventDefault();const f=Object.fromEntries(new Form
   try{const lines=readLines('dinvL'),action=e.submitter?.value||'finalize',old=directInvDraftEdit?directInvDrafts().find(x=>x.id===directInvDraftEdit):null;if(action==='printdraft'||action==='proforma'){dpOpen(dpHtml('direct',{customerId:f.customerId,date:f.date,retPct:f.retPct,note:f.note,lines},action==='proforma'?'proforma':'draft'));}else if(action==='draft'){const r={id:old?old.id:uid('idr'),no:old?old.no:nextNo('IDR'),customerId:f.customerId,date:f.date,retPct:f.retPct,note:f.note,lines,status:'draft',updatedOn:today(),whId:f.whId};if(old)Object.assign(old,r);else directInvDrafts().push(r);directInvDraftEdit='';ui.newOpen.dinv=false;save();render();toast(`${r.no} saved as draft`);}else{const inv=atomicRun(()=>{const posted=createInvoice({direct:true,customerId:f.customerId,date:f.date,retPct:f.retPct,note:f.note,lines,whId:f.whId});if(directInvDraftEdit)S.directInvoiceDrafts=directInvDrafts().filter(x=>x.id!==directInvDraftEdit);directInvDraftEdit='';ui.newOpen.dinv=false;return posted;});save();render();toast(`Invoice ${inv.no} finalized and posted`);}}
   catch(err){toast(err.message,true);}return false;}
 function saveBillDirect(e){e.preventDefault();const f=Object.fromEntries(new FormData(e.target));
-  try{const lines=readLines('dbillL'),action=e.submitter?.value||'finalize';if(action==='draft'){const rec=saveBillDraftData({...f,direct:true,lines},billDraftEdit||'');billDraftEdit='';ui.newOpen.dbill=false;save();render();toast(`${rec.no} saved as draft`);}else{const bill=atomicRun(()=>{const posted=createBill({direct:true,supplierId:f.supplierId,supplierInvNo:f.supplierInvNo,stsId:f.stsId,date:f.date,note:f.note,lines,keepNo:f.keepNo});if(billDraftEdit)S.billDrafts=billDrafts().filter(x=>x.id!==billDraftEdit);billDraftEdit='';ui.newOpen.dbill=false;return posted;});save();render();toast('Bill finalized and posted');}}
+  try{const lines=readLines('dbillL'),action=e.submitter?.value||'finalize';if(action==='draft'){const rec=saveBillDraftData({...f,direct:true,lines},billDraftEdit||'');billDraftEdit='';ui.newOpen.dbill=false;save();render();toast(`${rec.no} saved as draft`);}else{const bill=atomicRun(()=>{const posted=createBill({direct:true,supplierId:f.supplierId,supplierInvNo:f.supplierInvNo,stsId:f.stsId,date:f.date,note:f.note,lines,keepNo:f.keepNo});if(billDraftEdit)completeBillDraft(billDraftEdit,posted);billDraftEdit='';ui.newOpen.dbill=false;return posted;});save();render();toast('Bill finalized and posted');}}
   catch(err){toast(err.message,true);}return false;}
 
 /* ---------- customer receipts and supplier payments entered directly (Customers / Vendors > Payments) ----------
@@ -94,44 +94,26 @@ function billDetailHtml(b){
 /* supplier bill files, attached from the bill's Details panel (same file rules as employee documents) */
 function billAttachHtml(b){
   const list=(S.billAttachments||[]).filter(a=>a.billId===b.id);
-  const rows=list.map(a=>`<tr><td>${esc(a.name)}</td><td>${(DOC_MIME[a.mime]||'').toUpperCase()}</td><td class="n">${Math.round(a.size/1024)} KB</td><td>${a.uploadedOn}</td>
-      <td class="inline"><button class="ghost" type="button" onclick="previewBillAttachment('${a.id}')">${ERPText.markupLabel("Preview")}</button> <button class="ghost" type="button" onclick="downloadBillAttachment('${a.id}')">${ERPText.markupLabel("Download")}</button> <button class="ghost" type="button" onclick="deleteBillAttachment('${a.id}')">${ERPText.markupLabel("Remove")}</button></td></tr>`).join('')
+  const rows=list.map(a=>`<tr><td>${esc(a.name)}</td><td>${(DOC_MIME[a.mime]||'').toUpperCase()}</td><td class="n">${Math.round(a.size/1024)} KB</td><td>${esc(a.uploadedOn)}</td>
+      <td class="inline"><button class="ghost" type="button" onclick="previewBillAttachment(${jsAttrString(a.id)})">${ERPText.markupLabel("Preview")}</button> <button class="ghost" type="button" onclick="downloadBillAttachment(${jsAttrString(a.id)})">${ERPText.markupLabel("Download")}</button> ${erpModuleWrite('purchase')?`<button class="ghost" type="button" onclick="deleteBillAttachment(${jsAttrString(a.id)})">${ERPText.markupLabel("Remove")}</button>`:''}</td></tr>`).join('')
     ||'<tr><td colspan="5" class="muted">No file attached to this bill yet</td></tr>';
   return `<h3>${ERPText.markupLabel("Attachments")}</h3>
     <table><tr><th>${ERPText.markupLabel("File")}</th><th>${ERPText.markupLabel("Type")}</th><th class="n">${ERPText.markupLabel("Size")}</th><th>${ERPText.markupLabel("Uploaded")}</th><th>${ERPText.markupLabel("Actions")}</th></tr>${rows}</table>
-    <form onsubmit="return saveBillAttachment(event,${jsAttrString(b.id)})" style="margin-top:8px"><div class="grid">
+    ${erpModuleWrite('purchase')?`<form onsubmit="return saveBillAttachment(event,${jsAttrString(b.id)})" style="margin-top:8px"><div class="grid">
       <label>${ERPText.markupLabel("Supplier bill file (PDF, JPG or PNG, up to 2 MB)")}<input type="file" name="file" accept="application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png" required></label>
-    </div><div class="actions"><button>${ERPText.markupLabel("Attach file")}</button></div></form>`;
+    </div><div class="actions"><button>${ERPText.markupLabel("Attach file")}</button></div></form>`:''}`;
 }
 async function saveBillAttachment(ev,billId){
   ev.preventDefault();
-  const file=ev.target.elements.file.files[0];
   try{
-    if(!S.bills.find(x=>x.id===billId)) throw new Error('Bill not found');
-    if(!file) throw new Error('Choose a PDF, JPG or PNG file');
-    if(!DOC_MIME[file.type]) throw new Error('Only PDF, JPG and PNG files can be attached');
-    if(file.size>DOC_MAX) throw new Error('File is larger than 2 MB. Scan it at a lower resolution.');
-    const buf=new Uint8Array(await file.arrayBuffer());
-    if(!docSignatureOk(buf,file.type)) throw new Error('The file content does not match its type');
-    let bin=''; for(let i=0;i<buf.length;i+=8192) bin+=String.fromCharCode.apply(null,buf.subarray(i,i+8192));
-    S.billAttachments=S.billAttachments||[];
-    S.billAttachments.push({id:uid('batt'),billId,name:file.name,mime:file.type,size:file.size,uploadedOn:today(),data:btoa(bin)});
-    save(); render(); toast('File attached to the bill');
-  }catch(err){ toast(err.message,true); }
+    await saveWorkspaceFile('billAttachments',billId,ev.target.elements.file.files[0]);
+    render();toast('File attached to the bill');
+  }catch(err){toast(err.message,true);}
   return false;
 }
-function previewBillAttachment(id){
-  const a=(S.billAttachments||[]).find(x=>x.id===id); if(!a) return;
-  const w=window.open(URL.createObjectURL(docBlob(a)),'_blank'); if(!w) toast('Pop-up blocked – allow pop-ups to preview',true);
-}
-function downloadBillAttachment(id){
-  const a=(S.billAttachments||[]).find(x=>x.id===id); if(!a) return;
-  saveFile(a.name,docBlob(a));
-}
-function deleteBillAttachment(id){
-  if(!confirm('Remove this attached file? Only remove uploads made in error.')) return;
-  S.billAttachments=(S.billAttachments||[]).filter(a=>a.id!==id); save(); render(); toast('Attachment removed');
-}
+function previewBillAttachment(id){return previewWorkspaceFile('billAttachments',id);}
+function downloadBillAttachment(id){return downloadWorkspaceFile('billAttachments',id);}
+function deleteBillAttachment(id){return removeWorkspaceFile('billAttachments',id);}
 let invOpen='';
 /* Odoo-style customer invoice panel: header, invoice lines, totals, journal items, attachments */
 function invDetailHtml(inv){
@@ -164,44 +146,26 @@ function invDetailHtml(inv){
 /* invoice files, attached from the invoice's Details panel (same file rules as bills) */
 function invAttachHtml(inv){
   const list=(S.invAttachments||[]).filter(a=>a.invId===inv.id);
-  const rows=list.map(a=>`<tr><td>${esc(a.name)}</td><td>${(DOC_MIME[a.mime]||'').toUpperCase()}</td><td class="n">${Math.round(a.size/1024)} KB</td><td>${a.uploadedOn}</td>
-      <td class="inline"><button class="ghost" type="button" onclick="previewInvAttachment('${a.id}')">${ERPText.markupLabel("Preview")}</button> <button class="ghost" type="button" onclick="downloadInvAttachment('${a.id}')">${ERPText.markupLabel("Download")}</button> <button class="ghost" type="button" onclick="deleteInvAttachment('${a.id}')">${ERPText.markupLabel("Remove")}</button></td></tr>`).join('')
+  const rows=list.map(a=>`<tr><td>${esc(a.name)}</td><td>${(DOC_MIME[a.mime]||'').toUpperCase()}</td><td class="n">${Math.round(a.size/1024)} KB</td><td>${esc(a.uploadedOn)}</td>
+      <td class="inline"><button class="ghost" type="button" onclick="previewInvAttachment(${jsAttrString(a.id)})">${ERPText.markupLabel("Preview")}</button> <button class="ghost" type="button" onclick="downloadInvAttachment(${jsAttrString(a.id)})">${ERPText.markupLabel("Download")}</button> ${erpModuleWrite('sales')?`<button class="ghost" type="button" onclick="deleteInvAttachment(${jsAttrString(a.id)})">${ERPText.markupLabel("Remove")}</button>`:''}</td></tr>`).join('')
     ||'<tr><td colspan="5" class="muted">No file attached to this invoice yet</td></tr>';
   return `<h3>${ERPText.markupLabel("Attachments")}</h3>
     <table><tr><th>${ERPText.markupLabel("File")}</th><th>${ERPText.markupLabel("Type")}</th><th class="n">${ERPText.markupLabel("Size")}</th><th>${ERPText.markupLabel("Uploaded")}</th><th>${ERPText.markupLabel("Actions")}</th></tr>${rows}</table>
-    <form onsubmit="return saveInvAttachment(event,'${inv.id}')" style="margin-top:8px"><div class="grid">
+    ${erpModuleWrite('sales')?`<form onsubmit="return saveInvAttachment(event,${jsAttrString(inv.id)})" style="margin-top:8px"><div class="grid">
       <label>${ERPText.markupLabel("Invoice file or customer PO (PDF, JPG or PNG, up to 2 MB)")}<input type="file" name="file" accept="application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png" required></label>
-    </div><div class="actions"><button>${ERPText.markupLabel("Attach file")}</button></div></form>`;
+    </div><div class="actions"><button>${ERPText.markupLabel("Attach file")}</button></div></form>`:''}`;
 }
 async function saveInvAttachment(ev,invId){
   ev.preventDefault();
-  const file=ev.target.elements.file.files[0];
   try{
-    if(!S.invoices.find(x=>x.id===invId)) throw new Error('Invoice not found');
-    if(!file) throw new Error('Choose a PDF, JPG or PNG file');
-    if(!DOC_MIME[file.type]) throw new Error('Only PDF, JPG and PNG files can be attached');
-    if(file.size>DOC_MAX) throw new Error('File is larger than 2 MB. Scan it at a lower resolution.');
-    const buf=new Uint8Array(await file.arrayBuffer());
-    if(!docSignatureOk(buf,file.type)) throw new Error('The file content does not match its type');
-    let bin=''; for(let i=0;i<buf.length;i+=8192) bin+=String.fromCharCode.apply(null,buf.subarray(i,i+8192));
-    S.invAttachments=S.invAttachments||[];
-    S.invAttachments.push({id:uid('iatt'),invId,name:file.name,mime:file.type,size:file.size,uploadedOn:today(),data:btoa(bin)});
-    save(); render(); toast('File attached to the invoice');
-  }catch(err){ toast(err.message,true); }
+    await saveWorkspaceFile('invAttachments',invId,ev.target.elements.file.files[0]);
+    render();toast('File attached to the invoice');
+  }catch(err){toast(err.message,true);}
   return false;
 }
-function previewInvAttachment(id){
-  const a=(S.invAttachments||[]).find(x=>x.id===id); if(!a) return;
-  const w=window.open(URL.createObjectURL(docBlob(a)),'_blank'); if(!w) toast('Pop-up blocked – allow pop-ups to preview',true);
-}
-function downloadInvAttachment(id){
-  const a=(S.invAttachments||[]).find(x=>x.id===id); if(!a) return;
-  saveFile(a.name,docBlob(a));
-}
-function deleteInvAttachment(id){
-  if(!confirm('Remove this attached file? Only remove uploads made in error.')) return;
-  S.invAttachments=(S.invAttachments||[]).filter(a=>a.id!==id); save(); render(); toast('Attachment removed');
-}
+function previewInvAttachment(id){return previewWorkspaceFile('invAttachments',id);}
+function downloadInvAttachment(id){return downloadWorkspaceFile('invAttachments',id);}
+function deleteInvAttachment(id){return removeWorkspaceFile('invAttachments',id);}
 /* vendor bills: print, import (Excel or CSV) and export */
 function billBar(){
   return `<div class="bar"><button class="ghost" onclick="importFromPage('bills')">${ERPText.markupLabel("Import vendor bills")}</button>
@@ -548,7 +512,9 @@ function resetBillToDraft(id){
       rec={id:uid('bdr'),no:nextNo('BDR'),direct:!b.poId,poId:b.poId||'',supplierId:b.supplierId,supplierInvNo:b.supplierInvNo,date:b.date,note:b.note||'',qtys,
         lines:b.poId?[]:(b.lines||[]).map(l=>({itemId:l.itemId||'',desc:l.desc,descAr:l.descAr||'',account:l.account,cat:l.cat,qty:l.qty,price:l.price,reason:l.reason||'',unit:l.unit||'EA',mob:l.mob||''})),
         status:'draft',updatedOn:today(),resetNo:b.no};
-      if(b.stsId){const ts=(S.supplierTimesheets||[]).find(t=>t.id===b.stsId);if(ts){delete ts.billId;delete ts.billNo;delete ts.billedOn;}rec.stsId=b.stsId;} S.bills=S.bills.filter(x=>x!==b); billDrafts().push(rec);
+      if(b.stsId){const ts=(S.supplierTimesheets||[]).find(t=>t.id===b.stsId);if(ts){delete ts.billId;delete ts.billNo;delete ts.billedOn;}rec.stsId=b.stsId;}
+      for(const file of S.billAttachments||[])if(file.billId===b.id)file.billId=rec.id;
+      S.bills=S.bills.filter(x=>x!==b); billDrafts().push(rec);
       auditLog('reset to draft',b.no,`Vendor bill ${b.no} reset to draft ${rec.no}`);
     });
     save(); render(); toast(`${b.no} reset to draft ${rec.no}`);

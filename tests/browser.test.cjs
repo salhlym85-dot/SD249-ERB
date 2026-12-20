@@ -19,6 +19,16 @@ const {server}=free?require('./free-http-harness.cjs'):require('../server/server
  try{
  const page=await b.newPage();let errors=[];page.on('pageerror',e=>{errors.push(e.message);console.log('PAGEERROR',e.message)});
  await page.goto(url);await page.locator('input[name=username]').fill('admin');await page.locator('input[name=password]').fill(password);await page.locator('#submit').click();await page.waitForURL(url+'/');await page.waitForSelector('#clUser',{timeout:20000});assert.match(await page.locator('#clUser').textContent(),/Test Admin/);console.log('PASS admin secure sign-in + ERP render');
+ await page.evaluate(()=>go('set'));
+ const mapping=page.locator('form[onsubmit*="saveLedgerMapping"]');
+ await mapping.locator('[name=input]').selectOption('1439');
+ await mapping.locator('[name=cash]').selectOption(['1010','1014']);
+ await mapping.locator('button').click();
+ await page.waitForFunction(()=>!ERPCloud.state.pending&&!ERPCloud.state.sending);
+ const mapped=await page.evaluate(async()=>({settings:(await (await fetch('/api/data')).json()).data.settings,accounts:reconciliationAccounts().map(a=>a.account)}));
+ assert.deepEqual(mapped.settings.vatLedger.input,['1439']);
+ for(const code of ['1010','1014'])assert.equal(mapped.accounts.filter(c=>c===code).length,1);
+ console.log('PASS administrator saved VAT and cash mapping through Settings');
  const routeChecks=await page.evaluate(()=>Object.keys(VIEWS).map(k=>{try{go(k);return {route:k,ok:view===k&&document.querySelector('#app').textContent.trim().length>0};}catch(e){return {route:k,ok:false,error:e.message};}}));assert.deepEqual(routeChecks.filter(x=>!x.ok),[]);console.log('PASS all '+routeChecks.length+' registered admin screens render');
  await page.evaluate(()=>{go('je');post(today(),'Browser verified manual entry',[{account:'1000',debit:100},{account:'4100',credit:100}],'JE');});
  await page.waitForFunction(()=>!ERPCloud.state.pending&&!ERPCloud.state.sending);assert.equal(await page.evaluate(()=>!!ERPCloud.state.conflict),false);
@@ -35,6 +45,20 @@ const {server}=free?require('./free-http-harness.cjs'):require('../server/server
  await page.evaluate(()=>{go('bill');return createBill({direct:true,supplierId:'supplier-test',supplierInvNo:'TEST-01',date:today(),note:'Browser bill',lines:[{desc:'Test service expense',account:'5000',cat:'S',qty:1,price:100,unit:'EA'}]}).id;});
  await page.waitForFunction(()=>!ERPCloud.state.pending&&!ERPCloud.state.sending);assert.equal(await page.evaluate(()=>!!ERPCloud.state.conflict),false);
  savedPosting=await page.evaluate(async()=>{const r=await fetch('/api/data',{credentials:'same-origin'});if(!r.ok)throw Error('API '+r.status);return r.json()});assert.ok(savedPosting.data.bills[0].jeId&&savedPosting.data.journal.some(j=>j.id===savedPosting.data.bills[0].jeId));console.log('PASS actual vendor bill and journal persisted');
+ await page.evaluate(async id=>{
+   await saveWorkspaceFile('billAttachments',id,new File(['%PDF-1.4\n%%EOF'],'receipt.pdf',{type:'application/pdf'}));
+ },savedPosting.data.bills[0].id);
+ page.once('dialog',d=>d.accept());
+ await page.evaluate(id=>resetBillToDraft(id),savedPosting.data.bills[0].id);
+ await page.waitForFunction(()=>!ERPCloud.state.pending&&!ERPCloud.state.sending);
+ const draftLink=await page.evaluate(()=>ERPCloud.state.remote.billAttachments[0].billId);
+ assert.ok(await page.evaluate(id=>ERPCloud.state.remote.billDrafts.some(d=>d.id===id),draftLink));
+ await page.evaluate(id=>finalizeBillDraft(id),draftLink);
+ await page.waitForFunction(()=>!ERPCloud.state.pending&&!ERPCloud.state.sending);
+ savedPosting=await page.evaluate(async()=>await (await fetch('/api/data')).json());
+ assert.equal(savedPosting.data.billAttachments[0].billId,savedPosting.data.bills[0].id);
+ assert.equal(savedPosting.data.billAttachments[0].data,Buffer.from('%PDF-1.4\n%%EOF').toString('base64'));
+ console.log('PASS vendor file persists through reset and repost');
  await page.evaluate(id=>{go('payout');payBill(id,{amount:50,date:today(),account:bankJournals()[0].account});},savedPosting.data.bills[0].id);
  await page.waitForFunction(()=>!ERPCloud.state.pending&&!ERPCloud.state.sending);assert.equal(await page.evaluate(()=>!!ERPCloud.state.conflict),false);savedPosting=await page.evaluate(async()=>{const r=await fetch('/api/data',{credentials:'same-origin'});if(!r.ok)throw Error('API '+r.status);return r.json()});assert.equal(savedPosting.data.bills[0].paid,50);console.log('PASS actual vendor payment persisted');
  const payrollId=await page.evaluate(()=>{go('payroll');return createPayroll({period:today().slice(0,7),date:today()}).id;});

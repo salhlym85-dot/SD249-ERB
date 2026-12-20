@@ -139,14 +139,14 @@ function rptData(kind,o){
     const outVat=sales.S.vat, inVat=purch.S.vat, net=r2(outVat-inVat);
     const led=tbCompute({journals:null,target:'posted',display:'all',from:f||'',to:t||''});
     const mv=code=>led.rows.find(x=>x.code===code)||{vals:[0,0,0,0,0,0]};
-    const ledNet=r2((mv('2100').vals[3]-mv('2100').vals[2])-(mv('1300').vals[2]-mv('1300').vals[3])), diff=r2(ledNet-net);
+    const ledNet=vatLedgerNet(code=>mv(code).vals), diff=r2(ledNet-net);
     const rows=[{h:'Sales (output)'},['Standard-rated sales – taxable value (S)',sales.S.taxable],['Output VAT on standard-rated sales',outVat],
       ['Zero-rated sales (Z)',sales.Z.taxable],['Exempt sales (E)',sales.E.taxable],['Out-of-scope sales (O)',sales.O.taxable],
       {h:'Purchases (input)'},['Standard-rated purchases – taxable value',purch.S.taxable],['Input VAT recoverable',inVat],
       {h:'Result'},{t:[`Net VAT ${net>=0?'payable':'refundable'}`,Math.abs(net)]}];
     return {...base,count:'',H:['Item','Amount'],nums:[1],rows,
       note:'Built from invoices, credit notes and bills by issue date. Refunds and VAT on fixed-asset purchases must be captured through bills.',
-      foot:`<p class="muted">Ledger check (2100 − 1300): ${fmt(ledNet)} · difference vs documents: <span class="${Math.abs(diff)<0.005?'good':'bad'}">${fmt(diff)}</span></p>`};
+      foot:`<p class="muted">Ledger check (${esc(vatLedgerLabel())}): ${fmt(ledNet)} · difference vs documents: <span class="${Math.abs(diff)<0.005?'good':'bad'}">${fmt(diff)}</span></p>`};
   }
   if(kind==='util'){
     const rs=utilRows(o.from||S.fyStart,o.to||today());

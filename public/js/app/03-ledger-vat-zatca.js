@@ -269,3 +269,17 @@ function addParty(kind,d,existing){
   return p;
 }
 
+
+function vatLedgerCodes(kind){
+ const base=kind==='input'?'1300':'2100';
+ return [...new Set([base,...(S.settings?.vatLedger?.[kind]||[])])];
+}
+function vatLedgerNet(movement){
+ const sum=kind=>vatLedgerCodes(kind).reduce((v,code)=>{const row=movement(code);return v+row[3]-row[2]},0);
+ return r2(sum('output')+sum('input'));
+}
+function vatLedgerLabel(){return vatLedgerCodes('output').join(' + ')+' − ('+vatLedgerCodes('input').join(' + ')+')'}
+function reconciliationAccounts(){
+ const linked=new Set(bankJournals().map(j=>j.account));
+ return S.coa.filter(a=>a.active!==false&&(linked.has(a.code)||S.settings?.extraCashAccounts?.includes(a.code))).map(a=>({...a,account:a.code}));
+}

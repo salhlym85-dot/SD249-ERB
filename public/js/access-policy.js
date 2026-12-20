@@ -64,6 +64,7 @@ function project(data,user){
  // operational read-only controls required for displaying documents and enforcing lock dates
  if(!can(user,'settings')&&obj(data.settings)){
   out.settings=Object.fromEntries(Object.entries(data.settings).filter(([k])=>['lockDate','salesLock','purchaseLock','taxLock','shiftHours'].includes(k)));
+  if(can(user,'accounting'))for(const key of ['vatLedger','extraCashAccounts'])if(Object.hasOwn(data.settings,key))out.settings[key]=data.settings[key];
   if(can(user,'hr'))for(const key of ['gosiCap','annualLeaveDays','hrApprover'])if(Object.hasOwn(data.settings,key))out.settings[key]=data.settings[key];
   // Commercial modules need the current print templates even for users without Settings access.
   if(can(user,'sales')){

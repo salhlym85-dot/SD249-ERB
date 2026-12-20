@@ -90,3 +90,20 @@ const quote={id:'QT-1',approvals:[{by:'reviewer',stage:'quotation'}]};
 assert.ok(quotationApprovalIssues({quotations:[quote]},{},preparer).length);
 assert.equal(quotationApprovalIssues({quotations:[quote]},{},reviewer).length,0);
 console.log('PASS authenticated close lifecycle, separation of duties and quotation approval identity');
+
+const {assessSalesChanges}=require('../server/sales-controls.js');
+const original={customers:[{id:'C',creditLimit:100}],items:[{id:'I',cost:60,price:80}]};
+const record={id:'Q',customerId:'C',lines:[{itemId:'I',price:50,qty:1}]};
+const checkSales=(status,user)=>assessSalesChanges({...original,quotations:[{...record,status}]},original,user);
+const editor={role:'custom',permissions:{sales:'write'}};
+assert.deepEqual(checkSales('draft',editor).issues,[]);
+assert.equal(checkSales('approved',editor).issues[0].code,'sales_review_required');
+assert.deepEqual(checkSales('approved',reviewer).approvals[0].checks,['discount','margin']);
+assert.ok(assessSalesChanges({...original,invoices:[{...record,total:101}]},original,reviewer).issues.some(i=>i.code==='sales_credit_block'));
+console.log('PASS commercial checks for drafts, discounts, margins, reviewer and hard invoice credit limit');
+
+run("S.settings={vatLedger:{input:['1439'],output:['2110']},extraCashAccounts:['1000']}");
+assert.equal(run("vatLedgerNet(c=>[0,0,({1300:5,1439:7})[c]||0,({2100:19,2110:4})[c]||0])"),11);
+context.bankJournals=()=>[{account:'1000'},{account:'1000'}];
+assert.equal(run('reconciliationAccounts().length'),1);
+console.log('PASS supplemental VAT movements and deduplicated bank accounts');

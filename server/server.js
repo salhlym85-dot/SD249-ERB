@@ -88,7 +88,12 @@ const sameToken=(a,b)=>typeof a==='string'&&typeof b==='string'&&crypto.timingSa
 /* ---------- company data with revisions ---------- */
 let committed=State.loadState(DATA),meta=committed.meta;
 let writing=Promise.resolve();const validData=State.validData;
-async function storeData(data,user,note,strict=false){const result=State.commit(DATA,data,meta,user,note,{before:committed.data,strict,locks:!strict});committed=result.state;meta=committed.meta;prune(F.hist,HISTORY_KEEP);prune(F.daily,DAILY_KEEP);return meta;}
+async function storeData(data,user,note,strict=false){
+ const result=State.commit(DATA,data,meta,user,note,{before:committed.data,strict,locks:!strict});
+ committed=result.state;meta=committed.meta;
+ for(const record of result.salesApprovals)security('sales_control_override',user.username,record.ref,`${record.kind}: ${record.checks.join(', ')}; revision ${meta.rev}`);
+ prune(F.hist,HISTORY_KEEP);prune(F.daily,DAILY_KEEP);return meta;
+}
 function prune(dir,keep){ try{ const n=fs.readdirSync(dir).filter(x=>x.endsWith('.json.gz')).sort(); while(n.length>keep) fs.unlinkSync(path.join(dir,n.shift())); }catch(e){ console.error('prune',e.message); } }
 
 /* ---------- HTTP plumbing ---------- */

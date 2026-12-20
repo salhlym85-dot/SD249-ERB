@@ -204,15 +204,29 @@ function saveInv(e){e.preventDefault();const f=Object.fromEntries(new FormData(e
     else{const st=action==='review'?'review':'draft';const rec=saveInvDraft({soId:f.soId,date:f.date,retPct:f.retPct,note:f.note,qtys:qtysFrom(f),whId:f.whId,dnIds:draft.dnInv?[draft.dnInv]:(invDrafts().find(x=>x.id===draft.invEdit)?.dnIds||[])},st,draft.invEdit||'');draft.so='';draft.invEdit='';ui.newOpen.inv=false;save();render();toast(st==='review'?`${rec.no} submitted for review`:`${rec.no} saved as draft`);}
   }catch(err){toast(err.message,true);}return false;}
 function billDrafts(){return S.billDrafts||(S.billDrafts=[]);}
+let billDraftFileId='';
+function toggleBillDraftFiles(id){billDraftFileId=billDraftFileId===id?'':id;render();}
+function completeBillDraft(id,bill){
+  const draft=billDrafts().find(record=>record.id===id);
+  if(!draft)throw Error('Bill draft not found');
+  const files=(S.billAttachments||[]).filter(file=>file.billId===id);
+  if(files.length&&bill.supplierId!==draft.supplierId)throw Error('Remove the draft attachments before changing its supplier.');
+  for(const file of files)file.billId=bill.id;
+  S.billDrafts=billDrafts().filter(record=>record.id!==id);
+  if(billDraftFileId===id)billDraftFileId='';
+}
 function saveBillDraftData(d,existingId){
   const prev=existingId?billDrafts().find(x=>x.id===existingId):null;
-  const rec={id:prev?prev.id:uid('bdr'),no:prev?prev.no:nextNo('BDR'),direct:!!d.direct,poId:d.poId||'',supplierId:d.supplierId||'',supplierInvNo:String(d.supplierInvNo||''),stsId:String(d.stsId||''),date:d.date||today(),note:String(d.note||''),qtys:d.qtys||{},lines:d.lines||[],status:'draft',updatedOn:today(),resetNo:String(d.keepNo!==undefined?d.keepNo:(prev&&prev.resetNo)||'').trim()};
+  const supplierId=d.supplierId||S.purchaseOrders.find(order=>order.id===d.poId)?.supplierId||'';
+  if(prev&&supplierId!==prev.supplierId&&(S.billAttachments||[]).some(file=>file.billId===prev.id))
+    throw Error('Remove the draft attachments before changing its supplier.');
+  const rec={id:prev?prev.id:uid('bdr'),no:prev?prev.no:nextNo('BDR'),direct:!!d.direct,poId:d.poId||'',supplierId,supplierInvNo:String(d.supplierInvNo||''),stsId:String(d.stsId||''),date:d.date||today(),note:String(d.note||''),qtys:d.qtys||{},lines:d.lines||[],status:'draft',updatedOn:today(),resetNo:String(d.keepNo!==undefined?d.keepNo:(prev&&prev.resetNo)||'').trim()};
   const list=billDrafts(),idx=prev?list.indexOf(prev):-1;if(idx>=0)list[idx]=rec;else list.push(rec);return rec;
 }
 function finalizeBillDraft(id){
   try{const r=billDrafts().find(x=>x.id===id);if(!r)throw new Error('Bill draft not found');
     const bill=atomicRun(()=>{const posted=createBill(r.direct?{direct:true,supplierId:r.supplierId,supplierInvNo:r.supplierInvNo,stsId:r.stsId,date:r.date,note:r.note,lines:r.lines,keepNo:r.resetNo}:{poId:r.poId,supplierInvNo:r.supplierInvNo,stsId:r.stsId,date:r.date,note:r.note,qtys:r.qtys,whId:r.whId,keepNo:r.resetNo});
-    S.billDrafts=billDrafts().filter(x=>x.id!==id);return posted;});save();render();toast(`Vendor bill ${bill.no} finalized and posted`);
+    completeBillDraft(id,posted);return posted;});save();render();toast(`Vendor bill ${bill.no} finalized and posted`);
   }catch(err){toast(err.message,true);}
 }
 function editBillDraft(id){
@@ -230,10 +244,10 @@ function fillLineEditor(id,lines){const box=document.getElementById(id);if(!box)
   r.querySelector('.li').value=l.itemId||'';r.querySelector('.ld').value=l.desc||'';r.querySelector('.lda').value=l.descAr||'';r.querySelector('.la').value=l.account||'';r.querySelector('.lc').value=l.cat||'S';r.querySelector('.lq').value=l.qty??1;r.querySelector('.lp').value=l.price??0;r.querySelector('.lr').value=l.reason||''; if(r.querySelector('.lb')) r.querySelector('.lb').value=l.brand||'';
   if(r.querySelector('.lu'))r.querySelector('.lu').value=l.unit||'';if(r.querySelector('.lm'))r.querySelector('.lm').value=l.mob||'';
 });}
-function deleteBillDraft(id){if(!confirm('Delete this unposted vendor bill draft?'))return;S.billDrafts=billDrafts().filter(x=>x.id!==id);save();render();toast('Bill draft deleted');}
-function billDraftsCard(){const rows=billDrafts().slice().reverse().map(r=>`<tr><td>${esc(r.no)}${r.resetNo?` <span class="muted">(was ${esc(r.resetNo)})</span>`:''}</td><td>${esc(r.supplierInvNo||'—')}</td><td>${r.date}</td><td>${esc(supName(r.supplierId)||S.purchaseOrders.find(p=>p.id===r.poId)?.no||'—')}</td><td><span class="pill open">${ERPText.markupLabel("Draft · not posted")}</span></td><td class="inline"><button onclick="finalizeBillDraft('${r.id}')">${ERPText.markupLabel("Finalize &amp; submit")}</button> <button class="ghost" onclick="editBillDraft('${r.id}')">${ERPText.markupLabel("Edit")}</button> ${erpPreviewButton(`printDraftDoc('bill','${r.id}','draft',true)`)}<button class="ghost" onclick="printDraftDoc('bill','${r.id}','draft')">${ERPText.markupLabel("Print draft")}</button> <button class="ghost" onclick="openEmailDoc('dbill','${r.id}','draft')">${ERPText.markupLabel("Email")}</button> <button class="ghost" onclick="deleteBillDraft('${r.id}')">${ERPText.markupLabel("Delete")}</button></td></tr>`).join('');return `<div class="card"><h3>${ERPText.markupLabel("Vendor bill drafts")}</h3><p class="muted">Drafts are saved without creating journal entries, payables or VAT postings. Finalize &amp; submit validates the bill and posts it to the ledger.</p><table class="data"><tr><th>${ERPText.markupLabel("Draft ref.")}</th><th>${ERPText.markupLabel("Supplier invoice")}</th><th>${ERPText.markupLabel("Date")}</th><th>${ERPText.markupLabel("Supplier / PO")}</th><th>${ERPText.markupLabel("Status")}</th><th>${ERPText.markupLabel("Actions")}</th></tr>${rows||'<tr><td colspan="6" class="muted">No vendor bill drafts</td></tr>'}</table></div>`;}
+function deleteBillDraft(id){if((S.billAttachments||[]).some(file=>file.billId===id))return toast('Remove the draft attachments before deleting the draft.',true);if(!confirm('Delete this unposted vendor bill draft?'))return;S.billDrafts=billDrafts().filter(x=>x.id!==id);save();render();toast('Bill draft deleted');}
+function billDraftsCard(){const rows=billDrafts().slice().reverse().map(r=>`<tr><td>${esc(r.no)}${r.resetNo?` <span class="muted">(was ${esc(r.resetNo)})</span>`:''}</td><td>${esc(r.supplierInvNo||'—')}</td><td>${r.date}</td><td>${esc(supName(r.supplierId)||S.purchaseOrders.find(p=>p.id===r.poId)?.no||'—')}</td><td><span class="pill open">${ERPText.markupLabel("Draft · not posted")}</span></td><td class="inline"><button onclick="finalizeBillDraft('${r.id}')">${ERPText.markupLabel("Finalize &amp; submit")}</button> <button class="ghost" onclick="editBillDraft('${r.id}')">${ERPText.markupLabel("Edit")}</button> ${erpPreviewButton(`printDraftDoc('bill','${r.id}','draft',true)`)}<button class="ghost" onclick="printDraftDoc('bill','${r.id}','draft')">${ERPText.markupLabel("Print draft")}</button> <button class="ghost" onclick="openEmailDoc('dbill','${r.id}','draft')">${ERPText.markupLabel("Email")}</button> <button class="ghost" onclick="deleteBillDraft('${r.id}')">${ERPText.markupLabel("Delete")}</button> <button type="button" class="ghost" onclick="toggleBillDraftFiles(${jsAttrString(r.id)})">${ERPText.markupLabel("Attachments")}</button></td></tr>${billDraftFileId===r.id?`<tr><td colspan="6">${billAttachHtml(r)}</td></tr>`:''}`).join('');return `<div class="card"><h3>${ERPText.markupLabel("Vendor bill drafts")}</h3><p class="muted">Drafts are saved without creating journal entries, payables or VAT postings. Finalize &amp; submit validates the bill and posts it to the ledger.</p><table class="data"><tr><th>${ERPText.markupLabel("Draft ref.")}</th><th>${ERPText.markupLabel("Supplier invoice")}</th><th>${ERPText.markupLabel("Date")}</th><th>${ERPText.markupLabel("Supplier / PO")}</th><th>${ERPText.markupLabel("Status")}</th><th>${ERPText.markupLabel("Actions")}</th></tr>${rows||'<tr><td colspan="6" class="muted">No vendor bill drafts</td></tr>'}</table></div>`;}
 function saveBill(e){e.preventDefault();const f=Object.fromEntries(new FormData(e.target));
-  try{const st=e.submitter?.value||'finalize';if(st==='draft'){const rec=saveBillDraftData({...f,qtys:qtysFrom(f)},billDraftEdit||'');billDraftEdit='';draft.po='';ui.newOpen.bill=false;save();render();toast(`${rec.no} saved as draft`);}else{const bill=atomicRun(()=>{const posted=createBill({...f,qtys:qtysFrom(f)});if(billDraftEdit)S.billDrafts=billDrafts().filter(x=>x.id!==billDraftEdit);billDraftEdit='';draft.po='';ui.newOpen.bill=false;return posted;});save();render();toast('Bill finalized and posted');}}catch(err){toast(err.message,true);}return false;}
+  try{const st=e.submitter?.value||'finalize';if(st==='draft'){const rec=saveBillDraftData({...f,qtys:qtysFrom(f)},billDraftEdit||'');billDraftEdit='';draft.po='';ui.newOpen.bill=false;save();render();toast(`${rec.no} saved as draft`);}else{const bill=atomicRun(()=>{const posted=createBill({...f,qtys:qtysFrom(f)});if(billDraftEdit)completeBillDraft(billDraftEdit,posted);billDraftEdit='';draft.po='';ui.newOpen.bill=false;return posted;});save();render();toast('Bill finalized and posted');}}catch(err){toast(err.message,true);}return false;}
 function saveQT(e){e.preventDefault();const fd=new FormData(e.target);const f=Object.fromEntries(fd);
   const col=k=>fd.getAll(k);
   const d1=col('tsd'),e1=col('tse'),b1=col('tsb'),q1=col('tsq'),r1=col('tsr'),m1=col('tsm');
@@ -365,7 +379,7 @@ function rAging(isAR,asOf){
 function rVAT(from,to){
   const {sales,purch}=taxDocumentTotals(from,to);
   const outVat=sales.S.vat, inVat=purch.S.vat, net=r2(outVat-inVat);
-  const led=sums(from,to), ledNet=r2(balOf(led,'2100')-balOf(led,'1300')), diff=r2(ledNet-net);
+  const led=sums(from,to), ledNet=vatLedgerNet(code=>[0,0,led[code]?.d||0,led[code]?.c||0]), diff=r2(ledNet-net);
   return `<h3>${ERPText.markupLabel("Sales (output)")}</h3><table>
     <tr><td>Standard-rated sales – taxable value (S)</td><td class="n">${fmt(sales.S.taxable)}</td></tr>
     <tr><td>${ERPText.markupLabel("Output VAT on standard-rated sales")}</td><td class="n">${fmt(outVat)}</td></tr>
@@ -376,7 +390,7 @@ function rVAT(from,to){
     <tr><td>Standard-rated purchases – taxable value</td><td class="n">${fmt(purch.S.taxable)}</td></tr>
     <tr><td>${ERPText.markupLabel("Input VAT recoverable")}</td><td class="n">${fmt(inVat)}</td></tr></table>
     <h3>${ERPText.markupLabel("Result")}</h3><table><tr class="tot"><td>Net VAT ${net>=0?ERPText.text("payable"):'refundable'}</td><td class="n ${net>=0?'bad':'good'}">${fmt(Math.abs(net))}</td></tr></table>
-    <p class="muted">Ledger check (2100 − 1300): ${fmt(ledNet)} · difference vs documents: <span class="${Math.abs(diff)<0.005?'good':'bad'}">${fmt(diff)}</span>.
+    <p class="muted">Ledger check (${esc(vatLedgerLabel())}): ${fmt(ledNet)} · difference vs documents: <span class="${Math.abs(diff)<0.005?'good':'bad'}">${fmt(diff)}</span>.
     Credit notes are netted by their issue date. Refunds and VAT on fixed-asset purchases must be captured through bills.</p>`;
 }
 function rGL(code,from,to){

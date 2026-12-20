@@ -341,7 +341,7 @@ function partyForm(kind,p={},title){
       <label>${ERPText.markupLabel("City")}<input name="city" dir="auto" value="${esc(p.city)}"></label>
       <label>${ERPText.markupLabel("Payment terms (days)")}<input name="terms" type="number" value="${esc(p.terms??30)}" min="0"></label>
       <label>${ERPText.markupLabel("Attention (contact person)")}<input name="attention" dir="auto" value="${esc(p.attention)}"></label>
-      ${kind==='cust'?`<label>${ERPText.markupLabel("Credit limit (SAR, 0 = no limit)")}<input name="creditLimit" type="number" min="0" step="0.01" value="${esc(p.creditLimit??0)}"></label>`:''}
+      ${kind==='cust'?`<label>${ERPText.markupLabel("Credit limit (SAR, 0 = no limit)")}<input name="creditLimit" ${window.ERPCloud?.active&&!erpModuleAction("sales","approve")?"readonly":""} type="number" min="0" step="0.01" value="${esc(p.creditLimit??0)}"></label>`:''}
       <label class="directory-wide">${ERPText.markupLabel("Address")}<textarea name="address" rows="2" dir="auto">${esc(p.address)}</textarea></label>
     </div>
     <div class="actions"><button>${p.id?ERPText.text("Save changes"):ERPText.text("Add")}</button><button type="button" class="ghost" onclick="closePartyForm('${kind}')">${ERPText.markupLabel("Cancel")}</button></div>
@@ -439,6 +439,7 @@ function vSet(){
   const f=(n,l,v='',extra='')=>`<label>${l}<input name="${n}" value="${esc(v)}" ${extra}></label>`;
   return `<h2>${ERPText.markupLabel("Company &amp; data")}</h2>
   ${window.ERPCloud?.active&&ERPCloud.state.user?.role==='admin'?("<div class=\"card\"><h3>"+ERPText.markupLabel("Users &amp; permissions")+"</h3><p class=\"muted\">Manage user accounts, access rights, security audit, backups and accounting integrity from Settings.</p><div class=\"actions\"><button type=\"button\" onclick=\"openSecuritySettings()\">"+ERPText.markupLabel("Open user administration")+"</button></div></div>"):''}
+  ${ledgerMappingPanel()}
   <div class="card"><h3>${ERPText.markupLabel("Company profile (printed on every invoice)")}</h3>
     <p class="muted">Enter details exactly as on the Commercial Registration (CR) and VAT certificate. Invoices cannot be issued until the profile is complete.</p>
     <form onsubmit="return saveCompany(event)"><div class="grid">
@@ -548,3 +549,18 @@ function printDoc(id,kind,preview=false){
   return dpOpen(html,preview);
 }
 
+
+function ledgerMappingPanel(){
+ if(window.ERPCloud?.active&&ERPCloud.state.user?.role!=='admin')return '';
+ const ar=document.documentElement.lang==='ar';
+ const field=(key,label,type,codes)=>'<label>'+label+'<select multiple size="6" name="'+key+'">'+S.coa.filter(a=>a.type===type&&!['1300','2100'].includes(a.code)).map(a=>'<option value="'+esc(a.code)+'" '+(codes.includes(a.code)?'selected':'')+'>'+esc(a.code+' · '+a.name)+'</option>').join('')+'</select></label>';
+ return '<form class="card" onsubmit="saveLedgerMapping(event)"><h3>'+(ar?'حسابات المطابقة':'Reconciliation accounts')+'</h3><p>'+(ar?'يشمل الفحص دائماً 1300 و2100 وحسابات يوميات البنك والصندوق. اختر الحسابات الإضافية فقط.':'Checks always include 1300, 2100 and active bank and cash journal accounts. Select additional accounts only.')+'</p><div class="grid">'+field('input',ar?'ضريبة المدخلات':'Input VAT','asset',vatLedgerCodes('input'))+field('output',ar?'ضريبة المخرجات':'Output VAT','liability',vatLedgerCodes('output'))+field('cash',ar?'البنك والصندوق':'Bank and cash','asset',S.settings?.extraCashAccounts||[])+'</div><button>'+ERPText.markupLabel('Save')+'</button></form>';
+}
+function saveLedgerMapping(e){
+ e.preventDefault();
+ if(window.ERPCloud?.active&&ERPCloud.state.user?.role!=='admin')return;
+ const f=new FormData(e.target),input=f.getAll('input'),output=f.getAll('output'),cash=f.getAll('cash');
+ if(input.some(c=>cash.includes(c)||bankJournals().some(j=>j.account===c)))return toast('A VAT account cannot be a cash account');
+ atomicRun(()=>{S.settings.vatLedger={input,output};S.settings.extraCashAccounts=cash;auditLog('reconciliation_accounts','settings',JSON.stringify({input,output,cash}))});
+ render();
+}

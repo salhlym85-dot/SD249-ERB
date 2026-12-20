@@ -1,5 +1,7 @@
 'use strict';
 const Commercial=require('./commercial-integrity.js');
+const {assessSalesChanges}=require('./sales-controls.js');
+const {attachmentIssues}=require('./document-attachments.js');
 const {closeIssues,quotationApprovalIssues}=require('./closing-controls.js');
 const {createHash}=require('node:crypto');
 const {validConfig:validApprovalArtwork}=require('./purchase-approval.js');
@@ -216,14 +218,37 @@ function issuedDocumentChanges(next,old,strict){
  }
  return bad;
 }
-function guard(next,old,{strict=false,locks=true,user}={}){
+function guard(next,old,{strict=false,locks=true,user,onSalesApprovals}={}){
  const after=inspect(next);
  // Legacy defects remain visible and may be repaired; a write may never introduce more defects.
  const prior=new Map();
  if(old&&!strict)for(const x of inspect(old)){const k=JSON.stringify(x);prior.set(k,(prior.get(k)||0)+1)}
  const bad=after.filter(x=>{const k=JSON.stringify(x),n=prior.get(k)||0;if(n){prior.set(k,n-1);return false}return true});
  bad.push(...Commercial.transitionCommercial(next,old),...fleetAvailabilityChanges(next,old),...issuedDocumentChanges(next,old,strict));
- if(user&&old&&!strict)bad.push(...closeIssues(next,old,user),...quotationApprovalIssues(next,old,user));
+ bad.push(...attachmentIssues(next,old));
+ const mapping=data=>[data?.settings?.vatLedger,data?.settings?.extraCashAccounts];
+ const changedMapping=JSON.stringify(mapping(next))!==JSON.stringify(mapping(old));
+ if(changedMapping&&old&&!strict&&user&&user.role!=='admin')
+  bad.push({code:'mapping_permission',ref:'settings',detail:'Only an administrator can change reconciliation accounts.'});
+ const [vat,cash]=mapping(next);
+ if(vat||cash){
+  const chart=new Map((Array.isArray(next.coa)?next.coa:[]).map(a=>[a?.code,a?.type]));
+  const assigned=new Set(['1300','2100']);
+  const banks=new Set((Array.isArray(next.journals)?next.journals:[]).filter(j=>['bank','cash'].includes(j?.type)).map(j=>j.account));
+  for(const [key,list,type] of [['input',vat?.input,'asset'],['output',vat?.output,'liability'],['cash',cash,'asset']]){
+   if(list===undefined)continue;
+   if(!Array.isArray(list)||list.some(code=>chart.get(code)!==type||assigned.has(code)||(key!=='cash'&&banks.has(code))))
+    bad.push({code:'mapping_account',ref:key,detail:'Check account types, missing accounts and overlapping VAT and cash assignments.'});
+   if(Array.isArray(list))for(const code of list)assigned.add(code);
+  }
+ }
+ let approvals=[];
+ if(user&&old&&!strict){
+  bad.push(...closeIssues(next,old,user),...quotationApprovalIssues(next,old,user));
+  const result=assessSalesChanges(next,old,user);
+  bad.push(...result.issues);
+  approvals=result.approvals;
+ }
  if(old){
   const removed=[];
   for(const key of ['customers','suppliers']){
@@ -249,6 +274,7 @@ function guard(next,old,{strict=false,locks=true,user}={}){
   }
  }
  if(bad.length){const e=Error('Accounting integrity check failed: '+bad.slice(0,4).map(x=>x.ref+' — '+x.detail).join('; '));e.code=422;e.issues=bad;throw e}
+ if(approvals.length)onSalesApprovals?.(approvals);
  return after;
 }
 module.exports={inspect,guard};

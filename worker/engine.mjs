@@ -5,6 +5,7 @@ import Access from '../public/js/access-policy.js';
 import Integrity from '../server/integrity.js';
 import Discuss from '../server/discuss.js';
 import purchaseApproval from '../server/purchase-approval.js';
+import attachments from '../server/document-attachments.js';
 
 export const LIMITS=Object.freeze({dataBytes:12*1024*1024,bodyBytes:16*1024*1024,authBytes:16*1024,historyBytes:256*1024*1024,revisions:300,daily:400,sessions:8,securityLogs:10000,rateKeys:15000,users:250});
 const SESSION_MS=12*3600e3, WINDOW_MS=15*60e3, COOKIE='__Host-erp_sid';
@@ -75,6 +76,10 @@ export class ErpStore{
    this.exec("INSERT OR IGNORE INTO meta VALUES (1,0,'','','',0)");
    this.exec('CREATE TABLE IF NOT EXISTS snapshots (rev INTEGER PRIMARY KEY, savedAt TEXT NOT NULL, savedBy TEXT NOT NULL, savedByUser TEXT NOT NULL, bytes INTEGER NOT NULL, storedBytes INTEGER NOT NULL, digest TEXT NOT NULL, note TEXT NOT NULL)');
    this.exec('CREATE TABLE IF NOT EXISTS chunks (rev INTEGER NOT NULL, idx INTEGER NOT NULL, value BLOB NOT NULL, PRIMARY KEY(rev,idx))');
+   this.exec('CREATE TABLE IF NOT EXISTS attachment_blobs (digest TEXT PRIMARY KEY, bytes INTEGER NOT NULL, value BLOB NOT NULL)');
+   this.exec('CREATE TABLE IF NOT EXISTS packed_snapshots (rev INTEGER PRIMARY KEY, bytes INTEGER NOT NULL)');
+   this.exec('CREATE TABLE IF NOT EXISTS snapshot_attachments (rev INTEGER NOT NULL, digest TEXT NOT NULL, PRIMARY KEY(rev,digest))');
+   this.exec('CREATE INDEX IF NOT EXISTS attachment_snapshot_lookup ON snapshot_attachments(digest)');
    this.exec('CREATE TABLE IF NOT EXISTS daily (day TEXT PRIMARY KEY, rev INTEGER NOT NULL)');
    this.exec('CREATE TABLE IF NOT EXISTS users (key TEXT PRIMARY KEY, payload TEXT NOT NULL)');
    this.exec('CREATE TABLE IF NOT EXISTS sessions (hash TEXT PRIMARY KEY, username TEXT NOT NULL, exp INTEGER NOT NULL)');
@@ -94,36 +99,81 @@ export class ErpStore{
   const s=this.one('SELECT * FROM snapshots WHERE rev=?',revision);if(!s)return null;
   const chunks=this.rows('SELECT value FROM chunks WHERE rev=? ORDER BY idx',revision);
   if(!chunks.length)throw problem(503,'Stored company data is incomplete; contact the administrator');
-  const text=gunzipSync(Buffer.concat(chunks.map(x=>blobBytes(x.value))),{maxOutputLength:LIMITS.dataBytes});
-  if(text.length!==s.bytes||createHash('sha256').update(text).digest('hex')!==s.digest)throw problem(503,'Stored company data failed integrity verification');
-  const result=JSON.parse(text.toString('utf8'));if(!validData(result))throw problem(503,'Stored company data is invalid');
-  return result;
+  const encoding=this.one('SELECT bytes FROM packed_snapshots WHERE rev=?',revision);
+  try{
+   const limit=encoding?LIMITS.bodyBytes:LIMITS.dataBytes;
+   const text=gunzipSync(Buffer.concat(chunks.map(x=>blobBytes(x.value))),{maxOutputLength:limit});
+   if(text.length!==(encoding?.bytes??s.bytes)||digest(text)!==s.digest)throw Error('Snapshot checksum mismatch');
+   let result=JSON.parse(text.toString('utf8'));
+   if(encoding){
+    result=attachments.unpackFiles(result,id=>{
+     const row=this.one('SELECT b.value FROM attachment_blobs AS b JOIN snapshot_attachments AS a ON a.digest=b.digest WHERE a.rev=? AND b.digest=?',revision,id);
+     return row?blobBytes(row.value):null;
+    });
+    if(Buffer.byteLength(JSON.stringify(result),'utf8')!==s.bytes)throw Error('Snapshot size mismatch');
+   }
+   if(!validData(result))throw Error('Invalid snapshot format');
+   return result;
+  }catch{throw problem(503,'Stored company data failed integrity verification');}
  }
  current(){const meta=this.meta();if(!meta.rev)return {meta,data:null};const data=this.snapshot(meta.rev);if(!data)throw problem(503,'Company revision is missing');return {meta,data}}
- removeSnapshot(rev){this.exec('DELETE FROM daily WHERE rev=?',rev);this.exec('DELETE FROM chunks WHERE rev=?',rev);this.exec('DELETE FROM snapshots WHERE rev=?',rev)}
+ removeSnapshot(rev){
+  this.exec('DELETE FROM daily WHERE rev=?',rev);
+  this.exec('DELETE FROM snapshot_attachments WHERE rev=?',rev);
+  this.exec('DELETE FROM packed_snapshots WHERE rev=?',rev);
+  this.exec('DELETE FROM chunks WHERE rev=?',rev);
+  this.exec('DELETE FROM snapshots WHERE rev=?',rev);
+ }
+ pruneUnusedAttachments(){
+  this.exec('DELETE FROM attachment_blobs WHERE NOT EXISTS (SELECT 1 FROM snapshot_attachments AS a WHERE a.digest=attachment_blobs.digest)');
+ }
+ storageBytes(){
+  const snapshots=Number(this.one('SELECT COALESCE(SUM(storedBytes),0) AS n FROM snapshots').n);
+  const files=Number(this.one('SELECT COALESCE(SUM(bytes),0) AS n FROM attachment_blobs').n);
+  return {total:snapshots+files,files};
+ }
  prune(rev){
   this.exec('DELETE FROM daily WHERE day NOT IN (SELECT day FROM daily ORDER BY day DESC LIMIT ?)',LIMITS.daily);
   for(const x of this.rows('SELECT rev FROM snapshots WHERE rev NOT IN (SELECT rev FROM snapshots ORDER BY rev DESC LIMIT ?) AND rev NOT IN (SELECT rev FROM daily)',LIMITS.revisions))this.removeSnapshot(x.rev);
-  let total=Number(this.one('SELECT COALESCE(SUM(storedBytes),0) AS n FROM snapshots').n);
+  this.pruneUnusedAttachments();
+  let total=this.storageBytes().total;
   if(total>LIMITS.historyBytes){
-   for(const x of this.rows('SELECT rev,storedBytes FROM snapshots WHERE rev<>? ORDER BY rev',rev)){if(total<=LIMITS.historyBytes)break;this.removeSnapshot(x.rev);total-=x.storedBytes}
+   for(const x of this.rows('SELECT rev FROM snapshots WHERE rev<>? ORDER BY rev',rev)){
+    if(total<=LIMITS.historyBytes)break;
+    this.removeSnapshot(x.rev);
+    this.pruneUnusedAttachments();
+    total=this.storageBytes().total;
+   }
   }
  }
  commit(data,old,user,note,{strict=false,event='save'}={}){
   if(!validData(data))throw problem(400,'Not valid ERP data (chart of accounts or journal missing)');
-  Integrity.guard(data,old.data,{strict,locks:!strict,user});
+  let salesApprovals=[];
+  Integrity.guard(data,old.data,{strict,locks:!strict,user,onSalesApprovals:records=>{salesApprovals=records;}});
   const raw=Buffer.from(JSON.stringify(data),'utf8');if(raw.length>LIMITS.dataBytes)throw problem(413,'Company data exceeds the 12 MiB free deployment limit. Export a verified backup before migrating to a larger host.');
-  const zipped=gzipSync(raw,{level:6}),sum=createHash('sha256').update(raw).digest('hex');
+  const packed=attachments.packFiles(data);
+  const payload=packed.files.size?Buffer.from(JSON.stringify(packed.snapshot),'utf8'):raw;
+  if(payload.length>LIMITS.bodyBytes)throw problem(413,'Company data exceeds the snapshot storage limit');
+  const zipped=gzipSync(payload,{level:6}),sum=digest(payload);
   const meta={rev:old.meta.rev+1,savedBy:user.name||user.username,savedByUser:user.username,savedAt:stamp(),bytes:raw.length};
   // A concurrent revision is never written over, including during restore.
   if(this.meta().rev!==old.meta.rev)throw problem(409,'Newer data exists on the server');
   this.tx(()=>{
    this.exec('INSERT INTO snapshots VALUES (?,?,?,?,?,?,?,?)',meta.rev,meta.savedAt,meta.savedBy,meta.savedByUser,meta.bytes,zipped.length,sum,String(note||'').slice(0,1500));
+   if(packed.files.size){
+    this.exec('INSERT INTO packed_snapshots VALUES (?,?)',meta.rev,payload.length);
+    for(const [id,bytes] of packed.files){
+     if(!this.one('SELECT digest FROM attachment_blobs WHERE digest=?',id))
+      this.exec('INSERT INTO attachment_blobs VALUES (?,?,?)',id,bytes.length,asBlob(bytes));
+     this.exec('INSERT INTO snapshot_attachments VALUES (?,?)',meta.rev,id);
+    }
+   }
    for(let start=0,i=0;start<zipped.length;start+=CHUNK,i++)this.exec('INSERT INTO chunks VALUES (?,?,?)',meta.rev,i,asBlob(zipped.subarray(start,start+CHUNK)));
    this.exec('INSERT OR REPLACE INTO daily VALUES (?,?)',meta.savedAt.slice(0,10),meta.rev);
    this.exec('UPDATE meta SET rev=?,savedBy=?,savedByUser=?,savedAt=?,bytes=? WHERE id=1',meta.rev,meta.savedBy,meta.savedByUser,meta.savedAt,meta.bytes);
    this.prune(meta.rev);
    this.audit(event,user.username,'company','revision '+meta.rev);
+   for(const record of salesApprovals)this.audit('sales_control_override',user.username,record.ref,`${record.kind}: ${record.checks.join(', ')}; revision ${meta.rev}`);
   });
   return meta;
  }
@@ -162,7 +212,8 @@ export class ErpStore{
   const revisions=this.rows('SELECT rev FROM snapshots ORDER BY rev DESC LIMIT 200').map(x=>revName(x.rev));
   const daily=this.rows('SELECT day FROM daily ORDER BY day DESC LIMIT 120').map(x=>x.day+'.json.gz');
   const log=this.rows('SELECT rev,savedAt AS at,savedByUser AS user,bytes,note FROM snapshots ORDER BY rev DESC LIMIT 500');
-  return {current:this.meta(),revisions,daily,log,storage:{maxDataBytes:LIMITS.dataBytes,historyBytes:Number(this.one('SELECT COALESCE(SUM(storedBytes),0) AS n FROM snapshots').n),maxHistoryBytes:LIMITS.historyBytes,freeHosting:true}};
+  const usage=this.storageBytes();
+  return {current:this.meta(),revisions,daily,log,storage:{maxDataBytes:LIMITS.dataBytes,historyBytes:usage.total,attachmentBytes:usage.files,maxHistoryBytes:LIMITS.historyBytes,freeHosting:true}};
  }
  backup(name){
   if(/^rev-\d{8}\.json\.gz$/.test(name))return this.snapshot(Number(name.slice(4,12)));

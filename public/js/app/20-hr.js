@@ -893,52 +893,24 @@ function deleteEmployeeNow(id){
 }
 const DOC_TYPES=['Iqama','Passport','National ID','Employment contract','Medical certificate','Exit/re-entry visa','Other'];
 const DOC_MIME={'application/pdf':'pdf','image/jpeg':'jpg','image/png':'png'};
-const DOC_MAX=2*1024*1024;
-function docSignatureOk(b,mime){
-  if(mime==='application/pdf') return b[0]===0x25&&b[1]===0x50&&b[2]===0x44&&b[3]===0x46;
-  if(mime==='image/png') return b[0]===0x89&&b[1]===0x50&&b[2]===0x4E&&b[3]===0x47;
-  if(mime==='image/jpeg') return b[0]===0xFF&&b[1]===0xD8&&b[2]===0xFF;
-  return false;
-}
-function docBlob(doc){
-  const bin=atob(doc.data), u8=new Uint8Array(bin.length);
-  for(let i=0;i<bin.length;i++) u8[i]=bin.charCodeAt(i);
-  return new Blob([u8],{type:doc.mime});
-}
 async function saveEmpDoc(ev){
   ev.preventDefault();
-  const f=ev.target, fd=Object.fromEntries(new FormData(f)), file=f.elements.file.files[0];
+  const form=ev.target,fields=Object.fromEntries(new FormData(form));
   try{
-    const e=S.employees.find(x=>x.id===fd.empId); if(!e) throw new Error('Choose an employee');
-    if(!DOC_TYPES.includes(fd.docType)) throw new Error('Choose the document type');
-    if(!file) throw new Error('Choose a PDF, JPG or PNG file');
-    if(!DOC_MIME[file.type]) throw new Error('Only PDF, JPG and PNG files can be uploaded');
-    if(file.size>DOC_MAX) throw new Error('File is larger than 2 MB. Scan it at a lower resolution.');
-    const buf=new Uint8Array(await file.arrayBuffer());
-    if(!docSignatureOk(buf,file.type)) throw new Error('The file content does not match its type');
-    let bin=''; for(let i=0;i<buf.length;i+=8192) bin+=String.fromCharCode.apply(null,buf.subarray(i,i+8192));
-    S.employeeDocs=S.employeeDocs||[];
-    S.employeeDocs.push({id:uid('doc'),empId:e.id,docType:fd.docType,name:file.name,mime:file.type,size:file.size,
-      expiry:validDate(fd.expiry||'')?fd.expiry:'',note:String(fd.note||'').trim(),uploadedOn:today(),data:btoa(bin)});
-    save(); render(); toast('Document uploaded');
-  }catch(err){ toast(err.message,true); }
+    if(!DOC_TYPES.includes(fields.docType))throw Error('Choose the document type');
+    await saveWorkspaceFile('employeeDocs',fields.empId,form.elements.file.files[0],{
+      docType:fields.docType,expiry:validDate(fields.expiry||'')?fields.expiry:'',note:String(fields.note||'').trim()
+    });
+    render();toast('Document uploaded');
+  }catch(err){toast(err.message,true);}
   return false;
 }
-function previewEmpDoc(id){
-  const d=(S.employeeDocs||[]).find(x=>x.id===id); if(!d) return;
-  const w=window.open(URL.createObjectURL(docBlob(d)),'_blank'); if(!w) toast('Pop-up blocked – allow pop-ups to preview',true);
-}
-function downloadEmpDoc(id){
-  const d=(S.employeeDocs||[]).find(x=>x.id===id); if(!d) return;
-  saveFile(d.name,docBlob(d));
-}
-function deleteEmpDoc(id){
-  if(!confirm('Delete this document? Only delete uploads made in error.')) return;
-  S.employeeDocs=(S.employeeDocs||[]).filter(d=>d.id!==id); save(); render(); toast('Document deleted');
-}
+function previewEmpDoc(id){return previewWorkspaceFile('employeeDocs',id);}
+function downloadEmpDoc(id){return downloadWorkspaceFile('employeeDocs',id);}
+function deleteEmpDoc(id){return removeWorkspaceFile('employeeDocs',id);}
 function setDocEmp(id){ draft.docEmp=id||''; render(); }
 function vEmpDocs(){
-  const open=showing('edocs'), emp=draft.docEmp?S.employees.find(x=>x.id===draft.docEmp):null;
+  const open=erpModuleWrite('hr')&&showing('edocs'), emp=draft.docEmp?S.employees.find(x=>x.id===draft.docEmp):null;
   const empOpts=S.employees.map(e=>`<option value="${e.id}" ${emp&&emp.id===e.id?'selected':''}>${esc(e.name)}${e.status==='active'?'':' (inactive)'}</option>`).join('');
   const form=open?`<div class="card"><h3>${ERPText.markupLabel("Upload employee document")}</h3>
     <p class="muted">PDF, JPG or PNG, up to 2 MB each. Uploads are kept as history.</p>
@@ -954,12 +926,12 @@ function vEmpDocs(){
   const rows=docs.map(d=>{const e=S.employees.find(x=>x.id===d.empId)||{};
     return `<tr><td>${esc(e.name||'')}</td><td>${esc(d.docType)}</td><td>${esc(d.name)}<div class="muted" style="font-size:12px">${(DOC_MIME[d.mime]||'').toUpperCase()} · ${Math.round(d.size/1024)} KB</div></td>
       <td>${d.expiry||'—'}</td><td>${d.uploadedOn}</td><td>${esc(d.note||'')}</td>
-      <td class="inline"><button class="ghost" onclick="previewEmpDoc('${d.id}')">${ERPText.markupLabel("Preview")}</button> <button class="ghost" onclick="downloadEmpDoc('${d.id}')">${ERPText.markupLabel("Download")}</button> <button class="ghost" onclick="deleteEmpDoc('${d.id}')">${ERPText.markupLabel("Delete")}</button></td></tr>`;}).join('')
+      <td class="inline"><button class="ghost" onclick="previewEmpDoc(${jsAttrString(d.id)})">${ERPText.markupLabel("Preview")}</button> <button class="ghost" onclick="downloadEmpDoc(${jsAttrString(d.id)})">${ERPText.markupLabel("Download")}</button> ${erpModuleWrite('hr')?`<button class="ghost" onclick="deleteEmpDoc(${jsAttrString(d.id)})">${ERPText.markupLabel("Delete")}</button>`:''}</td></tr>`;}).join('')
     ||'<tr><td colspan="7" class="muted">No documents uploaded yet</td></tr>';
-  const used=Math.round(JSON.stringify(S.employeeDocs||[]).length/1024);
+  const used=Math.round((S.employeeDocs||[]).reduce((n,file)=>n+(Number(file.size)||0),0)/1024);
   return `${pageHead('Employee Documents','edocs')}${form}
   <div class="card"><h3>${ERPText.markupLabel("Documents")}</h3><form class="bar"><label>${ERPText.markupLabel("Employee")}<select onchange="setDocEmp(this.value)"><option value="">All employees</option>${empOpts}</select></label>
-    <span class="muted">Stored in this browser: about ${used} KB used</span></form>
+    <span class="muted">${ERPText.markupLabel("Employee file content")}: ${used} KB</span></form>
     ${searchBox()}<table class="data"><tr><th>${ERPText.markupLabel("Employee")}</th><th>${ERPText.markupLabel("Type")}</th><th>${ERPText.markupLabel("File")}</th><th>${ERPText.markupLabel("Expiry")}</th><th>${ERPText.markupLabel("Uploaded")}</th><th>${ERPText.markupLabel("Note")}</th><th>${ERPText.markupLabel("Actions")}</th></tr>${rows}</table></div>`;
 }
 function hrReport(kind){

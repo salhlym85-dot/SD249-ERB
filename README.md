@@ -47,3 +47,11 @@ Cloudflare Workers + a single SQLite-backed Durable Object, configured without p
 
 ## 5.0.1 — production authentication compatibility
 Cloudflare production rejects PBKDF2 work factors above 100,000 even though the local workerd runtime accepted 600,000. New passwords use scrypt N=32768, r=8, p=3, with a unique random salt. Existing standalone Node server passwords are unchanged. The update preserves the Durable Object and data.
+
+### Reconciliation and attachment storage update
+
+Before upgrading a Worker, export and verify a portable company JSON backup. The new Worker can read older snapshots. New revisions with attachments use separate SQLite blobs referenced by revision. Older Worker code cannot read that format. Keep the updated reader during rollback or recover the portable export in a separate instance. No paid object storage is required. The JSON API and portable exports still include embedded files, so the 12 MiB company limit remains. Node retains its JSON storage.
+
+Administrators can add extra input VAT, output VAT and cash/bank accounts in Company settings. This changes reconciliation and cash reporting only. It does not reclassify historical entries, change default posting codes or create missing payment journals. Review mappings against the chart before using reports.
+
+Authenticated sales approvals are checked against prior saved policy and prices. A reviewer override is recorded in the security log. Administrative archive restores are a separate operation and do not replay individual approvals.

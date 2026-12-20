@@ -22,7 +22,9 @@ function loadState(dir){
 }
 function commit(dir,data,previous,user,note,options={}){
  if(!validData(data))throw Error('Invalid company data');
- Integrity.guard(data,options.before??loadState(dir).data,{strict:!!options.strict,locks:options.locks!==false,user});
+ let salesApprovals=[];
+ Integrity.guard(data,options.before??loadState(dir).data,{strict:!!options.strict,locks:options.locks!==false,user,
+  onSalesApprovals:records=>{salesApprovals=records;}});
  const f=paths(dir),text=JSON.stringify(data),savedAt=new Date().toISOString(),rev=previous.rev+1;
  const meta={rev,savedBy:user.name||user.username,savedByUser:user.username,savedAt,bytes:Buffer.byteLength(text)};
  const state={meta,data};
@@ -35,7 +37,7 @@ function commit(dir,data,previous,user,note,options={}){
  secondary('revision backup',()=>{fs.mkdirSync(f.hist,{recursive:true});atomicWrite(path.join(f.hist,'rev-'+String(rev).padStart(8,'0')+'.json.gz'),zlib.gzipSync(text))});
  secondary('daily backup',()=>{fs.mkdirSync(f.daily,{recursive:true});atomicWrite(path.join(f.daily,savedAt.slice(0,10)+'.json.gz'),zlib.gzipSync(text))});
  secondary('save log',()=>fs.appendFileSync(f.log,JSON.stringify({rev,at:savedAt,user:user.username,bytes:meta.bytes,note:note||''})+'\n',{mode:0o600}));
- return {state,warnings};
+ return {state,warnings,salesApprovals};
 }
 module.exports={readJSON,atomicWrite,validData,loadState,commit};
 

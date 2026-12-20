@@ -55,6 +55,15 @@ async function previewOriginalPo(file){
     content.append(image);
     return;
   }
+  if(location.protocol==='file:'){
+    const open=document.createElement('a');
+    open.href=url;
+    open.target='_blank';
+    open.rel='noopener noreferrer';
+    open.textContent=ERPText.text('Open PDF');
+    content.append(open);
+    return;
+  }
 
   const status=document.createElement('span');
   status.setAttribute('role','status');
@@ -107,6 +116,57 @@ async function previewOriginalPo(file){
   }catch(err){
     if(dialog.open)status.textContent=ERPText.text('Could not preview this PDF. You can download the original.');
   }
+}
+
+const workspaceFileRules={
+  invAttachments:{module:'sales',parents:()=>S.invoices,prefix:'iatt',link:'invId'},
+  billAttachments:{module:'purchase',parents:()=>[...(S.bills||[]),...(S.billDrafts||[])],prefix:'batt',link:'billId'},
+  employeeDocs:{module:'hr',parents:()=>S.employees,prefix:'doc',link:'empId'}
+};
+async function waitForWorkspaceFileSave(key,id,present){
+  if(!window.ERPCloud?.active){await idbWriteQueue;return;}
+  const cloud=ERPCloud.state,deadline=Date.now()+15000;
+  while((cloud.pending||cloud.sending)&&!cloud.conflict&&!cloud.offline&&!cloud.locked&&Date.now()<deadline){
+    await new Promise(resolve=>setTimeout(resolve,100));
+  }
+  if(cloud.conflict||cloud.offline||cloud.locked||!cloud.remote||
+     !!cloud.remote[key]?.some(record=>record.id===id)!==present)
+    throw Error('The server has not confirmed this file change. Check the connection and the saved record.');
+}
+async function saveWorkspaceFile(key,parentId,file,details={}){
+  const rule=workspaceFileRules[key];
+  if(!erpModuleWrite(rule.module))throw Error('Edit permission is required.');
+  if(!file)throw Error('Choose a PDF, JPG or PNG file');
+  const upload=await ERPPoAttachment.fromFile(file);
+  const id=uid(rule.prefix);
+  atomicRun(()=>{
+    if(!rule.parents()?.some(record=>record.id===parentId))throw Error('The record for this file is no longer available.');
+    (S[key]||=[]).push({...details,...upload,id,[rule.link]:parentId,size:file.size,uploadedOn:today()});
+  });
+  if(folderHandle&&!needsReconnect)scheduleFolderSave();
+    await waitForWorkspaceFileSave(key,id,true);
+}
+async function removeWorkspaceFile(key,id){
+  try{
+    if(!erpModuleWrite(workspaceFileRules[key].module)||!S[key]?.some(record=>record.id===id))return;
+    if(!confirm(ERPText.text('Remove this attached file?')))return;
+    atomicRun(()=>{S[key]=S[key].filter(record=>record.id!==id);});
+    if(folderHandle&&!needsReconnect)scheduleFolderSave();
+    await waitForWorkspaceFileSave(key,id,false);
+    render();toast('Attachment removed');
+  }catch(err){toast(err.message,true);}
+}
+async function previewWorkspaceFile(key,id){
+  try{
+    const file=S[key]?.find(record=>record.id===id);
+    if(file)await previewOriginalPo(file);
+  }catch(err){toast(err.message,true);}
+}
+function downloadWorkspaceFile(key,id){
+  try{
+    const file=S[key]?.find(record=>record.id===id);
+    if(file)saveFile(file.name,new Blob([ERPPoAttachment.bytes(file)],{type:file.mime}));
+  }catch(err){toast(err.message,true);}
 }
 function wfOpenAttachment(id){
   if(!canView('cpo'))return;
