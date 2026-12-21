@@ -31,7 +31,7 @@ const args=['--disable-background-networking','--disable-component-update','--di
   assert.deepEqual(await p.locator('#rail button').evaluateAll(es=>es.map(e=>e.style.getPropertyValue('--accent'))),colours);
   await rail(p,'rental').click();await selected(p,'rental');
   const dimensions=await p.locator('#rail').evaluate(e=>({w:e.offsetWidth,h:e.offsetHeight,bg:getComputedStyle(e).backgroundColor,rect:e.getBoundingClientRect().toJSON(),items:[...e.querySelectorAll('button')].map(x=>({key:x.dataset.module,w:x.offsetWidth,h:x.offsetHeight,icon:x.querySelector('svg').getBoundingClientRect().width,font:getComputedStyle(x).fontSize,line:getComputedStyle(x).lineHeight,weight:getComputedStyle(x).fontWeight,colour:getComputedStyle(x.querySelector('svg')).color,bottom:x.getBoundingClientRect().bottom,overflow:x.querySelector('.rail-label').scrollWidth>x.querySelector('.rail-label').clientWidth})),divider:e.querySelector('.rail-divider').getBoundingClientRect().toJSON()}));
-  assert.equal(dimensions.w,96);assert.equal(dimensions.h,960);assert.equal(dimensions.bg,'rgb(14, 42, 59)');
+  assert.equal(dimensions.w,96);assert.equal(dimensions.h,960);assert.equal(dimensions.bg,'rgb(11, 35, 66)');
   assert.equal(dimensions.divider.width,56);assert.equal(dimensions.divider.height,1);
   for(const d of dimensions.items){assert.equal(d.w,84,d.key);assert.equal(d.h,d.key==='rental'?82:68,d.key);assert.equal(d.icon,28,d.key);assert.equal(d.font,'12px');assert.equal(d.line,'14px');assert.equal(d.weight,d.key==='rental'?'600':'500');assert.equal(d.overflow,false,d.key);}
   assert.equal(dimensions.items.at(-1).bottom,952);assert.equal(dimensions.items.find(i=>i.key==='rental').colour,'rgb(255, 190, 69)');

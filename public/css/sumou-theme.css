@@ -1,0 +1,55 @@
+/* Sumou visual design (Developer Handover, Part D): navy #0b2342 and orange #f47a20,
+   one font family per language (Inter, IBM Plex Sans Arabic), flat white cards, tabular numbers,
+   flat module tabs with one orange underline for the current place, and an orange marker on the
+   current app in the rail. Styling only: no logic or data depends on this file. */
+@font-face{font-family:Inter;font-style:normal;font-weight:400;font-display:swap;src:url(../fonts/inter-latin-400-normal.woff2) format('woff2')}
+@font-face{font-family:Inter;font-style:normal;font-weight:600;font-display:swap;src:url(../fonts/inter-latin-600-normal.woff2) format('woff2')}
+@font-face{font-family:Inter;font-style:normal;font-weight:700;font-display:swap;src:url(../fonts/inter-latin-700-normal.woff2) format('woff2')}
+@font-face{font-family:"IBM Plex Sans Arabic";font-style:normal;font-weight:400;font-display:swap;src:url(../fonts/ibm-plex-sans-arabic-arabic-400-normal.woff2) format('woff2');unicode-range:U+0600-06FF,U+0750-077F,U+08A0-08FF,U+FB50-FDFF,U+FE70-FEFF}
+@font-face{font-family:"IBM Plex Sans Arabic";font-style:normal;font-weight:600;font-display:swap;src:url(../fonts/ibm-plex-sans-arabic-arabic-600-normal.woff2) format('woff2');unicode-range:U+0600-06FF,U+0750-077F,U+08A0-08FF,U+FB50-FDFF,U+FE70-FEFF}
+@font-face{font-family:"IBM Plex Sans Arabic";font-style:normal;font-weight:700;font-display:swap;src:url(../fonts/ibm-plex-sans-arabic-arabic-700-normal.woff2) format('woff2');unicode-range:U+0600-06FF,U+0750-077F,U+08A0-08FF,U+FB50-FDFF,U+FE70-FEFF}
+
+:root,.erp-workspace{
+  --sumou-navy:#0b2342;--sumou-orange:#f47a20;--sumou-side:#0b2342;--sumou-side-on:#153a61;
+  --brand:#0b2342;--brand-hover:#16335a;--brand-soft:#eaf0f6;
+  --rail-top:#0b2342;--rail-bot:#0b2342;--rail-active:#153a61;
+
+  --shadow-sm:0 1px 2px rgba(11,35,66,.06);
+  --font:Inter,"IBM Plex Sans Arabic","Segoe UI",system-ui,Arial,sans-serif;
+}
+html,body,button,input,select,textarea{font-family:Inter,"IBM Plex Sans Arabic","Segoe UI",system-ui,Arial,sans-serif}
+html[lang=ar],html[lang=ar] body,html[lang=ar] button,html[lang=ar] input,html[lang=ar] select,html[lang=ar] textarea{font-family:"IBM Plex Sans Arabic",Inter,"Segoe UI",Tahoma,Arial,sans-serif}
+body{-webkit-font-smoothing:antialiased}
+/* Amounts line up in every table and card. */
+td.n,th.n,.n,.kpi b,.st-kpi .v,.num,.amount,td.num{font-variant-numeric:tabular-nums}
+
+/* Left rail: navy with an orange marker on the current app. */
+.erp-workspace #rail{background:var(--sumou-side)!important}
+.erp-workspace #rail button.rail-module{color:#cdd8e6}
+.erp-workspace #rail button.rail-module.on,.erp-workspace #rail button.rail-module[aria-current=page]{background:var(--sumou-side-on)!important;color:#fff!important;box-shadow:inset 3px 0 0 var(--sumou-orange)!important}
+.erp-workspace #rail button.rail-module:focus-visible{outline:2px solid var(--sumou-orange)!important;outline-offset:2px}
+html[dir=rtl] .erp-workspace #rail button.rail-module.on,html[dir=rtl] .erp-workspace #rail button.rail-module[aria-current=page]{box-shadow:inset -3px 0 0 var(--sumou-orange)!important}
+
+/* Module bar: flat tabs, one orange underline for the current place. */
+.erp-workspace .topbar .menu button,.erp-workspace .accounting-menu .acc-nav-button{background:none!important;border-color:transparent!important;border-radius:0!important;box-shadow:none!important;color:#44546a}
+.erp-workspace .topbar .menu button:hover,.erp-workspace .accounting-menu .acc-nav-button:hover{color:var(--sumou-navy)!important}
+.erp-workspace .topbar .menu button.on,.erp-workspace .ddtop.on,.erp-workspace .accounting-menu .acc-nav-button.on,.erp-workspace .accounting-menu .dd.is-open>.acc-nav-button{background:none!important;color:var(--sumou-navy)!important;font-weight:650;box-shadow:inset 0 -3px 0 var(--sumou-orange)!important;border-color:transparent!important}
+.erp-workspace .topbar .appname{color:var(--sumou-navy)}
+
+/* Buttons follow --brand (navy); secondary buttons stay light. */
+.erp-workspace #app button.ghost{border-color:#c4cdd8;color:var(--sumou-navy)}
+
+/* Flat white cards. */
+.erp-workspace #app .card{background:#fff;border:1px solid var(--line);border-radius:8px;box-shadow:var(--shadow-sm)}
+.erp-workspace #app .kpi,.erp-workspace #app .st-kpi{border-radius:8px;box-shadow:var(--shadow-sm)}
+
+/* Tables: clean headers, quiet rows. */
+.erp-workspace #app table th{background:none;color:var(--mute);border-bottom:1.5px solid #c3ccd7;font-weight:600}
+.erp-workspace #app table td{border-bottom-color:#e8ecf1}
+.erp-workspace #app table tbody tr:hover td{background:#f5f8fb}
+
+/* Headings in navy. */
+.erp-workspace #app h2,.erp-workspace #app .pagehead h2,.erp-workspace #app .cy-title{color:var(--sumou-navy)}
+
+/* Focus stays visible for keyboard users. */
+.erp-workspace :focus-visible{outline:2px solid var(--sumou-orange);outline-offset:2px}

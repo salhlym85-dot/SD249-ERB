@@ -20,7 +20,7 @@ const {server}=require('../server/server');
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.goto(url);await page.locator('input[name=username]').fill('admin');await page.locator('input[name=password]').fill(password);await page.locator('#submit').click();await page.waitForSelector('#clUser',{timeout:20000});
  assert.equal(await page.evaluate(()=>view),'dash');
- await page.locator('.ddtop').filter({hasText:'Reporting'}).click();
+ await page.locator('.ddtop').filter({hasText:'Reports'}).click();
  assert.equal(await page.locator('.dd.is-open').count(),1);
  await page.locator('.dd.is-open .ddpanel button').filter({hasText:'Trial Balance'}).click();
  assert.equal(await page.evaluate(()=>view),'tbw');console.log('PASS click navigation and menu selection');
