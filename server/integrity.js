@@ -5,6 +5,7 @@ const {attachmentIssues}=require('./document-attachments.js');
 const {closeIssues,quotationApprovalIssues}=require('./closing-controls.js');
 const {createHash}=require('node:crypto');
 const {validConfig:validApprovalArtwork}=require('./purchase-approval.js');
+const Divisions=require('../public/js/divisions.js');
 const {referencedPartyIds,rentalDatesOverlap,validDisabledWorkspaces,validTransactionNumber}=require('../public/js/access-policy.js');
 // Server-side validation of accounting facts, independent of the browser.
 const eq=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
@@ -178,7 +179,8 @@ function inspect(d){
 function issuedDocumentChanges(next,old,strict,archived=null){
  const bad=[];
  const additions=[];
- const mutable=new Set(['paidTrade','paidRet','paid','payments','creditedBy','refunded','refunds','paymentStatus']);
+ // A division is a reporting classification; it may be assigned to an issued document later.
+ const mutable=new Set(['paidTrade','paidRet','paid','payments','creditedBy','refunded','refunds','paymentStatus','division']);
  const journals=new Map(list(old,'journal').filter(Boolean).map(row=>[row.id,row]));
  const nextJournals=new Map(list(next,'journal').filter(Boolean).map(row=>[row.id,row]));
  for(const key of ['invoices','creditNotes']){
@@ -241,6 +243,7 @@ function guard(next,old,{strict=false,locks=true,user,onSalesApprovals,archived=
   }
  }
  bad.push(...attachmentIssues(next,old));
+ if(!strict)bad.push(...Divisions.issues(next,old));
  const mapping=data=>[data?.settings?.vatLedger,data?.settings?.extraCashAccounts];
  const changedMapping=JSON.stringify(mapping(next))!==JSON.stringify(mapping(old));
  if(changedMapping&&old&&!strict&&user&&user.role!=='admin')
