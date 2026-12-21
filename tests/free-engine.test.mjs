@@ -117,12 +117,13 @@ try{
  assert.equal((await request(admin,'approve',{id:pid})).status,403);
  assert.equal((await request(draft,'attachment',{id:pid})).status,403);
  assert.equal((await request(controller,'attachment',{id:pid})).body.content,image);
+ assert.equal((await request(admin,'cancel',{id:pid})).status,403);
  assert.equal((await request(controller,'check',{id:pid})).status,200);
- assert.equal((await request(second,'approve',{id:pid})).status,200);
- assert.equal((await request(second,'approve',{id:pid})).status,403);
  assert.equal((await request(draft,'preview',{id:pid})).status,403);
- assert.equal((await request(admin,'approve',{id:pid})).status,200);
- assert.equal((await request(draft,'preview',{id:pid})).body.firstImage,image);
+ assert.equal((await request(second,'approve',{id:pid})).status,200);
+ assert.equal((await request(admin,'approve',{id:pid})).status,409);
+ assert.equal((await request(poster,'cancel',{id:pid})).status,409);
+ assert.equal((await request(draft,'preview',{id:pid})).body.image,image);
  assert.equal((await request(draft,'complete',{id:pid,date:'2026-12-02',account:'1010',reference:'Bank-101'})).status,200);
  assert.equal((await request(poster,'complete',{id,reference:'done'})).status,200);
  ok(true,'one concurrent manager signs, private visibility and linked payment before execution');
