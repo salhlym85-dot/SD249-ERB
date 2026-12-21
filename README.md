@@ -64,6 +64,17 @@ An administrator may assign an active officer by exact request type. New request
 
 Requests and signature versions reside in req_forms, req_routes and req_signatures in the separate Node discussions.sqlite database or the Worker Durable Object. They are outside financial JSON archives and financial revision restores. Include these tables in backup planning. Activity displays request events separately from financial history. A bulk change retains up to 100 detailed records per section and a summary count for the rest. Existing legacy saves retain the information originally available.
 
+### Payment requests (PRF): one manager approval
+
+Any user can create a payment request. The requester picks the payee type (Supplier, Employee, Government or Other) and the person who will pay it. Each request then passes through these steps:
+
+1. **Requester** creates and submits it.
+2. **Checker** confirms the data is correct. A manager picks the checker from the non-manager users in *Signature & routing*.
+3. **One manager** approves and signs. Any active manager other than the requester and the payment officer can approve. One approval releases the request; a second is no longer needed.
+4. **Officer** sees it only after approval, under *Ready to pay*. The officer records the payment date, account and bank or cheque reference.
+
+The requester can cancel a request until the checker or a manager decides on it. The detail view shows the progress, who the request is waiting on and the recorded payment. The register has filters for scope, status, officer, requester, dates and text search, and exports to Excel, CSV and Print/PDF. Requests stored in the old *waiting second approval* state are released by their next manager approval.
+
 ### Discussion calls
 
 The bell next to Discuss toggles sound for this tab. One-to-one writable conversations offer voice and video. The recipient must keep the signed-in ERP visible to receive invitations. The app checks for updates approximately every six seconds in Discuss and every 24 seconds elsewhere. It does not wake closed browsers. Media starts for the caller on initiation and for the recipient only after answering. The site needs HTTPS (or localhost) and browser permissions.

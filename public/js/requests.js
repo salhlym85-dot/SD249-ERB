@@ -4,7 +4,7 @@
  let state,dialog,previous,offset=0;
  const kinds=['Exit / re-entry','Iqama renewal','Insurance','Payment','General'];
  const words={'Exit / re-entry':'خروج وعودة','Iqama renewal':'تجديد إقامة',Insurance:'تأمين',Payment:'دفع',General:'عام',approved:'معتمد',pending:'بانتظار الموافقة',completed:'منجز',rejected:'مرفوض',approve:'اعتماد',reject:'رفض',complete:'تنفيذ',create:'إنشاء'};
- Object.assign(words,{checking:'بانتظار التدقيق',second:'بانتظار المدير الثاني',check:'تدقيق',remind:'تذكير',note:'ملاحظة',assign:'تعيين',Payment:'طلب دفع'});
+ Object.assign(words,{checking:'بانتظار المراجعة',second:'بانتظار اعتماد المدير',cancel:'إلغاء الطلب',cancelled:'ملغى',check:'تدقيق',remind:'تذكير',note:'ملاحظة',assign:'تعيين',Payment:'طلب دفع'});
  const label=k=>esc(t(k,Object.hasOwn(words,k)?words[k]:k));
  async function api(body,after=0,summary=false){
   const r=await fetch('/api/requests?after='+after+(summary?'&summary=1':''),{method:body?'POST':'GET',headers:{'X-ERP':'1','Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});
@@ -16,10 +16,11 @@
   s.rows.reverse();return s;
  }
  const review=(s,r)=>r.status==='checking'?r.checker===s.me:['pending','second'].includes(r.status)&&s.admin&&s.me!==r.owner&&r.first!==s.me;
+ const who=(s,u)=>s.names?.[u]||u;
  const waiting=(s,r)=>{
-  if(r.status==='checking')return r.checker;
-  if(r.status==='approved')return r.officer||t('Assign officer','تعيين منفذ');
-  if(['pending','second'].includes(r.status))return s.managers.filter(m=>m!==r.owner&&m!==r.first&&(!r.payment||m!==r.officer)).join(t(' or ',' أو '));
+  if(r.status==='checking')return who(s,r.checker);
+  if(r.status==='approved')return r.officer?who(s,r.officer):t('Assign officer','تعيين منفذ');
+  if(['pending','second'].includes(r.status))return s.managers.filter(m=>m!==r.owner&&m!==r.first&&(!r.payment||m!==r.officer)).map(m=>who(s,m)).join(t(' or ',' أو '));
   return '';
  };
  
@@ -45,6 +46,34 @@
  Object.assign(words,{Supplier:'مورد',Employee:'موظف',Government:'جهة حكومية',Other:'أخرى',Normal:'عادي',Urgent:'عاجل',Transfer:'تحويل',Cheque:'شيك',Cash:'نقدًا'});
  const timeline=r=>r.events.map(e=>'<div>'+label(e.action)+' · <bdi>'+esc(e.by)+'</bdi> · <bdi>'+esc(auditRiyadh(e.at))+'</bdi> '+esc([e.reference,e.date,e.account].filter(Boolean).join(' · '))+'</div>').join('');
  const ref=r=>requestReference(r);
+ const stageOf=r=>r.status==='checking'?t('Waiting check','بانتظار المراجعة'):['pending','second'].includes(r.status)?t('Waiting manager approval','بانتظار اعتماد المدير'):r.status==='approved'?(r.payment?t('Approved · ready to pay','معتمد · جاهز للسداد'):t('Approved · with officer','معتمد · لدى المنفذ')):r.status==='completed'&&r.payment?t('Paid','مدفوع'):label(r.status);
+ const cancellable=(s,r)=>s.me===r.owner&&['checking','pending','second'].includes(r.status);
+ // Buttons for every action the signed-in user may take on one request (list row and detail view).
+ function actions(s,r){
+  const pending=review(s,r),run=r.status==='approved'&&s.me===r.officer;
+  return (r.status==='approved'&&!r.officer&&s.admin?button('assign',t('Assign officer','تعيين منفذ'),r.id):'')+
+   (r.status==='approved'&&r.officer&&(s.admin||s.me===r.owner)?button('remind',t('Remind officer','تذكير المنفذ'),r.id):'')+
+   (run?button('note',t('Note to requester','ملاحظة لصاحب الطلب'),r.id):'')+
+   (r.extension?button('attachment',t('Download attachment','تنزيل المرفق'),r.id):'')+
+   (pending?(r.status==='checking'?button('check',t('Check','تدقيق'),r.id):button('approve',t('Approve & sign','اعتماد وتوقيع'),r.id))+button('reject',label('reject'),r.id):'')+
+   (run?button('complete',r.payment?t('Record payment','تسجيل السداد'):label('complete'),r.id)+(r.kind!=='Payment'?button('pay',t('Request payment','طلب دفع'),r.id):''):'')+
+   (cancellable(s,r)?button('cancel',t('Cancel request','إلغاء الطلب'),r.id):'')+
+   (['approved','completed'].includes(r.status)?button('preview',t('Signed form / PDF','النموذج الموقّع / PDF'),r.id):'');
+ }
+ // Prepared → Checked (payments) → Approved → Paid / Done, with who did each step.
+ function steps(s,r){
+  const by=a=>r.events.find(e=>e.action===a),name=u=>s.names?.[String(u).toLowerCase()]||u;
+  const list=[['create',t('Prepared','الإعداد'),r.owner]];
+  if(r.payment)list.push(['check',t('Checked','المراجعة'),r.checker]);
+  list.push(['approve',t('Approved','اعتماد المدير'),'']);
+  list.push(['complete',r.payment?t('Paid','السداد'):t('Done','التنفيذ'),r.officer]);
+  let open=false;
+  return '<ol class="rqSteps">'+list.map(([a,title,who])=>{
+   const e=by(a),state=e?'done':open||['rejected','cancelled'].includes(r.status)?'':'current';
+   if(!e)open=true;
+   return '<li data-state="'+state+'"><b>'+title+'</b><small><bdi>'+esc(e?name(e.by):who?name(who):waiting(s,r)&&state==='current'?waiting(s,r):'—')+'</bdi></small></li>';
+  }).join('')+'</ol>';
+ }
  let filters={scope:'all',size:25},sequence=0,debounce;
  const scopes=()=>({all:t('All requests','كل الطلبات'),tasks:t('My actions','المطلوب مني'),reviews:t('My approvals','اعتماداتي'),mine:t('Submitted by me','طلباتي'),service:t('Services','الخدمات'),payment:t('Payments','المدفوعات'),ready:t('Ready to pay','جاهز للدفع'),done:t('Completed','المنجزة')});
  async function readPage(params={...filters,offset}){
@@ -62,27 +91,18 @@
  }
  const headers=()=>[t('Reference','المرجع'),t('Date','التاريخ'),t('Type','النوع'),t('Requester','مقدم الطلب'),t('Payee','المستفيد'),t('Purpose','الغرض'),t('Amount (SAR)','المبلغ (ر.س)'),t('Status','الحالة'),t('Waiting on','بانتظار'),t('Officer','المنفذ')];
  const dateOf=r=>r.payment?.date||auditRiyadh(r.events[0].at).slice(0,10);
- const cells=r=>[ref(r),dateOf(r),t(r.kind,words[r.kind]||r.kind),state.names[r.owner]||r.owner,r.payment?.payee||'',r.detail,r.amount||'',t(r.status,words[r.status]||r.status),waiting(state,r),r.officerName||r.officer||''];
+ const cells=r=>[ref(r),dateOf(r),t(r.kind,words[r.kind]||r.kind),state.names[r.owner]||r.owner,r.payment?.payee||'',r.detail,r.amount||'',stageOf(r),waiting(state,r),r.officerName||who(state,r.officer)||''];
  function renderList(){
   const s=state;offset=s.offset;
   dialog.querySelector('#rqTabs').innerHTML=Object.entries(scopes()).map(([k,v])=>'<button type="button" data-do="scope" data-scope="'+k+'" aria-pressed="'+(filters.scope===k)+'">'+v+' <b>'+s.counts[k]+'</b></button>').join('');
   const head=[t('Request / Date','الطلب والتاريخ'),t('Requester / Purpose','مقدم الطلب والغرض'),t('Amount (SAR)','المبلغ (ر.س)'),t('Status','الحالة'),t('Waiting on','بانتظار'),t('Actions','الإجراءات')];
   const body=s.rows.map(r=>{
-   const pending=review(s,r),run=r.status==='approved'&&s.me===r.officer;
    const next=waiting(s,r);
-   const stage=r.payment&&r.status==='pending'?t('Waiting for first approval','بانتظار الاعتماد الأول'):r.status==='second'?t('Waiting for second approval','بانتظار الاعتماد الثاني'):r.status==='checking'?t('Waiting for check','بانتظار التدقيق'):r.payment&&r.status==='approved'?t('Ready to pay','جاهز للسداد'):label(r.status);
    const td=(i,html)=>'<td data-label="'+head[i]+'">'+html+'</td>';
    return '<tr data-status="'+esc(r.status)+'">'+td(0,button('detail',ref(r),r.id)+'<small>'+esc(dateOf(r))+' · '+label(r.kind)+'</small>')+
     td(1,'<strong>'+esc(r.payment?.payee||s.names[r.owner]||r.owner)+'</strong><small class="rqPurpose">'+esc(r.detail)+'</small>')+
-    td(2,r.amount?fmt(r.amount):'—')+td(3,'<span class="pill">'+stage+'</span>')+td(4,esc(next||'—'))+
-    td(5,'<article data-status="'+esc(r.status)+'"><div class="bar">'+button('detail',t('View','عرض'),r.id)+
-    (r.status==='approved'&&!r.officer&&s.admin?button('assign',t('Assign officer','تعيين منفذ'),r.id):'')+
-    (r.status==='approved'&&r.officer&&(s.admin||s.me===r.owner)?button('remind',t('Remind officer','تذكير المنفذ'),r.id):'')+
-    (run?button('note',t('Note to requester','ملاحظة لصاحب الطلب'),r.id):'')+
-    (r.extension?button('attachment',t('Download attachment','تنزيل المرفق'),r.id):'')+
-    (pending?(r.status==='checking'?button('check',t('Check','تدقيق'),r.id):button('approve',t('Approve & sign','اعتماد وتوقيع'),r.id))+button('reject',label('reject'),r.id):'')+
-    (run?button('complete',r.payment?t('Record payment','تسجيل السداد'):label('complete'),r.id)+(r.kind!=='Payment'?button('pay',t('Request payment','طلب دفع'),r.id):''):'')+
-    (['approved','completed'].includes(r.status)?button('preview',t('Signed form / PDF','النموذج الموقّع / PDF'),r.id):'')+'</div></article>')+'</tr>';
+    td(2,r.amount?fmt(r.amount):'—')+td(3,'<span class="pill">'+stageOf(r)+'</span>')+td(4,esc(next||'—'))+
+    td(5,'<article data-status="'+esc(r.status)+'"><div class="bar">'+button('detail',t('View','عرض'),r.id)+actions(s,r)+'</div></article>')+'</tr>';
   }).join('');
   dialog.querySelector('#rqList').innerHTML=body?'<table><thead><tr>'+head.map(h=>'<th>'+h+'</th>').join('')+'</tr></thead><tbody>'+body+'</tbody></table>':'<div class="rqEmpty">'+t('No matching requests','لا توجد طلبات مطابقة')+'</div>';
   const pages=Math.ceil(s.total/s.limit);
@@ -90,8 +110,13 @@
  }
  function detail(r){
   const pane=dialog.querySelector('#rqDetail');
-  pane.innerHTML='<div class="rqFoot">'+button('list',t('Back to requests','عودة للطلبات'))+button('printOne',t('Print / PDF','طباعة / PDF'),r.id)+'</div><section><h2>'+esc(S.company.nameEn)+' · '+ref(r)+'</h2><dl class="rqInfo">'+cells(r).map((v,i)=>'<div><dt>'+headers()[i]+'</dt><dd>'+esc(String(v||'—'))+'</dd></div>').join('')+'</dl>'+paymentInfo(r)+'<h3>'+t('History','سجل الإجراءات')+'</h3>'+timeline(r)+'</section>';
-  pane.hidden=false;window.scrollTo(0,0);
+  const s=state,next=waiting(s,r),mine=actions(s,r).replace(/<button[^>]*data-do="preview"[^]*?<\/button>/,'');
+  const paid=r.status==='completed'&&r.events.findLast(e=>e.action==='complete');
+  const note=next&&!review(s,r)&&!(r.status==='approved'&&s.me===r.officer)?'<p class="rqWait">'+t('Waiting for ','بانتظار ')+'<bdi>'+esc(next)+'</bdi>'+t('. You can view it but not act on it.','. يمكنك الاطلاع عليه فقط.')+'</p>':'';
+  pane.innerHTML='<div class="rqFoot">'+button('list',t('Back to requests','عودة للطلبات'))+'<div class="bar">'+mine+button('printOne',t('Print / PDF','طباعة / PDF'),r.id)+'</div></div><section><h2>'+esc(S.company.nameEn)+' · '+ref(r)+'</h2><p class="rqPurposeTitle">'+esc(r.detail)+'</p>'+steps(s,r)+note+
+   (paid&&r.payment?'<p class="rqPaid">'+t('Paid ','تم السداد ')+'<bdi>'+esc(paid.date||'')+'</bdi> · '+t('from ','من ')+'<bdi>'+esc(paid.account||'')+'</bdi> · '+t('ref. ','مرجع ')+'<bdi>'+esc(paid.reference||'')+'</bdi> · '+t('by ','بواسطة ')+'<bdi>'+esc(s.names[paid.by?.toLowerCase()]||paid.by)+'</bdi></p>':'')+
+   '<dl class="rqInfo">'+cells(r).map((v,i)=>'<div><dt>'+headers()[i]+'</dt><dd>'+esc(String(v||'—'))+'</dd></div>').join('')+'</dl>'+paymentInfo(r)+'<h3>'+t('History','سجل الإجراءات')+'</h3>'+timeline(r)+'</section>';
+  pane.hidden=false;pane.scrollIntoView?.({block:'start'});window.scrollTo(0,0);
  }
  async function output(action,control){
   const snapshot={...filters},owner=dialog;
@@ -112,7 +137,9 @@
    if(first!==JSON.stringify(await api(null,0,true)))throw Error(t('Records changed. Retry export.','تغيّرت البيانات، أعد التصدير.'));
    if(!rows.length)throw Error(t('No matching requests','لا توجد طلبات مطابقة'));
    const header=headers();
-   if(popup){
+   if(action==='excel'){
+    xlsDownload('Sumou-Requests-'+snapshot.scope+'.xlsx',t('Requests','الطلبات'),header,rows.map(row=>row.map((v,i)=>i===6&&v!==''?Number(v):v)),[6],{title:scopes()[snapshot.scope]+' ('+rows.length+')',subtitle:S.company.nameEn});
+   }else if(popup){
     const markup='<h2>'+esc(S.company.nameEn)+' · '+scopes()[snapshot.scope]+' ('+rows.length+')</h2><p>'+esc([snapshot.from,snapshot.to,snapshot.status,snapshot.owner,snapshot.officer,snapshot.q].filter(Boolean).join(' · '))+'</p><table><thead><tr>'+header.map(x=>'<th>'+x+'</th>').join('')+'</tr></thead><tbody>'+rows.map(row=>'<tr>'+row.map(v=>'<td>'+esc(String(v))+'</td>').join('')+'</tr>').join('')+'</tbody></table>';
     reportPrint(markup,false,popup);
    }else{
@@ -155,7 +182,7 @@
       <label><span id="rqAmountLabel"></span><input name="amount" type="number" inputmode="decimal" step=".01" min="0" max="10000000000" placeholder="0.00"></label>
      </div>
      <label>${t('Service officer','منفذ الخدمة')}<select name="officer" required>${officers}</select><small id="rqIdentity" aria-live="polite" dir="auto"></small></label>
-     <fieldset id="rqPay" hidden disabled><legend>${t('Payment · check → two approvals → payment','الدفع · تدقيق ثم اعتماد مديرين ثم سداد')}</legend><div class="rqFields">${payFields}</div><label>${t('Attachment · optional · PDF, PNG, JPEG up to 1 MiB','مرفق اختياري · PDF أو صورة حتى 1 ميغابايت')}<input name="attachment" type="file" accept="application/pdf,image/png,image/jpeg"></label></fieldset>
+     <fieldset id="rqPay" hidden disabled><legend>${t('Payment · requester → checker → one manager approval → officer pays','الدفع · مقدم الطلب ← المراجع ← اعتماد أحد المديرين ← المنفذ يسدد')}</legend><div class="rqFields">${payFields}</div><label>${t('Attachment · optional · PDF, PNG, JPEG up to 1 MiB','مرفق اختياري · PDF أو صورة حتى 1 ميغابايت')}<input name="attachment" type="file" accept="application/pdf,image/png,image/jpeg"></label></fieldset>
      <label>${t('Employee, purpose and details','الموظف والغرض والتفاصيل')}<textarea maxlength="1200" rows="3" name="detail" required dir="auto" placeholder="${t('Include the employee name, dates and reason','اكتب اسم الموظف والتواريخ وسبب الطلب')}"></textarea></label>
      <div class="rqFoot"><span id="rqOfficer" aria-live="polite"></span>
      <button type="reset" class="ghost">${t('Clear','مسح الحقول')}</button><button>${t('Submit for approval','إرسال للاعتماد')}</button></div>
@@ -171,14 +198,14 @@
    <nav id="rqTabs" aria-label="${title}"></nav>
    <div class="rqFilters">
     <label>${t('Search requests','بحث في الطلبات')}<input type="search" data-field="q" maxlength="150" placeholder="${t('Reference, payee, purpose, PO…','الرقم، المستفيد، الغرض، أمر الشراء…')}"></label>
-    <label>${t('Status','الحالة')}<select data-field="status"><option value="">${t('All','الكل')}</option>${opts(['pending','checking','second','approved','completed','rejected'])}</select></label>
+    <label>${t('Status','الحالة')}<select data-field="status"><option value="">${t('All','الكل')}</option>${opts(['checking','pending','approved','completed','rejected','cancelled'])}</select></label>
     <label>${t('Officer','المنفذ')}<select data-field="officer">${officers}</select></label>
     <label>${t('Requester','مقدم الطلب')}<select data-field="owner">${officers}</select></label>
     <label>${t('From','من')}<input type="date" data-field="from"></label>
     <label>${t('To','إلى')}<input type="date" data-field="to"></label>
     ${button('reset',t('Reset','مسح الفلاتر'))}
    </div>
-   <div class="rqFoot"><div class="bar"><select data-field="sort" aria-label="${t('Order','الترتيب')}"><option value="new">${t('Newest first','الأحدث أولًا')}</option><option value="old">${t('Oldest first','الأقدم أولًا')}</option></select><select aria-label="${t('Page size','حجم الصفحة')}" data-field="size">${opts(['25','50','100'])}</select></div><div class="bar">${button('csv',t('Export CSV','تصدير CSV'))}${button('print',t('Print / PDF','طباعة / PDF'))}</div></div>
+   <div class="rqFoot"><div class="bar"><select data-field="sort" aria-label="${t('Order','الترتيب')}"><option value="new">${t('Newest first','الأحدث أولًا')}</option><option value="old">${t('Oldest first','الأقدم أولًا')}</option></select><select aria-label="${t('Page size','حجم الصفحة')}" data-field="size">${opts(['25','50','100'])}</select></div><div class="bar">${button('excel',t('Export Excel','تصدير Excel'))}${button('csv',t('Export CSV','تصدير CSV'))}${button('print',t('Print / PDF','طباعة / PDF'))}</div></div>
    <div id="rqList"></div><div id="rqPages"></div></div>`;
   const f=dialog.querySelector('#rqNew form');
   const checkerField=dialog.querySelector('[data-action=checker] select');
@@ -268,14 +295,15 @@
   try{await api(data);if(data.action==='create'){offset=0;filters={scope:'all',size:25}}await show()}finally{btn.disabled=false}
  }
  async function act(action,id,control){
-  if(action==='list'){dialog.querySelector('#rqDetail').hidden=true;return updatePage()}
+  if(action==='list'){const pane=dialog.querySelector('#rqDetail');pane.hidden=true;pane.innerHTML='';return updatePage()}
   if(action==='printOne')return reportPrint(dialog.querySelector('#rqDetail section').outerHTML,true);
+  if(action==='excel'&&typeof xlsDownload!=='function')throw Error(t('Excel export unavailable','تصدير Excel غير متاح'));
   if(action==='close')return dialog.close();
   if(action==='reload')return dialog.querySelector('details[open]')?updatePage():show();
   if(action==='sound')return window.ERPAlerts?.settings();
   if(action==='scope'){filters.scope=control.dataset.scope;offset=0;return updatePage()}
   if(action==='reset'){filters={scope:'all',size:25};offset=0;return show()}
-  if(action==='print'||action==='csv'){clearTimeout(debounce);filters.q=dialog.querySelector('[data-field=q]').value;return output(action,control)}
+  if(['print','csv','excel'].includes(action)){clearTimeout(debounce);filters.q=dialog.querySelector('[data-field=q]').value;return output(action,control)}
   if(['first','last','next','back'].includes(action)){offset=action==='first'?0:action==='last'?state.total:offset+(action==='next'?1:-1)*state.limit;await updatePage();return dialog?.querySelector('#rqList').scrollIntoView({block:'start'})}
   const r=state.rows.find(x=>x.id===id);
   if(action==='detail')return detail(r);
@@ -309,7 +337,7 @@
   }
   if(action==='approve'&&!confirm(t('Sign and approve ','توقيع واعتماد ')+ref(r)+'?'))return;
   if(action!=='approve'){
-   const reject=action==='reject',note=action==='note',optional=['remind','check','assign'].includes(action),pane=document.createElement('dialog');
+   const reject=action==='reject',note=action==='note',optional=['remind','check','assign','cancel'].includes(action),pane=document.createElement('dialog');
    pane.id='rqDecision';pane.dir=dialog.dir;
    pane.innerHTML=`<form><h3>${label(action)} · <bdi>${ref(r)}</bdi></h3>
     <div>${label(r.kind)} · <bdi>${esc(r.owner)}</bdi> ${r.amount?fmt(r.amount)+' SAR':''}</div>

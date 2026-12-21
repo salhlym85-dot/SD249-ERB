@@ -215,3 +215,14 @@ body:has(#requestsPanel) #clBar.warn{position:static;transform:none;max-width:10
  #app table.rentalTable td:has(.rateEditor){grid-column:1/-1}
  .shell #requestsPanel{padding-bottom:90px}
 }
+/* Payment request progress: Prepared → Checked → Approved → Paid */
+#rqDetail .rqSteps{list-style:none;display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;padding:0;margin:14px 0}
+#rqDetail .rqSteps li{display:grid;gap:2px;padding:10px 12px;border-radius:9px;background:#f3f7fa;border-top:4px solid #c9d7e2;color:#5a6f80}
+#rqDetail .rqSteps li[data-state=done]{border-top-color:#0b7a56;color:#123451}
+#rqDetail .rqSteps li[data-state=current]{border-top-color:#d08a00;background:#fff7e3;color:#123451}
+#rqDetail .rqSteps small{font-size:12px;overflow-wrap:anywhere}
+#rqDetail .rqWait{background:#fff7e3;color:#6d4300;border-radius:8px;padding:10px 12px;margin:8px 0}
+#rqDetail .rqPaid{background:#e7f6ef;color:#0b5a40;border-radius:8px;padding:10px 12px;margin:8px 0;font-weight:600}
+#rqDetail .rqPurposeTitle{font-size:16px;font-weight:700;margin:6px 0}
+#requestsPanel [data-do=cancel]{color:#9e2835;background:#fff4f4;border:1px solid #efc8cc}
+@media print{.rqSteps{display:flex!important;gap:8px;list-style:none;padding:0}.rqSteps li{flex:1;border-top:3px solid #888;padding:6px}}
