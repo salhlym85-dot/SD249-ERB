@@ -275,8 +275,8 @@ function referencedPartyIds(data,ids){
 }
 const routes={
  accounting:'dash tflow financeops je vouch payin payout gll glr stm tbw pl bsh arg apg vatr utl jrn vrev fup coa rep fa fincompare cashforecast balconf',
- sales:'sdash sflow qt cpo so toinv inv dnote cts crm sper soprofit',
- purchase:'pdash pflow po bill payreq sts rfq grn prf tobill',
+ sales:'sdash sflow srep qt cpo so toinv inv dnote cts crm sper soprofit',
+ purchase:'pdash pflow prep po bill payreq sts rfq grn prf tobill',
  inventory:'items invstk invdoc invrcv invlot invled invwh',
  rental:'fleet contracts logs hbill',
  hr:'hrdash emp sal leave payroll edocs hrrep attendance hrloans hrgosi hreos hrexp salaryslips',

@@ -189,14 +189,14 @@ function vDash() {
     <div class="st-dash-head">
       <div>
         <div class="st-eyebrow">SUMOU FINANCE</div>
-        <h2>${ERPText.markupLabel("Finance overview")}</h2>
-        <p class="muted">Real-time liquidity, profitability, receivables aging, and daily accounting controls.</p>
+        <h2>${ERPText.markupLabel("Finance & Accounting Dashboard")}</h2>
+        <p class="muted">${ERPText.markupLabel("Monitor cash flow, profitability, receivables, payables, financial approvals, and accounting activities.")}</p>
       </div>
       <div class="st-head-right">
         <div class="st-quick-cta">
           <button onclick="newJournalEntry('')">+ Journal entry</button>
-          <button class="ghost" onclick="go('inv')">+ Invoice</button>
-          <button class="ghost" onclick="go('vrev')">${ERPText.markupLabel("Books check")}</button>
+          <button class="ghost" onclick="go('inv')">${ERPText.markupLabel("+ Create Invoice")}</button>
+          <button class="ghost" onclick="go('financeops')">${ERPText.markupLabel("Reconciliation & Period Close")}</button>
         </div>
         <div class="st-date">${new Date().toLocaleDateString('en', { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' })}
           <small>FY starts ${esc(S.fyStart || 'Not configured')} · Currency: SAR</small>

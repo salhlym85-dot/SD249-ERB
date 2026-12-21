@@ -16,7 +16,7 @@ const before=run('JSON.stringify({coa:S.coa,journals:S.journals,journal:S.journa
 const html=run('vFinanceOps()');
 assert.match(html,/Finance Operations/);
 console.log('PASS legacy reduced chart of accounts: finance operations renders');
-assert.match(run('vDash()'),/Finance overview/);
+assert.match(run('vDash()'),/Finance & Accounting Dashboard/);
 assert.match(run('finCashForecast()'),/Cash-flow forecast/);
 assert.equal(run('JSON.stringify({coa:S.coa,journals:S.journals,journal:S.journal})'),before);
 console.log('PASS financial screens do not change the chart, journals or posted entries');
