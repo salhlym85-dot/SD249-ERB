@@ -272,17 +272,17 @@ function referencedPartyIds(data,ids){
  return found;
 }
 const routes={
- accounting:'dash financeops je vouch payin payout gll glr stm tbw pl bsh arg apg vatr utl jrn vrev fup coa rep fa fincompare cashforecast balconf',
- sales:'sdash qt cpo so toinv inv dnote cts crm sper soprofit',
- purchase:'pdash po bill payreq sts rfq grn prf tobill',
+ accounting:'dash tflow financeops je vouch payin payout gll glr stm tbw pl bsh arg apg vatr utl jrn vrev fup coa rep fa fincompare cashforecast balconf',
+ sales:'sdash sflow qt cpo so toinv inv dnote cts crm sper soprofit',
+ purchase:'pdash pflow po bill payreq sts rfq grn prf tobill',
  inventory:'items invstk invdoc invrcv invlot invled invwh',
  rental:'fleet contracts logs hbill',
  hr:'hrdash emp sal leave payroll edocs hrrep attendance hrloans hrgosi hreos hrexp salaryslips',
  calendar:'calendar',settings:'set imp mods sctl'
 };
 const routeMap=Object.fromEntries(Object.entries(routes).flatMap(([m,vs])=>vs.split(' ').map(v=>[v,m])));
-function viewAllowed(u,v){if(v==='discuss')return !!u&&!u.disabled&&workspaceEnabled(u,'discuss');if(v==='balconf'||v==='soprofit')return ['accounting','sales','purchase'].every(m=>can(u,m));if(v==='parties')return can(u,'sales')||can(u,'purchase');if(v==='imp')return u?.role==='admin';return own(routeMap,v)&&can(u,routeMap[v]);}
-function viewWritable(u,v){if(v==='discuss')return viewAllowed(u,v);if(v==='balconf'||v==='soprofit')return viewAllowed(u,v)&&can(u,v==='balconf'?'accounting':'sales','write');if(v==='parties')return can(u,'sales','write')||can(u,'purchase','write');if(v==='imp')return u?.role==='admin';return own(routeMap,v)&&can(u,routeMap[v],'write');}
+function viewAllowed(u,v){if(v==='apflow')return Object.keys(modules).some(m=>m!=='settings'&&m!=='calendar'&&can(u,m));if(v==='xflow')return can(u,'hr')||can(u,'accounting');if(v==='discuss')return !!u&&!u.disabled&&workspaceEnabled(u,'discuss');if(v==='balconf'||v==='soprofit')return ['accounting','sales','purchase'].every(m=>can(u,m));if(v==='parties')return can(u,'sales')||can(u,'purchase');if(v==='imp')return u?.role==='admin';return own(routeMap,v)&&can(u,routeMap[v]);}
+function viewWritable(u,v){if(v==='apflow'||v==='xflow')return viewAllowed(u,v);if(v==='discuss')return viewAllowed(u,v);if(v==='balconf'||v==='soprofit')return viewAllowed(u,v)&&can(u,v==='balconf'?'accounting':'sales','write');if(v==='parties')return can(u,'sales','write')||can(u,'purchase','write');if(v==='imp')return u?.role==='admin';return own(routeMap,v)&&can(u,routeMap[v],'write');}
 function purchaseDocumentApproved(kind,record){
  // Older purchase orders were saved without a status and are treated as approved in the purchase list.
  if(kind==='po')return !!record&&(record.status==null||record.status===''||record.status==='approved');

@@ -68,7 +68,7 @@ async function main(){
     const page=await login('saleseditor'),errors=[];
     page.on('pageerror',error=>errors.push(error.message));
     await page.locator('#rail [data-module=sales]').click();
-    await page.locator('#nav').getByRole('button',{name:'Customer POs',exact:true}).click();
+    await page.locator('#nav').getByRole('button',{name:'Sales cycle',exact:true}).click();await page.locator('.cy-flow').getByRole('button',{name:/^Customer POs/}).click();
     await page.getByRole('button',{name:'New',exact:true}).click();
     const form=page.locator('#wfOrderForm'),customer=form.locator('[name=customerId]'),quote=form.locator('[name=quotationId]');
     assert.equal(await customer.locator('option:not([value=""])').count(),65);
@@ -116,7 +116,7 @@ async function main(){
     const invalid=await api('data','PATCH',{baseRev:stored.rev,changes:{customerPos:wrongLink},remove:[]},cookie);
     assert.equal(invalid.status,422);
 
-    await page.locator('#nav').getByRole('button',{name:'Quotations',exact:true}).click();
+    await page.locator('#nav').getByRole('button',{name:'Sales cycle',exact:true}).click();await page.locator('.cy-flow').getByRole('button',{name:/^Quotations/}).click();
     const quoteRow=page.locator('#app tr').filter({hasText:'QT-ZETA'});
     await quoteRow.getByRole('button',{name:'Register customer PO',exact:true}).click();
     assert.equal(await customer.inputValue(),'zeta');

@@ -10,6 +10,26 @@ The repository includes the Node.js application, the Cloudflare Workers runtime,
 - Cloud period closes use the signed-in preparer, reviewer, and manager. An open close pack created under legacy operator labels can be restarted by an authorized accounting approver.
 - Run `node tests/audit-followup.test.cjs` for the fiscal-document, balance sheet, QR, export, and close-approval regression checks. The invoice QR encoder is bundled under its MIT license. The XML and internal hash chain are not a certified ZATCA Phase 2 integration.
 
+## Business cycles: one screen per cycle
+
+Sales, purchasing, expenses, payments and approvals each have one screen. A flow bar at the top lists the cycle's stages. Each stage shows how many documents are waiting for action, and its existing screen opens inside the cycle screen. Each cycle's *Overview* stage follows every document to the end of its cycle and shows the next step:
+- a sales order through delivery, invoice and collection;
+- a purchase order through receipt, bill and payment.
+
+| Cycle | Opened from | Stages |
+|---|---|---|
+| Sales cycle | Sales → Sales cycle | Leads, quotations, customer POs, sales orders, deliveries, timesheets, to invoice, invoices, receipts |
+| Purchasing cycle | Purchase → Purchasing cycle | Requests, RFQs, purchase orders, receipts, supplier timesheets, to bill, vendor bills, payments |
+| Expenses cycle | Accounting → Cycles, or HR | Expense claims, expense bills, payments, vouchers |
+| Payments cycle | Accounting → Cycles | Supplier payments, customer receipts, vouchers, bank & reconciliation, plus payment requests (PRF) |
+| Approvals | Every cycle and module menu | Quotations, purchase orders, purchase requests, timesheets, expense claims, leave and journal drafts waiting for approval |
+
+- **Approve in place.** *Approve* on the Approvals screen runs the document's own approval action, with the same permission checks and audit entry. Signed requests (PRF and services) are still approved in the Requests panel so each approval keeps the manager's signature.
+- **Shorter menus.** Stage screens moved from the top menu into the flow bar.
+- **No changes to accounting or permission rules.**
+- **Review and recommendations.** See `docs/CYCLES_REVIEW_AR.md` (in Arabic).
+- **Test.** Run `node tests/business-cycles.test.cjs` (Playwright, synthetic data).
+
 ## Start on your Windows computer
 1. Extract this archive. Install Node.js 22 LTS or compatible newer if it is not installed.
 2. Open PowerShell inside the erp-cloud folder.
