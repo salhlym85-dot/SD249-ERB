@@ -46,17 +46,17 @@ const {server}=require(repo+'/server/server');const {chromium}=require(process.e
  if(log.some(x=>!x.endsWith(': ok')))throw Error('Seed failed: '+log.join('; '));
  const assert=require('node:assert/strict');
  const nav=async()=>p.locator('#nav .menu').innerText();
- await p.evaluate(()=>go('sdash','sales'));assert.match(await nav(),/Sales Workflow/);assert.doesNotMatch(await nav(),/Quotations|Delivery notes/);
- await p.locator('#nav').getByRole('button',{name:'Sales Workflow',exact:true}).click();
+ // Sales navigation follows the developer package (Orders menu); the workflow overview stays available.
+ await p.evaluate(()=>go('sdash','sales'));assert.match(await nav(),/Orders/);
+ await p.evaluate(()=>go('sflow','sales'));
  assert.equal(await p.locator('.cy-flow .cy-step.on').innerText(),'Overview');
  assert.equal(await p.locator('table[data-cy="sales-orders"] tbody tr').count(),2,'two orders in progress');
  assert.match(await p.locator('table[data-cy="sales-orders"]').innerText(),/Confirm order[\s\S]*Create invoice/);
  await p.locator('.cy-flow').getByRole('button',{name:/^Quotations/}).click();
- assert.equal(await p.evaluate(()=>view),'qt');assert.match(await p.locator('.cy-flow .cy-step.on').innerText(),/Quotations/);
- assert.match(await p.locator('#nav .menu button.on').innerText(),/Sales Workflow/);
- await p.locator('.cy-flow').getByRole('button',{name:/^Overview/}).click();
+ assert.equal(await p.evaluate(()=>view),'qt');
+ await p.evaluate(()=>go('sflow','sales'));
  await p.locator('table[data-cy="sales-orders"]').getByRole('button',{name:/Create invoice/}).click();
- assert.equal(await p.evaluate(()=>view),'toinv');assert.equal(await p.locator('.cy-title').innerText(),'Sales Workflow');
+ assert.equal(await p.evaluate(()=>view),'toinv');
  await p.evaluate(()=>go('pdash','purchase'));await p.locator('#nav').getByRole('button',{name:'Purchase Workflow',exact:true}).click();
  assert.match(await p.locator('table[data-cy="purchase-orders"]').innerText(),/Approve PO/);
  await p.locator('#nav').getByRole('button',{name:'Approvals',exact:true}).click();
@@ -68,7 +68,7 @@ const {server}=require(repo+'/server/server');const {chromium}=require(process.e
  await p.evaluate(()=>go('tflow','accounting'));assert.equal(await p.locator('table[data-cy="pay-due"] tbody tr').count(),2);
  await p.evaluate(()=>go('xflow','hr'));assert.match(await nav(),/Employee Expenses/);assert.equal(await p.locator('table[data-cy="expense-claims"] tbody tr').count(),2);
  await p.locator('#erpLanguage').click();await p.waitForFunction(()=>document.documentElement.lang==='ar'&&window.ERPCloud?.state?.user);
- await p.evaluate(()=>go('sflow','sales'));assert.equal(await p.locator('.cy-title').innerText(),'سير عمل المبيعات');assert.match(await nav(),/سير عمل المبيعات/);
+ await p.evaluate(()=>go('sflow','sales'));assert.equal(await p.locator('.cy-title').innerText(),'سير عمل المبيعات');assert.match(await nav(),/الطلبات/);
  await p.setViewportSize({width:360,height:800});await p.evaluate(()=>go('sflow','sales'));
  assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+1),'no horizontal page scroll on mobile');
  assert.deepEqual(errors,[]);

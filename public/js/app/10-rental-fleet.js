@@ -153,7 +153,7 @@ function buildBill(cid,from,to,includeMob=true){
     const label=`${unit.code} ${unit.category}${unit.make?' '+unit.make:''}`;
     const tot={billable:0,op:0,sb:0,fuel:0};
     keys.forEach(k=>{
-      const x=days[k], bh=Math.max(x.h,cu.minHours||0);
+      const x=days[k], bh=x.h; // MBR-017: actual hours only, no minimum
       tot.billable=r2(tot.billable+bh); if(x.op) tot.op=r2(tot.op+bh);
       tot.sb=r2(tot.sb+x.sb); tot.fuel=r2(tot.fuel+x.fuel);
     });
@@ -291,9 +291,9 @@ function vFleet(){
       <td class="n">${fmt(u.meter)}</td>
       <td class="n">${u.serviceInterval?fmt(u.nextService):'—'}${serviceDue(u)?("<br><span class=\"bad\">"+ERPText.markupLabel("Service due")+"</span>"):''}</td>
       <td class="n">${fmt(u.hourRate)}/hr<br>${fmt(u.dayRate)}/day<br>${fmt(u.monthRate)}/mo</td>
-      <td class="n">${fmt(u.minHours)}</td><td>${esc(ERPText.text(st))}${c?'<br><span class="muted">'+c.id+'</span>':''}</td>
+      <td>${esc(ERPText.text(st))}${c?'<br><span class="muted">'+c.id+'</span>':''}</td>
       <td><div class="inline">${actions}</div></td></tr>`;
-  }).join('')||("<tr><td colspan=\"9\" class=\"muted\">"+ERPText.markupLabel("No units yet")+"</td></tr>");
+  }).join('')||("<tr><td colspan=\"8\" class=\"muted\">"+ERPText.markupLabel("No units yet")+"</td></tr>");
   return `<h2>${ERPText.markupLabel("Fleet &amp; rate cards")}</h2>${rentalActions()}${directoryTransferBar('fleet')}
   ${writable?`<div class="card"><h3>${ERPText.text(edit?"Edit equipment unit":"Add equipment unit")}</h3>
     <form id="fleetUnitForm" onsubmit="return saveUnit(event)"><input type="hidden" name="unitId" value="${val("id")}"><div class="grid">
@@ -307,7 +307,7 @@ function vFleet(){
       <label>${ERPText.markupLabel("Hourly rate")}<input name="hourRate" type="number" step="0.01" min="0" value="${val("hourRate")}"></label>
       <label>${ERPText.markupLabel("Daily rate")}<input name="dayRate" type="number" step="0.01" min="0" value="${val("dayRate")}"></label>
       <label>${ERPText.markupLabel("Monthly rate")}<input name="monthRate" type="number" step="0.01" min="0" value="${val("monthRate")}"></label>
-      <label>${ERPText.markupLabel("Minimum hours per day")}<input name="minHours" type="number" step=".01" min="0" value="${val("minHours", "0")}"></label>
+      <input type="hidden" name="minHours" value="0">
       <h4 class="rentalSection">${rentalText("Additional charges","الرسوم الإضافية")}</h4>
       <label>${ERPText.markupLabel("Operator rate / hr")}<input name="opRate" type="number" step="0.01" min="0" value="${val("opRate", "0")}"></label>
       <label>${ERPText.markupLabel("Standby rate / hr")}<input name="standbyRate" type="number" step="0.01" min="0" value="${val("standbyRate", "0")}"></label>
@@ -317,7 +317,7 @@ function vFleet(){
     </div><div class="actions"><button>${ERPText.text(edit?"Save changes":"Add unit")}</button>
     ${edit?`<button type="button" class="ghost" onclick="closeFleetUnitEdit()">${ERPText.text("Cancel")}</button>`:''}</div></form></div>`:''}
   <div class="card">${searchBox(false)}<table class="data rentalTable"><tr><th>${ERPText.markupLabel("Code")}</th><th>${ERPText.markupLabel("Equipment")}</th><th>${ERPText.markupLabel("Plate / serial")}</th><th class="n">${ERPText.markupLabel("Meter (h)")}</th>
-    <th class="n">${ERPText.markupLabel("Next service (h)")}</th><th class="n">${ERPText.markupLabel("Rates")}</th><th class="n">${ERPText.markupLabel("Min h/day")}</th><th>${ERPText.markupLabel("Status")}</th><th>${ERPText.text("Actions")}</th></tr>${rows}</table></div>`;
+    <th class="n">${ERPText.markupLabel("Next service (h)")}</th><th class="n">${ERPText.markupLabel("Rates")}</th><th>${ERPText.markupLabel("Status")}</th><th>${ERPText.text("Actions")}</th></tr>${rows}</table></div>`;
 }
 
 /* ---------- contracts ---------- */
@@ -336,7 +336,7 @@ function rentalRateEditable(c,cu){
  return erpModuleWrite('rental')&&c.status==='active'&&!cu.mobBilled&&!S.logs.some(l=>l.contractId===c.id&&l.unitId===cu.unitId&&l.billedIn);
 }
 const rentalRateFields=[
- ['rate','Rate','السعر'],['minHours','Minimum hours','الحد الأدنى للساعات'],
+ ['rate','Rate','السعر'],
  ['opRate','Operator / hr','المشغل بالساعة'],['standbyRate','Standby / hr','الانتظار بالساعة'],
  ['fuelRate','Fuel / litre','الوقود باللتر'],['mobFee','Transport','النقل']
 ];
@@ -392,7 +392,7 @@ function vContracts(){
       <label>${ERPText.markupLabel("Unit")}<select name="unitId" required onchange="pickUnit(this.form)"><option value="">${ERPText.markupLabel("Select…")}</option>${unitOpts}</select></label>
       <label>${ERPText.markupLabel("Billing basis")}<select name="basis" onchange="pickUnit(this.form)">${Object.entries(BASIS).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select></label>
       <label>${ERPText.markupLabel("Rate")}<input name="rate" type="number" step="0.01" min="0" required></label>
-      <label>${ERPText.markupLabel("Min hours / day")}<input name="minHours" type="number" step="0.5" min="0" value="0"></label>
+      <input type="hidden" name="minHours" value="0">
       <label>${ERPText.markupLabel("Operator rate / hr")}<input name="opRate" type="number" step="0.01" min="0" value="0"></label>
       <label>${ERPText.markupLabel("Standby rate / hr")}<input name="standbyRate" type="number" step="0.01" min="0" value="0"></label>
       <label>${ERPText.markupLabel("Fuel recharge / litre")}<input name="fuelRate" type="number" step="0.01" min="0" value="0"></label>

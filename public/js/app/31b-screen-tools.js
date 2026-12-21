@@ -103,7 +103,7 @@ function stEnhance(){
   if(typeof view==='undefined'||ST_SKIP_VIEWS.has(view))return;
   const app=document.getElementById('app');if(!app)return;
   for(const t of app.querySelectorAll('table')){
-    if(t.dataset.stDone||t.closest('[data-st-tools],dialog,.dp-modal,td'))continue;
+    if(t.dataset.stDone||t.closest('[data-st-tools],dialog,.dp-modal,td,.od-sheet,.od-card'))continue;
     const h=stHeaderRow(t),rows=stDataRows(t);
     if(!h||h.cells.length<3||rows.length<1||!stVisible(t))continue;
     t.dataset.stDone='1';
