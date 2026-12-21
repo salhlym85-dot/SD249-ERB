@@ -34,6 +34,7 @@
     "test:commercial-terms": "node tests/commercial-terms.test.cjs",
     "test:audit-followup": "node tests/audit-followup.test.cjs",
     "test:operational-reliability": "node tests/operational-reliability.test.cjs",
-    "test:cycles": "node tests/business-cycles.test.cjs"
+    "test:cycles": "node tests/business-cycles.test.cjs",
+    "test:audit-phase1": "node tests/audit-phase1.test.cjs"
   }
 }

@@ -58,3 +58,12 @@
  .cy-table .n{text-align:end}
 }
 @media print{.cy-flow,.cy-tools,.cy-tablebar,.cy-filter,.cy-next{display:none!important}}
+
+/* Table tools and quick periods (31b-screen-tools.js) */
+.st-tools{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:6px 0 8px}
+.st-tools input[type=search]{min-width:220px;max-width:340px;flex:1 1 220px}
+.st-tools [data-st-count]{font-size:12px}
+.st-periods{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:4px 0 8px}
+.st-periods button{padding:4px 10px;font-size:12.5px}
+@media (max-width:640px){.st-tools input[type=search]{max-width:none;flex-basis:100%}}
+@media print{.st-tools,.st-periods{display:none!important}}

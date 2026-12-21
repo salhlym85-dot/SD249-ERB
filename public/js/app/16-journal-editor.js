@@ -458,6 +458,7 @@ function vSet(){
       <label>${ERPText.markupLabel("Fiscal year start (Gregorian)")}<input type="date" name="fyStart" value="${S.fyStart}" ${erpModuleWrite('accounting')?'':'disabled'}></label>
       <label>${ERPText.markupLabel("Fiscal year end (Gregorian)")}<input type="date" name="fyEnd" value="${S.fyEnd||''}" ${erpModuleWrite('accounting')?'':'disabled'}></label>
     </div><div class="actions"><button>${ERPText.markupLabel("Save profile")}</button></div></form></div>
+  ${letterheadCard()}
   ${lockCard()}
   ${taxCard()}
   ${companyApprovalSettingsCard()}
