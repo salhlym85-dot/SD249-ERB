@@ -1867,4 +1867,12 @@ Post disposal = ترحيل الاستبعاد
 Asset disposal posted = تم ترحيل استبعاد الأصل
 Void this salary receipt? = هل تريد إلغاء إيصال الراتب؟
 Enter the supporting document and proceeds excluding VAT. Use the applicable clearing account if disposal proceeds were already invoiced. = أدخل مرجع المستند والمتحصلات دون الضريبة. إذا سبق إصدار فاتورة للمتحصلات، فاختر حساب التسوية المناسب.
+Sales cycle = دورة المبيعات
+Purchasing cycle = دورة المشتريات
+Expenses cycle = دورة المصروفات
+Payments cycle = دورة الدفع والتحصيل
+Approvals = الاعتمادات
+Cycles = الدورات
+One screen per cycle = شاشة واحدة لكل دورة
+Payments, expenses and approvals, each on one screen = الدفع والمصروفات والاعتمادات، كلٌّ في شاشة واحدة
 `;

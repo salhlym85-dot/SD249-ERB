@@ -26,7 +26,7 @@ const {server}=require('../server/server');
  assert.equal(await page.locator('#clUser a').count(),0);
  await page.locator('#nav .st-settings-users').click();await page.waitForURL('**/admin.html');await page.waitForSelector('#tabs button[data-tab="users"]');
  await page.locator('#back').click();await page.waitForSelector('#nav .appname');await check('settings','Settings');
- await open('sales');await check('sales','Sales');assert.match(await menu(),/Quotations/);assert.doesNotMatch(await menu(),/Users & permissions|Payroll|Import data/);
+ await open('sales');await check('sales','Sales');assert.match(await menu(),/Sales cycle/);assert.match(await menu(),/Approvals/);assert.doesNotMatch(await menu(),/Users & permissions|Payroll|Import data/);
  for(const v of ['parties','inv','items']){await page.evaluate(v=>go(v,'sales'),v);await check('sales','Sales');}
  await open('purchase');await check('purchase','Purchase');
  for(const v of ['bill','parties','payreq']){await page.evaluate(v=>go(v,'purchase'),v);await check('purchase','Purchase');}
