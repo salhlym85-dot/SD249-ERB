@@ -1,5 +1,5 @@
 # Cloudflare Workers Free + SQLite-backed Durable Object. No D1/R2/paid add-ons.
-name = "sumou-erp-system"
+name = "sd249-erb"
 main = "worker/index.mjs"
 compatibility_date = "2026-12-07"
 workers_dev = true
