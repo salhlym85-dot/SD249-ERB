@@ -30,6 +30,25 @@ Sales, purchasing, expenses, payments and approvals each have one screen. A flow
 - **Review and recommendations.** See `docs/CYCLES_REVIEW_AR.md` (in Arabic).
 - **Test.** Run `node tests/business-cycles.test.cjs` (Playwright, synthetic data).
 
+## Data by year (year archive)
+
+The free deployment keeps at most 12 MiB of live company data. An administrator can archive a closed year
+from **Settings › Company & data › Data by year** (lock the period through 31 December first):
+
+- Finished records dated up to 31 December move to a separate archive for that year: paid invoices and bills
+  with their payments, credit notes, completed orders and evidence, billed equipment logs, attachments,
+  their journal entries and activity-log entries.
+- Open items and everything linked to them stay live, as do master data, stock and HR records.
+- One summary entry per year (`ARCH-<year>`) keeps every account and partner balance unchanged.
+- The archive is written before the live data changes; the usual integrity checks must pass on the result,
+  otherwise nothing changes. **Restore to live data** puts the latest archived year back exactly.
+- **Open read-only** merges the archives back in memory, so every screen, report and printout works for
+  those years, and nothing can be saved.
+- The company backup holds the live data only: download each archived year with your backups.
+
+Code: `server/year-archive.js` (shared by the Node server and the Cloudflare engine),
+`public/js/app/31c-year-archive.js`. Tests: `npm run test:year-archive`.
+
 ## Start on your Windows computer
 1. Extract this archive. Install Node.js 22 LTS or compatible newer if it is not installed.
 2. Open PowerShell inside the erp-cloud folder.

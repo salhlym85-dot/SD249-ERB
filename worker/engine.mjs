@@ -9,6 +9,7 @@ import Integrity from '../server/integrity.js';
 import Discuss from '../server/discuss.js';
 import purchaseApproval from '../server/purchase-approval.js';
 import attachments from '../server/document-attachments.js';
+import YearArchive from '../server/year-archive.js';
 
 export const LIMITS=Object.freeze({dataBytes:12*1024*1024,bodyBytes:16*1024*1024,authBytes:16*1024,historyBytes:256*1024*1024,revisions:300,daily:400,sessions:8,securityLogs:10000,rateKeys:15000,users:250});
 const SESSION_MS=12*3600e3, WINDOW_MS=15*60e3, COOKIE='__Host-erp_sid';
@@ -84,6 +85,8 @@ export class ErpStore{
    this.exec('CREATE TABLE IF NOT EXISTS snapshot_attachments (rev INTEGER NOT NULL, digest TEXT NOT NULL, PRIMARY KEY(rev,digest))');
    this.exec('CREATE INDEX IF NOT EXISTS attachment_snapshot_lookup ON snapshot_attachments(digest)');
    this.exec('CREATE TABLE IF NOT EXISTS daily (day TEXT PRIMARY KEY, rev INTEGER NOT NULL)');
+   this.exec('CREATE TABLE IF NOT EXISTS year_archives (year INTEGER PRIMARY KEY, archivedAt TEXT NOT NULL, bytes INTEGER NOT NULL, digest TEXT NOT NULL)');
+   this.exec('CREATE TABLE IF NOT EXISTS year_chunks (year INTEGER NOT NULL, idx INTEGER NOT NULL, value BLOB NOT NULL, PRIMARY KEY(year,idx))');
    this.exec('CREATE TABLE IF NOT EXISTS users (key TEXT PRIMARY KEY, payload TEXT NOT NULL)');
    this.exec('CREATE TABLE IF NOT EXISTS sessions (hash TEXT PRIMARY KEY, username TEXT NOT NULL, exp INTEGER NOT NULL)');
    this.exec('CREATE INDEX IF NOT EXISTS session_user ON sessions(username,exp)');
@@ -149,10 +152,28 @@ export class ErpStore{
    }
   }
  }
- commit(data,old,user,note,{strict=false,event='save'}={}){
+ /* Year archives: written before the live data changes, removed if that change fails. */
+ saveYear(year,archive){
+  const text=Buffer.from(JSON.stringify(archive),'utf8'),zipped=gzipSync(text,{level:6});
+  this.tx(()=>{
+   this.exec('DELETE FROM year_chunks WHERE year=?',year);this.exec('DELETE FROM year_archives WHERE year=?',year);
+   this.exec('INSERT INTO year_archives VALUES (?,?,?,?)',year,stamp(),text.length,digest(text));
+   for(let start=0,i=0;start<zipped.length;start+=CHUNK,i++)this.exec('INSERT INTO year_chunks VALUES (?,?,?)',year,i,asBlob(zipped.subarray(start,start+CHUNK)));
+  });
+ }
+ loadYear(year){
+  const row=this.one('SELECT * FROM year_archives WHERE year=?',year);if(!row)return null;
+  const chunks=this.rows('SELECT value FROM year_chunks WHERE year=? ORDER BY idx',year);
+  const text=gunzipSync(Buffer.concat(chunks.map(x=>blobBytes(x.value))));
+  if(text.length!==row.bytes||digest(text)!==row.digest)throw problem(503,'The stored year archive failed integrity verification');
+  return JSON.parse(text.toString('utf8'));
+ }
+ hasYear(year){return !!this.one('SELECT year FROM year_archives WHERE year=?',year);}
+ deleteYear(year){this.tx(()=>{this.exec('DELETE FROM year_chunks WHERE year=?',year);this.exec('DELETE FROM year_archives WHERE year=?',year);});}
+ commit(data,old,user,note,{strict=false,event='save',locks=!strict,guardUser=user,archived=null}={}){
   if(!validData(data))throw problem(400,'Not valid ERP data (chart of accounts or journal missing)');
   let salesApprovals=[];
-  Integrity.guard(data,old.data,{strict,locks:!strict,user,onSalesApprovals:records=>{salesApprovals=records;}});
+  Integrity.guard(data,old.data,{strict,locks,user:guardUser,archived,onSalesApprovals:records=>{salesApprovals=records;}});
   const raw=Buffer.from(JSON.stringify(data),'utf8');if(raw.length>LIMITS.dataBytes)throw problem(413,'Company data exceeds the 12 MiB free deployment limit. Export a verified backup before migrating to a larger host.');
   const packed=attachments.packFiles(data);
   const payload=packed.files.size?Buffer.from(JSON.stringify(packed.snapshot),'utf8'):raw;
@@ -385,6 +406,36 @@ export class ErpEngine{
     if(!changed.length)return response(200,{rev:old.meta.rev,savedAt:old.meta.savedAt});
     next.audit=activity(old.data,next,changed,me);
     const m=S.commit(next,old,me,'Changed: '+changed.join(', '));return response(200,{rev:m.rev,savedAt:m.savedAt});
+   }
+   const ym=/^years(?:\/(\d{4})(?:\/(preview|archive|restore))?)?$/.exec(route);
+   if(ym){
+    const year=ym[1]?Number(ym[1]):null,act=ym[2]||'';
+    const x=need(act?'admin':undefined);if(x)return x;
+    const old=S.current();
+    if(!year&&method==='GET')return response(200,{rev:old.meta.rev,years:(old.data?.archivedYears||[]).map(y=>({...y,stored:S.hasYear(y.year)}))});
+    if(year&&!act&&method==='GET'){
+     if(!(old.data?.archivedYears||[]).some(y=>y.year===year))return fail(404,'This year is not archived');
+     const archive=S.loadYear(year);if(!archive)return fail(404,'The archive for this year is missing');
+     return response(200,YearArchive.projectArchive(archive,this.workspaceUser(me),old.data));
+    }
+    if(act==='preview'&&method==='GET'){const plan=YearArchive.planYear(old.data,year,{by:me.username,rev:old.meta.rev});return response(200,{rev:old.meta.rev,entry:plan.entry});}
+    if((act==='archive'||act==='restore')&&method==='POST'){
+     const b=parsed;me=recheck();if(me.role!=='admin')return fail(403,'Administrator only');
+     if(!Number.isSafeInteger(b.baseRev)||b.baseRev!==old.meta.rev)return fail(409,'Newer data exists on the server',old.meta);
+     if(act==='archive'){
+      const plan=YearArchive.planYear(old.data,year,{by:me.username,rev:old.meta.rev});
+      S.saveYear(year,plan.archive);
+      let m;try{m=S.commit(plan.live,old,me,'Archived year '+year,{event:'year_archived',locks:false,guardUser:null,archived:plan.movedIds});}
+      catch(e){S.deleteYear(year);throw e;}
+      return response(200,{rev:m.rev,entry:plan.entry});
+     }
+     const archive=S.loadYear(year);if(!archive)return fail(404,'The archive for this year is missing');
+     const {live,movedIds}=YearArchive.restoreYear(old.data,archive);
+     const m=S.commit(live,old,me,'Restored archived year '+year,{event:'year_restored',locks:false,guardUser:null,archived:movedIds});
+     S.deleteYear(year);
+     return response(200,{rev:m.rev});
+    }
+    return fail(405,'Method not allowed');
    }
    if(route==='archive'&&method==='GET'){
     const x=need('admin');if(x)return x;

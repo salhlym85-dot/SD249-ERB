@@ -35,6 +35,7 @@
     "test:audit-followup": "node tests/audit-followup.test.cjs",
     "test:operational-reliability": "node tests/operational-reliability.test.cjs",
     "test:cycles": "node tests/business-cycles.test.cjs",
-    "test:audit-phase1": "node tests/audit-phase1.test.cjs"
+    "test:audit-phase1": "node tests/audit-phase1.test.cjs",
+    "test:year-archive": "node tests/year-archive.test.cjs && node tests/year-archive-free.test.mjs"
   }
 }

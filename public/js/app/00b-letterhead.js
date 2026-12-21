@@ -125,7 +125,7 @@ function removeLetterhead(){
   S.company=next;save();render();toast('Letterhead image removed');
 }
 /* Draw the profile letterhead once the app is idle, so the first print does not wait for it. */
-if(typeof window!=='undefined'&&typeof document!=='undefined'){
+if(typeof window!=='undefined'&&typeof window.addEventListener==='function'&&typeof document!=='undefined'){
   const warm=()=>{try{if(typeof S!=='undefined'&&S&&S.company)letterheadUrl();}catch{}};
   window.addEventListener('load',()=>setTimeout(()=>(window.requestIdleCallback||setTimeout)(warm),300));
 }

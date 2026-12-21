@@ -45,6 +45,8 @@ function keyCan(user,k,action='read'){
  if(k==='companyApprovalArtwork'||k==='timesheetApprovalAssets')return user?.role==='admin';
  if(k==='audit')return action==='read'&&all(user);
  if(k==='rev')return action==='read';
+ // The year archive list changes only through the server's archive and restore operations.
+ if(k==='archivedYears')return action==='read';
  if(k==='company'&&action==='read')return true;
  if(k==='seq')return Object.keys(modules).some(m=>can(user,m,action));
  return own(keys,k)?can(user,keys[k],action):user?.role==='admin';

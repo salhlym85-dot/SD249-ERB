@@ -50,6 +50,7 @@ function security(action,actor,target,detail=''){try{fs.appendFileSync(F.securit
 function revoke(username,except){for(const [id,s] of sessions)if(s.username===username&&id!==except)sessions.delete(id);}
 const hashPw=Passwords.hashPassword,checkPw=Passwords.verifyPassword;
 const Integrity=require('./integrity');
+const YearArchive=require('./year-archive');
 const purchaseApproval=require('./purchase-approval');
 const Discuss=require('./discuss');
 let discussionStore;
@@ -88,8 +89,8 @@ const sameToken=(a,b)=>typeof a==='string'&&typeof b==='string'&&crypto.timingSa
 /* ---------- company data with revisions ---------- */
 let committed=State.loadState(DATA),meta=committed.meta;
 let writing=Promise.resolve();const validData=State.validData;
-async function storeData(data,user,note,strict=false){
- const result=State.commit(DATA,data,meta,user,note,{before:committed.data,strict,locks:!strict});
+async function storeData(data,user,note,strict=false,extra={}){
+ const result=State.commit(DATA,data,meta,user,note,{before:committed.data,strict,locks:!strict,...extra});
  committed=result.state;meta=committed.meta;
  for(const record of result.salesApprovals)security('sales_control_override',user.username,record.ref,`${record.kind}: ${record.checks.join(', ')}; revision ${meta.rev}`);
  prune(F.hist,HISTORY_KEEP);prune(F.daily,DAILY_KEEP);return meta;
@@ -212,6 +213,46 @@ async function api(req,res,route){
     await writing;return send(res,out[0],out[1]);
   }
 
+  const ym=/^years(?:\/(\d{4})(?:\/(preview|archive|restore))?)?$/.exec(route);
+  if(ym){
+    const year=ym[1]?Number(ym[1]):null,act=ym[2]||'';
+    if(!need(act?'admin':undefined))return;
+    const yearDir=path.join(DATA,'years'),yearFile=y=>path.join(yearDir,y+'.json.gz');
+    const readYear=y=>{const p=yearFile(y);if(!fs.existsSync(p))return null;return JSON.parse(zlib.gunzipSync(fs.readFileSync(p)).toString('utf8'));};
+    if(!year&&method==='GET'){await writing;if(!sessionUser(req))return send(res,401,{error:'Session expired'});
+      return send(res,200,{rev:meta.rev,years:(committed.data?.archivedYears||[]).map(x=>({...x,stored:fs.existsSync(yearFile(x.year))}))});}
+    if(year&&!act&&method==='GET'){await writing;const fresh=sessionUser(req);if(!fresh)return send(res,401,{error:'Session expired'});
+      if(!(committed.data?.archivedYears||[]).some(x=>x.year===year))return send(res,404,{error:'This year is not archived'});
+      const archive=readYear(year);if(!archive)return send(res,404,{error:'The archive file for this year is missing'});
+      return send(res,200,YearArchive.projectArchive(archive,fresh.u,committed.data));}
+    if(act==='preview'&&method==='GET'){await writing;if(!sessionUser(req))return send(res,401,{error:'Session expired'});
+      try{const plan=YearArchive.planYear(committed.data,year,{by:me.username,rev:meta.rev});return send(res,200,{rev:meta.rev,entry:plan.entry});}
+      catch(e){return send(res,e.code||500,{error:e.message,issues:e.issues});}}
+    if((act==='archive'||act==='restore')&&method==='POST'){
+      const b=await readBody(req,16*1024);let out;
+      writing=writing.then(async()=>{
+        if(!sessionUser(req)||me.role!=='admin'){out=[403,{error:'Administrator access required'}];return;}
+        if(Number(b.baseRev)!==meta.rev){out=[409,{error:'Newer data exists on the server',rev:meta.rev}];return;}
+        if(act==='archive'){
+          const plan=YearArchive.planYear(committed.data,year,{by:me.username,rev:meta.rev});
+          fs.mkdirSync(yearDir,{recursive:true,mode:0o700});
+          // The archive is written before the live data changes, so records are never only in memory.
+          State.atomicWrite(yearFile(year),zlib.gzipSync(JSON.stringify(plan.archive)));
+          try{const m=await storeData(plan.live,me,'Archived year '+year,false,{locks:false,guardUser:null,archived:plan.movedIds});
+            security('year_archived',me.username,String(year),JSON.stringify(plan.entry.counts));out=[200,{rev:m.rev,entry:plan.entry}];}
+          catch(e){try{fs.unlinkSync(yearFile(year))}catch{}throw e;}
+        }else{
+          const archive=readYear(year);if(!archive){out=[404,{error:'The archive file for this year is missing'}];return;}
+          const {live,movedIds}=YearArchive.restoreYear(committed.data,archive);
+          const m=await storeData(live,me,'Restored archived year '+year,false,{locks:false,guardUser:null,archived:movedIds});
+          try{fs.renameSync(yearFile(year),path.join(yearDir,year+'.restored-'+Date.now()+'.json.gz'))}catch(e){console.error('year archive rename',e.message)}
+          security('year_restored',me.username,String(year),'revision '+m.rev);out=[200,{rev:m.rev}];
+        }
+      }).catch(e=>{out=e.code&&e.code<500?[e.code,{error:e.message,issues:e.issues}]:(console.error(e),[500,{error:'Could not change the year archive: '+e.message}]);});
+      await writing;return send(res,out[0],out[1]);
+    }
+    return send(res,405,{error:'Method not allowed'});
+  }
   if(route==='archive'&&method==='GET'){
     if(!need('admin'))return;await writing;
     if(!sessionUser(req))return send(res,401,{error:'Session expired'});

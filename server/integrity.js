@@ -175,7 +175,7 @@ function inspect(d){
  }
  return issues.concat(Commercial.inspectCommercial(d));
 }
-function issuedDocumentChanges(next,old,strict){
+function issuedDocumentChanges(next,old,strict,archived=null){
  const bad=[];
  const additions=[];
  const mutable=new Set(['paidTrade','paidRet','paid','payments','creditedBy','refunded','refunds','paymentStatus']);
@@ -184,8 +184,10 @@ function issuedDocumentChanges(next,old,strict){
  for(const key of ['invoices','creditNotes']){
   const nextDocs=new Map(list(next,key).filter(Boolean).map(row=>[row.id,row]));
   const priorDocs=list(old,key).filter(Boolean), priorIds=new Set(priorDocs.map(row=>row.id));
-  for(const doc of nextDocs.values())if(!priorIds.has(doc.id)&&(doc.irn||doc.hash||doc.icv))additions.push(doc);
+  for(const doc of nextDocs.values())if(!priorIds.has(doc.id)&&(doc.irn||doc.hash||doc.icv)&&!archived?.has(doc.id))additions.push(doc);
   for(const doc of priorDocs){
+   // A verified year archive takes issued documents out of the live data, or puts them back, unchanged.
+   if(archived?.has(doc.id)&&!nextDocs.has(doc.id))continue;
    // An explicit backup restore may replace legacy non-fiscal records.
    if(strict&&!doc.irn&&!doc.hash&&!doc.icv)continue;
    const current=nextDocs.get(doc.id);
@@ -218,19 +220,19 @@ function issuedDocumentChanges(next,old,strict){
  }
  return bad;
 }
-function guard(next,old,{strict=false,locks=true,user,onSalesApprovals}={}){
+function guard(next,old,{strict=false,locks=true,user,onSalesApprovals,archived=null}={}){
  const after=inspect(next);
  // Legacy defects remain visible and may be repaired; a write may never introduce more defects.
  const prior=new Map();
  if(old&&!strict)for(const x of inspect(old)){const k=JSON.stringify(x);prior.set(k,(prior.get(k)||0)+1)}
  const bad=after.filter(x=>{const k=JSON.stringify(x),n=prior.get(k)||0;if(n){prior.set(k,n-1);return false}return true});
- bad.push(...Commercial.transitionCommercial(next,old),...fleetAvailabilityChanges(next,old),...issuedDocumentChanges(next,old,strict));
+ bad.push(...Commercial.transitionCommercial(next,old),...fleetAvailabilityChanges(next,old),...issuedDocumentChanges(next,old,strict,archived));
  if(old&&!strict){
   for(const key of ['deliveryNotes','poReceipts']){
    if(old[key]===next[key])continue;
    const kept=new Set(list(next,key).map(x=>x.id));
    for(const doc of list(old,key)){
-    if(kept.has(doc.id))continue;
+    if(kept.has(doc.id)||archived?.has(doc.id))continue;
     const linked=key==='deliveryNotes'
      ?doc.invId||doc.billedInvId||list(old,'invoices').some(i=>list(i,'dnIds').includes(doc.id)||list(i,'fulfillment').some(f=>f.kind==='dn'&&f.id===doc.id))
      :doc.billId||list(old,'bills').some(b=>b.poId&&b.poId===doc.poId&&list(b,'lines').some(l=>l.poLineId&&list(doc,'lines').some(row=>row.poLineId===l.poLineId)));
