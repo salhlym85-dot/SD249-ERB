@@ -39,6 +39,7 @@ async function signal(action,data={}){
 function stop(notify=true){
  const c=live;if(!c)return;live=null;
  clearInterval(c.timer);clearInterval(c.ringer);clearTimeout(c.deadline);
+ for(const video of [c.remote,c.local]){video.pause();video.srcObject=null}
  c.stream?.getTracks().forEach(track=>track.stop());c.pc?.close();c.box.remove();
  if(notify&&c.id)signal('end',{id:c.id}).catch(()=>{});
 }
@@ -96,7 +97,10 @@ async function connect(c,mode='retry',mic='',cam=''){
  let stream;
  try{
   stream=mode==='listen'?new MediaStream():await navigator.mediaDevices.getUserMedia({
-   audio:mode==='camera'?false:mic?{deviceId:{exact:mic}}:true,
+   audio:mode==='camera'?false:{
+    echoCancellation:{ideal:true},noiseSuppression:{ideal:true},autoGainControl:{ideal:true},channelCount:{ideal:1},
+    ...(mic?{deviceId:{exact:mic}}:{})
+   },
    video:c.video&&mode!=='audio'?(cam?{deviceId:{exact:cam}}:{width:{ideal:640},facingMode:'user'}):false
   });
  }catch(e){
@@ -105,7 +109,10 @@ async function connect(c,mode='retry',mic='',cam=''){
  }
  if(!c.incoming&&mode==='audio'){c.video=false;c.remote.parentElement.hidden=true}
  if(live!==c){stream.getTracks().forEach(x=>x.stop());return}
- c.stream=stream;c.local.srcObject=stream;
+ c.stream=stream;
+ c.local.muted=true;c.local.volume=0;
+ if(stream.getVideoTracks().length)c.local.srcObject=new MediaStream(stream.getVideoTracks());
+ for(const track of stream.getAudioTracks())if('contentHint' in track)track.contentHint='speech';
  let iceServers=window.SUMOU_ICE_SERVERS;
  if(!iceServers){
   iceServers=[{urls:'stun:stun.cloudflare.com:3478'}];
@@ -125,7 +132,18 @@ async function connect(c,mode='retry',mic='',cam=''){
   const title=track.kind==='audio'?t('Mic','الميكروفون'):t('Camera','الكاميرا');
   const b=c.add(title,()=>{track.enabled=!track.enabled;b.setAttribute('aria-pressed',String(track.enabled));b.textContent=title+(track.enabled?'':' ×')});b.setAttribute('aria-pressed','true');
  });
- pc.ontrack=e=>{c.remote.srcObject=e.streams[0];c.remote.play().catch(()=>{if(live===c)c.add(t('Play','تشغيل'),()=>c.remote.play())})};
+ const incoming=new MediaStream();
+ pc.ontrack=({track})=>{
+  if(live!==c)return;
+  for(const prior of incoming.getTracks())if(prior.kind===track.kind)incoming.removeTrack(prior);
+  incoming.addTrack(track);
+  if(c.remote.srcObject)return;
+  c.remote.srcObject=incoming;
+  c.remote.play().catch(()=>{
+   if(live!==c||!c.remote.paused)return;
+   const play=c.add(t('Play','تشغيل'),async()=>{try{await c.remote.play();play.remove()}catch(err){toast(err.message,true)}});
+  });
+ };
  pc.onconnectionstatechange=()=>{
   if(live!==c)return;
   if(pc.connectionState==='connected'){clearTimeout(c.deadline);c.status.textContent=t('Connected','متصل');c.box.dataset.connected='true'}

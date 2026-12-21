@@ -132,10 +132,11 @@ function approveLogs(ids){
 }
 
 /* ---------- hourly billing: preview, then issue ---------- */
-function buildBill(cid,from,to){
+function buildBill(cid,from,to,includeMob=true){
   const ct=S.contracts.find(c=>c.id===cid); if(!ct) throw new Error('Contract not found');
   const cust=custById(ct.customerId);
   const lines=[], logIds=[], mobUnits=[];
+  if(from&&to&&from>to)throw Error('Invalid billing period');
   const period=`${from||ct.startDate} to ${to||'today'}`;
   ct.units.forEach(cu=>{
     const unit=unitById(cu.unitId); if(!unit) return;
@@ -147,7 +148,7 @@ function buildBill(cid,from,to){
       x.op=x.op||l.operator; logIds.push(l.id);
     });
     const keys=Object.keys(days);
-    const mob=cu.mobFee>0&&!cu.mobBilled;
+    const mob=includeMob&&cu.mobFee>0&&!cu.mobBilled;
     if(!keys.length&&!mob) return;
     const label=`${unit.code} ${unit.category}${unit.make?' '+unit.make:''}`;
     const tot={billable:0,op:0,sb:0,fuel:0};
@@ -181,13 +182,13 @@ function rentalBillOrderLines(po,line){
 function rentalBillingAllowed(){
   return erpModuleWrite('rental')&&erpModuleAction('sales','approve')&&erpModuleAction('sales','post')&&erpModuleAction('accounting','post');
 }
-function issueBill(cid,from,to,invDate,cpoId,mapping,reference){
+function issueBill(cid,from,to,invDate,cpoId,mapping,reference,includeMob=true){
   if(!rentalBillingAllowed())throw Error('Rental editing and Sales approval, Sales posting and Accounting posting grants are required.');
   if(!validDate(invDate)||from&&to&&from>to)throw Error('Enter a valid billing period and invoice date.');
   const accepted=String(reference||'').trim();
   if(!accepted)throw Error('Enter the customer acceptance reference.');
   return atomicRun(()=>{
-    const billing=buildBill(cid,from,to);
+    const billing=buildBill(cid,from,to,includeMob);
     if(!billing.lines.length)throw Error('Nothing approved and unbilled in this period');
     const po=S.customerPos.find(p=>p.id===cpoId&&p.customerId===billing.ct.customerId&&p.kind==='service'&&cpoHasOpen(p));
     if(!po)throw Error('Choose a confirmed customer service PO with quantity left.');
@@ -293,7 +294,7 @@ function vFleet(){
       <td class="n">${fmt(u.minHours)}</td><td>${esc(ERPText.text(st))}${c?'<br><span class="muted">'+c.id+'</span>':''}</td>
       <td><div class="inline">${actions}</div></td></tr>`;
   }).join('')||("<tr><td colspan=\"9\" class=\"muted\">"+ERPText.markupLabel("No units yet")+"</td></tr>");
-  return `<h2>${ERPText.markupLabel("Fleet &amp; rate cards")}</h2>${directoryTransferBar('fleet')}
+  return `<h2>${ERPText.markupLabel("Fleet &amp; rate cards")}</h2>${rentalActions()}${directoryTransferBar('fleet')}
   ${writable?`<div class="card"><h3>${ERPText.text(edit?"Edit equipment unit":"Add equipment unit")}</h3>
     <form id="fleetUnitForm" onsubmit="return saveUnit(event)"><input type="hidden" name="unitId" value="${val("id")}"><div class="grid">
       <label>${ERPText.markupLabel("Unit code")}<input name="code" required placeholder="CR-150-01" value="${val("code")}"></label>
@@ -302,10 +303,12 @@ function vFleet(){
       <label>${ERPText.markupLabel("Capacity")}<input name="capacity" placeholder="150 t" value="${val("capacity")}"></label>
       <label>${ERPText.markupLabel("Plate no.")}<input name="plate" value="${val("plate")}"></label><label>${ERPText.markupLabel("Serial no.")}<input name="serial" value="${val("serial")}"></label>
       <label>${ERPText.markupLabel("Current hour meter")}<input name="meter" type="number" step=".01" min="0" value="${val("meter", "0")}"></label>
+      <h4 class="rentalSection">${rentalText("Rental rates · SAR","أسعار التأجير · ر.س")}</h4>
       <label>${ERPText.markupLabel("Hourly rate")}<input name="hourRate" type="number" step="0.01" min="0" value="${val("hourRate")}"></label>
       <label>${ERPText.markupLabel("Daily rate")}<input name="dayRate" type="number" step="0.01" min="0" value="${val("dayRate")}"></label>
       <label>${ERPText.markupLabel("Monthly rate")}<input name="monthRate" type="number" step="0.01" min="0" value="${val("monthRate")}"></label>
       <label>${ERPText.markupLabel("Minimum hours per day")}<input name="minHours" type="number" step=".01" min="0" value="${val("minHours", "0")}"></label>
+      <h4 class="rentalSection">${rentalText("Additional charges","الرسوم الإضافية")}</h4>
       <label>${ERPText.markupLabel("Operator rate / hr")}<input name="opRate" type="number" step="0.01" min="0" value="${val("opRate", "0")}"></label>
       <label>${ERPText.markupLabel("Standby rate / hr")}<input name="standbyRate" type="number" step="0.01" min="0" value="${val("standbyRate", "0")}"></label>
       <label>${ERPText.markupLabel("Fuel recharge / litre")}<input name="fuelRate" type="number" step="0.01" min="0" value="${val("fuelRate", "0")}"></label>
@@ -313,7 +316,7 @@ function vFleet(){
       <label>${ERPText.markupLabel("Service every (hours)")}<input name="serviceInterval" type="number" step="1" min="0" value="${val("serviceInterval", "250")}"></label>
     </div><div class="actions"><button>${ERPText.text(edit?"Save changes":"Add unit")}</button>
     ${edit?`<button type="button" class="ghost" onclick="closeFleetUnitEdit()">${ERPText.text("Cancel")}</button>`:''}</div></form></div>`:''}
-  <div class="card">${searchBox(false)}<table class="data"><tr><th>${ERPText.markupLabel("Code")}</th><th>${ERPText.markupLabel("Equipment")}</th><th>${ERPText.markupLabel("Plate / serial")}</th><th class="n">${ERPText.markupLabel("Meter (h)")}</th>
+  <div class="card">${searchBox(false)}<table class="data rentalTable"><tr><th>${ERPText.markupLabel("Code")}</th><th>${ERPText.markupLabel("Equipment")}</th><th>${ERPText.markupLabel("Plate / serial")}</th><th class="n">${ERPText.markupLabel("Meter (h)")}</th>
     <th class="n">${ERPText.markupLabel("Next service (h)")}</th><th class="n">${ERPText.markupLabel("Rates")}</th><th class="n">${ERPText.markupLabel("Min h/day")}</th><th>${ERPText.markupLabel("Status")}</th><th>${ERPText.text("Actions")}</th></tr>${rows}</table></div>`;
 }
 
@@ -329,16 +332,51 @@ function pickUnit(form){
   form.minHours.value=u.minHours; form.opRate.value=u.opRate; form.standbyRate.value=u.standbyRate;
   form.fuelRate.value=u.fuelRate; form.mobFee.value=u.mobFee;
 }
+function rentalRateEditable(c,cu){
+ return erpModuleWrite('rental')&&c.status==='active'&&!cu.mobBilled&&!S.logs.some(l=>l.contractId===c.id&&l.unitId===cu.unitId&&l.billedIn);
+}
+const rentalRateFields=[
+ ['rate','Rate','السعر'],['minHours','Minimum hours','الحد الأدنى للساعات'],
+ ['opRate','Operator / hr','المشغل بالساعة'],['standbyRate','Standby / hr','الانتظار بالساعة'],
+ ['fuelRate','Fuel / litre','الوقود باللتر'],['mobFee','Transport','النقل']
+];
+function rentalRateEditor(c,cu){
+ if(!rentalRateEditable(c,cu))return '';
+ return `<details class="rateEditor"><summary>${rentalText('Edit rates','تعديل الأسعار')}</summary>
+ <form data-cid="${esc(c.id)}" data-unit="${esc(cu.unitId)}" onsubmit="return saveRentalRates(event)">
+ ${rentalRateFields.map(([key,en,ar])=>`<label>${rentalText(en,ar)}<input type="number" min="${key==='rate'?0.01:0}" step="0.01" required name="${key}" value="${esc(cu[key]??0)}"></label>`).join('')}
+ <div class="actions"><button>${ERPText.markupLabel('Save')}</button><button type="reset" class="ghost" onclick="this.closest('details').open=false">${ERPText.markupLabel('Cancel')}</button></div></form></details>`;
+}
+function saveRentalRates(e){
+ e.preventDefault();
+ const form=e.target,{cid,unit}=form.dataset;
+ try{
+  atomicRun(()=>{
+   const c=S.contracts.find(x=>x.id===cid),cu=c?.units.find(x=>x.unitId===unit);
+   if(!cu||!rentalRateEditable(c,cu))throw Error(rentalText('Rates locked','الأسعار مقفلة'));
+   const values=Object.fromEntries(new FormData(form)),changes=[];
+   for(const [key,en] of rentalRateFields){
+    const v=r2(Number(values[key]));
+    if(!Number.isFinite(v)||v<0||key==='rate'&&!v)throw Error(en);
+    if(v!==cu[key])changes.push(en+' '+(cu[key]??0)+' → '+v);
+    cu[key]=v;
+   }
+   if(changes.length)auditLog('rental rates',cid,unit+' · '+changes.join(', '));
+  });
+  render();toast(rentalText('Rates saved','تم حفظ الأسعار'));
+ }catch(err){toast(err.message,true)}
+ return false;
+}
 function vContracts(){
   const custOpts=partySelectOptions('cust');
   const ctOpts=S.contracts.filter(c=>c.status==='active').map(c=>`<option value="${c.id}">${c.id} · ${esc(custById(c.customerId)?.name||'')}</option>`).join('');
   const unitOpts=S.fleet.filter(fleetUnitAvailable).map(u=>`<option value="${u.id}">${esc(u.code)} · ${esc(u.category)}</option>`).join('');
   const rows=S.contracts.slice().reverse().map(c=>`<tr><td>${c.id}</td><td>${esc(custById(c.customerId)?.name||'')}</td><td>${esc(c.site)}</td>
     <td>${esc(c.po)||'—'}</td><td>${c.startDate} → ${c.endDate||ERPText.text("open")}</td><td class="n">${c.retPct}%</td>
-    <td>${c.units.map(cu=>{const u=unitById(cu.unitId);return `${esc(u?.code)} · ${BASIS[cu.basis]} ${fmt(cu.rate)}`;}).join('<br>')||'<span class="muted">no units</span>'}</td>
-    <td><span class="pill ${c.status==='active'?'paid':'open'}">${c.status}</span></td></tr>`).join('')
+    <td>${c.units.map(cu=>{const u=unitById(cu.unitId);return `${esc(u?.code)} · ${BASIS[cu.basis]} ${fmt(cu.rate)}${rentalRateEditor(c,cu)}`;}).join('<br>')||'<span class="muted">no units</span>'}</td>
+    <td><span class="pill ${c.status==='active'?'paid':'open'}">${c.status}</span>${canView('hbill')?`<button class="ghost" data-contract="${esc(c.id)}" onclick="openContractBilling(this.dataset.contract)">${rentalText('Billing','الفوترة')}</button>`:''}</td></tr>`).join('')
     ||'<tr><td colspan="8" class="muted">No contracts yet</td></tr>';
-  return `<h2>${ERPText.markupLabel("Rental contracts")}</h2>
+  return `<h2>${ERPText.markupLabel("Rental contracts")}</h2>${rentalActions()}
   <div class="card"><h3>${ERPText.markupLabel("New contract")}</h3>
     <form onsubmit="return saveContract(event)"><div class="grid">
       <label>${ERPText.markupLabel("Customer")}<select name="customerId" required><option value="">${ERPText.markupLabel("Select…")}</option>${custOpts}</select></label>
@@ -348,7 +386,7 @@ function vContracts(){
       <label>${ERPText.markupLabel("End date (blank = open)")}<input type="date" name="endDate"></label>
       <label>${ERPText.markupLabel("Retention %")}<input type="number" name="retPct" value="0" min="0" max="100" step="0.5"></label>
     </div><div class="actions"><button>${ERPText.markupLabel("Create contract")}</button></div></form></div>
-  <div class="card"><h3>${ERPText.markupLabel("Add unit to contract (rates copied from fleet, editable)")}</h3>
+  <div class="card"><h3>${ERPText.markupLabel("Add unit to contract")}</h3>
     <form id="ctUnitForm" onsubmit="return saveContractUnit(event)"><div class="grid">
       <label>${ERPText.markupLabel("Contract")}<select name="contractId" required><option value="">${ERPText.markupLabel("Select…")}</option>${ctOpts}</select></label>
       <label>${ERPText.markupLabel("Unit")}<select name="unitId" required onchange="pickUnit(this.form)"><option value="">${ERPText.markupLabel("Select…")}</option>${unitOpts}</select></label>
@@ -360,7 +398,7 @@ function vContracts(){
       <label>${ERPText.markupLabel("Fuel recharge / litre")}<input name="fuelRate" type="number" step="0.01" min="0" value="0"></label>
       <label>${ERPText.markupLabel("Mobilisation fee")}<input name="mobFee" type="number" step="0.01" min="0" value="0"></label>
     </div><div class="actions"><button>${ERPText.markupLabel("Add to contract")}</button></div></form></div>
-  <div class="card"><table><tr><th>${ERPText.markupLabel("Contract")}</th><th>${ERPText.markupLabel("Customer")}</th><th>${ERPText.markupLabel("Site")}</th><th>${ERPText.markupLabel("PO")}</th><th>${ERPText.markupLabel("Period")}</th><th class="n">${ERPText.markupLabel("Retention")}</th><th>${ERPText.markupLabel("Units &amp; rates")}</th><th>${ERPText.markupLabel("Status")}</th></tr>${rows}</table></div>`;
+  <div class="card"><table class="rentalTable"><tr><th>${ERPText.markupLabel("Contract")}</th><th>${ERPText.markupLabel("Customer")}</th><th>${ERPText.markupLabel("Site")}</th><th>${ERPText.markupLabel("PO")}</th><th>${ERPText.markupLabel("Period")}</th><th class="n">${ERPText.markupLabel("Retention")}</th><th>${ERPText.markupLabel("Units &amp; rates")}</th><th>${ERPText.markupLabel("Status")}</th></tr>${rows}</table></div>`;
 }
 
 /* ---------- usage logs (equipment timesheets) ---------- */
@@ -388,14 +426,20 @@ function deleteLog(id){ const l=S.logs.find(x=>x.id===id); if(!l) return; if(l.b
     auditLog('usage log',l.id,`Deleted: ${l.date} ${l.hours}h`); });
   if(draft.logEdit===id) draft.logEdit=''; save(); render(); toast('Log deleted'); }
 function approveOne(id){const n=approveLogs([id]);if(n){save();render();}}
+let logPage=0,logTerm='';
+function logResults(){
+ return S.logs.filter(l=>!l.billedIn&&(!logTerm||[l.contractId,l.date,l.note,unitById(l.unitId)?.code].join(' ').toLowerCase().includes(logTerm))).reverse();
+}
 function approveAllVisible(){
-  const ids=S.logs.filter(l=>!l.approved&&!l.billedIn).map(l=>l.id);
+  const ids=logResults().slice(logPage*50,logPage*50+50).filter(l=>!l.approved).map(l=>l.id);
+  if(!ids.length||!confirm(rentalText('Approve visible logs','اعتماد السجلات الظاهرة')+' ('+ids.length+')?'))return;
   const n=approveLogs(ids); save(); render(); toast(`${n} log(s) approved`);
 }
 function vLogs(){
   const edU=draft.logEdit?(S.logs.find(x=>x.id===draft.logEdit)||{}).unitId:'';
   const unitOpts=S.fleet.filter(u=>fleetUnitAvailable(u)||u.id===edU||u.active===false&&u.status!=='retired'&&fleetBooking(u.id)).map(u=>`<option value="${u.id}" ${u.id===edU?'selected':''}>${esc(u.code)} · ${esc(u.category)}</option>`).join('');
-  const rows=S.logs.filter(l=>!l.billedIn).slice().reverse().slice(0,200).map(l=>{
+  const list=logResults();logPage=Math.min(logPage,Math.max(0,Math.ceil(list.length/50)-1));
+  const rows=list.slice(logPage*50,logPage*50+50).map(l=>{
     const u=unitById(l.unitId), c=S.contracts.find(x=>x.id===l.contractId);
     return `<tr><td>${l.date}</td><td>${esc(u?.code)}</td><td>${l.contractId}</td>
       <td class="n">${fmt(l.hours)}</td><td class="n">${l.standbyHours?fmt(l.standbyHours):''}</td><td class="n">${l.fuelLiters?fmt(l.fuelLiters):''}</td>
@@ -405,7 +449,7 @@ function vLogs(){
   }).join('')||'<tr><td colspan="10" class="muted">No unbilled logs</td></tr>';
   const ed=draft.logEdit?S.logs.find(x=>x.id===draft.logEdit&&!x.billedIn):null;
   const V=k=>ed&&ed[k]!=null&&ed[k]!==0?esc(String(ed[k])):'';
-  return `<h2>${ERPText.markupLabel("Usage logs (equipment timesheets)")}</h2>
+  return `<h2>${ERPText.markupLabel("Usage logs (equipment timesheets)")}</h2>${rentalActions()}
   <div class="card" id="logForm"><h3>${ed?'Edit usage log of '+esc(ed.date):ERPText.text("Log daily usage")}</h3>
     <form onsubmit="return saveLog(event)"><div class="grid">
       <label>${ERPText.markupLabel("Date")}<input type="date" name="date" value="${ed?ed.date:today()}" required></label>
@@ -417,58 +461,83 @@ function vLogs(){
       <label>${ERPText.markupLabel("Fuel issued (litres)")}<input name="fuelLiters" type="number" step="0.1" min="0" value="${V('fuelLiters')}"></label>
       <label>${ERPText.markupLabel("Operator provided?")}<select name="operator"><option value="no">${ERPText.markupLabel("No")}</option><option value="yes" ${ed&&ed.operator?'selected':''}>${ERPText.markupLabel("Yes")}</option></select></label>
       <label>${ERPText.markupLabel("Note")}<input name="note" value="${ed?esc(ed.note||''):''}"></label>
-    </div><div class="actions"><button>${ed?ERPText.text("Save changes"):'Save log'}</button>${ed?("<button type=\"button\" class=\"ghost\" onclick=\"cancelLogEdit()\">"+ERPText.markupLabel("Cancel")+"</button><span class=\"muted\">The edited log must be approved again before billing.</span>"):'<span class="muted">Enter meter readings or hours. The contract is found automatically from the unit and date.</span>'}</div></form></div>
-  <div class="card"><div class="bar"><button class="ghost" onclick="approveAllVisible()">${ERPText.markupLabel("Approve all unapproved logs")}</button>
-    <span class="muted">Approval by the site engineer is required before billing.</span></div>
-    ${searchBox()}<table class="data"><tr><th>${ERPText.markupLabel("Date")}</th><th>${ERPText.markupLabel("Unit")}</th><th>${ERPText.markupLabel("Contract")}</th><th class="n">${ERPText.markupLabel("Hours")}</th><th class="n">${ERPText.markupLabel("Standby")}</th><th class="n">${ERPText.markupLabel("Fuel L")}</th><th>${ERPText.markupLabel("Operator")}</th><th>${ERPText.markupLabel("Note")}</th><th></th><th>${ERPText.markupLabel("Actions")}</th></tr>${rows}</table></div>`;
+    </div><div class="actions"><button>${ed?ERPText.text("Save changes"):'Save log'}</button>${ed?("<button type=\"button\" class=\"ghost\" onclick=\"cancelLogEdit()\">"+ERPText.markupLabel("Cancel")+"</button><span class=\"muted\"></span>"):''}</div></form></div>
+  <div class="card"><div class="bar"><button class="ghost" onclick="approveAllVisible()">${rentalText("Approve visible logs","اعتماد السجلات الظاهرة")}</button>
+    <input type="search" onchange="logTerm=this.value.trim().toLowerCase();logPage=0;render()" value="${esc(logTerm)}" placeholder="${rentalText('Search logs','بحث في سجلات التشغيل')}">
+    <button class="ghost" onclick="logPage--;render()" ${logPage?'':'disabled'}>‹</button>
+    <bdi>${logPage+1} / ${Math.max(1,Math.ceil(list.length/50))}</bdi>
+    <button class="ghost" onclick="logPage++;render()" ${(logPage+1)*50>=list.length?'disabled':''}>›</button></div>
+    <table class="data rentalTable"><tr><th>${ERPText.markupLabel("Date")}</th><th>${ERPText.markupLabel("Unit")}</th><th>${ERPText.markupLabel("Contract")}</th><th class="n">${ERPText.markupLabel("Hours")}</th><th class="n">${ERPText.markupLabel("Standby")}</th><th class="n">${ERPText.markupLabel("Fuel L")}</th><th>${ERPText.markupLabel("Operator")}</th><th>${ERPText.markupLabel("Note")}</th><th></th><th>${ERPText.markupLabel("Actions")}</th></tr>${rows}</table></div>`;
 }
 
 /* ---------- hourly billing: preview and issue ---------- */
-let billSel={cid:'',from:'',to:'',date:'',cpo:''};
-function billChange(f){const d=Object.fromEntries(new FormData(f));billSel={cid:d.cid||'',from:d.from||'',to:d.to||'',date:d.date||today(),cpo:d.cpo||''};render();}
+const rentalText=(en,ar)=>document.documentElement?.lang==='ar'?ar:en;
+const emptyRentalBill=()=>({cid:'',from:'',to:'',date:'',cpo:'',includeMob:true});
+let billSel=emptyRentalBill(),billUndo=[];
+function changeRentalPeriod(next){
+ billUndo.push(billSel);if(billUndo.length>20)billUndo.shift();
+ billSel=next;render();
+}
+function billChange(f,target){
+ if(target?.name==='date'&&target.value&&validDate(target.value)){
+  billUndo.push(billSel);if(billUndo.length>20)billUndo.shift();
+  billSel={...billSel,date:target.value};return;
+ }
+ const d=Object.fromEntries(new FormData(f)),changed=billSel.cid!==d.cid;
+ changeRentalPeriod({cid:d.cid||'',from:d.from||'',to:d.to||'',date:d.date||today(),cpo:changed?'':d.cpo||'',includeMob:changed||!f.elements.includeMob||f.elements.includeMob.checked});
+}
+function openContractBilling(id){
+ billUndo=[];billSel={...emptyRentalBill(),cid:id};go('hbill','rental');
+}
+function rentalActions(){
+ const t=rentalText;
+ return '<div class="actions rentalActions">'+[['fleet','Fleet','المعدات'],['contracts','Rental contracts','عقود التأجير'],['logs','Equipment timesheets','سجلات التشغيل'],['cpo','Customer POs','أوامر العميل'],['hbill','Hourly billing','الفوترة بالساعة']].filter(([key])=>canView(key)&&key!==view&&(!['contracts','fleet','hbill'].includes(view)||['logs','cpo'].includes(key))).map(([key,en,ar])=>`<button type="button" class="ghost" onclick="go('${key}')">${t(en,ar)}</button>`).join('')+'</div>';
+}
 function issueBillNow(e){
   e.preventDefault();
   const f=new FormData(e.target);
-  try{const inv=issueBill(billSel.cid,billSel.from||null,billSel.to||null,billSel.date||today(),billSel.cpo,f.getAll('poLine'),f.get('acceptance'));
+  try{const inv=issueBill(billSel.cid,billSel.from||null,billSel.to||null,billSel.date||today(),billSel.cpo,f.getAll('poLine'),f.get('acceptance'),billSel.includeMob);billUndo=[];billSel=emptyRentalBill();
     render();toast(`Invoice ${inv.no} issued`);}catch(err){toast(err.message,true);}
   return false;
 }
 function vBilling(){
+  const t=rentalText;
   const ctOpts=S.contracts.map(c=>`<option value="${c.id}" ${c.id===billSel.cid?'selected':''}>${c.id} · ${esc(custById(c.customerId)?.name||'')}</option>`).join('');
   const billCt=S.contracts.find(c=>c.id===billSel.cid);
   const cpoBillOpts=billCt?S.customerPos.filter(p=>p.customerId===billCt.customerId&&p.kind==='service'&&cpoHasOpen(p))
     .map(p=>`<option value="${p.id}" ${p.id===billSel.cpo?'selected':''}>${esc(p.custPoNo)} (${p.no})</option>`).join(''):'';
   const po=S.customerPos.find(p=>p.id===billSel.cpo&&p.customerId===billCt?.customerId&&p.kind==='service'&&cpoHasOpen(p));
-  let preview='<p class="muted">Choose a contract and period to preview the bill.</p>',submit='';
+  let preview='',submit='',status=t('Select contract','اختر العقد');
   if(billSel.cid){
     try{
-      const b=buildBill(billSel.cid,billSel.from||null,billSel.to||null);
+      const b=buildBill(billSel.cid,billSel.from||null,billSel.to||null,billSel.includeMob);
       const mapped=rentalBillingAllowed()&&po&&b.lines.length;
       const options=b.lines.map(line=>mapped?rentalBillOrderLines(po,line):[]);
       const ready=mapped&&options.every(list=>list.length);
       const rows=b.lines.map((l,i)=>`<tr><td>${esc(l.desc)}</td><td>${l.account}</td><td class="n">${fmt(l.qty)} ${esc(l.unit)}</td><td class="n">${fmt(l.price)}</td><td class="n">${fmt(l.qty*l.price)}</td>${mapped?`<td><select name="poLine" aria-label="Customer PO line for ${esc(l.desc)}" required><option value="">${ERPText.markupLabel("Select…")}</option>${options[i].map(x=>`<option value="${esc(x.id)}" ${options[i].length===1?'selected':''}>${esc(x.desc)} (${fmt(cpoRemaining(x))} remaining)</option>`).join('')}</select></td>`:''}</tr>`).join('')
         ||'<tr><td colspan="5" class="muted">Nothing approved and unbilled in this period.</td></tr>';
-      preview=`<table><tr><th>${ERPText.markupLabel("Line")}</th><th>${ERPText.markupLabel("Account")}</th><th class="n">${ERPText.markupLabel("Qty")}</th><th class="n">${ERPText.markupLabel("Rate")}</th><th class="n">${ERPText.markupLabel("Amount")}</th>${mapped?("<th>"+ERPText.markupLabel("Customer PO line")+"</th>"):''}</tr>${rows}
+      preview=`<table class="rentalTable"><tr><th>${ERPText.markupLabel("Line")}</th><th>${ERPText.markupLabel("Account")}</th><th class="n">${ERPText.markupLabel("Qty")}</th><th class="n">${ERPText.markupLabel("Rate")}</th><th class="n">${ERPText.markupLabel("Amount")}</th>${mapped?("<th>"+ERPText.markupLabel("Customer PO line")+"</th>"):''}</tr>${rows}
         <tr class="tot"><td colspan="4">${ERPText.markupLabel("Subtotal (excl. VAT)")}</td><td class="n">${fmt(b.net)}</td></tr>
         <tr class="tot"><td colspan="4">VAT 15%</td><td class="n">${fmt(b.vat)}</td></tr>
         <tr class="tot"><td colspan="4">${ERPText.markupLabel("Total")}</td><td class="n">${fmt(b.total)}</td></tr></table>
-        <p class="muted">${b.logIds.length} approved, unbilled log(s) in this period.</p>`;
-      if(ready)submit=("<div class=\"actions\"><label>"+ERPText.markupLabel("Customer acceptance reference")+"<input name=\"acceptance\" required maxlength=\"120\" placeholder=\"Signed timesheet or acceptance reference\"></label><button>"+ERPText.markupLabel("Issue invoice from approved logs")+"</button></div>");
-      else if(mapped)submit='<p class="muted">Check the unmatched rates, units and remaining quantities against the customer PO.</p>';
-      else if(!rentalBillingAllowed())submit='<p class="muted">Issuing requires Rental edit access and Sales approval, Sales posting and Accounting posting permissions.</p>';
-    }catch(err){preview=`<p class="bad">${esc(err.message)}</p>`;}
+        <div class="rentalTotals"><span>${t('Approved logs','السجلات المعتمدة')} <b>${b.logIds.length}</b></span><span>${t('Transport fees','رسوم النقل')} <b>${b.mobUnits.length}</b></span></div>`;
+      status=!rentalBillingAllowed()?t('View only','عرض فقط'):!b.lines.length?t('No billable items','لا توجد بنود للفوترة'):!po?(cpoBillOpts?t('Select service PO','اختر أمر الخدمات'):t('No open service PO','لا يوجد أمر خدمات مفتوح')):!ready?t('Unmatched PO lines','بنود غير مطابقة للأمر'):t('Ready for acceptance','جاهز لإدخال القبول');
+      if(ready)submit=`<div class="actions"><label>${ERPText.markupLabel('Customer acceptance reference')}<input name="acceptance" required maxlength="120"></label><button>${b.logIds.length?ERPText.markupLabel("Issue invoice from approved logs"):t("Invoice transport fees","فوترة رسوم النقل")}</button></div>`;
+      else submit=`<button disabled>${t('Issue invoice','إصدار الفاتورة')}</button>`;
+    }catch(err){status=t("Invalid period","فترة غير صالحة");preview=`<p class="bad">${esc(err.message)}</p>`;}
   }
   return `<h2>${ERPText.markupLabel("Hourly billing")}</h2>
-  <div class="card"><h3>${ERPText.markupLabel("Bill period")}</h3>
-    <form class="grid" onchange="billChange(this)">
+  ${rentalActions()}
+  <div class="card rentalBill"><div class="bar"><h3>${ERPText.markupLabel("Bill period")}</h3><span class="pill">${status}</span><button class="ghost" onclick="billSel=billUndo.pop();render()" ${billUndo.length?'':'disabled'}>${t('Undo','تراجع')}</button><button class="ghost" onclick="changeRentalPeriod(emptyRentalBill())">${t('Reset','إعادة ضبط')}</button></div>
+    <form class="grid" onsubmit="return false" onchange="billChange(this,event.target)">
       <label>${ERPText.markupLabel("Contract")}<select name="cid"><option value="">${ERPText.markupLabel("Select…")}</option>${ctOpts}</select></label>
-      <label>${ERPText.markupLabel("Customer PO (required)")}<select name="cpo"><option value="">${cpoBillOpts?ERPText.text("Select…"):'No open customer PO for this customer'}</option>${cpoBillOpts}</select></label>
+      <label>${ERPText.markupLabel("Customer PO (required)")}<select name="cpo" ${cpoBillOpts?'':'disabled'}><option value="">${cpoBillOpts?ERPText.text('Select…'):'—'}</option>${cpoBillOpts}</select></label>
       <label>${ERPText.markupLabel("From")}<input type="date" name="from" value="${billSel.from}"></label>
       <label>${ERPText.markupLabel("To")}<input type="date" name="to" value="${billSel.to}"></label>
       <label>${ERPText.markupLabel("Invoice date")}<input type="date" name="date" value="${billSel.date||today()}"></label>
-    </form>
-    <p class="muted">Match approved work to the customer service PO and record the customer acceptance reference before issuing.</p></div>
-  <div class="card"><h3>${ERPText.markupLabel("Preview")}</h3><form onsubmit="return issueBillNow(event)">${preview}${submit}</form></div>`;
+      ${billCt?.units.some(u=>u.mobFee>0&&!u.mobBilled)?`<label class="rentalCheck"><input type="checkbox" name="includeMob" ${billSel.includeMob?'checked':''}>${t('Include transport fees','تضمين رسوم النقل')}</label>`:''}
+    </form></div>
+  ${billCt?`<div class="card rentalPreview"><h3>${ERPText.markupLabel("Preview")}</h3><form onsubmit="return issueBillNow(event)"><div class="rentalScroll">${preview}</div>${submit}</form></div>`:''}`;
 }
 
 /* ---------- lock date & rental report helpers ---------- */

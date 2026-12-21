@@ -71,6 +71,12 @@
     trigger.disabled=sel.disabled;
   }
   function enhanceTable(table){
+    if(table.classList.contains('rentalTable')){
+      const labels=Array.from(table.rows[0]?.cells||[],cell=>cell.textContent.trim());
+      for(const row of Array.from(table.rows).slice(1)){
+        if(row.cells.length===labels.length)Array.from(row.cells).forEach((cell,i)=>cell.dataset.mobileLabel=labels[i]);
+      }
+    }
     if(table.classList.contains('stg')||table.closest('.stwrap,.table-scroll,.st-table-wrap')||table.parentElement?.closest('table'))return;
     const wrap=create('div','table-scroll');table.parentNode.insertBefore(wrap,table);wrap.append(table);
     table.querySelectorAll('td[colspan].muted').forEach(td=>{if(td.parentElement?.cells.length===1&&!td.querySelector('button,input,select,table,form'))td.classList.add('empty-table-cell')});

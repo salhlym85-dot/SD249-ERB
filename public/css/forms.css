@@ -152,3 +152,66 @@ body:has(#requestsPanel) #app,body:has(#requestsPanel) #nav,#rqDetail:not([hidde
 #requestsPanel button:focus-visible{outline:3px solid #ef892e;outline-offset:2px}
 #requestsPanel #rqTabs button:hover,#requestsPanel #rqList button:hover{box-shadow:inset 0 0 0 2px #0e8299}
 #requestsPanel .rqFilters input,#requestsPanel .rqFilters select{width:100%}
+
+#app .rentalSection{grid-column:1/-1;margin:8px 0 0;padding:9px 12px;background:#eaf3f7;color:#124764;border-radius:8px}
+#app .rentalActions,#app .rentalTotals,#app .rentalBill .bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-block:10px}
+#app .rentalBill h3{margin:0;margin-inline-end:auto}
+#app .rentalBill .rentalCheck{display:flex;align-items:center;gap:8px;flex-direction:row}
+#app .rentalCheck input{width:20px;height:20px;accent-color:#006981}
+#app .rentalTotals span{background:#e9f2f7;color:#153954;padding:8px 12px;border-radius:8px}
+#app .rentalPreview .actions{align-items:end}
+#app .rentalPreview label{flex:1}
+#app .rentalScroll{max-width:100%;overflow:auto}
+@media screen and (max-width:680px){
+ .erp-workspace .shell #app{box-sizing:border-box;min-width:0;max-width:100%;padding-inline:9px}
+ .erp-workspace #app .card{min-width:0;max-width:100%;padding:12px;margin-block:9px;border-radius:12px;box-sizing:border-box}
+ .erp-workspace #app .card :is(.bar,.actions){flex-wrap:wrap;gap:7px;min-width:0}
+ .erp-workspace #app .card :is(.bar,.actions)>:is(button,label,input,select){min-width:0;max-width:100%;white-space:normal;overflow-wrap:anywhere}
+ .erp-workspace #app :is(.grid,.select-lookup-wrap,.table-scroll){min-width:0;max-width:100%}
+ .erp-workspace #app .grid:has(>label){gap:9px}
+ .erp-workspace #app :is(.actions,.bar) button{min-height:40px;padding:8px 11px;font-size:13px}
+ .erp-workspace #app h2{font-size:20px;line-height:1.3;overflow-wrap:anywhere}
+ .erp-workspace #app h3{font-size:16px;line-height:1.35}
+ .erp-workspace #app .table-scroll{overflow-x:auto;overscroll-behavior-inline:contain}
+ .erp-workspace #app .rentalActions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+ #app .rentalActions button{white-space:normal;padding:6px;min-height:42px}
+ #app .rentalPreview .actions>*{flex-basis:100%}
+ #app .rentalBill .bar h3{flex-basis:100%}
+ #app .rentalBill .bar button{flex:1}
+ #app table.rentalTable,#app table.rentalTable tbody{display:block;width:100%;min-width:0!important}
+ #app table.rentalTable tr:has(th){display:none}
+ #app table.rentalTable tr:not([style*="display: none"]):not(:has(th)){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));border:1px solid #d7e4eb;border-radius:10px;margin-block:8px;overflow:hidden}
+ #app table.rentalTable td{display:block;text-align:start;white-space:normal;overflow-wrap:anywhere;min-width:0;padding:8px;font-size:13px}
+ #app table.rentalTable td[data-mobile-label]:before{display:block;content:attr(data-mobile-label);font-size:11px;color:#426076;font-weight:600;margin-bottom:3px}
+ #app table.rentalTable tr:not(.tot) td:is(:first-child,:last-child){grid-column:1/-1}
+ #app table.rentalTable tr.tot td:last-child{text-align:end}
+ #app table.rentalTable td .inline{display:flex;flex-wrap:wrap;gap:6px}
+ #app table.rentalTable td button{min-height:40px;white-space:normal}
+}
+@media screen and (max-width:760px){
+ .erp-workspace #rail{height:62px;padding:4px;gap:1px}
+ .erp-workspace #rail button.rail-module{width:66px;min-width:66px;height:54px;min-height:54px;font-size:10.5px;gap:3px;border-radius:9px;padding:2px 0}
+ .erp-workspace #rail button.rail-module>svg{width:20px;height:20px;flex:0 0 20px}
+ .erp-workspace #rail .rail-label{line-height:12px}
+ .erp-workspace #rail .rail-divider{height:38px;margin:0 2px}
+ .erp-workspace #rail~#launcher,.erp-workspace #rail:has(button[data-module="rental"])~#launcher{top:62px;padding-top:25px}
+ .erp-workspace .workspace-identity{padding:5px 9px;gap:5px;min-height:0;align-items:center}
+ .erp-workspace .workspace-brand-text small,.erp-workspace .workspace-account-text,.erp-workspace .erp-profile-button-icon{display:none}
+ .erp-workspace .workspace-tools{gap:4px;flex:1 1 auto;min-width:0;justify-content:flex-start}
+ .erp-workspace .workspace-tools .cl-user{gap:4px;min-width:0;flex-wrap:wrap}
+ .erp-workspace .workspace-tools #clUser :is(button,a),.erp-workspace #erpLanguage{min-height:36px;padding:5px 7px}
+ .erp-workspace .workspace-tools #clUser .workspace-profile-button{padding:0}
+ .erp-workspace #nav .appname{font-size:13px}
+ .erp-workspace #app .workspace-crumb{display:none}
+ .erp-workspace #app .rentalBill .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+ .erp-workspace #app .rentalBill .grid label:not(:nth-child(3)):not(:nth-child(4)){grid-column:1/-1}
+}
+#app .rateEditor{white-space:normal;min-width:155px}
+#app .rateEditor summary{color:#065b76;cursor:pointer;font-weight:600;padding:8px 0}
+#app .rateEditor form{display:grid;gap:7px}
+#app .rateEditor input{width:100%;max-width:100%}
+body:has(#requestsPanel) #clBar.warn{position:static;transform:none;max-width:100%;box-sizing:border-box;margin:4px auto}
+@media screen and (max-width:680px){
+ #app table.rentalTable td:has(.rateEditor){grid-column:1/-1}
+ .shell #requestsPanel{padding-bottom:90px}
+}

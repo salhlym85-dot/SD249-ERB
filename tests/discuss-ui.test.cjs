@@ -139,6 +139,13 @@ const {server}=require('../server/server');
   await writer.locator('.team-end').filter({hasText:'Decline'}).click({timeout:18000});
   await admin.locator('.team-call').waitFor({state:'detached',timeout:8000});
   await admin.evaluate(()=>{delete navigator.mediaDevices.getUserMedia});
+  for(const page of [admin,writer])await page.evaluate(()=>{
+   const real=navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+   navigator.mediaDevices.getUserMedia=async opts=>{
+    window.capture=opts.audio;
+    return window.callMedia=await real(opts);
+   };
+  });
   for(const kind of ['voice','video']){
    await admin.locator('[data-team='+kind+']').click();
    await writer.locator('.team-call button').filter({hasText:'Answer'}).click({timeout:18000});
@@ -146,7 +153,8 @@ const {server}=require('../server/server');
     await page.locator('.team-call[data-connected=true]').waitFor({timeout:16000});
     await page.waitForFunction(()=>document.querySelector('.team-call video').srcObject?.getAudioTracks().length);
     if(kind==='video')await page.waitForFunction(()=>document.querySelector('.team-call video').videoWidth>0);
-    await page.evaluate(()=>window.testTracks=document.querySelector('.team-call video:last-child').srcObject.getTracks());
+    assert.deepEqual(await page.evaluate(()=>[capture.echoCancellation.ideal,capture.noiseSuppression.ideal,capture.channelCount.ideal,document.querySelector('.team-call video:last-child').srcObject?.getAudioTracks().length||0,document.querySelector('.team-call video').srcObject.getAudioTracks().length]),[true,true,1,0,1]);
+    await page.evaluate(()=>window.testTracks=window.callMedia.getTracks());
    }
    await admin.locator('.team-call button').filter({hasText:'Mic'}).click();
    assert.equal(await admin.evaluate(()=>testTracks.find(t=>t.kind==='audio').enabled),false);
