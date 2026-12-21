@@ -37,6 +37,7 @@
     "test:cycles": "node tests/business-cycles.test.cjs",
     "test:audit-phase1": "node tests/audit-phase1.test.cjs",
     "test:year-archive": "node tests/year-archive.test.cjs && node tests/year-archive-free.test.mjs",
-    "test:sales-orders": "node tests/sales-orders.test.cjs"
+    "test:sales-orders": "node tests/sales-orders.test.cjs",
+    "test:purchase-orders": "node tests/purchase-orders.test.cjs"
   }
 }

@@ -62,6 +62,8 @@ async function main(){
     assert.equal(await viewerPage.getByRole('button',{name:'Save settings',exact:true}).count(),0);
     await viewerPage.evaluate(()=>go('po','purchase'));
     assert.equal(await viewerPage.getByRole('button',{name:'Edit conditions',exact:true}).count(),0);
+    await viewerPage.locator('tr.so-row').first().click();
+    assert.equal(await viewerPage.getByRole('button',{name:'Edit conditions',exact:true}).count(),0);
     await viewerPage.getByRole('button',{name:'Open',exact:true}).click();
     const frame=viewerPage.frameLocator('#poEdFrame');
     assert.equal(await frame.locator('[data-k=terms]').getAttribute('contenteditable'),'false');
@@ -117,7 +119,7 @@ async function main(){
     assert.equal((await patch(admin,limited.rev,{settings:{...limited.data.settings,disabledWorkspaces:[]}})).status,200);
     await adminPage.reload();await adminPage.waitForSelector('#clUser');
     await adminPage.evaluate(()=>go('po','purchase'));
-    const [popup]=await Promise.all([adminPage.waitForEvent('popup'),adminPage.getByRole('button',{name:'Print',exact:true}).click()]);
+    await adminPage.locator('tr.so-row').first().click();const [popup]=await Promise.all([adminPage.waitForEvent('popup'),adminPage.getByRole('button',{name:'Print PO',exact:true}).click()]);
     await popup.locator('img[alt="Sumou company stamp"]').waitFor();
     assert.equal(await popup.locator('img[alt="Authorized signature"]').count(),1);
     const supplier=await popup.locator('.party').innerText();
@@ -151,7 +153,7 @@ async function main(){
     assert.equal((await read(admin)).data.companyApprovalArtwork.stampMm,40);
     assert.match((await read(admin)).data.companyApprovalArtwork.stamp,/^data:image\/png;base64,/);
     await adminPage.evaluate(()=>go('po','purchase'));
-    const [sized]=await Promise.all([adminPage.waitForEvent('popup'),adminPage.getByRole('button',{name:'Print',exact:true}).click()]);
+    await adminPage.locator('tr.so-row').first().click();const [sized]=await Promise.all([adminPage.waitForEvent('popup'),adminPage.getByRole('button',{name:'Print PO',exact:true}).click()]);
     assert.equal(await sized.locator('img[alt="Sumou company stamp"]').evaluate(i=>i.style.width),'40mm');
     assert.equal(await sized.locator('img[alt="Authorized signature"]').evaluate(i=>i.style.width),'39mm');
     await sized.close();
