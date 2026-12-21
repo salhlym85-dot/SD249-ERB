@@ -27,9 +27,41 @@ function handle(service,method,b,u){
     OR (status='approved' AND officer=?) THEN 1 ELSE 0 END),0) AS pending,
     max(json_extract(payload,'$.events[#-1].at')) AS updated FROM req_forms WHERE ${access}`,+admin,me,me,me,me,...args);
   }
+  let page;
+  if(b.page==='1'){
+   const kind="json_extract(payload,'$.kind')";
+   const date="coalesce(json_extract(payload,'$.payment.date'),date(json_extract(payload,'$.events[0].at'),'+3 hours'))";
+   const review="((status IN ('pending','second') AND ?=1 AND owner!=? AND coalesce(json_extract(payload,'$.first'),'')!=?) OR (status='checking' AND json_extract(payload,'$.checker')=?))";
+   const scopes={
+    all:['1'],mine:['owner=?',me],payment:[kind+"='Payment'"],service:[kind+"!='Payment'"],
+    reviews:[review,+admin,me,me,me],tasks:['('+review+" OR (status='approved' AND officer=?))",+admin,me,me,me,me],
+    ready:[kind+"='Payment' AND status='approved'"],done:["status='completed'"]
+   };
+   const where=[access],params=[...args];
+   const add=(sql,...values)=>{where.push(sql);params.push(...values)};
+   for(const field of ['owner','officer','status'])if(b[field])add(field+'=?',b[field]);
+   if(b.from)add(date+'>=?',b.from);
+   if(b.to)add(date+'<=?',b.to);
+   if(b.q?.trim()){
+    const query=b.q.trim().slice(0,150);
+    const fields=["CASE WHEN "+kind+"='Payment' THEN 'PRF-'||substr("+date+",1,4)||'-' ELSE 'REQ-' END||printf('%06d',id)",'owner','officer',kind,...['detail','officerName','payment.payee','payment.bill'].map(f=>"json_extract(payload,'$."+f+"')")];
+    add('('+fields.map(f=>'instr(lower('+f+'),lower(?))>0').join(' OR ')+')',...fields.map(()=>query));
+   }
+   const batch=b.batch==='1',old=b.sort==='old';
+   if(batch&&Number(b.cursor)>0)add(old?'id>?':'id<?',+b.cursor);
+   const scope=Object.hasOwn(scopes,b.scope)?b.scope:'all';
+   const counts=batch||b.latest?{}:db.one('SELECT '+Object.entries(scopes).map(([k,[sql]])=>'count(CASE WHEN '+sql+' THEN 1 END) AS "'+k+'"').join(',')+' FROM req_forms WHERE '+where.join(' AND '),...Object.values(scopes).flatMap(x=>x.slice(1)),...params);
+   add(...scopes[scope]);
+   const limit=b.latest?1:batch?200:[25,50,100].includes(+b.size)?+b.size:25;
+   const total=counts[scope]||0;
+   const offset=Math.min(Math.max(0,Math.floor(Number(b.offset)||0)),Math.max(0,Math.floor((total-1)/limit)*limit));
+   const order=b.latest?"json_extract(payload,'$.events[#-1].at') DESC,id DESC":old?'id ASC':'id DESC';
+   const rows=db.rows('SELECT id,owner,officer,status,payload FROM req_forms WHERE '+where.join(' AND ')+' ORDER BY '+order+' LIMIT ? OFFSET ?',...params,limit,offset);
+   page={rows,counts,total,offset,limit};
+  }
   const after=Number(b.after)||0;
-  const rows=db.rows('SELECT id,owner,officer,status,payload FROM req_forms WHERE id>? AND '+access+' ORDER BY id LIMIT 201',after,...args);
-  return {me,admin,managers,routes,checker:admin?checker:'',users:users.map(x=>key(x.username)),names:Object.fromEntries(users.map(x=>[key(x.username),x.name||x.username])),signed:admin&&!!sig(),more:rows.length>200,rows:rows.slice(0,200).map(r=>({...JSON.parse(r.payload),id:r.id,owner:r.owner,officer:r.officer,status:r.status}))};
+  const rows=page?.rows||db.rows('SELECT id,owner,officer,status,payload FROM req_forms WHERE id>? AND '+access+' ORDER BY id LIMIT 201',after,...args);
+  return {...page,me,admin,managers,routes,checker:admin?checker:'',users:users.map(x=>key(x.username)),names:Object.fromEntries(users.map(x=>[key(x.username),x.name||x.username])),signed:admin&&!!sig(),more:rows.length>200,rows:rows.slice(0,200).map(r=>({...JSON.parse(r.payload),id:r.id,owner:r.owner,officer:r.officer,status:r.status}))};
  }
  if(method!=='POST')fail(405,'Unsupported method');
  const id=Number(b.id)||0,kind=clean(b.kind,70),action=b.action;

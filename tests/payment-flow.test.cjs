@@ -23,7 +23,7 @@ const {server}=require('../server/server');
    return {page,api,open:async()=>{
     await page.goto('/');
     await page.locator('#reqOpen').click();
-    await page.waitForSelector('#requestsPanel[open]');
+    await page.waitForSelector('section#requestsPanel');
    }};
   }
   const mgr=await actor('manager',true);

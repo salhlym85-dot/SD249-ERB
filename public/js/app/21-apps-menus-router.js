@@ -160,6 +160,7 @@ function filterApps(q){
 }
 function openApp(k){ if(!appKeys().includes(k))return toast('Access denied',true); const item=APPS[k].items.find(([v])=>canView(v)&&routeInApp(k,v)); if(!item)return toast('No permitted screens',true); toggleLauncher(false,false); go(item[0],k); const button=document.querySelector(`#rail button[data-module="${k}"]`);button?.scrollIntoView?.({block:'nearest',inline:'nearest'});button?.focus?.({preventScroll:true}); }
 function go(v,workspace){
+  window.closeRequests?.();
   if(!canView(v))return toast('Access denied: contact your administrator.',true);
   if(v!==view){ ui.newOpen={}; ui.wfDirect=false; draft={so:'',po:'',cpo:''}; }
   toggleLauncher(false,false); ui.app=appOfView(v,workspace||ui.app); view=v; render();

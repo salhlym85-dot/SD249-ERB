@@ -22,21 +22,21 @@
   if(['pending','second'].includes(r.status))return s.managers.filter(m=>m!==r.owner&&m!==r.first&&(!r.payment||m!==r.officer)).join(t(' or ',' أو '));
   return '';
  };
- const task=(s,r)=>review(s,r)||r.status==='approved'&&r.officer===s.me;
+ 
  async function refresh(full=false){
   const el=document.getElementById('reqCount');if(!el||!window.ERPCloud?.state?.user)return;
   const summary=await api(null,0,true),latest=JSON.stringify(summary);
   el.textContent=t('Requests','الطلبات')+' · '+summary.pending;
   if(previous&&previous!==latest&&!full){
-   const updatedState=await load();
+   const updatedState=await readPage({latest:1});
    const latestRow=updatedState.rows.reduce((a,r)=>!a||r.events.at(-1).at>a.events.at(-1).at?r:a,null);
    if(latestRow){
     const ev=latestRow.events.at(-1);
     if(ev.by.toLowerCase()!==ERPCloud.state.user.username.toLowerCase())window.ERPAlerts?.emit('requests',ref(latestRow)+' · '+t(ev.action,words[ev.action]||ev.action));
-    if(dialog?.open&&!dialog.querySelector('details[open]')&&!document.querySelector('#rqDecision')){state=updatedState;renderList()}
+    if(dialog?.isConnected&&dialog.querySelector('#rqDetail')?.hidden&&!dialog.querySelector('details[open]')&&!document.querySelector('#rqDecision')){await updatePage()}
    }
   }
-  previous=latest;if(full)return load();
+  previous=latest;if(full)return readPage();
  }
  const opts=items=>items.map(v=>'<option value="'+esc(v)+'">'+label(v)+'</option>').join('');
  const button=(a,l,id=0)=>'<button type="button" data-do="'+a+'" data-id="'+id+'">'+l+'</button>';
@@ -45,37 +45,101 @@
  Object.assign(words,{Supplier:'مورد',Employee:'موظف',Government:'جهة حكومية',Other:'أخرى',Normal:'عادي',Urgent:'عاجل',Transfer:'تحويل',Cheque:'شيك',Cash:'نقدًا'});
  const timeline=r=>r.events.map(e=>'<div>'+label(e.action)+' · <bdi>'+esc(e.by)+'</bdi> · <bdi>'+esc(auditRiyadh(e.at))+'</bdi> '+esc([e.reference,e.date,e.account].filter(Boolean).join(' · '))+'</div>').join('');
  const ref=r=>requestReference(r);
+ let filters={scope:'all',size:25},sequence=0,debounce;
+ const scopes=()=>({all:t('All requests','كل الطلبات'),tasks:t('My actions','المطلوب مني'),reviews:t('My approvals','اعتماداتي'),mine:t('Submitted by me','طلباتي'),service:t('Services','الخدمات'),payment:t('Payments','المدفوعات'),ready:t('Ready to pay','جاهز للدفع'),done:t('Completed','المنجزة')});
+ async function readPage(params={...filters,offset}){
+  const response=await fetch('/api/requests?'+new URLSearchParams({...params,page:1}),{headers:{'X-ERP':'1'},cache:'no-store'});
+  const data=await response.json();if(!response.ok)throw Error(data.error||response.status);
+  return data;
+ }
+ async function updatePage(){
+  const ticket=++sequence;
+  try{
+   const result=await readPage();
+   if(ticket!==sequence||!dialog?.isConnected)return;
+   state=result;renderList();
+  }catch(e){if(ticket===sequence)alert(e.message)}
+ }
+ const headers=()=>[t('Reference','المرجع'),t('Date','التاريخ'),t('Type','النوع'),t('Requester','مقدم الطلب'),t('Payee','المستفيد'),t('Purpose','الغرض'),t('Amount (SAR)','المبلغ (ر.س)'),t('Status','الحالة'),t('Waiting on','بانتظار'),t('Officer','المنفذ')];
+ const dateOf=r=>r.payment?.date||auditRiyadh(r.events[0].at).slice(0,10);
+ const cells=r=>[ref(r),dateOf(r),t(r.kind,words[r.kind]||r.kind),state.names[r.owner]||r.owner,r.payment?.payee||'',r.detail,r.amount||'',t(r.status,words[r.status]||r.status),waiting(state,r),r.officerName||r.officer||''];
  function renderList(){
-  const s=state,filter=dialog.querySelector('#rqScope').value;
-  const all=s.rows.filter(r=>(!dialog.querySelector('#rqTasks').checked||task(s,r))&&
-    (filter==='all'||filter==='payment'&&r.kind==='Payment'||filter==='ready'&&r.kind==='Payment'&&r.status==='approved'||filter==='reviews'&&review(s,r)));
-  if(offset>=all.length)offset=0;
-  dialog.querySelector('#rqList').innerHTML=all.slice(offset,offset+25).map(r=>{
+  const s=state;offset=s.offset;
+  dialog.querySelector('#rqTabs').innerHTML=Object.entries(scopes()).map(([k,v])=>'<button type="button" data-do="scope" data-scope="'+k+'" aria-pressed="'+(filters.scope===k)+'">'+v+' <b>'+s.counts[k]+'</b></button>').join('');
+  const head=[t('Request / Date','الطلب والتاريخ'),t('Requester / Purpose','مقدم الطلب والغرض'),t('Amount (SAR)','المبلغ (ر.س)'),t('Status','الحالة'),t('Waiting on','بانتظار'),t('Actions','الإجراءات')];
+  const body=s.rows.map(r=>{
    const pending=review(s,r),run=r.status==='approved'&&s.me===r.officer;
    const next=waiting(s,r);
    const stage=r.payment&&r.status==='pending'?t('Waiting for first approval','بانتظار الاعتماد الأول'):r.status==='second'?t('Waiting for second approval','بانتظار الاعتماد الثاني'):r.status==='checking'?t('Waiting for check','بانتظار التدقيق'):r.payment&&r.status==='approved'?t('Ready to pay','جاهز للسداد'):label(r.status);
-   return '<article data-status="'+esc(r.status)+'"><strong>'+ref(r)+' · '+label(r.kind)+'</strong> <span class="pill">'+stage+'</span>'+(next?'<div class="rqWait">'+t('Waiting on','بانتظار')+' · <bdi>'+esc(next)+'</bdi></div>':'')+'<div class="rqOwner">'+t('Requested by','مقدم الطلب')+' · <bdi>'+esc(r.owner)+'</bdi></div><p>'+esc(r.detail)+'</p>'+(r.amount?fmt(r.amount)+' SAR · ':'')+t('Officer','المنفذ')+' · '+esc(r.officerName||r.officer||t('Management','الإدارة'))+(r.parent?' · '+ref({id:r.parent}):'')+paymentInfo(r)+'<details class="rqLog"><summary>'+t('History','سجل الإجراءات')+' ('+r.events.length+')</summary>'+timeline(r)+'</details><div class="bar">'+
+   const td=(i,html)=>'<td data-label="'+head[i]+'">'+html+'</td>';
+   return '<tr data-status="'+esc(r.status)+'">'+td(0,button('detail',ref(r),r.id)+'<small>'+esc(dateOf(r))+' · '+label(r.kind)+'</small>')+
+    td(1,'<strong>'+esc(r.payment?.payee||s.names[r.owner]||r.owner)+'</strong><small class="rqPurpose">'+esc(r.detail)+'</small>')+
+    td(2,r.amount?fmt(r.amount):'—')+td(3,'<span class="pill">'+stage+'</span>')+td(4,esc(next||'—'))+
+    td(5,'<article data-status="'+esc(r.status)+'"><div class="bar">'+button('detail',t('View','عرض'),r.id)+
     (r.status==='approved'&&!r.officer&&s.admin?button('assign',t('Assign officer','تعيين منفذ'),r.id):'')+
     (r.status==='approved'&&r.officer&&(s.admin||s.me===r.owner)?button('remind',t('Remind officer','تذكير المنفذ'),r.id):'')+
     (run?button('note',t('Note to requester','ملاحظة لصاحب الطلب'),r.id):'')+
     (r.extension?button('attachment',t('Download attachment','تنزيل المرفق'),r.id):'')+
     (pending?(r.status==='checking'?button('check',t('Check','تدقيق'),r.id):button('approve',t('Approve & sign','اعتماد وتوقيع'),r.id))+button('reject',label('reject'),r.id):'')+
     (run?button('complete',r.payment?t('Record payment','تسجيل السداد'):label('complete'),r.id)+(r.kind!=='Payment'?button('pay',t('Request payment','طلب دفع'),r.id):''):'')+
-    (['approved','completed'].includes(r.status)?button('preview',t('Signed form / PDF','النموذج الموقّع / PDF'),r.id):'')+'</div></article>';
-  }).join('')||'<div class="rqEmpty">'+(dialog.querySelector('#rqTasks').checked?t('No actions pending','لا توجد إجراءات مطلوبة منك'):t('No requests yet','لا توجد طلبات حتى الآن'))+'</div>';
-  dialog.querySelector('#rqPages').innerHTML=all.length<=25?'':(offset?button('back','‹'):'')+' '+(all.length?offset+1:0)+'–'+Math.min(all.length,offset+25)+' / '+all.length+' '+(offset+25<all.length?button('next','›'):'');
+    (['approved','completed'].includes(r.status)?button('preview',t('Signed form / PDF','النموذج الموقّع / PDF'),r.id):'')+'</div></article>')+'</tr>';
+  }).join('');
+  dialog.querySelector('#rqList').innerHTML=body?'<table><thead><tr>'+head.map(h=>'<th>'+h+'</th>').join('')+'</tr></thead><tbody>'+body+'</tbody></table>':'<div class="rqEmpty">'+t('No matching requests','لا توجد طلبات مطابقة')+'</div>';
+  const pages=Math.ceil(s.total/s.limit);
+  dialog.querySelector('#rqPages').innerHTML=(offset?button('first','«')+button('back','‹'):'')+'<bdi>'+(s.total?offset+1:0)+' – '+(offset+s.rows.length)+' / '+s.total+'</bdi>'+(pages>1?'<input aria-label="'+t('Page','الصفحة')+'" type="number" min="1" max="'+pages+'" value="'+(offset/s.limit+1)+'" id="rqJump">':'')+(offset+s.limit<s.total?button('next','›')+button('last','»'):'');
+ }
+ function detail(r){
+  const pane=dialog.querySelector('#rqDetail');
+  pane.innerHTML='<div class="rqFoot">'+button('list',t('Back to requests','عودة للطلبات'))+button('printOne',t('Print / PDF','طباعة / PDF'),r.id)+'</div><section><h2>'+esc(S.company.nameEn)+' · '+ref(r)+'</h2><dl class="rqInfo">'+cells(r).map((v,i)=>'<div><dt>'+headers()[i]+'</dt><dd>'+esc(String(v||'—'))+'</dd></div>').join('')+'</dl>'+paymentInfo(r)+'<h3>'+t('History','سجل الإجراءات')+'</h3>'+timeline(r)+'</section>';
+  pane.hidden=false;window.scrollTo(0,0);
+ }
+ async function output(action,control){
+  const snapshot={...filters},owner=dialog;
+  const popup=action==='print'?window.open('','_blank'):null;
+  if(action==='print'&&!popup)throw Error(t('Allow print windows','اسمح بفتح نافذة الطباعة'));
+  const title=control.textContent;control.disabled=true;
+  try{
+   const first=JSON.stringify(await api(null,0,true)),rows=[];
+   let cursor=0;
+   for(;;){
+    const batch=await readPage({...snapshot,batch:1,cursor});
+    if(owner!==dialog){popup?.close();return}
+    for(const r of batch.rows)rows.push(cells(r));
+    control.textContent=String(rows.length);
+    if(batch.rows.length<200)break;
+    cursor=batch.rows.at(-1).id;
+   }
+   if(first!==JSON.stringify(await api(null,0,true)))throw Error(t('Records changed. Retry export.','تغيّرت البيانات، أعد التصدير.'));
+   if(!rows.length)throw Error(t('No matching requests','لا توجد طلبات مطابقة'));
+   const header=headers();
+   if(popup){
+    const markup='<h2>'+esc(S.company.nameEn)+' · '+scopes()[snapshot.scope]+' ('+rows.length+')</h2><p>'+esc([snapshot.from,snapshot.to,snapshot.status,snapshot.owner,snapshot.officer,snapshot.q].filter(Boolean).join(' · '))+'</p><table><thead><tr>'+header.map(x=>'<th>'+x+'</th>').join('')+'</tr></thead><tbody>'+rows.map(row=>'<tr>'+row.map(v=>'<td>'+esc(String(v))+'</td>').join('')+'</tr>').join('')+'</tbody></table>';
+    reportPrint(markup,false,popup);
+   }else{
+    const quote=v=>'"'+String(v).replace(/^(?=\s*[=+@-])/,"'").replace(/"/g,'""')+'"';
+    const blob=new Blob(['\ufeff',...[header,...rows].map(row=>row.map(quote).join(',')+'\r\n')],{type:'text/csv;charset=utf-8'});
+    const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='Sumou-Requests-'+snapshot.scope+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000);
+   }
+  }catch(e){popup?.close();throw e}
+  finally{control.disabled=false;control.textContent=title}
  }
  async function show(){
-  state=await refresh(true);if(!state)return;
+  const ticket=++sequence,result=await refresh(true);if(!result||sequence!==ticket)return;state=result;
   if(!dialog){
-   dialog=document.createElement('dialog');dialog.id='requestsPanel';document.body.append(dialog);
-   dialog.onclick=e=>{const b=e.target.closest('[data-do]');if(b)act(b.dataset.do,+b.dataset.id).catch(e=>alert(e.message))};
+   dialog=document.createElement('section');dialog.id='requestsPanel';document.getElementById('app').after(dialog);window.scrollTo(0,0);
+   dialog.close=()=>{clearTimeout(debounce);sequence++;dialog.remove();dialog=null;state=null;offset=0;filters={scope:'all',size:25};window.scrollTo(0,0)};
+   dialog.onchange=e=>{
+    if(e.target.id==='rqJump'){if(e.target.checkValidity()&&e.target.value){offset=(Number(e.target.value)-1)*state.limit;updatePage()}return}
+    if(e.target.dataset.field)filterChanged(e.target);
+   };
+   dialog.oninput=e=>{if(e.target.dataset.field==='q'){clearTimeout(debounce);debounce=setTimeout(()=>filterChanged(e.target),280)}};
+   dialog.onclick=e=>{const b=e.target.closest('[data-do]');if(b)act(b.dataset.do,+b.dataset.id,b).catch(e=>alert(e.message))};
    dialog.onsubmit=e=>{e.preventDefault();submit(e.target).catch(e=>alert(e.message))};
   }
   const s=state;
   const title=t('Requests & approvals','الطلبات والاعتمادات');
   const typeField='<label>'+t('Request type','نوع الطلب')+'<input required name="kind" list="rqKinds" maxlength="70" placeholder="'+t('Choose or type a request','اختر نوعًا أو اكتب طلبًا')+'"></label>';
-  const pendingCount=s.rows.filter(r=>task(s,r)).length;
+
   const officers='<option value="">'+t('Choose a person','اختر شخصًا')+'</option>'+s.users.map(u=>'<option value="'+esc(u)+'">'+esc(s.names?.[u]&&s.names[u]!==u?s.names[u]+' (@'+u+')':u)+'</option>').join('');
   const payFields=fields.slice(0,-1).map(([key,en,ar,type])=>`<label>${t(en,ar)}${Array.isArray(type)?'<select name="'+key+'">'+opts(type)+'</select>':'<input name="'+key+'" maxlength="150" type="'+(type||'text')+'" '+(type==='number'?'min="0.01" step=".01" inputmode="decimal"':'')+'>'}</label>`).join('');
   dialog.setAttribute('aria-label',title);
@@ -83,7 +147,7 @@
   dialog.innerHTML=`
    <header class="rqTop"><h2>${title}</h2><div class="rqTools">
     ${button('reload','↻')}${button('sound',window.ERPAlerts?.sound?'🔔':'🔕')}${button('close','×')}</div></header>
-   <div class="rqBody">
+   <div id="rqDetail" hidden></div><div class="rqBody">
    <datalist id="rqKinds">${opts([...new Set([...kinds,...Object.keys(s.routes)])])}</datalist>
    <details id="rqNew"><summary>${t('New request','طلب جديد')}</summary>
     <form data-action="create"><input name="id" type="hidden">
@@ -104,11 +168,17 @@
      <button>${t('Save assignment','حفظ التوجيه')}</button>
      ${Object.entries(s.routes).map(([k,v])=>'<div class="rqFoot">'+label(k)+'<bdi>'+esc(v)+'</bdi></div>').join('')}
     </form></details>`:''}
-   <div class="rqFoot"><h3>${t('Request history','سجل الطلبات')} (${s.rows.length})</h3>
-   <label class="rqFilter"><input type="checkbox" id="rqTasks"> ${t('My pending actions','المطلوب مني')} (${pendingCount})</label></div>
-   <label class="rqScope">${t('Show','عرض')} <select id="rqScope">
-    <option value="all">${t('All requests','جميع الطلبات')}</option><option value="payment">${t('Payment requests','طلبات الدفع')}</option>
-    <option value="reviews">${t('My approvals','بانتظار اعتمادي')}</option><option value="ready">${t('Ready to pay','جاهز للسداد')}</option></select></label>
+   <nav id="rqTabs" aria-label="${title}"></nav>
+   <div class="rqFilters">
+    <label>${t('Search requests','بحث في الطلبات')}<input type="search" data-field="q" maxlength="150" placeholder="${t('Reference, payee, purpose, PO…','الرقم، المستفيد، الغرض، أمر الشراء…')}"></label>
+    <label>${t('Status','الحالة')}<select data-field="status"><option value="">${t('All','الكل')}</option>${opts(['pending','checking','second','approved','completed','rejected'])}</select></label>
+    <label>${t('Officer','المنفذ')}<select data-field="officer">${officers}</select></label>
+    <label>${t('Requester','مقدم الطلب')}<select data-field="owner">${officers}</select></label>
+    <label>${t('From','من')}<input type="date" data-field="from"></label>
+    <label>${t('To','إلى')}<input type="date" data-field="to"></label>
+    ${button('reset',t('Reset','مسح الفلاتر'))}
+   </div>
+   <div class="rqFoot"><div class="bar"><select data-field="sort" aria-label="${t('Order','الترتيب')}"><option value="new">${t('Newest first','الأحدث أولًا')}</option><option value="old">${t('Oldest first','الأقدم أولًا')}</option></select><select aria-label="${t('Page size','حجم الصفحة')}" data-field="size">${opts(['25','50','100'])}</select></div><div class="bar">${button('csv',t('Export CSV','تصدير CSV'))}${button('print',t('Print / PDF','طباعة / PDF'))}</div></div>
    <div id="rqList"></div><div id="rqPages"></div></div>`;
   const f=dialog.querySelector('#rqNew form');
   const checkerField=dialog.querySelector('[data-action=checker] select');
@@ -174,9 +244,12 @@
   for(const [key,name] of Object.entries({close:t('Close','إغلاق'),sound:t('Toggle sound','تبديل الصوت'),reload:t('Refresh','تحديث')})){
    const el=dialog.querySelector('[data-do='+key+']');el.title=name;el.setAttribute('aria-label',name);
   }
-  dialog.querySelector('#rqScope').onchange=dialog.querySelector('#rqTasks').onchange=()=>{offset=0;renderList()};
-  renderList();if(!dialog.open)dialog.showModal();
-
+  for(const el of dialog.querySelectorAll('[data-field]'))if(filters[el.dataset.field])el.value=filters[el.dataset.field];
+  renderList();
+ }
+ function filterChanged(el){
+  if(!dialog?.contains(el))return;clearTimeout(debounce);
+  filters[el.dataset.field]=el.value;offset=0;updatePage();
  }
  async function submit(form){
   const data=Object.fromEntries(new FormData(form));data.action=form.dataset.action;
@@ -192,20 +265,26 @@
   }
   if(data.kind==='Payment'&&data.action==='create')data.vat=Number(data.rate);
   const btn=form.querySelector('button:not([type=reset])');if(btn.disabled)return;btn.disabled=true;
-  try{await api(data);await show()}finally{btn.disabled=false}
+  try{await api(data);if(data.action==='create'){offset=0;filters={scope:'all',size:25}}await show()}finally{btn.disabled=false}
  }
- async function act(action,id){
+ async function act(action,id,control){
+  if(action==='list'){dialog.querySelector('#rqDetail').hidden=true;return updatePage()}
+  if(action==='printOne')return reportPrint(dialog.querySelector('#rqDetail section').outerHTML,true);
   if(action==='close')return dialog.close();
-  if(action==='reload')return show();
+  if(action==='reload')return dialog.querySelector('details[open]')?updatePage():show();
   if(action==='sound')return window.ERPAlerts?.settings();
-  if(['next','back'].includes(action)){offset+=action==='next'?25:-25;return renderList()}
+  if(action==='scope'){filters.scope=control.dataset.scope;offset=0;return updatePage()}
+  if(action==='reset'){filters={scope:'all',size:25};offset=0;return show()}
+  if(action==='print'||action==='csv'){clearTimeout(debounce);filters.q=dialog.querySelector('[data-field=q]').value;return output(action,control)}
+  if(['first','last','next','back'].includes(action)){offset=action==='first'?0:action==='last'?state.total:offset+(action==='next'?1:-1)*state.limit;await updatePage();return dialog?.querySelector('#rqList').scrollIntoView({block:'start'})}
   const r=state.rows.find(x=>x.id===id);
+  if(action==='detail')return detail(r);
   if(action==='attachment'){
    const {content}=await api({action,id});
    const a=document.createElement('a');a.download=ref(r)+'.'+r.extension;a.href=content;a.click();return;
   }
   if(action==='pay'){
-   const d=dialog.querySelector('#rqNew'),f=d.querySelector('form');d.open=true;f.reset();f.elements.id.value=id;const select=f.querySelector('#rqChoice');select.value='Payment';select.onchange();select.disabled=true;f.elements.kind.oninput();f.elements.kind.readOnly=true;f.elements.amount.value='';f.elements.detail.value=ref(r)+' · '+r.detail;f.elements.officer.focus();return;
+   const d=dialog.querySelector('#rqNew'),f=d.querySelector('form');d.open=true;d.scrollIntoView({block:'start'});f.reset();f.elements.id.value=id;const select=f.querySelector('#rqChoice');select.value='Payment';select.onchange();select.disabled=true;f.elements.kind.oninput();f.elements.kind.readOnly=true;f.elements.amount.value='';f.elements.detail.value=ref(r)+' · '+r.detail;f.elements.officer.focus();return;
   }
   if(action==='preview'){
    const {image,firstImage}=await api({action,id});
@@ -254,7 +333,11 @@
   await api({action,id,reference:''});await show();
 
  }
+ document.addEventListener('click',e=>{
+  if(dialog&&e.target.closest?.('#nav button,#nav a,[onclick*="go("],[data-view],[data-app]')&&!dialog.contains(e.target))dialog.close();
+ });
  window.loadRequestHistory=load;
+ window.closeRequests=()=>dialog?.close();
  window.openRequests=(settings=false)=>show().then(()=>{
   if(settings===true&&state.admin){
    const section=dialog.querySelector('.rqAdmin');section.open=true;
@@ -266,8 +349,8 @@
  window.addEventListener('load',()=>setTimeout(()=>refresh().catch(()=>{}),1500));
 })();
 function requestReference(r){return (r.payment?'PRF-'+r.payment.date.slice(0,4)+'-':'REQ-')+String(r.id).padStart(6,'0')}
-function reportPrint(html,portrait=false){
- const w=window.open('','_blank');if(!w)return alert('Allow print windows');
+function reportPrint(html,portrait=false,w=window.open('','_blank')){
+ if(!w)return alert('Allow print windows');
  w.opener=null;w.document.write('<!doctype html><html dir="'+document.documentElement.dir+'"><meta charset="utf-8"><style>@page{size:A4 '+(portrait?'portrait':'landscape')+';margin:12mm}dl.rqInfo{display:grid;grid-template-columns:1fr 1fr;gap:6px}dt{color:#546777}dd{margin:0;font-weight:bold}body{font:12px Arial;color:#153955}table{border-collapse:collapse;width:100%;table-layout:fixed}td,th{padding:7px;border:1px solid #adc3d3;overflow-wrap:anywhere}th{background:#e3edf4}thead{display:table-header-group}tr{break-inside:avoid}</style><body>'+html+'</body></html>');w.document.close();Promise.all([...w.document.images].map(i=>i.decode())).then(()=>{w.focus();w.print()});
 }
 let activityPage=0,requestEvents=[],verifiedEvents=null;
