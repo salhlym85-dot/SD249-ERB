@@ -203,3 +203,6 @@ html[dir=rtl] .od-steps li{clip-path:polygon(9px 0,100% 0,calc(100% - 9px) 50%,1
 #app .ts-daily th,#app .ts-daily td{padding:6px 7px;white-space:nowrap}
 #app .ts-hol{background:#fff4e8}#app .ts-ot{display:block;color:#b45309;font-weight:600}
 #app .ts-daily small.so-warn{display:block;font-size:10px}
+/* Activity: the operation type and its result under each event; the way back from a sales order to its customer PO. */
+#app .act-panel .act-kind{display:block;color:var(--muted,#5b6b7f);font-size:11.5px;margin-top:2px}
+#app .av-return{margin:0 0 8px}

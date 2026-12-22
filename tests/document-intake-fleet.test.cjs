@@ -116,8 +116,10 @@ async function main(){
     assert.equal(saved.payTerms,'45 days');
     await page.reload();
     await page.waitForSelector('#clUser');
+    // Customer POs open in the record window (no buttons on list rows); the customer's original has its own preview.
     await page.evaluate(()=>go('cpo','sales'));
-    await page.getByRole('button',{name:'Preview original PO'}).click();
+    await page.locator('#app tr[data-av]').first().click();
+    await page.locator('#app .od-actions').getByRole('button',{name:"Preview customer's original"}).click();
     const dialog=page.locator('.erp-doc-preview[open]');
     await dialog.locator('canvas').waitFor();
     assert.ok(await dialog.locator('canvas').evaluate(canvas=>{
@@ -127,7 +129,7 @@ async function main(){
     await dialog.getByRole('button',{name:'Next',exact:true}).click();
     await dialog.getByText('2 / 2',{exact:true}).waitFor();
     await dialog.getByRole('button',{name:'Close',exact:true}).click();
-    await page.locator('#app tr').filter({hasText:'EXT-PO-5624'}).getByRole('button',{name:'Preview',exact:true}).click();
+    await page.locator('#app .od-actions').getByRole('button',{name:'Preview system document',exact:true}).click();
     const body=dialog.frameLocator('iframe').locator('body');
     await body.getByText('Rental equipment',{exact:true}).waitFor();
     await body.getByText('Site delivery',{exact:true}).waitFor();
@@ -156,7 +158,7 @@ async function main(){
       await page.evaluate(route=>go(route),route);
       const row=page.locator('#app tr').filter({hasText:number});
       // Orders, invoices and bills open first (no buttons on list rows); the preview is in the open order.
-      const opened=['po','so','inv','bill','sts'].includes(route);
+      const opened=['po','so','inv','bill','sts','cpo'].includes(route);
       if(opened)await row.first().click();
       await (opened?page.locator('#app .od-actions [data-doc-preview]'):row.locator('[data-doc-preview]')).first().click();
       await dialog.frameLocator('iframe').getByText(expected,{exact:true}).first().waitFor();

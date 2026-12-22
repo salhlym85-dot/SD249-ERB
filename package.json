@@ -47,6 +47,7 @@
     "test:timesheet-window": "node tests/timesheet-window.test.cjs",
     "test:product-window": "node tests/product-window.test.cjs",
     "test:invoice-activity": "node tests/invoice-activity.test.cjs",
-    "test:activity-free": "node tests/activity-free.test.mjs"
+    "test:activity-free": "node tests/activity-free.test.mjs",
+    "test:customer-po-window": "node tests/customer-po-window.test.cjs"
   }
 }

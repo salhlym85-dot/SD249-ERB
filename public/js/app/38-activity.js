@@ -22,14 +22,23 @@ const ACT_FIELDS={
   date:['Date','التاريخ'],due:['Due date','تاريخ الاستحقاق'],note:['Note','الملاحظة'],terms:['Terms','الشروط'],custPoNo:['Customer PO','أمر شراء العميل'],customerId:['Customer','العميل'],
   name:['Name','الاسم'],nameAr:['Arabic name','الاسم العربي'],price:['Default price','السعر الافتراضي'],unit:['Unit','الوحدة'],cat:['VAT category','فئة الضريبة'],reason:['VAT reason','سبب الإعفاء'],cost:['Cost','التكلفة'],
   incomeAccount:['Income account','حساب الإيراد'],salesAccount:['Sales account','حساب المبيعات'],expenseAccount:['Expense account','حساب المصروف'],inventoryAccount:['Inventory account','حساب المخزون'],payableAccount:['Payable account','حساب الدائنين'],barcode:['Barcode','الباركود'],minStock:['Minimum stock','الحد الأدنى'],reorderQty:['Reorder quantity','كمية إعادة الطلب'],archived:['Archived','مؤرشف']};
+Object.assign(ACT_FIELDS,{validFrom:['Valid from','صالح من'],validTo:['Valid to','صالح إلى'],quotationId:['Quotation','عرض السعر'],projectId:['Project','المشروع'],site:['Site','الموقع'],payTerms:['Payment terms','شروط الدفع'],conditions:['Conditions','الشروط الخاصة'],kind:['Activity','النشاط'],
+  line_desc:['Description','الوصف'],line_descAr:['Arabic description','الوصف العربي'],line_itemId:['Product','المنتج'],line_unit:['Unit','الوحدة'],line_qty:['Quantity','الكمية'],line_price:['Rate','السعر'],line_cat:['VAT category','فئة الضريبة'],line_reason:['VAT reason','سبب الإعفاء'],line_account:['Account','الحساب']});
 const actField=f=>{const x=ACT_FIELDS[f];return x?actT(...x):f;};
-const actStatus=v=>({draft:actT('Draft','مسودة'),review:actT('Draft (in review)','مسودة (قيد المراجعة)'),approved:actT('Approved','معتمد'),signed:actT('Signed','موقّع')}[v]||v||'—');
-function actChange(c){
+const actStatus=(v,section)=>({draft:actT('Draft','مسودة'),review:section==='customerPos'?actT('Under review','قيد المراجعة'):actT('Draft (in review)','مسودة (قيد المراجعة)'),approved:actT('Approved','معتمد'),signed:actT('Signed','موقّع'),confirmed:actT('Confirmed','مؤكد'),cancelled:actT('Cancelled','ملغى')}[v]||v||'—');
+function actChange(c,section){
+  if(/^line_(added|removed)$/.test(c.f))return actT(`Line ${c.row} ${c.f==='line_added'?'added':'removed'}: `,`البند ${c.row} ${c.f==='line_added'?'أُضيف':'حُذف'}: `)+(c.to||c.from||'—');
+  if(/^line_/.test(c.f))return actT(`Line ${c.row} · `,`البند ${c.row} · `)+`${actField(c.f)}: ${c.from===''||c.from==null?'—':c.from} → ${c.to===''||c.to==null?'—':c.to}`;
+  if(c.f==='attachment_added')return actT('Original attached: ','أُرفق الأصل: ')+(c.to||'');
+  if(c.f==='attachment_replaced')return actT('Original replaced: ','استُبدل الأصل: ')+`${c.from||'—'} → ${c.to||'—'}`;
+  if(c.f==='attachment_removed')return actT('Original removed: ','أُزيل الأصل: ')+(c.from||'');
+  if(c.f==='sales_order_created')return actT('Sales order created: ','أُنشئ أمر البيع: ')+(c.to||'')+(c.total!=null?' ('+actMoney(c.total)+')':'');
+  if(c.f==='sales_order_cancelled')return actT('Sales order cancelled: ','أُلغي أمر البيع: ')+(c.from||'');
   if(c.f==='regular'||c.f==='overtime')return actT(`${c.f==='overtime'?'Overtime':'Regular hours'} for ${c.row||'—'} on ${c.day}: ${actHours(c.from)} → ${actHours(c.to)}`,`${c.f==='overtime'?'الساعات الإضافية':'الساعات العادية'} للمعدة ${c.row||'—'} يوم ${c.day}: ${actHours(c.from)} ← ${actHours(c.to)}`);
   if(c.f==='row_added')return actT('Row added: ','أُضيف صف: ')+(c.to||'—');
   if(c.f==='row_removed')return actT('Row removed: ','حُذف صف: ')+(c.from||'—');
   if(c.f==='day_states'||c.f==='row_iqama')return actField(c.f)+(c.row?' · '+c.row:'');
-  const v=x=>c.f==='status'?actStatus(x):x===''||x==null?'—':String(x);
+  const v=x=>c.f==='status'?actStatus(x,section):x===''||x==null?'—':String(x);
   return `${actField(c.f)}${c.row?' · '+c.row:''}: ${v(c.from)} → ${v(c.to)}`;
 }
 function actTitle(e){
@@ -74,6 +83,22 @@ function actTitle(e){
       default:return actT('Edited the product','عدّل المنتج')+(e.changes?.length?actT(` (${e.changes.length} changes)`,` (${e.changes.length} تعديلات)`):'');
     }
   }
+  if(s==='customerPos'){
+    const tot=f.totalFrom!=null?actT(`; total ${actMoney(f.totalFrom)} → ${actMoney(f.totalTo)}`,`، والإجمالي من ${actMoney(f.totalFrom)} إلى ${actMoney(f.totalTo)}`):'';
+    const ch=e.changes||[],so=ch.filter(c=>c.f==='sales_order_created'||c.f==='sales_order_cancelled').map(c=>actChange(c,s));
+    const n=ch.length?actT(` (${ch.length} changes)`,` (${ch.length} تعديلات)`):'';
+    switch(f.act){
+      case 'created':return actT(`Registered the customer PO (${f.lines} lines, ${actMoney(f.total)})`,`سجّل أمر شراء العميل (${f.lines} بنود، ${actMoney(f.total)})`)+(f.attachment?actT(' with the original attached',' مع إرفاق الأصل'):'');
+      case 'submitted':return actT('Submitted the order for review','أرسل الأمر للمراجعة');
+      case 'confirmed':return actT('Confirmed the order','أكّد الأمر');
+      case 'returned_to_draft':return actT('Returned the order to draft','أعاد الأمر إلى مسودة');
+      case 'cancelled':return actT('Cancelled the order','ألغى الأمر');
+      case 'sales_order':case 'sales_order_cancelled':return so.join(actT('; ','، '));
+      case 'attachment':return actChange(ch[0],s);
+      case 'deleted':return actT('Deleted the order','حذف الأمر');
+      default:return actT('Edited the order','عدّل الأمر')+n+tot+(f.revision?actT(` · revision ${f.revision}`,` · المراجعة ${f.revision}`):'');
+    }
+  }
   return null;
 }
 // Events of one record: server data events (by stable id), then document events (print, mail) from the server.
@@ -89,7 +114,7 @@ function actEvents(section,docId,ref){
 const actType=e=>e.act||e.facts?.act||(e.legacy?'earlier':'updated');
 const ACT_TYPES={created:['Created','إنشاء'],edited:['Edited','تعديل'],approved:['Approved','اعتماد'],signed:['Signed','توقيع'],signature_cancelled:['Signature cancelled','إلغاء التوقيع'],po_linked:['PO linked','ربط أمر شراء'],po_unlinked:['PO unlinked','فك الربط'],
   payment:['Receipt','تحصيل'],paid:['Fully paid','سداد كامل'],payment_reversed:['Receipt reversed','عكس تحصيل'],credit_note:['Credit note','إشعار دائن'],duplicated:['Copy','نسخة'],archived:['Archived','أرشفة'],restored:['Restored','استعادة'],deleted:['Deleted','حذف'],
-  print_requested:['Print requested','طلب طباعة'],mail_prepared:['Mail prepared','تجهيز بريد'],updated:['Updated','تحديث'],earlier:['Earlier entry','قيد سابق'],correspondence:['Correspondence','مراسلات']};
+  print_requested:['Print requested','طلب طباعة'],submitted:['Submitted for review','إرسال للمراجعة'],confirmed:['Confirmed','تأكيد'],returned_to_draft:['Back to draft','إعادة إلى مسودة'],cancelled:['Cancelled','إلغاء'],sales_order:['Sales order','أمر بيع'],sales_order_cancelled:['Sales order cancelled','إلغاء أمر بيع'],attachment:['Original','الأصل'],mail_prepared:['Mail prepared','تجهيز بريد'],updated:['Updated','تحديث'],earlier:['Earlier entry','قيد سابق'],correspondence:['Correspondence','مراسلات']};
 function actRows(section,docId,ref,rec){
   const key=section+'|'+docId,f=actUi.filters.get(key)||{},shown=actUi.shown.get(key)||ACT_PAGE;
   let list=actEvents(section,docId,ref);
@@ -100,14 +125,21 @@ function actRows(section,docId,ref,rec){
   list=list.filter(e=>(!f.type||actType(e)===f.type)&&(!f.user||(e.by||'')===f.user)&&(!f.from||String(actTime(e.at)).slice(0,10)>=f.from)&&(!f.to||String(actTime(e.at)).slice(0,10)<=f.to));
   return {all,list,shown};
 }
+// The operation's type and its result, said honestly: a save is recorded only after the server accepted it.
+function actKind(e){
+  const t=actType(e),label=actT(...(ACT_TYPES[t]||[t,t]));
+  const result=e.correspondence?actT('result not documented','النتيجة غير موثقة'):e.legacy?actT('earlier entry','قيد سابق')
+    :e.act==='print_requested'?actT('requested; printing not confirmed','طُلبت؛ الطباعة غير مؤكدة'):e.act==='mail_prepared'?actT('draft prepared in the mail app; sending not confirmed','جُهّز في تطبيق البريد؛ الإرسال غير مؤكد'):actT('saved','حُفظ');
+  return label+' · '+result;
+}
 function actItem(e,key){
   const who=e.byName||String(e.by||'').replace(/\s*\(.*\)$/,'')||'—',user=String(e.by||'').match(/\(([^)]+)\)$/)?.[1]||(e.byName?e.by:'');
   const title=e.correspondence?actT('The correspondence log changed; the send result is not documented','تغيّر سجل المراسلات، نتيجة الإرسال غير موثقة'):actTitle(e)||[ERPText.text(e.action||''),e.detail||''].filter(Boolean).join(' · ');
   const id=e.id||'';
-  const details=[...(e.changes||[]).map(actChange),...(e.meta&&e.act?[e.meta.to?.length?actT('To: ','إلى: ')+e.meta.to.join(', '):'',e.meta.cc?.length?actT('CC: ','نسخة: ')+e.meta.cc.join(', '):'',e.meta.subject?actT('Subject: ','الموضوع: ')+e.meta.subject:'',e.meta.attachment?actT('Attachment: ','المرفق: ')+e.meta.attachment:'',e.meta.version?actT('Document version: ','إصدار المستند: ')+e.meta.version:'',e.meta.copy?actT('Copy: ','النسخة: ')+(e.meta.copy==='signed'?actT('signed','موقّعة'):actT('normal','عادية')):''].filter(Boolean):[]),...(e.facts?.reason?[actT('Reason: ','السبب: ')+e.facts.reason]:[]),e.rev?actT('Revision ','الإصدار ')+e.rev:'',e.op?actT('Operation ','العملية ')+String(e.op).slice(0,8):''].filter(Boolean);
+  const details=[...(e.changes||[]).map(c=>actChange(c,e.section)),...(e.meta&&e.act?[e.meta.to?.length?actT('To: ','إلى: ')+e.meta.to.join(', '):'',e.meta.cc?.length?actT('CC: ','نسخة: ')+e.meta.cc.join(', '):'',e.meta.subject?actT('Subject: ','الموضوع: ')+e.meta.subject:'',e.meta.attachment?actT('Attachment: ','المرفق: ')+e.meta.attachment:'',e.meta.version?actT('Document version: ','إصدار المستند: ')+e.meta.version:'',e.meta.copy?actT('Copy: ','النسخة: ')+(e.meta.copy==='signed'?actT('signed','موقّعة'):actT('normal','عادية')):''].filter(Boolean):[]),...(e.facts?.reason?[actT('Reason: ','السبب: ')+e.facts.reason]:[]),e.rev?actT('Revision ','الإصدار ')+e.rev:'',e.op?actT('Operation ','العملية ')+String(e.op).slice(0,8):''].filter(Boolean);
   const open=id&&actUi.open.has(id);
   return `<li data-event="${esc(id)}"><span class="so-avatar">${esc(soInitials(who))}</span><div><b>${esc(who)}</b>${user?` <small>@${esc(user)}</small>`:''} <small><bdi>${esc(actTime(e.at))}</bdi></small>${e.legacy?` <span class="so-pill so-grey">${esc(actT('Earlier entry','قيد سابق'))}</span>`:''}
-    <div>${esc(title)}</div>${details.length&&id?`<button type="button" class="ghost act-more" onclick="actToggle('${esc(key)}','${esc(id)}')">${esc(open?actT('Hide details','إخفاء التفاصيل'):actT('View details','عرض التفاصيل'))}</button>${open?`<ul class="act-details">${details.map(x=>`<li><bdi>${esc(x)}</bdi></li>`).join('')}</ul>`:''}`:''}</div></li>`;
+    <div>${esc(title)}</div><small class="act-kind">${esc(actKind(e))}</small>${details.length&&id?`<button type="button" class="ghost act-more" onclick="actToggle('${esc(key)}','${esc(id)}')">${esc(open?actT('Hide details','إخفاء التفاصيل'):actT('View details','عرض التفاصيل'))}</button>${open?`<ul class="act-details">${details.map(x=>`<li><bdi>${esc(x)}</bdi></li>`).join('')}</ul>`:''}`:''}</div></li>`;
 }
 function actInner(section,docId,ref,rec){
   const key=section+'|'+docId,{all,list,shown}=actRows(section,docId,ref,rec),f=actUi.filters.get(key)||{};
