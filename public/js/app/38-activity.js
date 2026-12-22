@@ -173,7 +173,7 @@ async function actPost(section,docId,act,meta={}){
   return null;
 }
 // After each save the server returns its events; open panels update without redrawing the page.
-window.addEventListener('erp-activity',e=>{for(const ev of e.detail||[])if(ev.section&&ev.docId&&document.querySelector(`[data-act="${CSS.escape(ev.section+'|'+ev.docId)}"],[data-act-corr="${CSS.escape(ev.section+'|'+ev.docId)}"]`))actRefresh(ev.section+'|'+ev.docId);});
+if(typeof window.addEventListener==='function')window.addEventListener('erp-activity',e=>{for(const ev of e.detail||[])if(ev.section&&ev.docId&&document.querySelector(`[data-act="${CSS.escape(ev.section+'|'+ev.docId)}"],[data-act-corr="${CSS.escape(ev.section+'|'+ev.docId)}"]`))actRefresh(ev.section+'|'+ev.docId);});
 // Unsaved edits also hold the menu: Save, Discard or Stay.
 if(typeof go==='function'){const actGoBase=go;go=function(v,w){if(typeof avDirty!=='undefined'&&avDirty)return avGuard(()=>actGoBase(v,w));return actGoBase(v,w);};}
 // Sections of the existing accounting records, so their windows show the server log.

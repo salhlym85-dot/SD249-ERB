@@ -73,6 +73,7 @@ const {server}=require('../server/server');
    if(typeof soUi!=='undefined')soUi.open='';if(typeof poUi!=='undefined')poUi.open='';if(typeof avState==='function')for(const k of Object.keys(AV))avState(k).open='';
    if(typeof stm!=='undefined')stm={...stm,kind:'cust',letters:false};
    if(typeof exUi!=='undefined')Object.assign(exUi,{sec:'mine',open:'',creating:false,msg:null});
+   ui.prNew=false;draft.itemEdit='';draft.stsEdit='';draft.wfSTS='';if(typeof avDirty!=='undefined')avDirty=null;document.querySelectorAll('.av-panel').forEach(x=>x.remove());
    go(v);
    if(newForm)document.querySelector('#app button[onclick^="toggleNew("],#app button[onclick^="togglePay("]')?.click();
   };

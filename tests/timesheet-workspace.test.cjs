@@ -46,12 +46,14 @@ const {server}=require('../server/server');
  const row3=form.locator('.tsx-row').nth(2);await row3.locator('.st-name').fill('TEST LOADER');await row3.locator('.tsx-driver').fill('Test Driver Three');await row3.locator('.tsx-iqama').fill('TEST-IQAMA');await day('2026-12-01',row3).locator('.tsx-regular').fill('1.25');
  await form.locator('[name=preparedBy]').fill('Test Preparer');await form.locator('[name=approvedBy]').fill('Test Approver');
  assert.equal(await form.locator('[data-tsx-total=total]').innerText(),'35.00');for(const width of [390,320]){await page.setViewportSize({width,height:900});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),'mobile timesheet form overflow '+width);}await page.setViewportSize({width:1440,height:1000});await page.screenshot({path:path.join(out,'timesheet-form.png'),fullPage:false});
- await form.getByRole('button',{name:'Submit for review',exact:true}).click();await page.waitForFunction(()=>S.supplierTimesheets.some(t=>t.startDate==='2026-11-30')&&!ERPCloud.state.pending&&!ERPCloud.state.sending);
+ // Owner's decision (22 Dec 2026): Draft -> Approved -> Signed; the Review step is no longer offered.
+ await form.getByRole('button',{name:'Save as draft',exact:true}).click();await page.waitForFunction(()=>S.supplierTimesheets.some(t=>t.startDate==='2026-11-30')&&!ERPCloud.state.pending&&!ERPCloud.state.sending);
  const doc=await page.evaluate(()=>S.supplierTimesheets.find(t=>t.startDate==='2026-11-30'));assert.deepEqual(doc.holidayDates,['2026-12-01','2026-12-04','2026-12-23']);assert.equal(doc.rows.length,3);assert.equal(doc.rows[0].days[0],8.5);assert.equal(doc.rows[0].overtime[1],2.5);assert.equal(doc.rows[0].dayStates[1],'off');assert.equal(doc.rows[0].dayStates[2],'breakdown');assert.equal(doc.rows[0].dayStates[23],'released');assert.equal(doc.rows[0].days[4],10);assert.equal(doc.rows[0].overtime[4],null);assert.equal(doc.rows[0].sub,'');assert.equal(doc.rows[0].days.slice(23).every(x=>x===null),true);assert.equal(doc.rows[0].iqama,'');assert.equal(doc.rows[1].iqama,'');assert.equal(doc.rows[2].sub,'');
  await page.getByRole('button',{name:'Approve',exact:true}).click();await page.waitForFunction(()=>S.supplierTimesheets.find(t=>t.startDate==='2026-11-30').status==='approved'&&!ERPCloud.state.pending&&!ERPCloud.state.sending);
  console.log('PASS explicit date range, individual 8.50 hours, optional IDs, manual OT, breakdown, release, save and approve');
  // Only synthetic test images: never include actual signatures or seals in this test.
  const fixtures=await page.evaluate(()=>['TEST SIGNATURE ONLY','TEST STAMP ONLY'].map(label=>{const c=document.createElement('canvas');c.width=360;c.height=170;const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,360,170);x.strokeStyle='#30507a';x.lineWidth=4;x.strokeRect(10,10,340,150);x.fillStyle='#30507a';x.font='bold 22px Arial';x.fillText(label,25,90);return c.toDataURL('image/png').split(',')[1];}));
+ await page.evaluate(()=>{avState('sts').open='';render();});
  await page.getByRole('button',{name:'Manage company stamp & signature'}).click();
  const approval=page.locator('#company-approval-settings');
  await approval.getByText('Live print preview').waitFor();
@@ -65,8 +67,11 @@ const {server}=require('../server/server');
  assert.equal(await page.evaluate(()=>S.companyApprovalArtwork),undefined);
  await approval.getByRole('button',{name:'Save stamp & signature',exact:true}).click();
  await approval.getByRole('status').getByText('Saved to company settings.').waitFor();
- await page.evaluate(()=>go('sts'));
- assert.equal(await page.getByRole('button',{name:'Signed PDF',exact:true}).count(),2); // approved legacy plus new
+ // Signing makes the signed copy and keeps its reference; then the signed PDF is available.
+ await page.evaluate(()=>{const t=S.supplierTimesheets.find(t=>t.startDate==='2026-11-30');go('sts');avOpen('sts',t.id);});
+ await page.locator('.od-btns').getByRole('button',{name:'Sign',exact:true}).click();
+ await page.waitForFunction(()=>!!S.supplierTimesheets.find(t=>t.startDate==='2026-11-30').signed?.digest&&!ERPCloud.state.pending&&!ERPCloud.state.sending);
+ assert.equal(await page.locator('.od-btns').getByRole('button',{name:'Signed PDF',exact:true}).isEnabled(),true);
  const pdfjs=await import(process.env.PDFJS_MODULE?pathToFileURL(process.env.PDFJS_MODULE).href:'pdfjs-dist/legacy/build/pdf.mjs');
  const html=await page.evaluate(async()=>{const t=S.supplierTimesheets.find(t=>t.startDate==='2026-11-30');return stsHtml(t,{signed:true,assets:await loadPurchaseApproval('sts',t)});});
  const print=await browser.newPage();await print.setContent(html,{waitUntil:'load'});assert.equal(await print.locator('.sign img').count(),2);assert.equal(await print.locator('th.holiday').count(),3);assert.equal(await print.locator('td.holiday').count(),9);assert.equal(await print.locator('th.holiday').first().evaluate(e=>getComputedStyle(e).backgroundColor),'rgb(176, 71, 55)');
