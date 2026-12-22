@@ -289,27 +289,15 @@ function vDN(){
 /* ----- Payment request forms (printable) ----- */
 ui.pr=ui.pr||{supplierId:'',edit:''};
 const prBills=sid=>S.bills.filter(b=>b.supplierId===sid&&r2(b.total-b.paid)>0.005);
-function prSet(k,v){ ui.pr[k]=v; if(k==='supplierId'){ ui.pr.billId=''; ui.pr.payeeName=''; } render(); }
-function prSave(e){
-  e.preventDefault();
-  try{
-    const f=Object.fromEntries(new FormData(e.target)), amount=r2(Number(f.amount));
-    if(!f.supplierId&&!f.payeeName.trim()) throw new Error('Select a supplier or type the payee name');
-    if(!validDate(f.date)) throw new Error('Request date is required'); if(!(amount>0)) throw new Error('Enter a positive amount');
-    if(!f.purpose.trim()) throw new Error('Enter the purpose of the payment'); if(!f.requestedBy.trim()) throw new Error('Enter who is requesting');
-    S.payRequests=S.payRequests||[];
-    const base={date:f.date,needBy:f.needBy||'',supplierId:f.supplierId||'',payeeName:f.payeeName.trim(),billId:f.billId||'',amount,method:f.method,purpose:f.purpose.trim(),project:f.project.trim(),requestedBy:f.requestedBy.trim(),department:f.department.trim(),bankDetails:f.bankDetails.trim(),paymentId:f.paymentId||''};
-    if(base.paymentId){ const p=(S.payments||[]).find(x=>x.id===base.paymentId); if(!p||p.kind!=='out') throw new Error('Linked vendor payment not found'); }
-    if(ui.pr.edit){ const r=S.payRequests.find(x=>x.id===ui.pr.edit); Object.assign(r,base); auditLog('edit payment request',r.no,'Updated'); }
-    else { const no=nextNo('PRQ'); S.payRequests.push({id:uid('prq'),no,...base}); auditLog('payment request',no,'Created'); }
-    ui.newOpen.pr=false; ui.pr={supplierId:'',edit:''}; save(); render(); toast('Payment request saved');
-  }catch(err){ toast(err.message,true); } return false;
+function legacyPayment(r){
+ const p=(S.payments||[]).find(x=>x.id===r.paymentId);
+ return p&&p.kind==='out'&&r.supplierId&&r.supplierId===p.partnerId&&r2(p.amount)===r2(r.amount)&&
+ (S.payRequests||[]).filter(a=>a.paymentId===p.id).length===1&&
+ (!r.billId||p.allocations?.some(a=>a.docId===r.billId&&r2(a.amount)===r2(r.amount)))&&
+ S.journal.some(j=>j.id===p.jeId&&j.source==='PAY'&&!j.reversedBy)?p:null;
 }
-function prEdit(id){ const r=(S.payRequests||[]).find(x=>x.id===id); if(!r) return; ui.pr={...r,edit:id}; ui.newOpen.pr=true; render(); }
-function prDelete(id){ const r=(S.payRequests||[]).find(x=>x.id===id); if(!r||!confirm(`Delete payment request ${r.no}?`)) return; S.payRequests=S.payRequests.filter(x=>x!==r); save(); render(); toast('Payment request deleted'); }
-function prLink(id,payId){ const r=(S.payRequests||[]).find(x=>x.id===id); if(!r) return; if(payId&&!(S.payments||[]).some(p=>p.id===payId&&p.kind==='out')){ toast('Vendor payment not found',true); return; } r.paymentId=payId||''; auditLog('link payment request',r.no,payId?'Linked to '+payId:'Unlinked'); save(); render(); toast(payId?'Linked to payment '+payId:'Link removed'); }
 function prPrint(id,preview=false){
-  const r=(S.payRequests||[]).find(x=>x.id===id); if(!r) return; const su=dxPartner('out',r.supplierId), b=S.bills.find(x=>x.id===r.billId), p=(S.payments||[]).find(x=>x.id===r.paymentId);
+  const r=(S.payRequests||[]).find(x=>x.id===id); if(!r) return; const su=dxPartner('out',r.supplierId), b=S.bills.find(x=>x.id===r.billId), p=legacyPayment(r);
   const payee=su.name||r.payeeName;
   dxOpen(r.no,`<h1>PAYMENT REQUEST FORM | نموذج طلب دفع</h1>
   ${dxKV([[{k:'Request no. | رقم الطلب'},{v:`<b>${esc(r.no)}</b>`},{k:'Date | التاريخ'},{v:r.date}],
@@ -324,35 +312,11 @@ function prPrint(id,preview=false){
   <p class="note">Payment is released only after the signatures above and the supporting documents (bill, purchase order, delivery or timesheet) are attached. | لا يتم الصرف إلا بعد اكتمال التواقيع وإرفاق المستندات المؤيدة.</p>`,preview);
 }
 function vPR(){
-  const open=!!ui.newOpen.pr, u=ui.pr, ed=u.edit?(S.payRequests||[]).find(x=>x.id===u.edit):null;
-  const sOpts=`<option value="">— other payee (type name) —</option>`+S.suppliers.map(s=>`<option value="${s.id}" ${s.id===u.supplierId?'selected':''}>${esc(s.name)}</option>`).join('');
-  const bills=u.supplierId?prBills(u.supplierId):[];
-  const bOpts=`<option value="">${ERPText.markupLabel("— none —")}</option>`+bills.map(b=>`<option value="${b.id}" ${b.id===u.billId?'selected':''}>${esc(b.no)} · outstanding ${fmt(r2(b.total-b.paid))}</option>`).join('');
-  const pays=(S.payments||[]).filter(p=>p.kind==='out'&&(!u.supplierId||p.partnerId===u.supplierId));
-  const pOpts=`<option value="">— not linked —</option>`+pays.map(p=>`<option value="${p.id}" ${p.id===u.paymentId?'selected':''}>${esc(p.no)} · ${p.date} · ${fmt(p.amount)}</option>`).join('');
-  const bill=bills.find(b=>b.id===u.billId), defAmt=u.amount!==undefined?u.amount:(bill?r2(bill.total-bill.paid):'');
-  const form=open?`<div class="card"><h3>${ed?'Edit '+esc(ed.no):'New payment request'}</h3><p class="muted">A printable request for signature. It does not post to the ledger; record the actual payment under Vendor payments, then link it here.</p>
-   <form onsubmit="return prSave(event)"><div class="grid">
-    <label>${ERPText.markupLabel("Supplier")}<select name="supplierId" onchange="prSet('supplierId',this.value)">${sOpts}</select></label>
-    <label>Payee name (if not a supplier)<input name="payeeName" value="${esc(u.payeeName||'')}"></label>
-    <label>Against bill<select name="billId" onchange="ui.pr.billId=this.value;ui.pr.amount=undefined;render()">${bOpts}</select></label>
-    <label>${ERPText.markupLabel("Amount (SAR)")}<input name="amount" type="number" step="0.01" min="0" value="${esc(defAmt)}" required></label>
-    <label>${ERPText.markupLabel("Request date")}<input type="date" name="date" value="${esc(u.date||today())}" required></label>
-    <label>Required by<input type="date" name="needBy" value="${esc(u.needBy||'')}"></label>
-    <label>Payment method<select name="method">${['Bank transfer','Cheque','Cash'].map(m=>`<option ${u.method===m?'selected':''}>${m}</option>`).join('')}</select></label>
-    <label>${ERPText.markupLabel("Project")}<input name="project" value="${esc(u.project||'')}"></label>
-    <label>${ERPText.markupLabel("Department")}<input name="department" value="${esc(u.department||'')}"></label>
-    <label>${ERPText.markupLabel("Requested by")}<input name="requestedBy" value="${esc(u.requestedBy||'')}" required></label>
-    <label style="grid-column:1/-1">Purpose of payment<input name="purpose" value="${esc(u.purpose||'')}" required></label>
-    <label style="grid-column:1/-1">Beneficiary bank details (bank, account, IBAN)<input name="bankDetails" value="${esc(u.bankDetails||'')}"></label>
-    <label style="grid-column:1/-1">Link to vendor payment (after it is paid)<select name="paymentId">${pOpts}</select></label></div>
-    <div class="actions"><button>${ed?ERPText.text("Save changes"):ERPText.text("Save request")}</button><button type="button" class="ghost" onclick="ui.newOpen.pr=false;ui.pr={supplierId:'',edit:''};render()">${ERPText.markupLabel("Cancel")}</button></div></form></div>`:'';
-  const rows=(S.payRequests||[]).slice().reverse().map(r=>{ const p=(S.payments||[]).find(x=>x.id===r.paymentId), su=dxPartner('out',r.supplierId);
-    const pays2=(S.payments||[]).filter(x=>x.kind==='out'&&(!r.supplierId||x.partnerId===r.supplierId));
-    return `<tr><td>${esc(r.no)}</td><td>${r.date}</td><td>${esc(su.name||r.payeeName)}</td><td>${esc(r.purpose)}</td><td class="n">${fmt(r.amount)}</td>
-    <td>${p?`<span class="pill paid">Paid · ${esc(p.no)}</span>`:`<select onchange="prLink('${r.id}',this.value)"><option value="">Link payment…</option>${pays2.map(x=>`<option value="${x.id}">${esc(x.no)} · ${fmt(x.amount)}</option>`).join('')}</select>`}</td>
-    <td class="inline">${erpPreviewButton(`prPrint('${r.id}',true)`)}<button class="ghost" onclick="prPrint('${r.id}')">${ERPText.markupLabel("Print")}</button> ${p?`<button class="ghost" onclick="prLink('${r.id}','')">${ERPText.markupLabel("Unlink")}</button> ${erpPreviewButton(`vcPrint('${p.id}',true)`)}<button class="ghost" onclick="vcPrint('${p.id}')">${ERPText.markupLabel("Voucher")}</button> `:''}<button class="ghost" onclick="prEdit('${r.id}')">${ERPText.markupLabel("Edit")}</button> <button class="ghost btn-del" onclick="prDelete('${r.id}')">${ERPText.markupLabel("Delete")}</button></td></tr>`; }).join('')||'<tr><td colspan="7" class="muted">No payment requests yet</td></tr>';
-  return `<div class="pagehead"><button class="newbtn" onclick="${open?"ui.newOpen.pr=false;ui.pr={supplierId:'',edit:''};render()":"ui.pr={supplierId:'',edit:''};ui.newOpen.pr=true;render()"}">${open?ERPText.text("Close"):ERPText.text("New")}</button><h2>${ERPText.markupLabel("Payment requests")}</h2></div>${form}
+ const rows=(S.payRequests||[]).slice().reverse().map(r=>{
+   const p=legacyPayment(r),su=dxPartner('out',r.supplierId);
+   return `<tr><td>${esc(r.no)}</td><td>${esc(r.date)}</td><td>${esc(su.name||r.payeeName)}</td><td>${esc(r.purpose)}</td><td class="n">${fmt(r.amount)}</td><td>${p?esc(p.no):'Review required'}</td><td><button class="ghost" data-ref="${esc(r.id)}" onclick="prPrint(this.dataset.ref)">Print</button></td></tr>`;
+ }).join('')||'<tr><td colspan="7">No archived requests</td></tr>';
+ return `<div class="pagehead"><h2>Payment requests</h2><button onclick="openRequests('payment')">New payment request</button><button onclick="openRequests()">Requests &amp; approvals</button></div><h3>Archive</h3>
    <div class="card">${searchBox()}<table class="data"><tr><th>${ERPText.markupLabel("No.")}</th><th>${ERPText.markupLabel("Date")}</th><th>${ERPText.markupLabel("Payee")}</th><th>${ERPText.markupLabel("Purpose")}</th><th class="n">${ERPText.markupLabel("Amount")}</th><th>${ERPText.markupLabel("Payment")}</th><th>${ERPText.markupLabel("Actions")}</th></tr>${rows}</table></div>`;
 }
 

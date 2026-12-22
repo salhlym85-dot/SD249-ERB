@@ -222,6 +222,73 @@ function issuedDocumentChanges(next,old,strict,archived=null){
  }
  return bad;
 }
+const ExpensePolicy=require('../public/js/expense-policy.js');
+function expenseIssues(next,old,user){
+ const issues=[],previous=new Map(list(old,'employeeExpenses').map(x=>[x.id,x]));
+ const entries=new Map(list(next,'journal').map(j=>[j.id,j]));
+ const prior=new Map(list(old,'journal').map(j=>[j.id,j]));
+ const seen=new Set(),used=new Set(),refs=new Set();
+ const allowed=()=>!user||user.role==='admin';
+ const map=next.settings?.expenseAccounts||{};
+ const changed=!eq(map,old?.settings?.expenseAccounts||{});
+ if(changed&&old&&!allowed())issues.push({code:'expense_mapping',ref:'settings',detail:'Administrator required'});
+ if(!map||typeof map!=='object'||Array.isArray(map)||Object.keys(map).some(k=>!ExpensePolicy.account(next,k)))
+  issues.push({code:'expense_mapping',ref:'settings',detail:'Choose active expense accounts'});
+ for(const x of list(next,'employeeExpenses')){
+  const p=previous.get(x.id);
+  const reject=detail=>issues.push({code:'expense',ref:x.id,detail});
+  if(seen.has(x.id)||!x.id)reject('Duplicate or missing claim number');
+  seen.add(x.id);
+  const ref=x.empId+'|'+String(x.reference||'').trim().toLowerCase();
+  const duplicate=x.reference&&refs.has(ref);
+  if(x.reference&&x.status!=='rejected')refs.add(ref);
+  const linked=[x.jeId,x.paymentJeId].filter(Boolean);
+  for(const id of linked){
+   if(used.has(id))reject('A journal cannot settle two claims');
+   used.add(id);
+  }
+  if(eq(p,x)&&linked.every(id=>eq(entries.get(id),prior.get(id))))continue;
+  const company=x.paidBy==='company';
+  if(x.receipt){try{require('../public/js/order-attachment.js').validate(x.receipt)}catch{reject('Invalid expense receipt')}}
+  else if(old&&!['draft','rejected'].includes(x.status)&&(!p||['draft','submitted','rejected'].includes(p.status)))reject('Receipt required');
+  if(company&&!list(next,'journals').some(j=>j.account===x.cash&&['bank','cash'].includes(j.type)))reject('Select company cash or bank');
+  const upload=x.status==='draft'&&x.receipt&&!x.empId&&x.amount===0&&x.vat===0;
+  if(!upload&&(!date(x.date)||!list(next,'employees').some(e=>e.id===x.empId)||!String(x.description||'').trim()||!(cents(x.amount)>0)||cents(x.vat)===null||x.vat&&(!String(x.reference||'').trim()||cents(x.vat)!==Math.round(cents(x.amount)*.15))||duplicate&&x.status!=='rejected'))reject('Check employee, date, unique receipt and standard VAT');
+  if(!Object.hasOwn(ExpensePolicy.categories,x.category))reject('Invalid expense category');
+  const historic=p?.status==='posted'||!old;
+  const account=historic?(p?.expenseAccount||x.expenseAccount||({travel:'5400',accommodation:'5410',meals:'5420',other:'5490'})[x.category]):ExpensePolicy.account(next,x.category);
+  if(x.status==='posted'&&(!account||(!historic&&x.expenseAccount!==account)||(p?.status==='posted'&&p.expenseAccount!==x.expenseAccount)))reject('Assign the category to an active expense account before posting');
+  if(old){
+   const transitions={draft:['draft','submitted'],submitted:['draft','approved','rejected'],rejected:['draft'],approved:['posted'],posted:['posted']};
+   if(!p?!['draft','submitted'].includes(x.status):!transitions[p.status]?.includes(x.status)||p.paid)reject('Invalid claim transition');
+   if(p?.status==='submitted'&&x.status==='draft'&&!allowed('approve'))reject('HR approval required to reset a submission');
+   if(p&&(!['draft','submitted'].includes(x.status)||p.status==='submitted')&&['receipt','cash','paidBy','vendor','amount','vat','date','reference','category','description','empId'].some(k=>!eq(p[k],x[k])))reject('Resubmit changed claims before approval');
+   if(['approved','rejected'].includes(x.status)&&!allowed('approve'))reject('HR approval required');
+   if(x.status==='posted'&&p?.status==='approved'&&user&&!require('../public/js/access-policy.js').can(user,'accounting','write'))reject('Accounting access required to post expenses');
+   if(x.status==='approved'&&user&&x.approvedBy!==user.username)reject('Approval must match the signed-in manager');
+   if(p?.approvedBy&&x.approvedBy!==p.approvedBy)reject('The approving manager cannot be changed');
+   if(x.status==='rejected'&&!String(x.reason||'').trim())reject('Enter a rejection reason');
+   if(x.paid&&!company&&p?.status!=='posted')reject('Post the claim before paying');
+  }
+  if(x.status!=='posted'){if(x.jeId||x.paid||x.paymentJeId)reject('Unposted claim has financial links');continue}
+  const gross=cents(x.amount)+cents(x.vat);
+  function match(id,source,day,expected){
+   const j=entries.get(id);
+   if(!j||j.source!==source||j.date!==day||j.reversedBy||!Array.isArray(j.lines)||j.lines.length!==expected.length||
+    !expected.every(([code,d,c,partner])=>j.lines.some(l=>l.account===code&&cents(l.debit||0)===d&&cents(l.credit||0)===c&&(!partner||l.partner===partner))))reject('Claim and ledger must match');
+  }
+  if(p?.jeId&&(p.jeId!==x.jeId||!eq(prior.get(p.jeId),entries.get(x.jeId))))reject('Posted claim entry is protected');
+  match(x.jeId,'HR-EXP',x.date,[[account,cents(x.amount),0,x.empId],[company?x.cash:'2350',0,gross,x.empId],...(x.vat?[['1300',cents(x.vat),0]]:[])]);
+  if(company){
+   if(!x.paid||x.paidDate!==x.date||x.paymentAccount!==x.cash||x.paymentJeId||x.paymentNo!==x.jeId)reject('Company expense must be settled on posting');
+  }else if(x.paid){
+   if(!date(x.paidDate)||x.paidDate<x.date||x.paymentNo!==x.paymentJeId||!list(next,'journals').some(j=>j.account===x.paymentAccount&&['bank','cash'].includes(j.type)))reject('Invalid reimbursement date, journal or reference');
+   match(x.paymentJeId,'PAY',x.paidDate,[['2350',gross,0,x.empId],[x.paymentAccount,0,gross]]);
+  }else if(x.paymentJeId)reject('Unexpected payment');
+ }
+ for(const [id,p] of previous)if(!seen.has(id)&&p.status!=='draft')issues.push({code:'expense_deleted',ref:id,detail:'Only drafts can be deleted'});
+ return issues;
+}
 function guard(next,old,{strict=false,locks=true,user,onSalesApprovals,archived=null}={}){
  const after=inspect(next);
  // Legacy defects remain visible and may be repaired; a write may never introduce more defects.
@@ -242,7 +309,8 @@ function guard(next,old,{strict=false,locks=true,user,onSalesApprovals,archived=
    }
   }
  }
- bad.push(...attachmentIssues(next,old));
+ if(old&&!strict&&!eq(next.payRequests||[],old.payRequests||[]))bad.push({code:'legacy_request',ref:'PRQ',detail:'Use Requests & approvals'});
+ bad.push(...expenseIssues(next,strict?null:old,user),...attachmentIssues(next,old));
  if(!strict)bad.push(...Divisions.issues(next,old));
  const mapping=data=>[data?.settings?.vatLedger,data?.settings?.extraCashAccounts];
  const changedMapping=JSON.stringify(mapping(next))!==JSON.stringify(mapping(old));

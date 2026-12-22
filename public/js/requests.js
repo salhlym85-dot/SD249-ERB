@@ -27,7 +27,7 @@
  async function refresh(full=false){
   const el=document.getElementById('reqCount');if(!el||!window.ERPCloud?.state?.user)return;
   const summary=await api(null,0,true),latest=JSON.stringify(summary);
-  el.textContent=t('Requests','الطلبات')+' · '+summary.pending;
+  el.textContent=t('Requests','الطلبات')+(Number.isInteger(summary?.pending)?' · '+summary.pending:'');
   if(previous&&previous!==latest&&!full){
    const updatedState=await readPage({latest:1});
    const latestRow=updatedState.rows.reduce((a,r)=>!a||r.events.at(-1).at>a.events.at(-1).at?r:a,null);
@@ -44,9 +44,9 @@
  const paymentInfo=r=>r.payment?'<dl class="rqInfo">'+fields.map(([k,en,ar])=>r.payment[k]!==undefined&&r.payment[k]!==''?'<div><dt>'+t(en,ar)+'</dt><dd><bdi>'+esc(String(r.payment[k]))+'</bdi></dd></div>':'').join('')+'</dl>':'';
  const fields=[['date','Request date','تاريخ الطلب','date'],['payeeType','Payee type','نوع المستفيد',['Supplier','Employee','Government','Other']],['payee','Payee','المستفيد'],['bill','PO / Bill (optional)','مرجع الشراء أو الفاتورة (اختياري)'],['priority','Priority','الأولوية',['Normal','Urgent']],['requiredBy','Required by','مطلوب قبل','date'],['method','Method','طريقة الدفع',['Transfer','Cheque','Cash']],['account','Pay from','حساب الدفع'],['iban','IBAN','آيبان المستفيد'],['net','Net SAR','قبل الضريبة','number'],['rate','VAT %','نسبة الضريبة',['15','0']],['vat','VAT SAR','مبلغ الضريبة']];
  Object.assign(words,{Supplier:'مورد',Employee:'موظف',Government:'جهة حكومية',Other:'أخرى',Normal:'عادي',Urgent:'عاجل',Transfer:'تحويل',Cheque:'شيك',Cash:'نقدًا'});
- const timeline=r=>r.events.map(e=>'<div>'+label(e.action)+' · <bdi>'+esc(e.by)+'</bdi> · <bdi>'+esc(auditRiyadh(e.at))+'</bdi> '+esc([e.reference,e.date,e.account].filter(Boolean).join(' · '))+'</div>').join('');
+ const timeline=r=>r.events.map(e=>'<div>'+label(e.action)+' · <bdi>'+esc(e.by)+'</bdi> · <bdi>'+esc(auditRiyadh(e.at))+'</bdi> '+esc([e.reference,e.voucher,e.date,e.account].filter(Boolean).join(' · '))+'</div>').join('');
  const ref=r=>requestReference(r);
- const stageOf=r=>r.status==='checking'?t('Waiting check','بانتظار المراجعة'):['pending','second'].includes(r.status)?t('Waiting manager approval','بانتظار اعتماد المدير'):r.status==='approved'?(r.payment?t('Approved · ready to pay','معتمد · جاهز للسداد'):t('Approved · with officer','معتمد · لدى المنفذ')):r.status==='completed'&&r.payment?t('Paid','مدفوع'):label(r.status);
+ const stageOf=r=>r.status==='second'?t('Second approval','الاعتماد الثاني'):r.status==='checking'?t('Waiting check','بانتظار المراجعة'):['pending','second'].includes(r.status)?t('Waiting manager approval','بانتظار اعتماد المدير'):r.status==='approved'?(r.payment?t('Approved · ready to pay','معتمد · جاهز للسداد'):t('Approved · with officer','معتمد · لدى المنفذ')):r.status==='completed'&&r.payment?t('Paid','مدفوع'):label(r.status);
  const cancellable=(s,r)=>s.me===r.owner&&['checking','pending','second'].includes(r.status);
  // Buttons for every action the signed-in user may take on one request (list row and detail view).
  function actions(s,r){
@@ -62,10 +62,10 @@
  }
  // Prepared → Checked (payments) → Approved → Paid / Done, with who did each step.
  function steps(s,r){
-  const by=a=>r.events.find(e=>e.action===a),name=u=>s.names?.[String(u).toLowerCase()]||u;
+  const by=a=>a==='approve2'?r.events.filter(e=>e.action==='approve')[1]:r.events.find(e=>e.action===a),name=u=>s.names?.[String(u).toLowerCase()]||u;
   const list=[['create',t('Prepared','الإعداد'),r.owner]];
   if(r.payment)list.push(['check',t('Checked','المراجعة'),r.checker]);
-  list.push(['approve',t('Approved','اعتماد المدير'),'']);
+  if(r.payment)list.push(['approve',t('Approval 1','الاعتماد الأول'),''],['approve2',t('Approval 2','الاعتماد الثاني'),'']);else list.push(['approve',t('Approved','اعتماد المدير'),'']);
   list.push(['complete',r.payment?t('Paid','السداد'):t('Done','التنفيذ'),r.officer]);
   let open=false;
   return '<ol class="rqSteps">'+list.map(([a,title,who])=>{
@@ -182,7 +182,7 @@
       <label><span id="rqAmountLabel"></span><input name="amount" type="number" inputmode="decimal" step=".01" min="0" max="10000000000" placeholder="0.00"></label>
      </div>
      <label>${t('Service officer','منفذ الخدمة')}<select name="officer" required>${officers}</select><small id="rqIdentity" aria-live="polite" dir="auto"></small></label>
-     <fieldset id="rqPay" hidden disabled><legend>${t('Payment · requester → checker → one manager approval → officer pays','الدفع · مقدم الطلب ← المراجع ← اعتماد أحد المديرين ← المنفذ يسدد')}</legend><div class="rqFields">${payFields}</div><label>${t('Attachment · optional · PDF, PNG, JPEG up to 1 MiB','مرفق اختياري · PDF أو صورة حتى 1 ميغابايت')}<input name="attachment" type="file" accept="application/pdf,image/png,image/jpeg"></label></fieldset>
+     <fieldset id="rqPay" hidden disabled><legend>${t('Payment · requester → checker → two separate manager approvals → officer pays','الدفع · مقدم الطلب ← المراجع ← اعتماد مديرين مختلفين ← المنفذ يسدد')}</legend><div class="rqFields">${payFields}</div><label>${t('Attachment · optional · PDF, PNG, JPEG up to 1 MiB','مرفق اختياري · PDF أو صورة حتى 1 ميغابايت')}<input name="attachment" type="file" accept="application/pdf,image/png,image/jpeg"></label></fieldset>
      <label>${t('Employee, purpose and details','الموظف والغرض والتفاصيل')}<textarea maxlength="1200" rows="3" name="detail" required dir="auto" placeholder="${t('Include the employee name, dates and reason','اكتب اسم الموظف والتواريخ وسبب الطلب')}"></textarea></label>
      <div class="rqFoot"><span id="rqOfficer" aria-live="polite"></span>
      <button type="reset" class="ghost">${t('Clear','مسح الحقول')}</button><button>${t('Submit for approval','إرسال للاعتماد')}</button></div>
@@ -343,7 +343,7 @@
     <div>${label(r.kind)} · <bdi>${esc(r.owner)}</bdi> ${r.amount?fmt(r.amount)+' SAR':''}</div>
     <label>${action==='assign'?t('Officer','المنفذ'):note?t('Note to requester','ملاحظة لصاحب الطلب'):optional?t('Note (optional)','ملاحظة اختيارية'):reject?t('Reason for rejection','سبب الرفض'):t('Execution or bank reference','مرجع التنفيذ أو التحويل البنكي')}
     ${action==='assign'?'<select required name="officer"><option value="">—</option>'+opts(state.users)+'</select>':'<textarea '+(optional?'':'required')+' rows="3" maxlength="'+(reject||note?500:150)+'" dir="auto"></textarea>'}</label>
-    ${action==='complete'&&r.payment?'<label>'+t('Paid on','تاريخ السداد')+'<input type="date" name="date" required></label><label>'+t('Paid from','حساب السداد')+'<input name="account" required value="'+esc(r.payment.account)+'"></label>':''}<div role="alert"></div><div class="bar"><button type="button" class="ghost">${t('Cancel','إلغاء')}</button><button type="submit">${label(action)}</button></div></form>`;
+    ${action==='complete'&&r.payment?'<label>'+t('Posted payment voucher no.','رقم سند الصرف المرحّل')+'<input name="voucher" required></label><label>'+t('Paid on','تاريخ السداد')+'<input type="date" name="date" required></label><label>'+t('Paid from','حساب السداد')+'<input name="account" required value="'+esc(r.payment.account)+'"></label>':''}<div role="alert"></div><div class="bar"><button type="button" class="ghost">${t('Cancel','إلغاء')}</button><button type="submit">${label(action)}</button></div></form>`;
    document.body.append(pane);
    pane.onclose=()=>pane.remove();
    pane.querySelector('button').onclick=()=>pane.close();
@@ -367,6 +367,10 @@
  window.loadRequestHistory=load;
  window.closeRequests=()=>dialog?.close();
  window.openRequests=(settings=false)=>show().then(()=>{
+  if(settings==='payment'||settings?.payment){
+   const choice=dialog.querySelector('#rqChoice');
+   if(choice){dialog.querySelector('#rqNew').open=true;choice.value='Payment';choice.dispatchEvent(new Event('change',{bubbles:true}));choice.focus();if(settings?.payment){const x=choice.form.elements;for(const key of ['payeeType','payee','bill','net','vat','detail'])if(x[key])x[key].value=settings[key];x.net.dispatchEvent(new Event('input',{bubbles:true}))}}
+  }
   if(settings===true&&state.admin){
    const section=dialog.querySelector('.rqAdmin');section.open=true;
    section.querySelector('[data-action=checker] select').focus();

@@ -340,7 +340,7 @@ function recordPartnerPayment(kind,d){
     }
   });
   S.payments=S.payments||[];
-  const rec={id:no,no,kind,date:d.date,partnerId,amount:amt,account:d.account,journal:jr.code,memo:String(d.memo||'').trim(),jeId:je.id,
+  const rec={id:no,no,kind,date:d.date,partnerId,amount:amt,account:d.account,journal:jr.code,requestNo:isIn?undefined:d.requestNo,memo:String(d.memo||'').trim(),jeId:je.id,
     allocations:alloc.map(a=>({docId:a.doc.id,docNo:a.doc.no,amount:a.amount})),advance};
   S.payments.push(rec);
   return rec;
@@ -443,7 +443,7 @@ function savePayDraft(kind,f,existingId){
   const amount=r2(Number(f.amount)); if(!(amount>0)) throw new Error('Enter a positive amount');
   const picks={}; Object.keys(f).forEach(k=>{ if(k.startsWith('al_')&&Number(f[k])>0) picks[k.slice(3)]=r2(Number(f[k])); });
   const prev=existingId?payDrafts().find(x=>x.id===existingId):null;
-  const rec={id:prev?prev.id:(()=>{S.seq.PDR=(S.seq.PDR||0)+1;return 'PDR-'+String(S.seq.PDR).padStart(5,'0');})(),kind,partnerId,date:f.date,amount,journal:String(f.journal||''),memo:String(f.memo||'').trim(),picks,
+  const rec={id:prev?prev.id:(()=>{S.seq.PDR=(S.seq.PDR||0)+1;return 'PDR-'+String(S.seq.PDR).padStart(5,'0');})(),kind,partnerId,requestNo:f.requestNo,date:f.date,amount,journal:String(f.journal||''),memo:String(f.memo||'').trim(),picks,
     number:String(f.keepNo!==undefined?f.keepNo:(prev&&prev.number)||'').trim(),fromPosted:!!(prev&&prev.fromPosted)};
   const list=payDrafts(), i=prev?list.indexOf(prev):-1; if(i>=0) list[i]=rec; else list.push(rec);
   return rec;
@@ -452,7 +452,7 @@ function payDraftEditOpen(kind,id){ const d=payDrafts().find(x=>x.id===id); if(!
 function payDraftPost(kind,id){
   const d=payDrafts().find(x=>x.id===id); if(!d) return;
   try{
-    const f={partnerId:d.partnerId,date:d.date,amount:d.amount,journal:d.journal,memo:d.memo,keepNo:d.number};
+    const f={partnerId:d.partnerId,date:d.date,amount:d.amount,journal:d.journal,memo:d.memo,requestNo:d.requestNo,keepNo:d.number};
     Object.keys(d.picks||{}).forEach(k=>{f['al_'+k]=d.picks[k];});
     const r=atomicRun(()=>{const posted=recordPartnerPayment(kind,f);
     S.paymentDrafts=payDrafts().filter(x=>x.id!==id); return posted;});save(); render(); toast(`${r.no} recorded`);
@@ -596,7 +596,7 @@ function vPay(kind){
         <label>${isIn?'Received in':ERPText.text("Paid from")}<select name="journal">${bankJournals().map(j=>`<option value="${j.code}" ${j.code===(pd?pd.journal:'BANK')?'selected':''}>${esc(j.name)}</option>`).join('')}</select></label>
         <label>${ERPText.markupLabel("Payment date")}<input type="date" name="date" value="${pd?pd.date:t}" required></label>
         <label>${ERPText.markupLabel("Amount (SAR)")}<input type="number" name="amount" step="0.01" min="0" value="${pd?pd.amount:''}" required></label>
-        <label>${ERPText.markupLabel("Memo / reference")}<input name="memo" value="${esc(pd?pd.memo||'':'')}"></label>
+        ${isIn?'':paymentRequestField(pd?.requestNo)}<label>${ERPText.markupLabel("Memo / reference")}<input name="memo" value="${esc(pd?pd.memo||'':'')}"></label>
         ${pd&&pd.fromPosted?`<label>${ERPText.markupLabel("Number")} <span class="muted">(reset draft: change if needed, blank = next number)</span><input name="keepNo" value="${esc(pd.number||'')}"></label>`:''}
       </div>
       ${allocBlock}
@@ -608,7 +608,7 @@ function vPay(kind){
       <label>${ERPText.markupLabel("Payment date")}<input type="date" name="date" value="${esc(p.date)}" required></label>
       <label>${ERPText.markupLabel("Amount (SAR)")}<input type="number" name="amount" min="0.01" step="0.01" value="${Number(p.amount).toFixed(2)}" required></label>
       <label>${ERPText.markupLabel("Bank / cash journal")}<select name="journal">${bankJournals().map(j=>`<option value="${j.code}" ${j.code===p.journal?'selected':''}>${esc(j.name)}</option>`).join('')}</select></label>
-      <label>${ERPText.markupLabel("Memo / reference")}<input name="memo" value="${esc(p.memo||'')}"></label>
+      ${isIn?'':paymentRequestField(p.requestNo)}<label>${ERPText.markupLabel("Memo / reference")}<input name="memo" value="${esc(p.memo||'')}"></label>
       <div class="actions"><button>${ERPText.markupLabel("Save changes")}</button><button type="button" class="ghost" onclick="cancelPayEdit()">${ERPText.markupLabel("Cancel")}</button></div>
       <p class="muted" style="grid-column:1/-1">The allocation is adjusted automatically if you reduce the payment. Any extra amount is posted to the partner advance account. The original journal entry will be reversed.</p>
       </form></td></tr>`:'';

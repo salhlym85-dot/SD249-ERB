@@ -63,7 +63,7 @@ const ACC_MENU=[
    {h:'Sales transactions'},{l:'Invoices',js:"ddGo('inv')"},{l:'Credit Notes',js:"ddGo('inv','sec-cn')"},{l:'Payments',js:"ddGo('payin')"},
    {h:'Customer accounts'},{l:'Customers',js:"ddGo('parties','sec-cust')"}]},
  {k:'vend',l:'Vendors',items:[
-   {h:'Supplier transactions'},{l:'Bills',js:"ddGo('bill')"},{l:'Refunds',off:1},{l:'Payments',js:"ddGo('payout')"},{l:'Payment Requests',js:"ddGo('payreq')"},{l:'Employee Expenses',off:1},
+   {h:'Supplier transactions'},{l:'Bills',js:"ddGo('bill')"},{l:'Refunds',off:1},{l:'Payments',js:"ddGo('payout')"},{l:'Payment Requests',js:"ddGo('payreq')"},{l:'Employee Expenses',js:"ddGo('hrexp')"},
    {h:'Supplier accounts'},{l:'Vendors',js:"ddGo('parties','sec-sup')"}]},
  {k:'acc',l:'Accounting',items:[
    {h:'Finance operations'},{l:'Finance Operations',js:"ddGo('financeops')"},
@@ -160,6 +160,7 @@ function filterApps(q){
 }
 function openApp(k){ if(!appKeys().includes(k))return toast('Access denied',true); const item=APPS[k].items.find(([v])=>canView(v)&&routeInApp(k,v)); if(!item)return toast('No permitted screens',true); toggleLauncher(false,false); go(item[0],k); const button=document.querySelector(`#rail button[data-module="${k}"]`);button?.scrollIntoView?.({block:'nearest',inline:'nearest'});button?.focus?.({preventScroll:true}); }
 function go(v,workspace){
+  ui.register=null;
   window.closeRequests?.();
   if(!canView(v))return toast('Access denied: contact your administrator.',true);
   if(v!==view){ ui.newOpen={}; ui.wfDirect=false; draft={so:'',po:'',cpo:''}; }

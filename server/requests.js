@@ -3,13 +3,71 @@ const {Buffer}=require('node:buffer');
 const fail=(code,message)=>{throw Object.assign(Error(message),{code})};
 const clean=(v,max=500)=>typeof v==='string'?v.trim().slice(0,max):'';
 const key=v=>v.toLowerCase();
-function handle(service,method,b,u){
+function paymentEvidence(data,payload,event,voucher){
+ const payment=payload.payment;
+ const eq=(a,b)=>Math.round(a*100)===Math.round(b*100);
+ if(event.account!==payment.account||event.date<payment.date||!voucher)fail(409,'Use the approved account, execution date and posted voucher number');
+ const byNumber=data?.payments?.find(p=>p.no===voucher&&p.kind==='out');
+ voucher=byNumber?.jeId||voucher;
+ const je=data?.journal?.find(j=>j.id===voucher);
+ const rows=je?.lines||[];
+ if(je?.source!=='PAY'||je.date!==event.date||je.reversedBy||!eq(rows.reduce((n,l)=>n+(l.credit||0),0),payload.amount)||
+ !rows.some(l=>l.account===event.account&&eq(l.credit,payload.amount)))fail(409,'No matching posted payment voucher');
+ const p=data.payments?.find(p=>p.jeId===voucher&&p.kind==='out');
+ const x=data.employeeExpenses?.find(x=>x.paymentJeId===voucher&&x.paid&&x.status==='posted');
+ const norm=v=>String(v||'').trim().toLowerCase();
+ if(p){
+  const supplier=data.suppliers?.find(s=>s.id===p.partnerId);
+  if(!supplier||![supplier.name,supplier.nameAr].some(n=>norm(n)===norm(payment.payee))||
+   p.date!==event.date||p.account!==event.account||!eq(p.amount,payload.amount)||
+   payment.bill&&!p.allocations?.some(a=>eq(a.amount,payload.amount)&&data.bills?.some(b=>b.id===a.docId&&b.supplierId===p.partnerId&&[b.no,b.ref,b.vendorNo,b.supplierInvNo].includes(payment.bill))))fail(409,'Check supplier, amount and bill allocation');
+ }else if(!x||norm(data.employees?.find(e=>e.id===x.empId)?.name)!==norm(payment.payee)||!eq(x.amount+x.vat,payload.amount)||x.paidDate!==event.date||x.paymentAccount!==event.account||payment.bill&&![x.id,x.reference].includes(payment.bill)){
+  fail(409,'Match a supplier payment or posted employee reimbursement');
+ }
+ return voucher;
+}
+function protectVouchers(db,before,next){
+ if(!before||!db.one("SELECT name FROM sqlite_master WHERE type='table' AND name='req_config'"))return;
+ db.exec('CREATE TABLE IF NOT EXISTS req_settlements (voucher TEXT PRIMARY KEY, request_id INTEGER UNIQUE)');
+ if(db.one("SELECT value FROM req_config WHERE name='checker'")?.value){
+  const payouts=d=>[...(d.payments||[]).filter(p=>p.kind==='out'),...(d.employeeExpenses||[]).filter(x=>x.paid&&x.paymentJeId).map(x=>({id:x.id,jeId:x.paymentJeId,date:x.paidDate,account:x.paymentAccount,requestNo:x.requestNo}))];
+  const existing=new Map(payouts(before).map(p=>[p.jeId,p]));
+  const seen=new Set();
+  for(const p of payouts(next)){
+   const old=existing.get(p.jeId);
+   if(old&&!old.requestNo&&!p.requestNo&&JSON.stringify(old)===JSON.stringify(p))continue;
+   const num=String(p.requestNo||'').trim().toUpperCase();
+   if(!num||seen.has(num))fail(409,'A unique approved payment request number is required');
+   seen.add(num);
+   if(old&&old.requestNo!==p.requestNo)fail(409,'Cannot reassign a posted voucher');
+   if(old&&JSON.stringify(old)===JSON.stringify(p))continue;
+   const row=db.one('SELECT id,status,payload FROM req_forms WHERE id=?',Number(num.split('-').pop())||0);
+   const payload=row&&JSON.parse(row.payload);
+   if(!payload?.payment||num!=='PRF-'+payload.payment.date.slice(0,4)+'-'+String(row.id).padStart(6,'0')||!['approved','completed'].includes(row.status)||!payload.firstSignature)fail(409,'Request must pass checking and both approvals before posting');
+   if(!old&&row.status==='completed')fail(409,'Request already settled');
+   paymentEvidence(next,payload,p,p.jeId);
+  }
+ }
+ const keys=new Set(db.rows('SELECT voucher FROM req_settlements').map(r=>r.voucher));
+ if(!keys.size)return;
+ function snapshot(d){
+  const values=new Map();
+  for(const j of d.journal||[])if(keys.has(j.id))values.set(j.id,[j]);
+  for(const p of d.payments||[])if(keys.has(p.jeId))values.get(p.jeId)?.push([p.id,p.no,p.amount,p.account,p.partnerId,p.date,p.kind,p.allocations]);
+  for(const x of d.employeeExpenses||[])if(keys.has(x.paymentJeId))values.get(x.paymentJeId)?.push([x.id,x.paid,x.paidDate,x.paymentAccount,x.empId,x.amount,x.vat]);
+  return values;
+ }
+ const old=snapshot(before),current=snapshot(next);
+ for(const id of keys)if(!current.has(id)||JSON.stringify(old.get(id))!==JSON.stringify(current.get(id)))fail(409,'Payment voucher linked to a completed request: '+id);
+}
+function handle(service,method,b,u,readLedger){
  const db=service.db,me=key(u.username),admin=u.role==='admin';
  const users=service.listUsers().filter(x=>!x.disabled);
  const managers=users.filter(x=>x.role==='admin').map(x=>key(x.username));
  db.exec('CREATE TABLE IF NOT EXISTS req_signatures (id TEXT PRIMARY KEY, owner TEXT, image TEXT, active INTEGER)');
  db.exec("CREATE TABLE IF NOT EXISTS req_forms (id INTEGER PRIMARY KEY AUTOINCREMENT, owner TEXT, officer TEXT, status TEXT, payload TEXT, signature TEXT)");
  db.exec("CREATE TABLE IF NOT EXISTS req_routes (kind TEXT PRIMARY KEY, officer TEXT)");
+ db.exec('CREATE TABLE IF NOT EXISTS req_settlements (voucher TEXT PRIMARY KEY, request_id INTEGER UNIQUE)');
  const routes=Object.fromEntries(db.rows('SELECT * FROM req_routes').map(x=>[x.kind,x.officer]));
  const sig=()=>db.one('SELECT * FROM req_signatures WHERE owner=? AND active=1',me);
  const get=id=>db.one('SELECT * FROM req_forms WHERE id=?',id);
@@ -110,7 +168,7 @@ function handle(service,method,b,u){
    const pay=kind==='Payment',extra=kind==='Payment'?{}:officerDetails(officer);
    if(pay){
     if(!checker||!users.some(x=>key(x.username)===checker&&x.role!=='admin'))fail(409,'Manager must assign a payment checker');
-    if(checker===me||checker===officer||!managers.some(m=>m!==me&&m!==officer))fail(409,'Use an independent checker and at least one manager other than the requester and payment officer');
+    if(checker===me||checker===officer||managers.filter(m=>m!==me&&m!==officer).length<2)fail(409,'Use an independent checker and two managers other than the requester and payment officer');
     const net=Math.round(Number(b.net)*100),vat=b.vat===15?Math.round(net*.15):0;
     if(!Number.isSafeInteger(net)||net<=0||![0,15].includes(b.vat)||net+vat!==Math.round(amount*100))fail(400,'Invalid payment total');
     const payment={net:net/100,vat:vat/100,rate:b.vat};
@@ -161,6 +219,14 @@ function handle(service,method,b,u){
     if(pay){
      if(!signature)fail(409,'Manager approval required');
      event.date=clean(b.date,10);event.account=clean(b.account,150);
+     event.voucher=clean(b.voucher,150);
+     const ledger=readLedger();
+     const ledgerId=paymentEvidence(ledger,payload,event,event.voucher);
+     const source=ledger.payments?.find(p=>p.jeId===ledgerId)||ledger.employeeExpenses?.find(x=>x.paymentJeId===ledgerId);
+     if(source?.requestNo?.trim().toUpperCase()!=='PRF-'+payload.payment.date.slice(0,4)+'-'+String(id).padStart(6,'0'))fail(409,'Voucher belongs to a different request');
+     if(db.one("SELECT request_id FROM req_settlements WHERE voucher=?",ledgerId))fail(409,'Voucher already used');
+     db.exec('INSERT INTO req_settlements VALUES (?,?)',ledgerId,id);
+     payload.voucher=event.voucher;
      if(!event.date||!event.account)fail(400,'Payment date and account required');
     }
     status='completed';
@@ -173,8 +239,8 @@ function handle(service,method,b,u){
     else if(!checking&&action==='approve'){
      const stamp=sig()?.id;if(!stamp)fail(400,'Upload your signature first');
      if(pay&&!payload.events.some(e=>e.action==='check'))fail(409,'Payment requires checking');
-     // One independent manager approval releases the request to its officer.
-     signature=stamp;status='approved';
+     if(pay&&status==='pending'){payload.first=me;payload.firstSignature=stamp;status='second'}
+     else{signature=stamp;status='approved'}
     }else fail(400,'Invalid decision or missing reason');
    }
    payload.events.push(event);
@@ -184,4 +250,4 @@ function handle(service,method,b,u){
  });
  return {ok:true,id:result||id};
 }
-module.exports={handle};
+module.exports={handle,protectVouchers};

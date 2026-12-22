@@ -40,7 +40,7 @@ const {server}=require(repo+'/server/server');const {chromium}=require(process.e
  await p.locator('#letterhead-settings button',{hasText:'Save letterhead'}).click();
  await p.waitForFunction(()=>letterheadSource()==='upload'&&!ERPCloud.state.pending&&!ERPCloud.state.sending);
  assert.equal(await p.evaluate(()=>{const by=dataUriBytes(LETTERHEAD),dv=new DataView(by.buffer,by.byteOffset);return dv.getUint32(16)+'x'+dv.getUint32(20);}),'1200x180','uploaded JPEG is stored as PNG for Word export');
- await p.reload();await p.waitForFunction(()=>window.ERPCloud?.state?.user&&typeof VIEWS!=='undefined');
+ await p.reload();await p.waitForFunction(()=>window.ERPCloud?.state?.user&&ERPCloud.state.rev>0&&typeof VIEWS!=='undefined');
  assert.equal(await p.evaluate(()=>letterheadSource()),'upload','uploaded letterhead is saved with the company');
  console.log('PASS letterhead: profile header on VAT mismatch, built-in on match, upload saved as PNG');
 

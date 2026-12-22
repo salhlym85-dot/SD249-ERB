@@ -189,13 +189,13 @@ function vExpenseFlow(){
  const k='expenses';
  const claims=cyArr('employeeExpenses').slice().reverse().map(x=>{
   const st=x.paid?'paid':x.status;
-  const next=x.status==='submitted'?cyStep(cyT('Approve','اعتماد'),'apflow','approvals'):x.status==='approved'?cyStep(cyT('Post to ledger','ترحيل للقيود'),'hrexp',k,'go'):x.status==='posted'&&!x.paid?cyStep(cyT('Pay','سداد'),'hrexp',k,'go'):x.status==='rejected'?`<span class="pill over">${esc(cyT('Rejected','مرفوض'))}</span>`:cyDone();
+  const next=x.status==='draft'?cyStep(cyT('Continue','متابعة'),'hrexp',k,'go'):x.status==='submitted'?cyStep(cyT('Approve','اعتماد'),'apflow','approvals'):x.status==='approved'?cyStep(cyT('Post to ledger','ترحيل للقيود'),'hrexp',k,'go'):x.status==='posted'&&!x.paid?cyStep(cyT('Pay','سداد'),'hrexp',k,'go'):x.status==='rejected'?`<span class="pill over">${esc(cyT('Rejected','مرفوض'))}</span>`:cyDone();
   const name=cySafe(()=>empName(x.empId),x.empId);
   return {state:x.paid||x.status==='rejected'?'done':'open',cells:[x.date,name,x.description,x.category,cyN(x.amount).toFixed(2),st],
    html:[esc(x.date||''),esc(name||'—'),esc(x.description||''),esc(x.category||''),`<span class="n">${cyMoney(x.amount)}</span>`,`<span class="pill ${x.paid?'paid':x.status==='submitted'?'partial':'open'}">${esc(cyT({submitted:'Waiting approval',approved:'Approved',posted:'Posted',paid:'Paid',rejected:'Rejected'}[st]||st,{submitted:'بانتظار الاعتماد',approved:'معتمد',posted:'مرحّل',paid:'مدفوع',rejected:'مرفوض'}[st]||st))}</span>`,next]};
  });
  const expenseBills=cyArr('bills').filter(b=>!b.poId&&cyBillOut(b)>0.005).slice().sort((a,b)=>String(a.due||a.date).localeCompare(String(b.due||b.date))).map(b=>({cells:[b.no,b.date,b.due||'',(S.suppliers||[]).find(x=>x.id===b.supplierId)?.name||'',cyN(b.total).toFixed(2),cyBillOut(b).toFixed(2)],
-  html:[`<b>${esc(b.no)}</b><small>${esc(b.date||'')}</small>`,`<span class="${(b.due||'')<today()?'bad':''}">${esc(b.due||'—')}</span>`,cyPartyName('suppliers',b.supplierId),`<span class="n">${cyMoney(b.total)}</span>`,`<span class="n bad">${cyMoney(cyBillOut(b))}</span>`,cyStep(cyT('Pay','سداد'),'payout',k,'go')]}));
+  html:[`<b>${esc(b.no)}</b><small>${esc(b.date||'')}</small>`,`<span class="${(b.due||'')<today()?'bad':''}">${esc(b.due||'—')}</span>`,cyPartyName('suppliers',b.supplierId),`<span class="n">${cyMoney(b.total)}</span>`,`<span class="n bad">${cyMoney(cyBillOut(b))}</span>`,wfDocumentButton('requestBillPayment',b.id,cyT('Request payment','طلب سداد'))]}));
  const filter=ui.cyFilter?.expenses||'open';
  const shown=filter==='all'?claims:claims.filter(r=>filter==='done'?r.state==='done':r.state!=='done');
  return `<div class="card cy-card">${cyKpis([
@@ -235,7 +235,7 @@ function cyApprovalItems(){
  if(canView('prf'))for(const r of cyArr('purchaseRequests').filter(r=>r.status==='submitted'))add(cyT('Purchase request','طلب شراء'),r.no,r.requestedBy||'',(r.lines||[]).reduce((n,l)=>n+cyN(l.qty)*cyN(l.estPrice),0),r.date,typeof erpPrfSet==='function'?['erpPrfSet',r.id,'approved']:null,'prf','purchase');
  if(canView('sts'))for(const t of cySafe(()=>stsList(),cyArr('supplierTimesheets')).filter(t=>t.status==='review'))add(cyT('Supplier timesheet','كشف ساعات مورد'),t.no,(S.suppliers||[]).find(x=>x.id===t.supplierId)?.name||'',t.total||'',t.endDate||t.month||'',can('sts','review')?['setDocStatus','sts',t.id,'approved']:null,'sts','purchase');
  if(canView('cts'))for(const t of cyArr('customerTimesheets').filter(t=>t.status==='review'))add(cyT('Customer timesheet','كشف ساعات عميل'),t.no,(S.customers||[]).find(x=>x.id===t.customerId)?.name||'',t.total||'',t.endDate||'',null,'cts','sales');
- if(canView('hrexp'))for(const x of cyArr('employeeExpenses').filter(x=>x.status==='submitted'))add(cyT('Expense claim','مطالبة مصروفات'),x.description||x.id,cySafe(()=>empName(x.empId),x.empId),x.amount,x.date,typeof approveHr43Expense==='function'?['approveHr43Expense',x.id]:null,'hrexp','expenses');
+ if(canView('hrexp')&&expenseManager())for(const x of cyArr('employeeExpenses').filter(x=>x.status==='submitted'))add(cyT('Expense claim','مطالبة مصروفات'),x.description||x.id,cySafe(()=>empName(x.empId),x.empId),x.amount,x.date,typeof approveHr43Expense==='function'?['approveHr43Expense',x.id]:null,'hrexp','expenses');
  if(canView('leave'))for(const l of cyArr('leaves').filter(l=>l.status==='requested'))add(cyT('Leave request','طلب إجازة'),l.id,cySafe(()=>empName(l.empId),l.empId),'',l.from,null,'leave','');
  if(canView('je'))for(const d of cyArr('jeDrafts'))add(cyT('Journal draft','مسودة قيد'),d.no||d.id,d.memo||'',(d.lines||[]).reduce((n,l)=>n+cyN(l.debit||l.dr),0),d.date,null,'je','');
  return out;
@@ -268,7 +268,7 @@ async function cyRefreshCloudPending(){
 Object.assign(VIEWS,{sflow:vSalesFlow,pflow:vPurchaseFlow,xflow:vExpenseFlow,tflow:vPaymentsFlow,apflow:vApprovalsFlow});
 for(const v of new Set(Object.values(CYCLES).flatMap(c=>[c.flow,...c.stages.map(s=>s[0])]))){
  const inner=VIEWS[v];if(typeof inner!=='function')continue;
- VIEWS[v]=function(){const k=cyCurrent(v);return (k?cyBar(k,v):'')+inner.apply(this,arguments);};
+ VIEWS[v]=function(){const k=cyCurrent(v);return (k&&CYCLES[k].flow===v?cyBar(k,v):'')+inner.apply(this,arguments);};
 }
 {
  const stages=k=>new Set(CYCLES[k].stages.map(s=>s[0]));

@@ -84,7 +84,8 @@ function soRelated(s){
   const pos=soArr('purchaseOrders').filter(p=>p.soId===s.id||(p.lines||[]).some(l=>s.lines.some(x=>x.id===l.soLineId)));
   const poIds=new Set(pos.map(p=>p.id));
   const bills=soArr('bills').filter(b=>poIds.has(b.poId));
-  const payments=soArr('payments').filter(p=>(p.allocations||[]).some(a=>invIds.has(a.docId))||(p.links||[]).some(a=>invIds.has(a.docId)));
+  const billIds=new Set(bills.map(b=>b.id));
+  const payments=soArr('payments').filter(p=>[...(p.allocations||[]),...(p.links||[])].some(a=>(p.kind==='in'?invIds:billIds).has(a.docId)));
   const jeIds=new Set([...invoices,...bills,...payments].flatMap(d=>[d.jeId,d.cogsJeId]).filter(Boolean));
   const q=soQuote(s),c=soCpo(s);
   return {cpo:c?[c]:[],quote:q?[q]:[],dn:soArr('deliveryNotes').filter(n=>n.soId===s.id),cts:soArr('customerTimesheets').filter(t=>t.soId===s.id),po:pos,bills,invoices,payments,journal:soArr('journal').filter(j=>jeIds.has(j.id))};
@@ -100,11 +101,8 @@ function vSalesOrdersList(base){
   const slice=rows.slice(soUi.page*SO_PAGE,(soUi.page+1)*SO_PAGE);
   const from=rows.length?soUi.page*SO_PAGE+1:0,to=soUi.page*SO_PAGE+slice.length;
   let form=(draft.wfEdit||ui.wfDirect?wfOrderForm('so',soArr('salesOrders').find(x=>x.id===draft.wfEdit)):'')+(typeof g1SoPOCard==='function'?g1SoPOCard():'')+(typeof wfRelatedCard==='function'?wfRelatedCard():'');
-  if(showing('so')){
-    // The order is created with the existing ERP form (customer PO or quotation), shown above the list.
-    let html=base();const head=pageHead('Sales orders','so');if(html.startsWith(head))html=html.slice(head.length);
-    const cut=html.indexOf('<div class="card">'+searchBox());form=cut>0?html.slice(0,cut):form;
-  }
+  if(showing('so')&&!draft.wfEdit&&!ui.wfDirect)form=base();
+  if(form)return `<div class="od-head"><button onclick="ui.newOpen.so=false;ui.wfDirect=false;ui.g1po=null;draft.wfEdit='';draft.wfRelated=null;render()">← ${soT('Sales Orders','أوامر البيع')}</button>${showing('so')&&!ui.wfDirect&&!draft.wfEdit&&g1Cfg().allowDirectSO&&erpModuleWrite('sales')?'<button class="ghost" onclick="wfDirectSO()">'+ERPText.text('New direct sales order')+'</button>':''}</div>${form}`;
   const body=slice.map(s=>{
     const person=soPerson(s),acts=(s.notes||[]).length;
     return `<tr class="so-row" tabindex="0" data-so="${esc(s.id)}" onclick="soOpen('${esc(s.id)}')" onkeydown="if(event.key==='Enter')soOpen('${esc(s.id)}')">
@@ -165,21 +163,23 @@ function soMonths(s){
   for(const t of soArr('customerTimesheets').filter(t=>t.soId===s.id)){
     for(const r of t.rows||[]){
       const line=s.lines.find(l=>l.id===r.soLineId);if(!line||!wfService(s,line))continue;
-      const m=key(r.day||t.startDate),o=months.get(m)||{month:m,approved:0,pending:0,invoiced:0,amount:0,rate:soNum(line.price),docs:new Set()};
-      if(t.status==='approved')o.approved+=soNum(r.qty);else if(t.status!=='rejected')o.pending+=soNum(r.qty);
-      o.docs.add(t.no||t.id);months.set(m,o);
+      const m=key(r.day||t.startDate),k=m+'|'+line.id,o=months.get(k)||{lineId:line.id,equipment:line.desc,month:m,approved:0,pending:0,invoiced:0,amount:0,rate:soNum(line.price),docs:new Set()};
+      if(t.status==='approved')o.approved+=soNum(r.qty);else if(['draft','review'].includes(t.status))o.pending+=soNum(r.qty);
+      o.docs.add(t.no||t.id);months.set(k,o);
     }
-    for(const l of s.lines){const v=invoiced.get(t.id+'|'+l.id);if(v){const m=key(t.startDate),o=months.get(m);if(o)o.invoiced+=v;}}
+    for(const l of s.lines){const v=invoiced.get(t.id+'|'+l.id);if(v){let left=v;for(const row of t.rows.filter(x=>x.soLineId===l.id).sort((a,b)=>a.day.localeCompare(b.day))){
+        const o=months.get(key(row.day||t.startDate)+'|'+l.id),qty=Math.min(left,soNum(row.qty));if(o)o.invoiced+=qty;left-=qty;
+      }}}
   }
-  let cum=0;
-  return [...months.values()].sort((a,b)=>a.month.localeCompare(b.month)).map(o=>{cum+=o.approved;const now=Math.max(0,r2(o.approved-o.invoiced));return {...o,cum:r2(cum),toInvoice:now,amount:r2(now*o.rate)};});
+  const sums=new Map();
+  return [...months.values()].sort((a,b)=>a.month.localeCompare(b.month)).map(o=>{const cum=(sums.get(o.lineId)||0)+o.approved;sums.set(o.lineId,cum);const now=Math.max(0,r2(o.approved-o.invoiced));return {...o,cum:r2(cum),toInvoice:now,amount:r2(now*o.rate)};});
 }
 function soVendorMonths(s){
   const out=new Map();
   const pos=soArr('purchaseOrders').filter(p=>(p.lines||[]).some(l=>s.lines.some(x=>x.id===l.soLineId)));
   for(const p of pos)for(const t of soArr('supplierTimesheets').filter(t=>t.poId===p.id&&t.status==='approved')){
     for(const a of t.poAllocations||[]){const pl=(p.lines||[]).find(l=>l.id===a.poLineId);if(!pl||!pl.soLineId)continue;
-      const m=String(t.endDate||t.startDate||'').slice(0,7),o=out.get(m)||{hours:0,amount:0};o.hours+=soNum(a.qty);o.amount+=soNum(a.qty)*soNum(pl.price);out.set(m,o);}
+      const m=String(t.endDate||t.startDate||'').slice(0,7)+'|'+pl.soLineId,o=out.get(m)||{hours:0,amount:0};o.hours+=soNum(a.qty);o.amount+=soNum(a.qty)*soNum(pl.price);out.set(m,o);}
   }
   return out;
 }
@@ -189,7 +189,7 @@ function soRentalTab(s){
   const c=soCpo(s),months=soMonths(s),vendor=soVendorMonths(s);
   const panels=rental.map(l=>`<div class="so-plate"><div><small>${esc(soT('Equipment','المعدة'))}</small><b>${esc(l.desc||'')}</b></div><div><small>${esc(soT('Rate basis','أساس السعر'))}</small><b>${esc(soT('Actual approved hours','الساعات الفعلية المعتمدة'))}</b></div><div><small>${esc(soT('Customer rate','سعر العميل'))}</small><b>${fmt(l.price)} / ${esc(l.unit||'h')}</b></div><div><small>${esc(soT('Rental start','بداية التأجير'))}</small><b>${esc(s.plannedFrom||c?.validFrom||'—')}</b></div><div><small>${esc(soT('Contract end','نهاية العقد'))}</small><b>${esc(c?.validTo||'—')}</b></div><div><small>${esc(soT('Minimum hours','الحد الأدنى للساعات'))}</small><b>${esc(soT('Not applicable','لا ينطبق'))}</b></div></div>`).join('');
   const unbilled=months.reduce((a,m)=>a+m.amount,0);
-  const rows=months.map(m=>{const v=vendor.get(m.month);return `<tr><td>${esc(m.month)}</td><td class="n">${fmt(m.approved)}</td><td class="n">${fmt(m.pending)}</td><td class="n">${fmt(m.invoiced)}</td><td class="n"><b>${fmt(m.toInvoice)}</b></td><td class="n">${fmt(m.rate)}</td><td class="n"><b>${fmt(m.amount)}</b></td><td class="n muted">${fmt(m.cum)}</td><td class="n">${v?fmt(v.hours):'—'}</td><td class="n">${v?fmt(r2(m.approved-v.hours)):'—'}</td></tr>`;}).join('')||`<tr><td colspan="10" class="muted">${esc(soT('No customer timesheets for this order yet.','لا توجد ساعات عمل للعميل لهذا الأمر بعد.'))}</td></tr>`;
+  const rows=months.map(m=>{const v=vendor.get(m.month+"|"+m.lineId);return `<tr><td>${esc(m.month)}<br><small>${esc(m.equipment)}</small></td><td class="n">${fmt(m.approved)}</td><td class="n">${fmt(m.pending)}</td><td class="n">${fmt(m.invoiced)}</td><td class="n"><b>${fmt(m.toInvoice)}</b></td><td class="n">${fmt(m.rate)}</td><td class="n"><b>${fmt(m.amount)}</b></td><td class="n muted">${fmt(m.cum)}</td><td class="n">${v?fmt(v.hours)+"<br>"+fmt(v.amount)+" SAR":'—'}</td><td class="n">${v?fmt(r2(m.approved-v.hours)):'—'}</td></tr>`;}).join('')||`<tr><td colspan="10" class="muted">${esc(soT('No customer timesheets for this order yet.','لا توجد ساعات عمل للعميل لهذا الأمر بعد.'))}</td></tr>`;
   return `${panels}
   <div class="so-billbox"><div><small>${esc(soT('Approved hours not yet invoiced (before VAT)','ساعات معتمدة لم تُفوتر بعد (قبل الضريبة)'))}</small><b>${fmt(unbilled)} ${soT('SAR','ر.س')}</b></div>
    ${unbilled>0.005&&erpModuleWrite('sales')?`<button type="button" onclick="invoiceFrom('${esc(s.id)}')">${esc(soT('Create invoice in Accounting','إنشاء فاتورة في المحاسبة'))}</button>`:''}</div>
@@ -199,7 +199,7 @@ function soRentalTab(s){
 }
 function soRelatedTab(s,rel){
   const stPill=v=>v?`<span class="pill">${esc(v)}</span>`:'';
-  const sec=(key,en,ar,list,cols,open)=>`<section class="so-rel" id="so-rel-${key}"><h4>${esc(soT(en,ar))} <span class="so-n">${list.length}</span></h4>${list.length?`<table class="od-table"><tbody>${list.map(d=>`<tr>${cols(d).map(x=>`<td>${x}</td>`).join('')}<td>${open?`<button type="button" class="ghost" onclick="${open(d)}">${esc(soT('Open','فتح'))}</button>`:''}</td></tr>`).join('')}</tbody></table>`:`<p class="muted">—</p>`}</section>`;
+  const sec=(key,en,ar,list,cols,open)=>`<section class="so-rel" id="so-rel-${key}"><h4>${esc(soT(en,ar))} <span class="so-n">${list.length}</span></h4>${list.length?`<table class="od-table"><tbody>${list.map(d=>`<tr>${cols(d).map(x=>`<td>${x}</td>`).join('')}<td>${['inv','bill','po','je','pay','payments','bills'].includes(key)?regLink(({bills:'bill',payments:d.kind==='in'?'payin':'payout',pay:d.kind==='in'?'payin':'payout'})[key]||key,d):open?`<button type="button" class="ghost" onclick="${open(d)}">${esc(soT('Open','فتح'))}</button>`:''}</td></tr>`).join('')}</tbody></table>`:`<p class="muted">—</p>`}</section>`;
   return sec('cpo','Customer PO','أمر شراء العميل',rel.cpo,d=>[esc(d.custPoNo||d.no||''),esc(d.date||''),stPill(d.status)],()=>"go('cpo','sales')")
    +sec('quote','Quotation (reference only)','عرض السعر (للمرجع فقط)',rel.quote,d=>[esc(d.no||''),esc(d.date||''),fmt(d.total)],()=>"go('qt','sales')")
    +sec('dn','Delivery / mobilisation notes','إشعارات التسليم والتحريك',rel.dn,d=>[esc(d.no||''),esc(d.date||''),stPill(d.status)],()=>"go('dnote','sales')")

@@ -110,7 +110,7 @@ try{
   const record=(await api('requests','GET',undefined,who)).body.rows.find(r=>r.id===id);
   assert.equal(record.events.at(-1).reference,'working');
  }
- const pay=await request(poster,'create',{kind:'Payment',amount:230,net:200,vat:15,attachment:image,date:'2026-12-01',requiredBy:'2026-12-02',payee:'Test',account:'1010',method:'Cash',officer:'draft',id,detail:'Fee'});
+ const pay=await request(poster,'create',{kind:'Payment',amount:230,net:200,vat:15,attachment:image,date:'2026-12-01',requiredBy:'2026-12-02',payee:'Test',account:'1000',method:'Cash',officer:'draft',id,detail:'Fee'});
  assert.equal(pay.status,200);
  const pid=pay.body.id;
  assert.equal((await request(poster,'complete',{id,reference:'done'})).status,409);
@@ -121,10 +121,17 @@ try{
  assert.equal((await request(controller,'check',{id:pid})).status,200);
  assert.equal((await request(draft,'preview',{id:pid})).status,403);
  assert.equal((await request(second,'approve',{id:pid})).status,200);
- assert.equal((await request(admin,'approve',{id:pid})).status,409);
- assert.equal((await request(poster,'cancel',{id:pid})).status,409);
- assert.equal((await request(draft,'preview',{id:pid})).body.image,image);
- assert.equal((await request(draft,'complete',{id:pid,date:'2026-12-02',account:'1010',reference:'Bank-101'})).status,200);
+ assert.equal((await request(second,'approve',{id:pid})).status,403);
+ assert.equal((await request(draft,'preview',{id:pid})).status,403);
+ assert.equal((await request(admin,'approve',{id:pid})).status,200);
+ assert.equal((await request(draft,'preview',{id:pid})).body.firstImage,image);
+ const execution={id:pid,date:'2026-12-02',account:'1000',reference:'Bank-101',voucher:'PAY-1'};
+ assert.equal((await request(draft,'complete',execution)).status,409);
+ const ledger=(await api('data','GET',undefined,admin)).body.data;
+ await patch({coa:[...ledger.coa,{code:'1450',name:'Supplier advances',type:'asset'}],suppliers:[...ledger.suppliers,{id:'S1',name:'Test'}],journal:[...ledger.journal,{id:'PAY-1',date:execution.date,source:'PAY',lines:[{account:'1450',debit:230,credit:0,partner:'S1'},{account:'1000',credit:230,debit:0}]}],payments:[...(ledger.payments||[]),{id:'PAY-1',no:'PAY-1',requestNo:'PRF-2026-'+String(pid).padStart(6,'0'),jeId:'PAY-1',date:execution.date,account:'1000',amount:230,advance:230,partnerId:'S1',kind:'out',allocations:[]}]},admin);
+ assert.equal((await request(draft,'complete',{...execution,account:'1100'})).status,409);
+ assert.equal((await request(draft,'complete',execution)).status,200);
+ await patch({payments:ledger.payments||[],journal:ledger.journal},admin,409);
  assert.equal((await request(poster,'complete',{id,reference:'done'})).status,200);
  ok(true,'one concurrent manager signs, private visibility and linked payment before execution');
  await patch({employeeDocs:[doc,{...doc,id:'COPY'}]},admin);

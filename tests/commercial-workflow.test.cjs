@@ -9,6 +9,7 @@ const {server}=require('../server/server');
  const admin=(await api('setup','POST',{username:'admin',name:'Test Admin',password:pw})).cookie;
  const seed=JSON.parse(fs.readFileSync(path.join(__dirname,'../seed/empty-company.json'),'utf8'));
  seed.company={...seed.company,nameEn:'Synthetic Seller',vatNo:'300000000000003',crn:'0000000000',street:'Test Street',city:'Test City'};
+ seed.employees=[{id:'staff1',name:'Test employee',no:'EMP-1',status:'active'}];
  seed.items=[{id:'catalog-1',code:'AUDIT-MAT',name:'Test material',type:'material',salesAccount:'4100',expenseAccount:'5200',unit:'EA',price:100,cat:'S'}];
  seed.customers=[{id:'c1',name:'Test customer',terms:30}];seed.suppliers=[{id:'s1',name:'Test supplier',terms:30}];seed.settings={...seed.settings,g1:{deliveredOnly:true,receivedOnly:true}};
  const set=await api('data','PUT',{baseRev:0,data:seed},admin);assert.equal(set.status,200,JSON.stringify(set.body));
@@ -127,18 +128,68 @@ const {server}=require('../server/server');
   await p.locator('select[name=cpo]').selectOption(rental.po);
   assert.equal(await p.locator('select[name=poLine]').count(),1);
   assert.equal(await p.locator('input[name=acceptance]').getAttribute('required'),'');
+  const months=await p.evaluate(cid=>{
+    const c=S.contracts.find(c=>c.id===cid),cu=c.units[0],base=S.logs.length;
+    const original=structuredClone(c);
+    try{
+      c.startDate='2031-01-01';c.endDate='2031-04-30';cu.rate=350;cu.minHours=24;
+      const totals=[];
+      for(const [month,h] of [['01',210],['02',195],['03',225],['04',0]]){
+        for(let i=0;i<15;i++)S.logs.push({id:'sample'+month+i,contractId:cid,unitId:cu.unitId,date:'2031-'+month+'-'+String(i+1).padStart(2,'0'),hours:h/15,approved:h>0});
+        totals.push(buildBill(cid,'2031-'+month+'-01',null,false).net);
+      }
+      cu.offHireDate='2031-03-10';
+      totals.push(buildBill(cid,'2031-03-01',null,false).net);
+      return totals;
+    }finally{S.logs.length=base;Object.assign(c,original)}
+  },rental.cid);
+  assert.deepEqual(months,[73500,68250,78750,0,52500]);
+  await p.locator('input[data-unit]').first().fill('3');
+  await p.locator('input[data-unit]').first().press('Tab');
+  await p.locator('[name=acceptance]').fill('SIGNED-PART');
+  await p.getByRole('button',{name:'Issue invoice from approved logs'}).click();await wait();
+  assert.equal(await p.evaluate(()=>S.invoices.at(-1).net),225);
+  await p.locator('select[name=cid]').selectOption(rental.cid);
+  await p.locator('select[name=cpo]').selectOption(rental.po);
+  assert.equal(await p.locator('input[data-unit]').first().inputValue(),'5');
   await p.locator('[name=acceptance]').fill('SIGNED-RENT-AUDIT');
   await p.getByRole('button',{name:'Issue invoice from approved logs'}).click();await wait();
   const finalRental=(await api('data','GET',undefined,admin)).body.data;
   const billedLog=finalRental.logs.find(x=>x.id===rental.log);
   const rentalInvoice=finalRental.invoices.find(i=>i.no===billedLog.billedIn);
   const acceptance=finalRental.customerTimesheets.find(x=>x.soId===rentalInvoice.soId);
-  assert.equal(rentalInvoice.net,600);assert.equal(acceptance.ref,'SIGNED-RENT-AUDIT');
+  assert.equal(rentalInvoice.net,375);assert.deepEqual(billedLog.hourAllocations.map(x=>x.hours),[3,5]);assert.equal(acceptance.ref,'SIGNED-RENT-AUDIT');
   assert.equal(acceptance.status,'approved');
   assert.ok(finalRental.journal.some(j=>j.id===rentalInvoice.jeId));
   assert.equal(await p.getByRole('button',{name:'Issue invoice from approved logs'}).count(),0);
   console.log('PASS overlapping rentals are rejected, and approved rental hours with customer acceptance post once to a linked invoice and ledger entry');
   await p.evaluate(()=>{const so=S.salesOrders[0];erpPrfFromSO(so.id);});await wait();assert.equal(await p.evaluate(()=>S.purchaseRequests.at(-1).soId),await p.evaluate(()=>S.salesOrders[0].id));console.log('PASS linked internal purchase request from sales order');await p.evaluate(()=>go('sdash','sales'));assert.match(await p.locator('#app').innerText(),/Sales dashboard/);await p.evaluate(()=>go('pdash','purchase'));assert.match(await p.locator('#app').innerText(),/Purchase Dashboard/);await p.evaluate(()=>go('cts','sales'));assert.match(await p.locator('#app').innerText(),/Customer Timesheets/);await p.evaluate(()=>go('tobill','purchase'));assert.match(await p.locator('#app').innerText(),/To Bill/);assert.deepEqual(errors,[]);
+  await p.evaluate(()=>{S.settings.expenseAccounts={travel:S.coa.find(a=>a.type==='expense').code};save();go('hrexp','hr')});await wait();
+  await p.locator('#expenseEntry [name=receipt]').setInputFiles({name:'test.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-1.4\\n%%EOF')});
+  await p.evaluate(()=>{const f=document.querySelector('#expenseEntry');
+   for(const [name,value] of Object.entries({empId:'staff1',category:'travel',description:'Trip',date:'2026-12-02',amount:'100',vat:'15',reference:'TEST-ONLY'}))f.elements[name].value=value;
+   f.requestSubmit()});await p.waitForFunction(()=>S.employeeExpenses.length>0);await wait();
+  await p.evaluate(()=>approveHr43Expense(S.employeeExpenses.at(-1).id));await wait();
+  await p.evaluate(()=>postHr43Expense(S.employeeExpenses.at(-1).id));await wait();
+  const expenseResult=await p.evaluate(()=>{
+    const x=S.employeeExpenses.at(-1),account=bankJournals()[0].account;
+    let blocked=false;try{payHr43Expense(x.id,account,'2026-12-01')}catch{blocked=true}
+    payHr43Expense(x.id,account,'2026-12-03');save();
+    return {blocked,vat:taxDocumentTotals(x.date,x.date).purch.S.vat};
+  });await wait();assert.ok(expenseResult.blocked&&expenseResult.vat>=15);
+  const claim=(await api('data','GET',undefined,admin)).body.data.employeeExpenses.at(-1);
+  assert.ok(claim.paid&&claim.paymentJeId);
+  console.log('PASS submitted, approved, posted and settled employee expense with VAT and early payment rejection');
+  await p.evaluate(()=>{
+    const account=bankJournals()[0].account;
+    const i=S.invoices.find(i=>invCalc(i).outTrade>0);
+    const b=S.bills.find(b=>b.total>b.paid);
+    receivePayment(i.id,{account,date:i.issueDate||i.date,amount:invCalc(i).outTrade});
+    payBill(b.id,{account,date:b.date||b.issueDate,amount:r2(b.total-b.paid)});save();
+  });await wait();
+  const settled=(await api('data','GET',undefined,admin)).body.data;
+  for(const kind of ['in','out'])assert.ok(settled.payments.some(a=>a.kind===kind&&a.allocations.length&&settled.journal.some(j=>j.id===a.jeId)));
+  console.log('PASS persisted customer collection and supplier settlement');
   console.log('PASS server rejects tampering with invoiced evidence, new routes and no browser exceptions');
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;}).finally(()=>server.close());

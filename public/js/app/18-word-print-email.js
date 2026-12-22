@@ -338,9 +338,12 @@ function vPO(){
       <label style="margin-top:8px">${ERPText.markupLabel("Footer")}<input name="footer" value="${esc(w.footer)}"></label>
       <div class="actions"><button>${ERPText.markupLabel("Save PO wording")}</button></div>
     </form></div>`:'';
-  return `${pageHead('Purchase orders','po')} ${viewCard}${wfRelatedCard()}${draft.wfEdit?wfOrderForm('po',S.purchaseOrders.find(x=>x.id===draft.wfEdit)):form}${editCard}
+  const editor=viewCard||editCard||(draft.wfEdit?wfOrderForm('po',S.purchaseOrders.find(x=>x.id===draft.wfEdit)):form);
+  if(editor)return pageHead('Purchase orders','po')+editor;
+  const late=S.purchaseOrders.filter(p=>docStatus(p)==='draft'&&p.date&&p.date<today()).length;
+  return `${pageHead('Purchase orders','po')}${wfRelatedCard()}${late?'<span class="pill open">'+late+' '+soT('Drafts carried over from previous days','مسودات معلقة من أيام سابقة')+'</span>':''}
   <div class="card">${searchBox()}<table class="data"><tr><th>${ERPText.markupLabel("No.")}</th><th>${ERPText.markupLabel("Date")}</th><th>${ERPText.markupLabel("Supplier")}</th><th class="n">${ERPText.markupLabel("Total excl. VAT")}</th><th>${ERPText.markupLabel("Status")}</th><th>${ERPText.markupLabel("Approval")}</th><th>${ERPText.markupLabel("Actions")}</th></tr>${rows}</table></div>
-  ${wordingCard}`;
+  ${wordingCard?`<details><summary>${ERPText.text("Purchase order wording")}</summary>${wordingCard}</details>`:""}`;
 }
 /* ---------- quotation print: contact person and standard terms (editable on the Quotations screen) ---------- */
 const QT_TERMS="Working Hours: The quoted rates are based on 10 working hours per day, 6 days per week, equivalent to 260 working hours per month.\nMinimum Daily Charge: Any working period of less than 10 hours per day shall be considered and charged as a full working day.\nFuel & Maintenance: Fuel shall be provided by the Client. Equipment maintenance shall be the responsibility of Sumou Al Awael Company.\nFood, Accommodation & Transportation: The Client shall provide food, accommodation, and site transportation for equipment operators/personnel.\nVAT: All quoted prices are exclusive of VAT. VAT at the applicable rate of 15% shall be added to the invoice.\nMobilization: Equipment shall be mobilized within three (3) days from the date of receipt of the Purchase Order (P.O.).\nStandby & Delay Charges: Any delays, standby time, or work stoppages caused by circumstances beyond the control of Sumou Al Awael Company, including but not limited to waiting for client permission, work permits, gate passes, cargo arrival, or adverse weather conditions such as rain, heavy winds, or floods, shall be considered chargeable working hours.\nPayment Terms: Payment shall be made within thirty (30) days from the invoice date.";
@@ -674,6 +677,8 @@ function emailCompose(o){
 function emailDocInfo(kind,id,mode){
   const draftLabel=mode==='proforma'?'Proforma invoice':'Draft invoice';
   const spec={
+    payin:{label:'Receipt',list:()=>S.payments,party:d=>custById(d.partnerId),print:()=>vcPrint(id)},
+    payout:{label:'Payment',list:()=>S.payments,party:d=>S.suppliers.find(x=>x.id===d.partnerId),print:()=>vcPrint(id)},
     inv:{label:'Tax invoice',list:()=>S.invoices,party:emailCustOf,print:()=>printDoc(id,'inv')},
     cn:{label:'Credit note',list:()=>S.creditNotes,party:emailCustOf,print:()=>printDoc(id,'cn')},
     bill:{label:'Vendor bill',list:()=>S.bills,party:emailSupplierOf,print:()=>printBill(id)},
@@ -695,7 +700,7 @@ function emailDocInfo(kind,id,mode){
   const d=(spec.list()||[]).find(x=>x.id===id); if(!d) throw new Error('Document not found');
   const no=spec.no?spec.no(d):(d.no||d.id);
   return emailCompose({label:spec.label,no:String(no),date:d.date||d.issueDate||d.from||'',due:d.due||d.dueDate||'',
-    amt:Number(d.total),party:spec.party(d)||{},print:spec.print,sentence:spec.sentence});
+    amt:Number(d.total??d.amount),party:spec.party(d)||{},print:spec.print,sentence:spec.sentence});
 }
 function emailShowDialog(){
   closeEmailDoc();
@@ -706,12 +711,13 @@ function emailShowDialog(){
   wrap.innerHTML=`<div class="card" style="width:min(640px,96vw);margin:0;max-height:90vh;overflow:auto">
     <div class="st-section-head"><div><h3>${ERPText.markupLabel("Email")} ${esc(emailCtx.label)} ${esc(emailCtx.no)}</h3>
     <div class="muted">Opens in your mail app. Mail links cannot attach files, so save the PDF first and attach it to the message.</div></div></div>
+    <div class="regbar"><label><input type="checkbox" checked id="emByEmail"> By email</label><label><input type="checkbox" id="emByPost"> By post · print copy</label></div>
     <label>${ERPText.markupLabel("To")}<input id="emTo" value="${esc(emailCtx.to)}" placeholder="customer@example.com" style="width:100%"></label>
     <label style="margin-top:8px">${ERPText.markupLabel("Subject")}<input id="emSub" value="${esc(emailCtx.subject)}" style="width:100%"></label>
     <label style="margin-top:8px">${ERPText.markupLabel("Message")}<textarea id="emBody" rows="10" style="width:100%">${esc(emailCtx.body)}</textarea></label>
     <div class="actions" style="margin-top:12px">
       <button class="ghost" onclick="emailDocPdf()">1. Save as PDF</button>
-      <button onclick="emailDocOpen()">2. Open in mail app</button>
+      <button onclick="emailDocOpen()">Prepare delivery</button>
       <button class="ghost" onclick="emailDocCopy()">${ERPText.markupLabel("Copy message")}</button>
       <button class="ghost" onclick="closeEmailDoc()">${ERPText.markupLabel("Close")}</button>
     </div></div>`;
@@ -745,7 +751,11 @@ function emailDocCopy(){
 }
 function emailDocOpen(){
   const to=document.getElementById('emTo').value.trim(), sub=document.getElementById('emSub').value, body=document.getElementById('emBody').value;
-  if(to && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(to)){ toast('Enter a valid recipient email address',true); return; }
+  const mail=document.getElementById("emByEmail")?.checked,postal=document.getElementById("emByPost")?.checked;
+  if(!mail&&!postal)return toast("Choose a delivery method",true);
+  if(mail&&!to)return toast("Enter a recipient email address",true);
+  if(mail && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(to)){ toast('Enter a valid recipient email address',true); return; }
+  if(postal)emailDocPdf();if(!mail)return;
   const url=emailMailtoUrl(to,sub,body);
   if(url.length>1900){ toast('Message is too long for a mail link. Use Copy message and paste it into your mail app.',true); return; }
   auditLog('email drafted', emailCtx?emailCtx.no:'', `to ${to||'(no recipient)'} · ${emailCtx?emailCtx.label:''}`);
