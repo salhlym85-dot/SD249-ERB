@@ -18,7 +18,7 @@ const actMoney=v=>fmt(Number(v)||0)+' '+actT('SAR','ر.س');
 const actHours=v=>(v===''||v==null)?'—':(Number(v)||0).toLocaleString('en-US',{maximumFractionDigits:2})+' '+actT('h','س');
 const ACT_FIELDS={
   status:['Status','الحالة'],po:['Purchase order','أمر الشراء'],supplierId:['Supplier','المورد'],month:['Month','الشهر'],startDate:['Start date','تاريخ البداية'],endDate:['End date','تاريخ النهاية'],type:['Type','النوع'],
-  holidays:['Holidays','العطلات'],day_states:['Day states (breakdown, standby, release)','حالات الأيام (تعطل، استعداد، إرجاع)'],row_plate:['Plate','اللوحة'],row_driverName:['Driver','السائق'],row_driverIqama:['Driver ID','هوية السائق'],row_name:['Name','الاسم'],row_equipment:['Equipment','المعدة'],row_releaseDate:['Release date','تاريخ الإرجاع'],
+  holidays:['Holidays','العطلات'],day_states:['Day states (breakdown, standby, release)','حالات الأيام (تعطل، استعداد، إرجاع)'],row_sub:['Plate','اللوحة'],row_driverName:['Driver','السائق'],row_iqama:['Driver ID changed','تغيّرت هوية السائق'],row_name:['Name','الاسم'],row_equipment:['Equipment','المعدة'],row_releaseDate:['Release date','تاريخ الإرجاع'],
   date:['Date','التاريخ'],due:['Due date','تاريخ الاستحقاق'],note:['Note','الملاحظة'],terms:['Terms','الشروط'],custPoNo:['Customer PO','أمر شراء العميل'],customerId:['Customer','العميل'],
   name:['Name','الاسم'],nameAr:['Arabic name','الاسم العربي'],price:['Default price','السعر الافتراضي'],unit:['Unit','الوحدة'],cat:['VAT category','فئة الضريبة'],reason:['VAT reason','سبب الإعفاء'],cost:['Cost','التكلفة'],
   incomeAccount:['Income account','حساب الإيراد'],salesAccount:['Sales account','حساب المبيعات'],expenseAccount:['Expense account','حساب المصروف'],inventoryAccount:['Inventory account','حساب المخزون'],payableAccount:['Payable account','حساب الدائنين'],barcode:['Barcode','الباركود'],minStock:['Minimum stock','الحد الأدنى'],reorderQty:['Reorder quantity','كمية إعادة الطلب'],archived:['Archived','مؤرشف']};
@@ -28,7 +28,7 @@ function actChange(c){
   if(c.f==='regular'||c.f==='overtime')return actT(`${c.f==='overtime'?'Overtime':'Regular hours'} for ${c.row||'—'} on ${c.day}: ${actHours(c.from)} → ${actHours(c.to)}`,`${c.f==='overtime'?'الساعات الإضافية':'الساعات العادية'} للمعدة ${c.row||'—'} يوم ${c.day}: ${actHours(c.from)} ← ${actHours(c.to)}`);
   if(c.f==='row_added')return actT('Row added: ','أُضيف صف: ')+(c.to||'—');
   if(c.f==='row_removed')return actT('Row removed: ','حُذف صف: ')+(c.from||'—');
-  if(c.f==='day_states')return actField(c.f)+(c.row?' · '+c.row:'');
+  if(c.f==='day_states'||c.f==='row_iqama')return actField(c.f)+(c.row?' · '+c.row:'');
   const v=x=>c.f==='status'?actStatus(x):x===''||x==null?'—':String(x);
   return `${actField(c.f)}${c.row?' · '+c.row:''}: ${v(c.from)} → ${v(c.to)}`;
 }
@@ -178,3 +178,6 @@ window.addEventListener('erp-activity',e=>{for(const ev of e.detail||[])if(ev.se
 if(typeof go==='function'){const actGoBase=go;go=function(v,w){if(typeof avDirty!=='undefined'&&avDirty)return avGuard(()=>actGoBase(v,w));return actGoBase(v,w);};}
 // Sections of the existing accounting records, so their windows show the server log.
 if(typeof AV!=='undefined'){const map={inv:'invoices',cnl:'creditNotes',payin:'payments',payout:'payments',bill:'bills',je:'journal'};for(const [k,sec] of Object.entries(map))if(AV[k])AV[k].section=sec;}
+
+// Keep the list position when the screen is redrawn right after returning from a record.
+if(typeof render==='function'){const actRenderBase=render;render=function(){const out=actRenderBase.apply(this,arguments);if(typeof avApplyReturn==='function')avApplyReturn();return out;};}

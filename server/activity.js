@@ -27,14 +27,14 @@ function tsGrid(t,r){
  return {dates,reg,ot};
 }
 const tsTotal=t=>r2(arr(t?.rows).reduce((n,r)=>{const g=tsGrid(t,r);return n+g.reg.reduce((s,x)=>s+num(x),0)+g.ot.reduce((s,x)=>s+num(x),0);},0));
-const tsRowName=r=>String(r?.plate||r?.equipment||r?.name||r?.driverName||'').slice(0,60);
-const tsStatus=t=>t?.status||'approved';
+const tsRowName=r=>String(r?.sub||r?.plate||r?.name||r?.equipment||r?.driverName||'').slice(0,60);
+const tsStatus=t=>t?.signed?.digest?'signed':(t?.status||'approved')==='approved'?'approved':'draft';
 function timesheetEvent(a,b){
  const changes=[],facts={};
  if(!a){facts.act='created';facts.total=tsTotal(b);facts.rows=arr(b.rows).length;return {facts,changes};}
  if(!b){facts.act='deleted';facts.total=tsTotal(a);return {facts,changes};}
  const sa=tsStatus(a),sb=tsStatus(b);
- if(sa!==sb){facts.act=sb==='signed'?'signed':sa==='signed'?'signature_cancelled':sb==='approved'?'approved':'status';changes.push({f:'status',from:sa,to:sb});if(b.signatureCancelReason&&sa==='signed')facts.reason=safeValue(b.signatureCancelReason);}
+ if(sa!==sb){facts.act=sb==='signed'?'signed':sa==='signed'?'signature_cancelled':sb==='approved'?'approved':'status';changes.push({f:'status',from:sa,to:sb});if(sa==='signed'&&b.signatureCancel?.reason)facts.reason=String(b.signatureCancel.reason).slice(0,300);}
  if((a.poId||'')!==(b.poId||'')){facts.act=facts.act||(b.poId?'po_linked':'po_unlinked');changes.push({f:'po',from:a.poNo||a.poId||'',to:b.poNo||b.poId||''});}
  for(const k of ['supplierId','month','startDate','endDate','type'])if(!same(a[k],b[k]))changes.push({f:k,from:safeValue(a[k]),to:safeValue(b[k])});
  // Rows: added, removed, and day-by-day hour changes. Rows match by id, else by position.
@@ -45,7 +45,9 @@ function timesheetEvent(a,b){
   const rA=ra.get(k);if(!rA)continue;
   const gA=tsGrid(a,rA),gB=tsGrid(b,rB),idx=new Map(gA.dates.map((d,i)=>[d,i]));
   gB.dates.forEach((d,i)=>{const j=idx.get(d);for(const [f,x,y] of [['regular',j==null?null:gA.reg[j],gB.reg[i]],['overtime',j==null?null:gA.ot[j],gB.ot[i]]])if(num(x)!==num(y)||(x==null)!==(y==null)&&num(y))changes.push({f,row:tsRowName(rB),day:d,from:x==null?'':num(x),to:y==null?'':num(y)});});
-  for(const f of ['plate','driverName','driverIqama','name','equipment','releaseDate'])if(!same(rA[f],rB[f]))changes.push({f:'row_'+f,row:tsRowName(rB),from:safeValue(rA[f]),to:safeValue(rB[f])});
+  for(const f of ['name','sub','driverName','releaseDate'])if(!same(rA[f],rB[f]))changes.push({f:'row_'+f,row:tsRowName(rB),from:safeValue(rA[f]),to:safeValue(rB[f])});
+  // The driver's ID number is personal data: the log says it changed, without the values.
+  if(!same(rA.iqama,rB.iqama))changes.push({f:'row_iqama',row:tsRowName(rB)});
   if(!same(rA.dayStates,rB.dayStates))changes.push({f:'day_states',row:tsRowName(rB)});
  }
  if(!same(a.holidayDates,b.holidayDates))changes.push({f:'holidays',from:arr(a.holidayDates).length,to:arr(b.holidayDates).length});

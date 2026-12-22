@@ -198,3 +198,8 @@ html[dir=rtl] .od-steps li{clip-path:polygon(9px 0,100% 0,calc(100% - 9px) 50%,1
   #app .od-head{flex-wrap:wrap}#app .od-pager{margin-inline-start:auto}
   #app .od-table{display:block;overflow-x:auto;max-width:100%}
 }
+/* Timesheet window */
+#app .ts-daily{overflow-x:auto;max-width:100%}#app .ts-daily .od-table{min-width:max-content}
+#app .ts-daily th,#app .ts-daily td{padding:6px 7px;white-space:nowrap}
+#app .ts-hol{background:#fff4e8}#app .ts-ot{display:block;color:#b45309;font-weight:600}
+#app .ts-daily small.so-warn{display:block;font-size:10px}

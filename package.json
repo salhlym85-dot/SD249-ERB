@@ -43,6 +43,7 @@
     "test:employee-expenses": "node tests/employee-expenses.test.cjs",
     "test:payment-request-approvals": "node tests/payment-request-approvals.test.cjs",
     "test:reporting-center": "node tests/reporting-center.test.cjs",
-    "test:equipment-links": "node tests/equipment-links.test.cjs"
+    "test:equipment-links": "node tests/equipment-links.test.cjs",
+    "test:timesheet-window": "node tests/timesheet-window.test.cjs"
   }
 }

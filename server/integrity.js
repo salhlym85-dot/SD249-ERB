@@ -292,6 +292,35 @@ function expenseIssues(next,old,user){
  for(const [id,p] of previous)if(!seen.has(id)&&p.status!=='draft')issues.push({code:'expense_deleted',ref:id,detail:'Only drafts can be deleted'});
  return issues;
 }
+// Signed supplier timesheets (owner's decision, 22 Dec 2026): only an administrator signs an approved timesheet and the
+// signed copy's reference is kept; a signed timesheet is locked; cancelling the signature needs an administrator and a
+// written reason; a signed timesheet is never deleted.
+function timesheetSignatureIssues(next,old,user){
+ if(!old)return [];
+ const issues=[],add=(ref,detail)=>issues.push({code:'timesheet_signature',ref,detail});
+ const admin=!user||user.role==='admin',before=new Map(list(old,'supplierTimesheets').filter(Boolean).map(t=>[t.id,t]));
+ const lockFree=new Set(['billId','billNo','signed','signatureCancel']);
+ const core=t=>JSON.stringify(t,(k,v)=>lockFree.has(k)?undefined:v);
+ const signed=t=>!!t?.signed?.digest;
+ const seen=new Set();
+ for(const t of list(next,'supplierTimesheets')){
+  if(!t)continue;seen.add(t.id);const p=before.get(t.id);
+  if(signed(t)&&!signed(p)){
+   if(!admin)add(t.id,'Only an administrator signs a timesheet');
+   if((t.status??'approved')!=='approved')add(t.id,'Only an approved timesheet can be signed');
+   if(!/^[a-f0-9]{64}$/.test(String(t.signed.digest)))add(t.id,'The signed copy reference is missing');
+   if(p&&core(p)!==core(t))add(t.id,'Sign the timesheet as it was approved');
+  }
+  if(signed(p)&&signed(t)&&(core(p)!==core(t)||!eq(p.signed,t.signed)))add(t.id,'A signed timesheet is locked; cancel the signature first');
+  if(signed(p)&&!signed(t)){
+   if(!admin)add(t.id,'Only an administrator cancels a signature');
+   if(!String(t.signatureCancel?.reason||'').trim())add(t.id,'Enter the reason for cancelling the signature');
+   if(core(p)!==core(t))add(t.id,'Cancel the signature before changing the timesheet');
+  }
+ }
+ for(const [id,p] of before)if(!seen.has(id)&&signed(p))add(id,'A signed timesheet cannot be deleted');
+ return issues;
+}
 function guard(next,old,{strict=false,locks=true,user,onSalesApprovals,archived=null}={}){
  const after=inspect(next);
  // Legacy defects remain visible and may be repaired; a write may never introduce more defects.
@@ -314,6 +343,7 @@ function guard(next,old,{strict=false,locks=true,user,onSalesApprovals,archived=
  }
  if(old&&!strict&&!eq(next.payRequests||[],old.payRequests||[]))bad.push({code:'legacy_request',ref:'PRQ',detail:'Use Requests & approvals'});
  bad.push(...expenseIssues(next,strict?null:old,user),...attachmentIssues(next,old));
+ bad.push(...timesheetSignatureIssues(next,strict?null:old,user));
  if(!strict)bad.push(...Divisions.issues(next,old));
  // Equipment: one customer at a time, one supplier for good. Existing conflicts stay visible; a write cannot add one.
  bad.push(...(old&&!strict?Equipment.added(old,next):Equipment.issues(next)));

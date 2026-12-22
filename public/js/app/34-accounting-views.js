@@ -50,9 +50,16 @@ function avGuard(go){
     avDirty=null;go();};
 }
 function avOpen(k,id){avGuard(()=>{const s=avState(k);if(!s.open){s.scroll=window.scrollY||0;}s.open=id;s.focus=id;s.tab='';render();window.scrollTo?.(0,0);});}
-function avBack(k){avGuard(()=>{const s=avState(k);s.open='';render();
-  // Back to the list where the user left it: same search, filters, page, scroll position and focused row.
-  requestAnimationFrame?.(()=>{window.scrollTo?.(0,s.scroll||0);document.querySelector(`#app tr[data-av="${CSS.escape(s.focus||'')}"]`)?.focus({preventScroll:true});});});}
+// Back to the list where the user left it: same search, filters, page, scroll position and focused row.
+// The position is applied after drawing, and again if the screen is redrawn in the next moment.
+let avReturn=null;
+function avApplyReturn(){
+  if(!avReturn)return;if(Date.now()>avReturn.until){avReturn=null;return;}
+  const row=document.querySelector(`#app tr[data-av="${CSS.escape(avReturn.id||'')}"]`);if(!row)return;
+  if(!avReturn.scrolled){window.scrollTo?.(0,avReturn.scroll||0);avReturn.scrolled=true;}
+  if(document.activeElement!==row&&(!document.activeElement||document.activeElement===document.body||!document.getElementById('app')?.contains(document.activeElement)))row.focus({preventScroll:true});
+}
+function avBack(k){avGuard(()=>{const s=avState(k);s.open='';avReturn={id:s.focus,scroll:s.scroll||0,until:Date.now()+1500};render();avApplyReturn();setTimeout(avApplyReturn,60);});}
 function avStep(k,dir){const ids=avRows(k).map(r=>r.id),i=ids.indexOf(avState(k).open);if(i<0)return;avOpen(k,ids[(i+dir+ids.length)%ids.length]);}
 function avRelated(k,d){
   // Links to the documents around this one (owner's register links), opened in these same views.
