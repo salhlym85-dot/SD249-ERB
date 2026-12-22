@@ -30,7 +30,7 @@ function poRows(){
 }
 function poSplitBase(base){
   // The existing screen holds the creation, edit, conditions and document cards; they stay available here.
-  let html=base();const head=pageHead('Purchase orders','po')+' ';if(html.startsWith(head))html=html.slice(head.length);
+  let html=base();const head=pageHead('Purchase orders','po'),at=html.indexOf(head);if(at>=0)html=html.slice(0,at)+html.slice(at+head.length);
   const marker='<div class="card">'+searchBox(),cut=html.indexOf(marker);if(cut<0)return {top:'',bottom:''};
   const end=html.indexOf('</table></div>',cut);
   return {top:html.slice(0,cut),bottom:end>0?html.slice(end+'</table></div>'.length):''};

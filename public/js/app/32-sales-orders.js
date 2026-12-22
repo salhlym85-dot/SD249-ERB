@@ -102,7 +102,7 @@ function vSalesOrdersList(base){
   let form=(draft.wfEdit||ui.wfDirect?wfOrderForm('so',soArr('salesOrders').find(x=>x.id===draft.wfEdit)):'')+(typeof g1SoPOCard==='function'?g1SoPOCard():'')+(typeof wfRelatedCard==='function'?wfRelatedCard():'');
   if(showing('so')){
     // The order is created with the existing ERP form (customer PO or quotation), shown above the list.
-    let html=base();const head=pageHead('Sales orders','so');if(html.startsWith(head))html=html.slice(head.length);
+    let html=base();const head=pageHead('Sales orders','so');{const at=html.indexOf(head);if(at>=0)html=html.slice(0,at)+html.slice(at+head.length);}
     const cut=html.indexOf('<div class="card">'+searchBox());form=cut>0?html.slice(0,cut):form;
   }
   const body=slice.map(s=>{

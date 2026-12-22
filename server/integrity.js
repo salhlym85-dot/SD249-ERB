@@ -180,7 +180,7 @@ function issuedDocumentChanges(next,old,strict,archived=null){
  const bad=[];
  const additions=[];
  // A division is a reporting classification; it may be assigned to an issued document later.
- const mutable=new Set(['paidTrade','paidRet','paid','payments','creditedBy','refunded','refunds','paymentStatus','division']);
+ const mutable=new Set(['paidTrade','paidRet','paid','payments','creditedBy','refunded','refunds','paymentStatus','division','sentLog','notes']);
  const journals=new Map(list(old,'journal').filter(Boolean).map(row=>[row.id,row]));
  const nextJournals=new Map(list(next,'journal').filter(Boolean).map(row=>[row.id,row]));
  for(const key of ['invoices','creditNotes']){
