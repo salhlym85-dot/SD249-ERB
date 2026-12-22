@@ -349,6 +349,8 @@ const deny=()=>toast('Not permitted. Contact your administrator.',true);
      Staff ask for materials or services → manager approves or rejects → purchasing turns the
      approved request into a purchase order. Nothing posts to the accounts. Printable form for signatures. */
   const PRF_UI={open:false,edit:'',conv:'',filter:'open'};
+  // The purchase request screen's state and its original drawing, for the record window (45-purchase-requests.js).
+  window.erpPrfUi=PRF_UI;window.erpPrfView=()=>vPRF();
   const PRF_ST={draft:'Draft',submitted:'Waiting approval',approved:'Approved',rejected:'Rejected',rfq:'Sent for quotes',ordered:'PO raised',cancelled:'Cancelled'};
   const prfList=()=>{ const S=get('S'); return S.purchaseRequests||[]; };
   function prfNo(date){ const y=String(date).slice(0,4), m=String(date).slice(5,7), pre=`PRF-${y}/${m}-`; let max=0;

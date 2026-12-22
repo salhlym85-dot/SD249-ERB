@@ -5,7 +5,7 @@
    One event per document per save, with the changed fields (previous and new values) under one title.
    Timesheets, customer invoices (with their receipts and credit notes), customer purchase orders (with the sales
    orders made from them), quotations (with their revisions and the orders made from them), delivery notes (with their
-   invoices) and products get business wording;
+   invoices), customer timesheets, purchase requests and products get business wording;
    other sections keep the generic description. */
 const uuid=()=>globalThis.crypto?.randomUUID?globalThis.crypto.randomUUID():require('node:crypto').randomUUID();
 const safeValue=v=>['string','number','boolean'].includes(typeof v)?String(v).slice(0,65):'';
@@ -219,11 +219,70 @@ function dnEvents(old,next,emit){
  }
 }
 
+/* ---- customer timesheets (service acceptance), with the invoices made from them ---- */
+function ctsEvents(old,next,emit){
+ const A=new Map(arr(old.customerTimesheets).map(o=>[o.id,o])),B=new Map(arr(next.customerTimesheets).map(o=>[o.id,o]));
+ const links=new Map(),link=(id,x)=>{if(!id)return;if(!links.has(id))links.set(id,[]);links.get(id).push(x);};
+ const oldInv=new Set(arr(old.invoices).map(i=>i?.id));
+ for(const i of arr(next.invoices)){if(!i||oldInv.has(i.id))continue;for(const id of new Set(arr(i.fulfillment).filter(f=>f?.kind==='cts').map(f=>f.id)))link(id,{f:'invoice_created',to:safeValue(i.no||i.id),total:r2(i.total)});}
+ const qty=t=>r2(arr(t?.rows).reduce((n,r)=>n+num(r.qty),0));
+ for(const id of new Set([...A.keys(),...B.keys(),...links.keys()])){
+  const a=A.get(id),b=B.get(id),extra=links.get(id)||[];
+  if(same(a,b)&&!extra.length||!a&&!b)continue;
+  const changes=[],facts={};
+  if(!a){facts.act='created';facts.rows=arr(b.rows).length;facts.qty=qty(b);}
+  else if(!b)facts.act='deleted';
+  else{
+   const sa=a.status||'draft',sb=b.status||'draft';
+   if(sa!==sb){facts.act=sb==='review'?'submitted':sb==='approved'?'approved':sb==='cancelled'?'cancelled':sa==='review'&&sb==='draft'?'returned_to_draft':'status';changes.push({f:'status',from:sa,to:sb});}
+   for(const k of ['soId','startDate','endDate','ref','note'])if(!same(a[k]??'',b[k]??''))changes.push({f:k,from:safeValue(a[k]),to:safeValue(b[k])});
+   const ra=arr(a.rows),rb=arr(b.rows);
+   rb.forEach((r,i)=>{const row=String(i+1),w=ra[i];if(!w){changes.push({f:'line_added',row,to:safeValue(r.day)+' · '+num(r.qty)});return;}
+    for(const k of ['day','soLineId','qty','remark'])if(!same(w[k]??'',r[k]??''))changes.push({f:'line_'+k,row,from:safeValue(w[k]),to:safeValue(r[k])});});
+   ra.slice(rb.length).forEach((r,j)=>changes.push({f:'line_removed',row:String(rb.length+j+1),from:safeValue(r.day)}));
+   if(qty(a)!==qty(b)){facts.qtyFrom=qty(a);facts.qtyTo=qty(b);}
+  }
+  changes.push(...extra);
+  if(!facts.act)facts.act=extra.length&&changes.length===extra.length?'invoiced':changes.length?'edited':'updated';
+  emit('customerTimesheets',b||a,a,b,facts,changes);
+ }
+}
+
+/* ---- purchase requests (PRF): approval, quotes and the purchase orders made from them ---- */
+const PRF_FIELDS=['date','needBy','requestedBy','department','projectId','site','supplierId','priority','purpose'];
+const PRF_LINE=['itemId','desc','unit','qty','estPrice','remarks'];
+function prfEvents(old,next,emit){
+ const A=new Map(arr(old.purchaseRequests).map(o=>[o.id,o])),B=new Map(arr(next.purchaseRequests).map(o=>[o.id,o]));
+ const total=r=>r2(arr(r?.lines).reduce((n,l)=>n+num(l.qty)*num(l.estPrice),0));
+ for(const id of new Set([...A.keys(),...B.keys()])){
+  const a=A.get(id),b=B.get(id);
+  if(same(a,b))continue;
+  const changes=[],facts={};
+  if(!a){facts.act='created';facts.lines=arr(b.lines).length;facts.total=total(b);facts.submitted=b.status==='submitted';}
+  else if(!b)facts.act='deleted';
+  else{
+   const sa=a.status||'draft',sb=b.status||'draft';
+   if(sa!==sb){facts.act={submitted:'submitted',approved:'approved',rejected:'rejected',cancelled:'cancelled',rfq:'rfq',ordered:'po_raised'}[sb]||'status';changes.push({f:'status',from:sa,to:sb});
+    if(sb==='approved'||sb==='rejected')facts.by=safeValue(b.approvedBy);if(sb==='rejected')facts.reason=String(b.rejectReason||'').slice(0,300);if(sb==='rfq')facts.rfq=safeValue(b.rfqNo);}
+   for(const k of PRF_FIELDS)if(!same(a[k]??'',b[k]??''))changes.push({f:k,from:safeValue(a[k]),to:safeValue(b[k])});
+   const la=arr(a.lines),lb=arr(b.lines);
+   lb.forEach((l,i)=>{const row=String(i+1),w=la[i];if(!w){changes.push({f:'line_added',row,to:safeValue(l.desc)+' · '+num(l.qty)+' '+safeValue(l.unit)});return;}
+    for(const k of PRF_LINE)if(!same(w[k]??'',l[k]??''))changes.push({f:'line_'+k,row,from:safeValue(w[k]),to:safeValue(l[k])});});
+   la.slice(lb.length).forEach((l,j)=>changes.push({f:'line_removed',row:String(lb.length+j+1),from:safeValue(l.desc)}));
+   const pa=new Set(arr(a.poIds)),added=arr(b.poIds).filter(x=>!pa.has(x));
+   if(added.length){const nos=added.map(x=>safeValue(arr(next.purchaseOrders).find(p=>p.id===x)?.no||x));changes.push({f:'po_raised',to:nos.join(', ')});facts.act=facts.act==='status'||!facts.act||facts.act==='po_raised'?'po_raised':facts.act;facts.po=nos.join(', ');}
+   if(total(a)!==total(b)){facts.totalFrom=total(a);facts.totalTo=total(b);}
+  }
+  if(!facts.act)facts.act=changes.length?'edited':'updated';
+  emit('purchaseRequests',b||a,a,b,facts,changes);
+ }
+}
+
 function activity(old,next,changed,user,opts={}){
  const at=new Date().toISOString(),events=[],base={at,by:user.username,byName:safeValue(user.name||user.username),rev:opts.rev??null,op:safeValue(opts.op||'')};
  const emit=(section,doc,a,b,facts,changes)=>events.push({...base,id:uuid(),v:2,section,kind:section,docId:String(doc?.id||doc?.code||''),ref:safeValue(doc?.no||doc?.code||doc?.name||doc?.id),
   action:!a?'Created':!b?'Deleted':'Updated',facts,changes:changes.slice(0,200),detail:''});
- const special=new Set(['supplierTimesheets','invoices','items','customerPos','quotations','deliveryNotes']);
+ const special=new Set(['supplierTimesheets','invoices','items','customerPos','quotations','deliveryNotes','customerTimesheets','purchaseRequests']);
  for(const section of changed){
   if(['audit','seq','hrNotices','calendarFired','indexedDbVerifiedAt'].includes(section))continue;
   if(section==='supplierTimesheets'||section==='items'){
@@ -255,6 +314,8 @@ function activity(old,next,changed,user,opts={}){
  if(changed.some(s=>s==='customerPos'||s==='salesOrders'))cpoEvents(old,next,emit);
  if(changed.some(s=>['quotations','customerPos','salesOrders'].includes(s)))qtEvents(old,next,emit);
  if(changed.some(s=>s==='deliveryNotes'||s==='invoices'))dnEvents(old,next,emit);
+ if(changed.some(s=>s==='customerTimesheets'||s==='invoices'))ctsEvents(old,next,emit);
+ if(changed.includes('purchaseRequests'))prfEvents(old,next,emit);
  return [...(Array.isArray(old.audit)?old.audit:[]),...events];
 }
 activity.events=(old,next,changed,user,opts)=>activity(old,next,changed,user,opts).slice(arr(old.audit).length);

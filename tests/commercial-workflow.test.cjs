@@ -91,7 +91,9 @@ const {server}=require('../server/server');
     go('cts','sales');
   });
   await wait();
-  const review=p.locator('tr').filter({hasText:'CTS-RETURN-TEST'});
+  // Customer timesheets open in the record window; Return to draft and Edit are in its action bar.
+  await p.locator('tr').filter({hasText:'CTS-RETURN-TEST'}).first().click();
+  const review=p.locator('#app .od-btns');
   await review.getByRole('button',{name:'Return to draft',exact:true}).click();
   await wait();
   await review.getByRole('button',{name:'Edit',exact:true}).click();

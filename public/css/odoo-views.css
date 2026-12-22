@@ -206,3 +206,6 @@ html[dir=rtl] .od-steps li{clip-path:polygon(9px 0,100% 0,calc(100% - 9px) 50%,1
 /* Activity: the operation type and its result under each event; the way back from a sales order to its customer PO. */
 #app .act-panel .act-kind{display:block;color:var(--muted,#5b6b7f);font-size:11.5px;margin-top:2px}
 #app .av-return{margin:0 0 8px}
+/* Counts above a list (purchase requests: waiting approval, approved, sent for quotes, PO raised). */
+#app .av-sum{display:flex;flex-wrap:wrap;gap:6px 18px;margin:0 0 10px;font-size:13px}
+#app .av-sum small{color:var(--mute,#5b6b7f)}

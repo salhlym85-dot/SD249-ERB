@@ -22,11 +22,12 @@ const {server}=require('../server/server');
   const p=await login('admin'),errors=[];p.on('pageerror',e=>errors.push(e.message));p.on('dialog',d=>d.accept());
   const wait=()=>p.waitForFunction(()=>!ERPCloud.state.pending&&!ERPCloud.state.sending);
   assert.equal(await p.evaluate(()=>S.invSettings.nonStock),true);assert.equal(await p.locator('#rail button[onclick="openApp(\'inventory\')"]').count(),1);
-  await p.evaluate(()=>go('prf'));await p.getByRole('button',{name:'+ New request',exact:true}).click();
+  await p.evaluate(()=>go('prf'));await p.getByRole('button',{name:'New request',exact:true}).click();
   let form=p.locator('form[onsubmit="return erpPrfSave(event)"]');await form.locator('[name=purpose]').fill('Test procurement');await form.locator('[name=supplierId]').selectOption('s1');
   await form.locator('.pl-desc').first().fill('Test rental service');await form.locator('.pl-qty').first().fill('2');await form.locator('.pl-price').first().fill('10');
   await form.getByRole('button',{name:'Submit for approval'}).click();await p.waitForFunction(()=>S.purchaseRequests?.length===1);await wait();
-  await p.getByRole('button',{name:'Approve',exact:true}).click();await p.waitForFunction(()=>S.purchaseRequests[0].status==='approved');await wait();
+  // The saved request opens in its record window; its actions are in the action bar.
+  await p.locator('#app .od-btns').getByRole('button',{name:'Approve',exact:true}).click();await p.waitForFunction(()=>S.purchaseRequests[0].status==='approved');await wait();
   let popPromise=p.waitForEvent('popup');await p.getByRole('button',{name:'Print / PDF',exact:true}).click();let pop=await popPromise;assert.match(await pop.locator('body').innerText(),/PURCHASE REQUEST FORM/);await pop.close();
   await p.getByRole('button',{name:'Raise PO',exact:true}).click();form=p.locator('#prfConv form');await form.locator('[name=a_0]').selectOption('5200');await form.getByRole('button',{name:'Create purchase order'}).click();await p.waitForFunction(()=>S.purchaseRequests[0].status==='ordered');await wait();
   assert.equal(await p.evaluate(()=>S.purchaseOrders[0].prfId),await p.evaluate(()=>S.purchaseRequests[0].id));assert.equal(await p.evaluate(()=>S.purchaseOrders[0].status),'draft');
