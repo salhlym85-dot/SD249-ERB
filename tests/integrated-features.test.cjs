@@ -28,7 +28,7 @@ const {server}=require('../server/server');
   await form.getByRole('button',{name:'Submit for approval'}).click();await p.waitForFunction(()=>S.purchaseRequests?.length===1);await wait();
   // The saved request opens in its record window; its actions are in the action bar.
   await p.locator('#app .od-btns').getByRole('button',{name:'Approve',exact:true}).click();await p.waitForFunction(()=>S.purchaseRequests[0].status==='approved');await wait();
-  let popPromise=p.waitForEvent('popup');await p.getByRole('button',{name:'Print / PDF',exact:true}).click();let pop=await popPromise;assert.match(await pop.locator('body').innerText(),/PURCHASE REQUEST FORM/);await pop.close();
+  let popPromise=p.waitForEvent('popup');await p.getByRole('button',{name:'Print / PDF',exact:true}).click();let pop=await popPromise;await pop.waitForFunction(()=>/PURCHASE REQUEST FORM/.test(document.body?.innerText||''));assert.match(await pop.locator('body').innerText(),/PURCHASE REQUEST FORM/);await pop.close();
   await p.getByRole('button',{name:'Raise PO',exact:true}).click();form=p.locator('#prfConv form');await form.locator('[name=a_0]').selectOption('5200');await form.getByRole('button',{name:'Create purchase order'}).click();await p.waitForFunction(()=>S.purchaseRequests[0].status==='ordered');await wait();
   assert.equal(await p.evaluate(()=>S.purchaseOrders[0].prfId),await p.evaluate(()=>S.purchaseRequests[0].id));assert.equal(await p.evaluate(()=>S.purchaseOrders[0].status),'draft');
   console.log('PASS request form, approval, print, draft PO linkage');

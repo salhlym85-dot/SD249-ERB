@@ -52,6 +52,7 @@
     "test:quotation-window": "node tests/quotation-window.test.cjs",
     "test:delivery-note-window": "node tests/delivery-note-window.test.cjs",
     "test:customer-timesheet-window": "node tests/customer-timesheet-window.test.cjs",
-    "test:purchase-request-window": "node tests/purchase-request-window.test.cjs"
+    "test:purchase-request-window": "node tests/purchase-request-window.test.cjs",
+    "test:rfq-receipt-window": "node tests/rfq-receipt-window.test.cjs"
   }
 }

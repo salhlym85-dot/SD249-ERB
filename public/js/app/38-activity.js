@@ -28,6 +28,7 @@ Object.assign(ACT_FIELDS,{validUntil:['Valid until','صالح حتى'],attention
   line_brand:['Brand','العلامة'],line_listPrice:['List price','سعر القائمة'],line_disc:['Discount %','الخصم %'],line_mob:['MOB / DEMOB','التحريك والإرجاع']});
 Object.assign(ACT_FIELDS,{soId:['Sales order','أمر البيع'],invId:['Invoice','الفاتورة'],project:['Project / site','المشروع / الموقع'],location:['Delivery location','موقع التسليم'],vehicle:['Vehicle no.','رقم المركبة'],driver:['Driver','السائق'],driverId:['Driver ID changed','تغيّرت هوية السائق'],ref:['Customer reference','مرجع العميل'],notes:['Notes','الملاحظات'],preparedBy:['Prepared by','أعدّه'],waybill:['Waybill','بوليصة الشحن'],tripNo:['Trip no.','رقم الرحلة'],receivedBy:['Received by','استلمه'],receivedOn:['Received on','تاريخ الاستلام'],podRef:['POD reference','مرجع إثبات التسليم'],line_remarks:['Remarks','ملاحظات']});
 Object.assign(ACT_FIELDS,{line_day:['Date','التاريخ'],line_soLineId:['Order line','بند الأمر'],line_remark:['Remarks','ملاحظات'],needBy:['Needed by','مطلوب بتاريخ'],requestedBy:['Requested by','مقدم الطلب'],department:['Department','القسم'],priority:['Priority','الأولوية'],purpose:['Purpose','الغرض'],line_estPrice:['Estimated price','السعر التقديري'],po_raised:['Purchase order','أمر الشراء']});
+Object.assign(ACT_FIELDS,{supplier_added:['Supplier invited','دُعي المورد'],supplier_removed:['Supplier removed','أُزيل المورد'],quote_lead:['Delivery time','مدة التوريد'],dnNo:['Our delivery note no.','رقم إشعار التسليم لدينا'],direct:['Delivered to the customer site','سُلّم في موقع العميل'],bill_linked:['Supplier bill','فاتورة المورد']});
 const actField=f=>{const x=ACT_FIELDS[f];return x?actT(...x):f;};
 const actStatus=(v,section)=>({draft:actT('Draft','مسودة'),planned:actT('Planned','مخطط'),submitted:actT('Waiting approval','بانتظار الاعتماد'),rejected:actT('Rejected','مرفوض'),rfq:actT('Sent for quotes','أُرسل لعروض الموردين'),ordered:actT('PO raised','صدر أمر الشراء'),loaded:actT('Loaded','محمّل'),transit:actT('In transit','في الطريق'),delivered:actT('Delivered','مسلّم'),pod:actT('POD received','استُلم إثبات التسليم'),review:section==='customerPos'||section==='customerTimesheets'?actT('Under review','قيد المراجعة'):section==='quotations'?actT('Submitted for review','قيد المراجعة'):actT('Draft (in review)','مسودة (قيد المراجعة)'),approved:actT('Approved','معتمد'),signed:actT('Signed','موقّع'),confirmed:actT('Confirmed','مؤكد'),cancelled:actT('Cancelled','ملغى')}[v]||v||'—');
 function actChange(c,section){
@@ -38,6 +39,9 @@ function actChange(c,section){
   if(c.f==='attachment_removed')return actT('Original removed: ','أُزيل الأصل: ')+(c.from||'');
   if(c.f==='sales_order_created')return actT('Sales order created: ','أُنشئ أمر البيع: ')+(c.to||'')+(c.total!=null?' ('+actMoney(c.total)+')':'');
   if(c.f==='driverId')return actField('driverId');
+  if(c.f==='quote_price')return actT(`Line ${c.row} · price from ${c.supplier}: `,`البند ${c.row} · سعر ${c.supplier}: `)+`${c.from===''?'—':c.from} → ${c.to===''?'—':c.to}`;
+  if(c.f==='quote_lead')return actT(`Delivery time from ${c.supplier}: `,`مدة التوريد من ${c.supplier}: `)+`${c.from||'—'} → ${c.to||'—'}`;
+  if(c.f==='supplier_added'||c.f==='supplier_removed')return actField(c.f)+': '+(c.to||c.from||'');
   if(c.f==='invoice_created'||c.f==='invoice_linked')return actT('Invoice: ','الفاتورة: ')+(c.to||'')+(c.total!=null?' ('+actMoney(c.total)+')':'');
   if(c.f==='customer_po_created')return actT('Customer PO registered: ','سُجّل أمر شراء العميل: ')+(c.to||'')+(c.ref?' ('+c.ref+')':'');
   if(c.f==='sales_order_cancelled')return actT('Sales order cancelled: ','أُلغي أمر البيع: ')+(c.from||'');
@@ -88,6 +92,24 @@ function actTitle(e){
       case 'restored':return actT('Restored the product','استعاد المنتج');
       case 'deleted':return actT('Deleted the product','حذف المنتج');
       default:return actT('Edited the product','عدّل المنتج')+(e.changes?.length?actT(` (${e.changes.length} changes)`,` (${e.changes.length} تعديلات)`):'');
+    }
+  }
+  if(s==='rfqs'){
+    const ch=e.changes||[];
+    switch(f.act){
+      case 'created':return actT(`Created the request for quotes (${f.lines} lines)`,`أنشأ طلب عروض الموردين (${f.lines} بنود)`)+(f.so?actT(` for ${f.so}`,` لأمر البيع ${f.so}`):'');
+      case 'supplier_added':case 'supplier_removed':return ch.map(c=>actChange(c,s)).join(actT('; ','، '));
+      case 'prices':{const n=ch.filter(c=>c.f==='quote_price').length;return actT(`Saved supplier prices (${n} prices changed)`,`حفظ أسعار الموردين (تغيّر ${n} سعر)`);}
+      case 'ordered':return actT('Purchase order(s) created: ','أُنشئت أوامر الشراء: ')+(f.po||'');
+      case 'deleted':return actT('Deleted the request','حذف الطلب');
+      default:return actT('Updated the request','عدّل الطلب');
+    }
+  }
+  if(s==='poReceipts'){
+    switch(f.act){
+      case 'created':return actT(`Recorded the receipt against ${f.po} (quantity ${f.qty})`,`سجّل الاستلام مقابل ${f.po} (الكمية ${f.qty})`)+(f.direct?actT(', delivered to the customer site','، سُلّم في موقع العميل'):'');
+      case 'deleted':return actT(`Deleted the receipt (${f.po}, quantity ${f.qty})`,`حذف الاستلام (${f.po}، الكمية ${f.qty})`);
+      default:return actT('Edited the receipt','عدّل الاستلام');
     }
   }
   if(s==='customerTimesheets'){
@@ -180,7 +202,7 @@ function actEvents(section,docId,ref){
 const actType=e=>e.act||e.facts?.act||(e.legacy?'earlier':'updated');
 const ACT_TYPES={created:['Created','إنشاء'],edited:['Edited','تعديل'],approved:['Approved','اعتماد'],signed:['Signed','توقيع'],signature_cancelled:['Signature cancelled','إلغاء التوقيع'],po_linked:['PO linked','ربط أمر شراء'],po_unlinked:['PO unlinked','فك الربط'],
   payment:['Receipt','تحصيل'],paid:['Fully paid','سداد كامل'],payment_reversed:['Receipt reversed','عكس تحصيل'],credit_note:['Credit note','إشعار دائن'],duplicated:['Copy','نسخة'],archived:['Archived','أرشفة'],restored:['Restored','استعادة'],deleted:['Deleted','حذف'],
-  print_requested:['Print requested','طلب طباعة'],submitted:['Submitted for review','إرسال للمراجعة'],confirmed:['Confirmed','تأكيد'],returned_to_draft:['Back to draft','إعادة إلى مسودة'],cancelled:['Cancelled','إلغاء'],sales_order:['Sales order','أمر بيع'],customer_po:['Customer PO','أمر شراء العميل'],revised:['New revision','مراجعة جديدة'],delivered:['Delivered','تسليم'],rejected:['Rejected','رفض'],rfq:['Sent for quotes','طلب عروض'],po_raised:['Purchase order','أمر شراء'],pod:['Proof of delivery','إثبات التسليم'],status:['Status','الحالة'],invoiced:['Invoiced','فوترة'],sales_order_cancelled:['Sales order cancelled','إلغاء أمر بيع'],attachment:['Original','الأصل'],mail_prepared:['Mail prepared','تجهيز بريد'],updated:['Updated','تحديث'],earlier:['Earlier entry','قيد سابق'],correspondence:['Correspondence','مراسلات']};
+  print_requested:['Print requested','طلب طباعة'],submitted:['Submitted for review','إرسال للمراجعة'],confirmed:['Confirmed','تأكيد'],returned_to_draft:['Back to draft','إعادة إلى مسودة'],cancelled:['Cancelled','إلغاء'],sales_order:['Sales order','أمر بيع'],customer_po:['Customer PO','أمر شراء العميل'],revised:['New revision','مراجعة جديدة'],delivered:['Delivered','تسليم'],supplier_added:['Supplier invited','دعوة مورد'],supplier_removed:['Supplier removed','إزالة مورد'],prices:['Supplier prices','أسعار الموردين'],ordered:['Ordered','طلب شراء'],rejected:['Rejected','رفض'],rfq:['Sent for quotes','طلب عروض'],po_raised:['Purchase order','أمر شراء'],pod:['Proof of delivery','إثبات التسليم'],status:['Status','الحالة'],invoiced:['Invoiced','فوترة'],sales_order_cancelled:['Sales order cancelled','إلغاء أمر بيع'],attachment:['Original','الأصل'],mail_prepared:['Mail prepared','تجهيز بريد'],updated:['Updated','تحديث'],earlier:['Earlier entry','قيد سابق'],correspondence:['Correspondence','مراسلات']};
 function actRows(section,docId,ref,rec){
   const key=section+'|'+docId,f=actUi.filters.get(key)||{},shown=actUi.shown.get(key)||ACT_PAGE;
   let list=actEvents(section,docId,ref);
