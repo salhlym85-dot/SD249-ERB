@@ -357,7 +357,7 @@ const deny=()=>toast('Not permitted. Contact your administrator.',true);
   const prfTotal=r=>pr2((r.lines||[]).reduce((a,l)=>a+(Number(l.qty)||0)*(Number(l.estPrice)||0),0));
   const prfPill=st=>`<span class="ax-pill ${({draft:'grey',submitted:'warn',approved:'ok',rejected:'bad',rfq:'violet',ordered:'info',cancelled:'grey'})[st]||'grey'}">${PRF_ST[st]||st}</span>`;
   function prfLineRow(l){ l=l||{}; const S=get('S');
-    const items=(S.items||[]).filter(i=>i.active!==false).map(i=>`<option value="${pesc(i.id)}"${i.id===l.itemId?' selected':''}>${pesc((i.code?i.code+' · ':'')+i.name)}</option>`).join('');
+    const items=itemsForPick(l.itemId).map(i=>`<option value="${pesc(i.id)}"${i.id===l.itemId?' selected':''}>${pesc((i.code?i.code+' · ':'')+i.name)}</option>`).join('');
     return `<tr class="prf-l"><td><select class="pl-item" onchange="erpPrfItem(this)"><option value="">— free text —</option>${items}</select></td>
       <td><input class="pl-desc" value="${pesc(l.desc||'')}" placeholder="${ERPText.markupLabel("Description / specification")}"></td>
       <td><input class="pl-unit" value="${pesc(l.unit||'EA')}"></td><td><input class="pl-qty" type="number" min="0" step="any" value="${l.qty??''}"></td>

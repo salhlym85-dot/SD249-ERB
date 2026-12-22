@@ -344,6 +344,9 @@ function guard(next,old,{strict=false,locks=true,user,onSalesApprovals,archived=
  if(old&&!strict&&!eq(next.payRequests||[],old.payRequests||[]))bad.push({code:'legacy_request',ref:'PRQ',detail:'Use Requests & approvals'});
  bad.push(...expenseIssues(next,strict?null:old,user),...attachmentIssues(next,old));
  bad.push(...timesheetSignatureIssues(next,strict?null:old,user));
+ // A product used by a sales order is archived, not deleted, so the orders keep their product.
+ if(old&&!strict){const kept=new Set(list(next,'items').map(i=>i?.id)),used=new Set(list(next,'salesOrders').flatMap(so=>list(so,'lines').map(l=>l?.itemId)).filter(Boolean));
+  for(const it of list(old,'items'))if(it&&!kept.has(it.id)&&used.has(it.id))bad.push({code:'item_in_use',ref:it.code||it.id,detail:'A product used in a sales order cannot be deleted; archive it instead'});}
  if(!strict)bad.push(...Divisions.issues(next,old));
  // Equipment: one customer at a time, one supplier for good. Existing conflicts stay visible; a write cannot add one.
  bad.push(...(old&&!strict?Equipment.added(old,next):Equipment.issues(next)));

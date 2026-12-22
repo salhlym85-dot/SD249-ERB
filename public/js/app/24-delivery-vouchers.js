@@ -245,7 +245,7 @@ function vDN(){
     return '<option value="'+esc(record.id)+'" '+(record.id===u.so?'selected':'')+'>'+esc(name)+'</option>';
   }).join('');
   const invOpts='<option value="">'+ERPText.markupLabel('- none -')+'</option>'+wfOptions(S.invoices.filter(invoice=>!u.customerId||invoice.customerId===u.customerId),u.inv,invoice=>invoice.no);
-  const names=[...new Set((S.items||[]).map(i=>i.name).filter(Boolean))];
+  const names=[...new Set(itemsForPick().map(i=>i.name).filter(Boolean))];
   const pickLine=options=>'<option value="">'+esc(ERPText.text('Select a material line'))+'</option>'+
     wfOptions(options,'',line=>line.desc+' · '+dnRemaining(line,u.edit)+' '+(line.unit||'EA'));
   const note=!order?'':!wfConfirmed(order)?'Confirm the sales order before preparing a delivery note.':

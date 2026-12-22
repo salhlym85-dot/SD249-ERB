@@ -44,6 +44,7 @@
     "test:payment-request-approvals": "node tests/payment-request-approvals.test.cjs",
     "test:reporting-center": "node tests/reporting-center.test.cjs",
     "test:equipment-links": "node tests/equipment-links.test.cjs",
-    "test:timesheet-window": "node tests/timesheet-window.test.cjs"
+    "test:timesheet-window": "node tests/timesheet-window.test.cjs",
+    "test:product-window": "node tests/product-window.test.cjs"
   }
 }

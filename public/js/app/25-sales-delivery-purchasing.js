@@ -204,7 +204,7 @@ function g1RfqPrint(id,sid,preview=false){
   ${dxSig(['Requested by | مقدم الطلب','Approved by | الاعتماد'])}`,preview);
 }
 function vRFQ(){
-  const open=!!ui.newOpen.rfq, names=[...new Set(S.items.map(i=>i.name).filter(Boolean))];
+  const open=!!ui.newOpen.rfq, names=[...new Set(itemsForPick().map(i=>i.name).filter(Boolean))];
   const form=open?`<div class="card"><h3>${ERPText.markupLabel("New purchase request")}</h3><p class="muted">List what needs to be bought. Then add suppliers, enter their prices and order from the best one. Use <b>${ERPText.markupLabel("Request prices")}</b> on a sales order to fill this in automatically.</p>
     <form onsubmit="return g1SaveRfq(event)"><div class="grid"><label>${ERPText.markupLabel("Request date")}<input type="date" name="date" value="${today()}" required></label><label>${ERPText.markupLabel("Needed by")}<input type="date" name="needBy"></label>
       <label>${ERPText.markupLabel("Requested by")}<input name="requestedBy"></label><label>${ERPText.markupLabel("Note")}<input name="note"></label></div>
@@ -379,7 +379,7 @@ function vSalesCtl(){
     <p class="muted">${window.ERPCloud?.active?"The server checks approved quotations, confirmed orders, deliveries and invoices using the signed-in account.":"Checks run at quotation, sales order and delivery note. Approvals are written to the audit log with the current audit user label. This is a local check, not a secure login."}</p></div>
   <div class="card"><h3>${ERPText.markupLabel("Customer prices")}</h3><form class="grid" onsubmit="return g1AddCustPrice(event)">
     <label>${ERPText.markupLabel("Customer")}<select name="customerId"><option value="">${ERPText.markupLabel("Select…")}</option>${S.customers.map(x=>`<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select></label>
-    <label>${ERPText.markupLabel("Product")}<select name="itemId"><option value="">${ERPText.markupLabel("Select…")}</option>${S.items.map(x=>`<option value="${x.id}">${esc(x.code)} · ${esc(x.name)}</option>`).join('')}</select></label>
+    <label>${ERPText.markupLabel("Product")}<select name="itemId"><option value="">${ERPText.markupLabel("Select…")}</option>${itemsForPick().map(x=>`<option value="${x.id}">${esc(x.code)} · ${esc(x.name)}</option>`).join('')}</select></label>
     <label>Special price (excl. VAT)<input type="number" name="price" min="0" step="0.01"></label><label>Valid until (optional)<input type="date" name="validTo"></label>
     <div class="actions"><button>${ERPText.markupLabel("Save price")}</button></div></form>
     <table class="data"><tr><th>${ERPText.markupLabel("Customer")}</th><th>${ERPText.markupLabel("Product")}</th><th class="n">List price</th><th class="n">Customer price</th><th>${ERPText.markupLabel("Valid until")}</th><th></th></tr>${cp}</table>

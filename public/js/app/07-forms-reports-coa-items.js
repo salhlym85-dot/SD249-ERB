@@ -15,11 +15,13 @@ function acctSummary(it){
     .filter(([,c])=>c).map(([l,c])=>`${l} ${c}`).join(' · ')||'no accounts yet';
 }
 function fleetLabel(u){return [u.make,u.model].filter(Boolean).join(' ').trim()||u.code||'';}
+// Products offered for new lines: archived ones are left out; a line that already uses one keeps it.
+function itemsForPick(keepId){return (S.items||[]).filter(i=>!i.archived&&i.active!==false||keepId&&i.id===keepId);}
 function ensureLists(){
   const mk=id=>{let el=document.getElementById(id); if(!el){el=document.createElement('datalist'); el.id=id; document.body.appendChild(el);} return el;};
-  mk('dlItems').innerHTML=S.items.map(i=>`<option value="${esc(i.name)}">${esc(i.code)}</option>`).join('');
+  mk('dlItems').innerHTML=itemsForPick().map(i=>`<option value="${esc(i.name)}">${esc(i.code)}</option>`).join('');
   mk('dlFleet').innerHTML=[...S.fleet.filter(fleetUnitAvailable).map(u=>`<option value="${esc(fleetLabel(u))}">${esc(u.code||'')}</option>`),
-    ...S.items.map(i=>`<option value="${esc(i.name)}">${esc(i.code)} · product</option>`)].join('');
+    ...itemsForPick().map(i=>`<option value="${esc(i.name)}">${esc(i.code)} · product</option>`)].join('');
 }
 const DOC_STATUS={draft:'Draft',review:'Submitted for review',approved:'Approved'};
 const docStatus=d=>(d&&d.status)||'approved';
@@ -45,7 +47,7 @@ function setDocStatus(kind,id,s){
 function addLine(id){
   const box=document.getElementById(id), type=box.dataset.type;
   const opts=S.coa.filter(a=>(box.dataset.any?true:a.type===type)&&a.active!==false).map(a=>`<option value="${a.code}">${a.code} · ${esc(a.name)}</option>`).join('');
-  const itemOpts=S.items.map(it=>`<option value="${it.id}">${esc(it.code)} · ${esc(it.name)}</option>`).join('');
+  const itemOpts=itemsForPick().map(it=>`<option value="${it.id}">${esc(it.code)} · ${esc(it.name)}</option>`).join('');
   const r=document.createElement('div'); r.className='row line line-editor';
   const f=(cls,label,control)=>`<label class="line-field ${cls}"><span>${label}</span>${control}</label>`;
   const extra=box.dataset.extra, doc=extra==='po'||extra==='qt';
@@ -244,6 +246,7 @@ function editBillDraft(id){
   window.scrollTo({top:0,behavior:'smooth'});
 }
 function fillLineEditor(id,lines){const box=document.getElementById(id);if(!box)return;box.innerHTML='';(lines||[]).forEach(l=>{addLine(id);const r=box.lastElementChild;
+  {const sel=r.querySelector('.li'),it=l.itemId&&(S.items||[]).find(x=>x.id===l.itemId);if(sel&&it&&!sel.querySelector(`option[value="${CSS.escape(it.id)}"]`))sel.insertAdjacentHTML('beforeend',`<option value="${esc(it.id)}">${esc(it.code)} · ${esc(it.name)} (${ERPText.text('archived')})</option>`);}
   r.querySelector('.li').value=l.itemId||'';r.querySelector('.ld').value=l.desc||'';r.querySelector('.lda').value=l.descAr||'';r.querySelector('.la').value=l.account||'';r.querySelector('.lc').value=l.cat||'S';r.querySelector('.lq').value=l.qty??1;r.querySelector('.lp').value=l.price??0;r.querySelector('.lr').value=l.reason||''; if(r.querySelector('.lb')) r.querySelector('.lb').value=l.brand||'';
   if(r.querySelector('.lu'))r.querySelector('.lu').value=l.unit||'';if(r.querySelector('.lm'))r.querySelector('.lm').value=l.mob||'';
 });}
