@@ -255,3 +255,6 @@ html[dir=rtl] .od-steps li{clip-path:polygon(9px 0,100% 0,calc(100% - 9px) 50%,1
 #app .db h4{margin:14px 0 6px;font-size:13px;color:var(--mute,#5b6b7f)}
 @media (max-width:800px){#app .db-cards{grid-template-columns:1fr 1fr}#app .db-grid{grid-template-columns:1fr}#app .db table.od-table{display:block;overflow-x:auto}#app .db-bar{grid-template-columns:minmax(70px,35%) 1fr auto}}
 @media (max-width:400px){#app .db-cards{grid-template-columns:1fr}}
+/* The chart's tooltip sits inside the chart area, over the bars, so the chart's frame never clips it. */
+.st-trend{overflow:visible}
+.st-month .st-tip{bottom:auto;top:18px}
