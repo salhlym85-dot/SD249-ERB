@@ -128,7 +128,7 @@ function avSend(kind,id){
   const spec=AV_SEND[kind],r=spec.list().find(x=>x.id===id);if(!r)return;
   const party=spec.party(r)||{},co=S.company||{};
   avSendCtx={kind,id};
-  const dlg=avPanel('avSendDlg',`<form onsubmit="return avSendGo(event)"><h3>${esc(avT('Send','إرسال'))} · ${esc(r.no||'')}</h3>
+  const dlg=avPanel('avSendDlg',`<form novalidate onsubmit="return avSendGo(event)"><h3>${esc(avT('Send','إرسال'))} · ${esc(r.no||'')}</h3>
     <label class="chk"><input type="checkbox" name="byEmail" checked onchange="this.form.querySelector('[data-email]').hidden=!this.checked"> ${esc(avT('by Email','بالبريد الإلكتروني'))}</label>
     <label class="chk"><input type="checkbox" name="byPost" onchange="this.form.querySelector('[data-post]').hidden=!this.checked"> ${esc(avT('by Post','بالبريد العادي'))}</label>
     <div data-email><label>${esc(avT('To','إلى'))}<input type="email" name="to" value="${esc(party.email||'')}" placeholder="name@company.com"></label>
