@@ -280,12 +280,12 @@ function rentalCard(){
   const unbilled=S.logs.filter(l=>!l.billedIn);
   const unApproved=unbilled.filter(l=>!l.approved).length;
   const due=S.fleet.filter(u=>fleetUnitAvailable(u)&&serviceDue(u)).length;
-  const kpi=(l,v,c='')=>`<div class="card kpi"><div class="l">${l}</div><div class="v ${c}">${v}</div></div>`;
-  return `<h3>${ERPText.markupLabel("Rental operations")}</h3><div class="kpis">
-    ${kpi('Units on hire today',`${onRent} / ${units}`)}
-    ${kpi('Utilisation (month to date)',(avgUtil*100).toFixed(1)+'%')}
-    ${kpi('Logs awaiting approval',unApproved,unApproved?'bad':'')}
-    ${kpi('Services due',due,due?'bad':'')}
+  const kpi=(l,v,c='',to='',sub='')=>`<div class="card kpi${to?' st-clickable':''}"${to?` role="button" tabindex="0" onclick="${to}" onkeydown="if(event.key==='Enter')${to}"`:''}><div class="l">${l}</div><div class="v ${c}">${v}</div>${sub?`<div class="st-kpi-sub">${sub}</div>`:''}</div>`;
+  return `<h3>${ERPText.markupLabel("Rental & Trading Operations")}</h3><div class="kpis">
+    ${kpi('Units on hire today',`${onRent} / ${units}`,'',"go('fleet','rental')",units?(onRent/units*100).toFixed(1)+'%':'')}
+    ${kpi('Utilisation (month to date)',(avgUtil*100).toFixed(1)+'%','',"go('logs','rental')")}
+    ${kpi('Logs awaiting approval',unApproved,unApproved?'bad':'',"go('logs','rental')")}
+    ${kpi('Services due',due,due?'bad':'',"go('fleet','rental')")}
   </div>`;
 }
 

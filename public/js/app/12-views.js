@@ -6,7 +6,23 @@ function setDashRange(n) {
   render();
 }
 
+// "By division": revenue and expenses of the last 12 months per division (Rental, Services, Trading), from the posted
+// documents that carry a division: customer invoices less credit notes, vendor bills and posted employee expenses,
+// all excluding VAT. Documents without a division are shown as "Not tagged".
+function dashDivisionRows() {
+  const to = today(), d = new Date(to + 'T00:00:00'); d.setMonth(d.getMonth() - 11); d.setDate(1);
+  const from = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01`, inRange = x => x && x >= from && x <= to;
+  const keys = [...(window.ERPDivision?.LIST || []).map(x => x[0]), ''], row = k => ({ key: k, label: k ? ERPDivision.label(k, ERPText.language) : ERPText.text('Not tagged'), revenue: 0, expense: 0 });
+  const rows = new Map(keys.map(k => [k, row(k)])), at = k => rows.get(window.ERPDivision?.valid(k) ? k : '');
+  for (const i of S.invoices || []) if (inRange(i.date)) at(i.division).revenue += Number(i.net) || 0;
+  for (const c of S.creditNotes || []) if (inRange(c.date || c.issueDate)) at(c.division).revenue -= Number(c.net) || 0;
+  for (const b of S.bills || []) if (inRange(b.date)) at(b.division).expense += Number(b.net) || 0;
+  for (const x of S.employeeExpenses || []) if (x.status === 'posted' && inRange(x.date)) at(x.division).expense += (Number(x.amount) || 0) - (Number(x.vat) || 0);
+  return { from, to, rows: [...rows.values()].map(r => { const revenue = r2(r.revenue), expense = r2(r.expense), net = r2(revenue - expense); return { ...r, revenue, expense, net, margin: revenue > 0 ? Math.round(net / revenue * 1000) / 10 : 0 }; }).filter(r => r.key || r.revenue || r.expense) };
+}
+const dashTip = (title, m) => `<div class="st-tip" role="tooltip"><b>${esc(title)}</b><span>${ERPText.text('Revenue')}: ${fmt(m.revenue)}</span><span>${ERPText.text('Expenses')}: ${fmt(m.expense)}</span><span>${ERPText.text('Net profit')}: ${fmt(m.net)}</span><span>${ERPText.text('Margin')}: ${m.revenue > 0 ? m.margin + '%' : '—'}</span></div>`;
 function dashMonthlyTrend() {
+  if (dashRange === 'div') return dashDivisionTrend();
   const now = new Date(), months = [];
   for (let i = dashRange - 1; i >= 0; i--) {
     const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
@@ -41,6 +57,7 @@ function dashMonthlyTrend() {
       <div class="st-seg">
         <button class="${dashRange === 6 ? 'on' : ''}" onclick="setDashRange(6)">6M</button>
         <button class="${dashRange === 12 ? 'on' : ''}" onclick="setDashRange(12)">12M</button>
+        <button class="${dashRange === 'div' ? 'on' : ''}" onclick="setDashRange('div')">${ERPText.markupLabel("By division")}</button>
       </div>
     </div>
     <div class="st-perf-strip">
@@ -55,10 +72,7 @@ function dashMonthlyTrend() {
     </div>
     <div class="st-trend" style="grid-template-columns:repeat(${dashRange},minmax(0,1fr))">
       ${months.map(m => `
-        <div class="st-month" title="${m.label} ${m.year}
-Revenue: ${fmt(m.revenue)} SAR
-Expenses: ${fmt(m.expense)} SAR
-Net: ${fmt(m.net)} SAR (${m.margin}%)">
+        <div class="st-month" tabindex="0">${dashTip(m.label + ' ' + m.year, m)}
           <span class="st-margin-tag ${m.net < 0 ? 'bad' : 'good'}">${m.revenue > 0 ? m.margin + '%' : '—'}</span>
           <div class="st-bars">
             <div class="st-bar rev" style="height:${Math.max(m.revenue ? 4 : 0, (m.revenue / max) * 100)}%"></div>
@@ -71,13 +85,45 @@ Net: ${fmt(m.net)} SAR (${m.margin}%)">
   </div>`;
 }
 
+function dashWorkingCapital(all) {
+  const fixed = new Set(['1500', '1510']), nonCurrent = new Set(['Fixed Assets', 'Non-current Assets', 'Non-current Liabilities']);
+  const type = a => (typeof otypeOf === 'function' ? otypeOf(a) : '');
+  let ca = 0, cl = 0;
+  for (const a of S.coa || []) {
+    if (fixed.has(a.code) || nonCurrent.has(type(a))) continue;
+    if (a.type === 'asset') ca += balOf(all, a.code);
+    else if (a.type === 'contra' && type(a) === 'Current Assets') ca -= balOf(all, a.code);
+    else if (a.type === 'liability') cl += balOf(all, a.code);
+  }
+  return { ca: r2(ca), cl: r2(cl), value: r2(ca - cl) };
+}
+function dashDivisionTrend() {
+  const { from, to, rows } = dashDivisionRows(), max = Math.max(1, ...rows.flatMap(x => [x.revenue, x.expense]));
+  const tot = rows.reduce((a, r) => ({ revenue: a.revenue + r.revenue, expense: a.expense + r.expense }), { revenue: 0, expense: 0 });
+  return `<div class="st-trend-card card">
+    <div class="st-section-head">
+      <div><h3>${ERPText.markupLabel("Financial performance")}</h3><div class="muted">${ERPText.markupLabel("By division · documents of the last 12 months, excluding VAT")} (<bdi>${esc(from)} → ${esc(to)}</bdi>)</div></div>
+      <div class="st-seg"><button onclick="setDashRange(6)">6M</button><button onclick="setDashRange(12)">12M</button><button class="on" onclick="setDashRange('div')">${ERPText.markupLabel("By division")}</button></div>
+    </div>
+    <div class="st-perf-strip"><div><small>${ERPText.markupLabel("Revenue")}</small><b>${fmt(tot.revenue)}</b></div><div><small>${ERPText.markupLabel("Expenses")}</small><b>${fmt(tot.expense)}</b></div><div><small>${ERPText.markupLabel("Net profit")}</small><b class="${tot.revenue - tot.expense < 0 ? 'bad' : 'good'}">${fmt(r2(tot.revenue - tot.expense))}</b></div></div>
+    <div class="st-legend"><span><i class="st-dot rev"></i>${ERPText.markupLabel("Revenue")}</span><span><i class="st-dot exp"></i>${ERPText.markupLabel("Expenses")}</span><span class="muted" style="margin-left:auto">SAR</span></div>
+    <div class="st-trend" data-division-chart style="grid-template-columns:repeat(${rows.length},minmax(0,1fr))">
+      ${rows.map(m => `<div class="st-month" tabindex="0">${dashTip(m.label, m)}
+          <span class="st-margin-tag ${m.net < 0 ? 'bad' : 'good'}">${m.revenue > 0 ? m.margin + '%' : '—'}</span>
+          <div class="st-bars"><div class="st-bar rev" style="height:${Math.max(m.revenue ? 4 : 0, (m.revenue / max) * 100)}%"></div><div class="st-bar exp" style="height:${Math.max(m.expense ? 4 : 0, (m.expense / max) * 100)}%"></div></div>
+          <b>${esc(m.label)}</b><small>${fmt(m.revenue)}</small></div>`).join('')}
+    </div></div>`;
+}
 function vDash() {
   const t = today(), all = sums(null, t), ytd = sums(S.fyStart, t);
   const cashCodes = [...new Set(['1000', ...(S.journals || []).filter(j => ['bank', 'cash'].includes(j.type) && j.account).map(j => String(j.account))])].filter(c => acc(c));
   const cash = r2(cashCodes.reduce((n, c) => n + balOf(all, c), 0));
   const ar = r2(balOf(all, '1200') + balOf(all, '1210'));
   const ap = r2(payableCodes().reduce((n, c) => n + balOf(all, c), 0));
-  const workingCap = r2(cash + ar - ap);
+  // Working capital (IAS 1): current assets − current liabilities, by the chart's account types. Fixed and non-current
+  // accounts are left out, as are the rental fleet cost and its depreciation (1500, 1510), which the fixed assets use.
+  const wc = dashWorkingCapital(all);
+  const workingCap = wc.value;
   const rev = sumType(ytd, 'revenue'), exp = sumType(ytd, 'expense'), net = r2(rev - exp);
   const profitMargin = rev > 0 ? ((net / rev) * 100).toFixed(1) + '%' : '0.0%';
   const vat = r2(balOf(all, '2100') - balOf(all, '1300'));
@@ -106,6 +152,8 @@ function vDash() {
   const odBills = openBills.filter(b => (b.due || b.dueDate) && (b.due || b.dueDate) < t);
 
   const drafts = (S.jeDrafts || []).length;
+  const billReview = (typeof billDrafts === 'function' ? billDrafts() : []).filter(b => b.status === 'review').length;
+  const unrec = (S.bankRecons || []).filter(r => r.status !== 'reconciled').reduce((n, r) => n + (r.lines || []).filter(l => !l.journalId).length, 0);
   const issues = companyIssues();
   const chain = chainCheck();
   const folderReady = window.ERPCloud?.active ? !!ERPCloud.state.user&&!ERPCloud.state.offline&&!ERPCloud.state.conflict&&!ERPCloud.state.locked : typeof folderHandle !== 'undefined' ? !!folderHandle && !needsReconnect : true;
@@ -206,8 +254,8 @@ function vDash() {
 
     <div class="st-kpi-grid">
       ${kpi('Cash & bank', cash, cash < 0 ? 'bad' : '', `${cashCodes.length} active cash/bank accounts`, "go('jrn')")}
-      ${kpi('Working capital', workingCap, workingCap < 0 ? 'bad' : 'good', 'Cash + Receivables − Payables', "go('bsh')")}
-      ${kpi('Receivables balance', ar, '', `${S.customers.length} customers`, "go('arg')")}
+      ${kpi('Working capital', workingCap, workingCap < 0 ? 'bad' : 'good', `${ERPText.text('Current assets')} ${fmt(wc.ca)} − ${ERPText.text('current liabilities')} ${fmt(wc.cl)}`, "go('bsh')")}
+      ${kpi('Receivables balance', ar, '', `<div class="st-mini-aging" title="${esc(ERPText.text('Open invoices by days past due'))}"><span style="width:${(aging.current / totalOpenAR) * 100}%;background:#18794e"></span><span style="width:${(odAmt / totalOpenAR) * 100}%;background:#b42318"></span></div>${aging.current+odAmt>0.005?Math.round(aging.current/totalOpenAR*100):100}% ${ERPText.text('current')} · ${S.customers.length} customers`, "go('arg')")}
       ${kpi('Payables balance', ap, '', `${openBills.length} open bills (${odBills.length} overdue)`, "go('apg')")}
       ${kpi('Revenue · FY to date', rev, '', 'Posted operating revenue', "go('pl')")}
       ${kpi('Expenses · FY to date', exp, '', 'Posted operating expenses', "go('pl')")}
@@ -274,6 +322,18 @@ function vDash() {
           <div class="st-priority-row st-clickable" onclick="go('bill')">
             <span>Vendor bills due in 7 days</span>
             <b>${apSoon.length} (${fmt(apSoonAmt)} SAR)</b>
+          </div>
+          <div class="st-priority-row st-clickable" onclick="go('bill')">
+            <span>${ERPText.markupLabel("Vendor bills awaiting approval")}</span>
+            <b class="${billReview ? 'warn' : ''}">${billReview}</b>
+          </div>
+          <div class="st-priority-row st-clickable" onclick="go('financeops')">
+            <span>${ERPText.markupLabel("Unreconciled bank statement lines")}</span>
+            <b class="${unrec ? 'warn' : ''}">${unrec}</b>
+          </div>
+          <div class="st-priority-row st-clickable" onclick="go('vatr')">
+            <span>${ERPText.markupLabel("VAT return · net VAT on the ledger")}</span>
+            <b>${vat >= 0 ? fmt(vat) + ' SAR' : ERPText.text('Credit') + ' ' + fmt(Math.abs(vat)) + ' SAR'}</b>
           </div>
           <div class="st-priority-row st-clickable" onclick="go('invstk')">
             <span>Stock items below minimum</span>

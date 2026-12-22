@@ -209,3 +209,49 @@ html[dir=rtl] .od-steps li{clip-path:polygon(9px 0,100% 0,calc(100% - 9px) 50%,1
 /* Counts above a list (purchase requests: waiting approval, approved, sent for quotes, PO raised). */
 #app .av-sum{display:flex;flex-wrap:wrap;gap:6px 18px;margin:0 0 10px;font-size:13px}
 #app .av-sum small{color:var(--mute,#5b6b7f)}
+/* Finance dashboard: chart tooltip with margin, and the receivables aging bar inside the card. */
+.st-month{position:relative}
+.st-month .st-tip{display:none;position:absolute;bottom:100%;inset-inline-start:50%;transform:translateX(-50%);z-index:5;min-width:170px;padding:8px 10px;border-radius:8px;background:#0b2342;color:#fff;font-size:12px;line-height:1.5;box-shadow:0 6px 18px rgba(11,35,66,.25);text-align:start;pointer-events:none}
+[dir=rtl] .st-month .st-tip{transform:translateX(50%)}
+.st-month .st-tip b,.st-month .st-tip span{display:block;white-space:nowrap}
+.st-month:hover .st-tip,.st-month:focus .st-tip{display:block}
+.st-mini-aging{display:flex;height:6px;border-radius:4px;overflow:hidden;background:#e7edf3;margin:4px 0}
+.st-mini-aging span{display:block;height:100%}
+/* Sales and Purchase dashboards (47-dashboards.js). */
+#app .db-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:12px}
+#app .db-head h2{margin:0}
+#app .db-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+#app .db-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(205px,1fr));gap:12px;margin-bottom:14px}
+#app .db-card{position:relative;background:#fff;border:1px solid var(--line,#dfe7ee);border-radius:12px;padding:12px 14px;min-height:112px;border-top:3px solid #1f5a96}
+#app .db-card.good{border-top-color:#18794e}#app .db-card.warn{border-top-color:#e5a13a}#app .db-card.bad{border-top-color:#b42318}
+#app .db-l{font-size:12.5px;color:var(--mute,#5b6b7f);font-weight:600}
+#app .db-v{font-size:21px;font-weight:700;margin:4px 0 2px;color:#0b2342}
+#app .db-v small{font-size:12px;color:var(--mute,#5b6b7f);font-weight:500}
+#app .db-s{font-size:12px;color:var(--mute,#5b6b7f);margin-top:4px}
+#app .db-t{font-size:12px}#app .db-t small{color:var(--mute,#5b6b7f)}
+#app .db-trend.up{color:#18794e;font-weight:700}#app .db-trend.down{color:#b42318;font-weight:700}
+#app .db-spark{display:block;width:100%;height:26px;color:#1f5a96;margin-top:4px}
+#app .db-ring{position:absolute;inset-inline-end:12px;top:12px;width:46px;height:46px}
+#app .db-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:14px;margin-bottom:14px}
+#app .db-grid .card{margin:0}
+#app .db-sh{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+#app .db-sh h3{margin:0}
+#app .db-bar{display:grid;grid-template-columns:minmax(90px,32%) 1fr auto;align-items:center;gap:10px;padding:5px 2px;font-size:13px}
+#app .db-bl{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#app .db-bt{height:12px;background:#eef2f6;border-radius:6px;overflow:hidden}
+#app .db-bt i{display:block;height:100%;background:#1f5a96;border-radius:6px}
+#app .db-br{white-space:nowrap;font-variant-numeric:tabular-nums;color:#334155}
+#app .db-kv{display:flex;gap:16px;flex-wrap:wrap;margin-top:10px;padding-top:10px;border-top:1px solid var(--line,#dfe7ee);font-size:13px}
+#app .db-kv span{display:flex;flex-direction:column;gap:2px;color:var(--mute,#5b6b7f)}#app .db-kv b{color:#0b2342;font-size:16px}
+#app .db-tabs{display:flex;gap:4px;flex-wrap:wrap}
+#app .db-tabs button{background:#fff;color:#0b2342;border:1px solid var(--line,#dfe7ee);padding:5px 10px;border-radius:999px;font-size:12.5px}
+#app .db-tabs button.on{background:#0b2342;color:#fff;border-color:#0b2342}
+#app .db-tabs em{font-style:normal;opacity:.7;margin-inline-start:4px}
+#app .db-quick-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+#app .db-q{display:flex;align-items:center;gap:8px;background:#f6f9fc;color:#0b2342;border:1px solid var(--line,#dfe7ee);border-radius:10px;padding:10px;text-align:start;font-weight:600;font-size:13px}
+#app .db-q:hover,#app .db-q:focus{border-color:#1f5a96;background:#eef5fc}
+#app .db-qi{font-size:18px}
+#app .db-q em{margin-inline-start:auto;font-style:normal;background:#0b2342;color:#fff;border-radius:999px;padding:1px 8px;font-size:12px}
+#app .db h4{margin:14px 0 6px;font-size:13px;color:var(--mute,#5b6b7f)}
+@media (max-width:800px){#app .db-cards{grid-template-columns:1fr 1fr}#app .db-grid{grid-template-columns:1fr}#app .db table.od-table{display:block;overflow-x:auto}#app .db-bar{grid-template-columns:minmax(70px,35%) 1fr auto}}
+@media (max-width:400px){#app .db-cards{grid-template-columns:1fr}}
