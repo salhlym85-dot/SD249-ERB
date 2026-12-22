@@ -51,6 +51,12 @@ function keyCan(user,k,action='read'){
  if(k==='seq')return Object.keys(modules).some(m=>can(user,m,action));
  return own(keys,k)?can(user,keys[k],action):user?.role==='admin';
 }
+function projectEvents(events,user,data){
+ user=workspaceUser(user,data);
+ if(!Array.isArray(events))return [];
+ if(user.role==='admin'&&all(user))return events;
+ return events.filter(e=>e&&typeof e==='object'&&(typeof e.section==='string'?e.section!=='audit'&&keyCan(user,e.section):all(user)));
+}
 function project(data,user){
  if(!data)return null;
  user=workspaceUser(user,data);
@@ -63,6 +69,8 @@ function project(data,user){
    else out[k]=v;
   }
  }
+ // Business activity: each user sees the events of the sections they may read (legacy entries need full access).
+ if(!Object.hasOwn(out,'audit'))out.audit=projectEvents(data.audit,user,data);
  // operational read-only controls required for displaying documents and enforcing lock dates
  if(!can(user,'settings')&&obj(data.settings)){
   out.settings=Object.fromEntries(Object.entries(data.settings).filter(([k])=>['lockDate','salesLock','purchaseLock','taxLock','shiftHours'].includes(k)));
@@ -290,5 +298,5 @@ function purchaseDocumentApproved(kind,record){
  if(kind==='po')return !!record&&(record.status==null||record.status===''||record.status==='approved');
  return kind==='prf'&&['approved','rfq','ordered'].includes(record?.status);
 }
-return {closeTransitions,canActOnClose,validTransactionNumber,workspaceSwitches,validDisabledWorkspaces,disabledWorkspaces,workspaceEnabled,workspaceUser,discussionRouteEnabled,purchaseDocumentApproved,rentalDatesOverlap,referencedPartyIds,modules,levels,roles,permissions,validPermissions,actions,actionPermissions,validActionPermissions,canAction,authorizeActions,can,all,keyCan,seqModule,project,delta,apply,viewAllowed,viewWritable,routeMap};
+return {projectEvents,closeTransitions,canActOnClose,validTransactionNumber,workspaceSwitches,validDisabledWorkspaces,disabledWorkspaces,workspaceEnabled,workspaceUser,discussionRouteEnabled,purchaseDocumentApproved,rentalDatesOverlap,referencedPartyIds,modules,levels,roles,permissions,validPermissions,actions,actionPermissions,validActionPermissions,canAction,authorizeActions,can,all,keyCan,seqModule,project,delta,apply,viewAllowed,viewWritable,routeMap};
 });

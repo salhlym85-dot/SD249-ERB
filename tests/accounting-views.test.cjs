@@ -64,15 +64,19 @@ const {server}=require(repo+'/server/server');const {chromium}=require(process.e
  assert.match(await p.locator('#app .av-related').innerText(),/RCV-/,'the receipt is linked');
  console.log('PASS open invoice, Pay panel validation and partial payment');
 
- // Send panel: email needs an address; by Post marks the document as sent.
+ // Send panel: email needs an address; by Post requests printing. Nothing claims "sent" without proof.
  await p.locator('#app .od-btns button',{hasText:'Send'}).first().click();
  await p.locator('#avSendDlg input[name=to]').fill('');await p.locator('#avSendDlg button',{hasText:'Send'}).click();
  assert.match(await p.locator('#avSendDlg [data-err]').innerText(),/email address/);
  await p.locator('#avSendDlg input[name=byEmail]').uncheck();await p.locator('#avSendDlg input[name=byPost]').check();
  await p.locator('#avSendDlg button',{hasText:'Send'}).click();
- await p.locator('#app .av-ribbon').waitFor();
- await p.waitForFunction(()=>!ERPCloud.state.pending&&!ERPCloud.state.sending);
- assert.equal(await p.evaluate(()=>ERPCloud.state.conflict),null,'sent log saved on an issued invoice');
+ await p.locator('#toast',{hasText:'Print requested for posting'}).waitFor();
+ assert.equal(await p.locator('#app .av-ribbon').count(),0,'no "sent" ribbon without proof');
+ await p.locator('#app .od-tabs button',{hasText:'Correspondence'}).click();
+ await p.locator('#app .act-corr',{hasText:'Print requested for posting'}).waitFor();
+ assert.match(await p.locator('#app .act-corr').innerText(),/Last status: Print requested/);
+ await p.locator('#app .act-panel',{hasText:'Requested printing'}).waitFor();
+ assert.doesNotMatch(await p.locator('#app .act-panel').innerText(),/\bSent\b/);
  console.log('PASS Send panel: email validation and by Post');
 
  // Vendor bill: Pay, Request payment, attachments tab and the PO link open the same views.

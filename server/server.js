@@ -27,6 +27,10 @@ const MAX_BODY=(Number(process.env.MAX_BODY_MB)||80)*1024*1024;
 const HISTORY_KEEP=Number(process.env.HISTORY_KEEP)||300, DAILY_KEEP=Number(process.env.DAILY_KEEP)||400;
 const TRUST_PROXY=process.env.TRUST_PROXY==='1';
 const Access=require('../public/js/access-policy');
+const DocEvents=require('./doc-events');
+let docEventStore=null;
+// Print and mail events, append-only; the first record of an attempt id wins.
+function docEvents(){if(docEventStore)return docEventStore;docEventStore=new Map();try{for(const line of fs.readFileSync(path.join(DATA,'doc-events.jsonl'),'utf8').split('\n'))if(line.trim()){const e=JSON.parse(line);if(!docEventStore.has(e.id))docEventStore.set(e.id,e);}}catch(e){if(e.code!=='ENOENT')throw e}return docEventStore;}
 const Passwords=require('./passwords'), State=require('./state');
 const ROLES=Access.roles;
 const PROD=SECURE||process.env.NODE_ENV==='production';
@@ -187,7 +191,15 @@ async function api(req,res,route){
     return send(res,result.status,result.body);
   }
   if(route==='rev'&&method==='GET'){ if(!need()) return; return send(res,200,{rev:meta.rev,savedBy:meta.savedBy,savedAt:meta.savedAt}); }
-  if(route==='activity'&&method==='GET'){if(!need())return;await writing;const fresh=sessionUser(req);if(!fresh)return send(res,401,{error:'Session expired'});return send(res,200,{events:Access.project(committed.data,fresh.u).audit||[]})}
+  if(route==='activity'&&method==='GET'){if(!need())return;await writing;const fresh=sessionUser(req);if(!fresh)return send(res,401,{error:'Session expired'});const audit=Access.project(committed.data,fresh.u).audit||[];
+    const q=new URL(req.url,'http://local').searchParams,section=q.get('section'),docId=q.get('docId');
+    if(!section||!docId)return send(res,200,{events:audit});
+    const docs=Access.keyCan(Access.workspaceUser(fresh.u,committed.data),section)?[...docEvents().values()].filter(e=>e.section===section&&e.docId===docId):[];
+    return send(res,200,{events:DocEvents.forDocument(audit,docs,section,docId)})}
+  if(route==='activity'&&method==='POST'){if(!need())return;const b=await readBody(req);await writing;const fresh=sessionUser(req);if(!fresh)return send(res,401,{error:'Session expired'});
+    let ev;try{ev=DocEvents.build(b,fresh.u,committed.data,Access)}catch(e){return send(res,e.code||400,{error:e.message})}
+    const store=docEvents();if(!store.has(ev.id)){fs.appendFileSync(path.join(DATA,'doc-events.jsonl'),JSON.stringify(ev)+'\n',{mode:0o600});store.set(ev.id,ev);}
+    return send(res,200,{event:store.get(ev.id)})}
   if(route==='data'&&method==='GET'){ if(!need()) return; await writing; if(!sessionUser(req))return send(res,401,{error:'Session expired'});
     const data=committed.data;
     return send(res,200,{rev:data?meta.rev:0,data:Access.project(data,me),savedBy:meta.savedBy,savedAt:meta.savedAt}); }
@@ -210,8 +222,9 @@ async function api(req,res,route){
       let result;try{result=Access.apply(current,me,b);}catch(e){security('write_denied',me.username,'company',e.message);out=[403,{error:e.message}];return;}
       const {next,changed}=result;if(!validData(next)){out=[400,{error:'Invalid ERP data'}];return;}
       if(!changed.length){out=[200,{rev:meta.rev,savedAt:meta.savedAt}];return;}
-      next.audit=require('./activity')(current,next,changed,me);
-      const m=await storeData(next,me,'Changed: '+changed.join(', '));out=[200,{rev:m.rev,savedAt:m.savedAt}];
+      next.audit=require('./activity')(current,next,changed,me,{rev:meta.rev+1,op:typeof b.op==='string'?b.op:''});
+      const events=next.audit.slice(Array.isArray(current.audit)?current.audit.length:0);
+      const m=await storeData(next,me,'Changed: '+changed.join(', '));out=[200,{rev:m.rev,savedAt:m.savedAt,events:Access.projectEvents(events,me,next)}];
     }).catch(e=>{if(e.code===422){security('integrity_denied',me.username,'company',e.message);out=[422,{error:e.message,issues:e.issues}]}else{console.error(e);out=[500,{error:'Unable to save data'}]};});
     await writing;return send(res,out[0],out[1]);
   }

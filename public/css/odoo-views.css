@@ -178,3 +178,23 @@ html[dir=rtl] .od-steps li{clip-path:polygon(9px 0,100% 0,calc(100% - 9px) 50%,1
 /* Equipment links: machine on sales and supplier order lines */
 #app .eq-machine{display:flex;flex-direction:row;align-items:center;gap:6px;margin-top:4px;font-size:12px;color:var(--mute,#5b6b7c);font-weight:600}
 #app .eq-machine select{width:auto;max-width:320px;min-height:28px;font-size:12px;padding:2px 6px}
+/* Record window: activity log, mobile "More" and log tab (shared by invoices, timesheets and products) */
+#app .av-more,#app .av-mtabs{display:none}
+#app .av-toolbar{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px}
+#app .act-panel .act-filters{margin:6px 0;font-size:12px}#app .act-panel .act-filters summary{cursor:pointer;color:var(--mute,#5b6b7c)}
+#app .act-panel .act-filters label{display:flex;flex-direction:column;gap:2px;margin:4px 0;font-size:12px}
+#app .act-panel .act-more{min-height:24px;padding:0 8px;font-size:12px;margin-top:4px}
+#app .act-panel .act-details{margin:6px 0 0;padding-inline-start:16px;font-size:12px;color:var(--ink,#16243b)}
+#app .act-panel .act-load{width:100%;margin-top:6px}
+#app .act-panel .od-log small bdi,#app .act-corr bdi{unicode-bidi:isolate;direction:ltr}
+#app tr.so-row:hover td,#app tr.so-row:focus-within td{background:#f3f7fb}
+#app tr.so-row:focus{outline:2px solid #f47a20;outline-offset:-2px}
+@media (max-width:800px){
+  #app .av-more{display:inline-flex}
+  #app .od-actions:not(.more-open) .od-btns>*:nth-child(n+3){display:none}
+  #app .od-actions{flex-wrap:wrap}#app .od-btns{flex-wrap:wrap}
+  #app .av-mtabs{display:flex;gap:6px;margin:0 0 10px}#app .av-mtabs button{flex:1}#app .av-mtabs button[aria-selected=true]{background:var(--sumou-navy,#0b2342);color:#fff}
+  #app .av-mtabs+.od-sheet>.od-chatter{display:none}#app .av-mtabs+.od-sheet.show-log>.od-chatter{display:block}#app .av-mtabs+.od-sheet.show-log>:first-child{display:none}
+  #app .od-head{flex-wrap:wrap}#app .od-pager{margin-inline-start:auto}
+  #app .od-table{display:block;overflow-x:auto;max-width:100%}
+}

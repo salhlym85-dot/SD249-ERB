@@ -17,23 +17,43 @@ const avPill=(st)=>`<span class="so-pill so-${st[2]}">● ${esc(avT(st[0],st[1])
 const AV_OVERDUE=['Overdue','متأخرة','bad'],AV_PAID=['Paid','مدفوعة','ok'],AV_PART=['Partly paid','مدفوعة جزئياً','warn'],AV_POSTED=['Posted','مرحّلة','grey'],AV_DRAFT=['Draft','مسودة','grey'],AV_REVIEW=['Waiting approval','بانتظار الاعتماد','warn'];
 
 /* ---- generic list and open view ---- */
-function avList(k,cfg,top=''){
+// The list's search and filters; previous and next in an open record move through the same results.
+function avRows(k,cfg=AV[k]){
   const s=avState(k),q=s.q.trim().toLowerCase();
-  let rows=cfg.rows().filter(r=>(!q||cfg.text(r).toLowerCase().includes(q))&&(!s.st||cfg.status(r)[0]===s.st));
+  return cfg.rows().filter(r=>(!q||cfg.text(r).toLowerCase().includes(q))&&(!s.st||cfg.status(r)[0]===s.st)&&(!cfg.filterFn||cfg.filterFn(r,s)));
+}
+function avList(k,cfg,top=''){
+  const s=avState(k);
+  let rows=avRows(k,cfg);
   const pages=Math.max(1,Math.ceil(rows.length/AV_PAGE));s.page=Math.min(s.page,pages-1);
   const slice=rows.slice(s.page*AV_PAGE,(s.page+1)*AV_PAGE),from=rows.length?s.page*AV_PAGE+1:0,to=s.page*AV_PAGE+slice.length;
   const statuses=[...new Map(cfg.rows().map(r=>{const st=cfg.status(r);return [st[0],st];})).values()];
   const body=slice.map(r=>`<tr class="so-row${cfg.dim?.(r)?' av-dim':''}" tabindex="0" data-av="${esc(r.id)}" onclick="avOpen('${k}','${esc(r.id)}')" onkeydown="if(event.key==='Enter')avOpen('${k}','${esc(r.id)}')">${cfg.cols.map(c=>`<td class="${c[3]||''}">${c[2](r)}</td>`).join('')}<td>${avPill(cfg.status(r))}</td></tr>`).join('')||`<tr><td colspan="${cfg.cols.length+1}" class="muted">${esc(avT(cfg.empty[0],cfg.empty[1]))}</td></tr>`;
   return `<div class="od-head">${cfg.newBtn?cfg.newBtn():''}<h2>${esc(avT(cfg.title[0],cfg.title[1]))}</h2>
     <label class="od-search">🔍<input type="search" value="${esc(s.q)}" placeholder="${esc(avT('Search','بحث'))}" oninput="avState('${k}').q=this.value;avState('${k}').page=0;soListRefresh()"></label>
-    <select class="av-filter" aria-label="${esc(avT('Status','الحالة'))}" onchange="avState('${k}').st=this.value;avState('${k}').page=0;render()"><option value="">${esc(avT('All statuses','كل الحالات'))}</option>${statuses.map(st=>`<option value="${esc(st[0])}" ${s.st===st[0]?'selected':''}>${esc(avT(st[0],st[1]))}</option>`).join('')}</select>
+    <select class="av-filter" aria-label="${esc(avT('Status','الحالة'))}" onchange="avState('${k}').st=this.value;avState('${k}').page=0;render()"><option value="">${esc(avT('All statuses','كل الحالات'))}</option>${statuses.map(st=>`<option value="${esc(st[0])}" ${s.st===st[0]?'selected':''}>${esc(avT(st[0],st[1]))}</option>`).join('')}</select>${cfg.filters?cfg.filters(s):''}
     <span class="od-pager">${from}-${to} / ${rows.length}<button type="button" class="ghost" ${s.page<=0?'disabled':''} onclick="avState('${k}').page--;render()" aria-label="${esc(avT('Previous','السابق'))}">‹</button><button type="button" class="ghost" ${s.page+1>=pages?'disabled':''} onclick="avState('${k}').page++;render()" aria-label="${esc(avT('Next','التالي'))}">›</button></span></div>
-  ${top}
+  ${cfg.toolbar?`<div class="av-toolbar">${cfg.toolbar(rows)}</div>`:''}${top}${cfg.summary?cfg.summary(rows):''}
   <div class="card od-card"><table class="od-table" data-av-list="${k}"><thead><tr>${cfg.cols.map(c=>`<th class="${c[3]||''}">${esc(avT(c[0],c[1]))}</th>`).join('')}<th>${esc(avT('Status','الحالة'))}</th></tr></thead><tbody>${body}</tbody></table></div>`;
 }
-function avOpen(k,id){const s=avState(k);s.open=id;s.tab='';render();window.scrollTo?.(0,0);}
-function avBack(k){avState(k).open='';render();}
-function avStep(k,dir){const cfg=AV[k],ids=cfg.rows().map(r=>r.id),i=ids.indexOf(avState(k).open);if(i<0)return;avOpen(k,ids[(i+dir+ids.length)%ids.length]);}
+// Unsaved edits in an open record: moving away asks Save, Discard or Stay (inside the same window).
+let avDirty=null;
+function avGuard(go){
+  if(!avDirty)return go();
+  const d=avDirty;
+  avPanel('avGuard',`<div><h3>${esc(avT('Unsaved changes','تعديلات غير محفوظة'))}</h3><p class="muted">${esc(avT('Save the changes before leaving this record?','هل تحفظ التعديلات قبل مغادرة هذا السجل؟'))}</p>
+    <div class="actions"><button type="button" data-g="save">${esc(avT('Save','حفظ'))}</button><button type="button" class="ghost" data-g="discard">${esc(avT('Discard','تجاهل'))}</button><button type="button" class="ghost" data-g="stay">${esc(avT('Stay','البقاء'))}</button></div></div>`);
+  const el=document.getElementById('avGuard');
+  el.onclick=async e=>{const g=e.target.closest('[data-g]')?.dataset.g;if(!g)return;el.remove();
+    if(g==='stay')return;
+    if(g==='save'){if(await d.save()===false)return;}else d.discard?.();
+    avDirty=null;go();};
+}
+function avOpen(k,id){avGuard(()=>{const s=avState(k);if(!s.open){s.scroll=window.scrollY||0;}s.open=id;s.focus=id;s.tab='';render();window.scrollTo?.(0,0);});}
+function avBack(k){avGuard(()=>{const s=avState(k);s.open='';render();
+  // Back to the list where the user left it: same search, filters, page, scroll position and focused row.
+  requestAnimationFrame?.(()=>{window.scrollTo?.(0,s.scroll||0);document.querySelector(`#app tr[data-av="${CSS.escape(s.focus||'')}"]`)?.focus({preventScroll:true});});});}
+function avStep(k,dir){const ids=avRows(k).map(r=>r.id),i=ids.indexOf(avState(k).open);if(i<0)return;avOpen(k,ids[(i+dir+ids.length)%ids.length]);}
 function avRelated(k,d){
   // Links to the documents around this one (owner's register links), opened in these same views.
   if(typeof regLink!=='function'||!d)return '';
@@ -48,19 +68,21 @@ function avRelated(k,d){
   return list.length?`<div class="av-related"><small>${esc(avT('Related documents','المستندات المرتبطة'))}</small> ${list.join(' ')}</div>`:'';
 }
 function avSheet(k,cfg,r,{title,steps,current,actions,fields,tabs,ribbon='',side=''}){
-  const s=avState(k),ids=cfg.rows().map(x=>x.id),pos=ids.indexOf(r.id)+1;
+  const s=avState(k);let ids=avRows(k,cfg).map(x=>x.id);if(!ids.includes(r.id))ids=cfg.rows().map(x=>x.id);const pos=ids.indexOf(r.id)+1;
+  const sideHtml=side||(typeof actPanel==='function'&&cfg.section&&r.kind!=='draft'?actPanel(cfg.section,r.rec?.id||r.id):avLog(r));
   const tab=tabs.find(t=>t[0]===s.tab)||tabs[0];
   return `<div class="od-head od-crumb"><button type="button" class="ghost" onclick="avBack('${k}')">${esc(avT(cfg.title[0],cfg.title[1]))}</button><span>/</span><b>${esc(title)}</b>
     <span class="od-pager">${pos} / ${ids.length}<button type="button" class="ghost" onclick="avStep('${k}',-1)" aria-label="${esc(avT('Previous','السابق'))}">‹</button><button type="button" class="ghost" onclick="avStep('${k}',1)" aria-label="${esc(avT('Next','التالي'))}">›</button></span></div>
-  <div class="od-actions"><div class="od-btns">${actions.filter(Boolean).join('')}</div>
+  <div class="od-actions"><div class="od-btns">${actions.filter(Boolean).join('')}</div><button type="button" class="ghost av-more" aria-expanded="false" onclick="const a=this.closest('.od-actions');a.classList.toggle('more-open');this.setAttribute('aria-expanded',a.classList.contains('more-open'))">${esc(avT('More','المزيد'))} ▾</button>
     <ol class="od-steps">${steps.map((st,i)=>`<li class="${i<current?'done':''} ${i===current?'cur':''}">${esc(avT(st[0],st[1]))}</li>`).join('')}</ol></div>
+  <div class="av-mtabs" role="tablist"><button type="button" role="tab" aria-selected="true" onclick="this.closest('#app').querySelector('.od-sheet').classList.remove('show-log');this.nextElementSibling.setAttribute('aria-selected','false');this.setAttribute('aria-selected','true')">${esc(avT('Details','التفاصيل'))}</button><button type="button" role="tab" aria-selected="false" onclick="this.closest('#app').querySelector('.od-sheet').classList.add('show-log');this.previousElementSibling.setAttribute('aria-selected','false');this.setAttribute('aria-selected','true')">${esc(avT('Log','السجل'))} <span class="so-dd-n" data-act-count>…</span></button></div>
   <div class="od-sheet"><div class="card od-form av-form">${ribbon?`<div class="av-ribbon">${esc(ribbon)}</div>`:''}
     <div class="od-title"><h1>${esc(title)}</h1><div>${avPill(cfg.status(r))}</div></div>
     ${r.kind==='draft'?'':avRelated(k,r.rec)}
     <div class="od-grid">${fields.map(([en,ar,v,sub])=>`<div><label>${esc(avT(en,ar))}</label><b>${v}</b>${sub?`<small>${sub}</small>`:''}</div>`).join('')}</div>
     <div class="od-tabs" role="tablist">${tabs.map(t=>`<button type="button" role="tab" aria-selected="${t===tab}" class="${t===tab?'on':''}" onclick="avState('${k}').tab='${t[0]}';render()">${esc(avT(t[1],t[2]))}</button>`).join('')}</div>
     <div class="od-tab-body" data-av-tab="${tab[0]}">${tab[3]()}</div>
-  </div>${side||avLog(r)}</div>`;
+  </div>${sideHtml}</div>`;
 }
 function avLog(rec){
   const items=[...(rec.sentLog||[]).map(x=>({at:x.at,by:x.by,text:avT('Sent','أُرسل')+' '+x.methods.map(m=>avT(m==='email'?'by email to '+(x.to||''):'by post',m==='email'?'بالبريد الإلكتروني إلى '+(x.to||''):'بالبريد العادي')).join(avT(' and ',' و'))})),
@@ -85,6 +107,7 @@ const AV_SEND={inv:{list:()=>S.invoices,label:['Invoice','فاتورة'],party:r
   bill:{list:()=>S.bills,label:['Vendor bill','فاتورة مورد'],party:r=>(S.suppliers||[]).find(x=>x.id===r.supplierId),doc:(r,p)=>printBill(r.id,p),email:'bill'},
   pay:{list:()=>S.payments||[],label:['Payment receipt','سند'],party:r=>avPartner(r.kind,r.partnerId),doc:(r,p)=>vcPrint(r.id,p)}};
 let avSendCtx=null;
+const AV_SEND_SECTION={inv:'invoices',cn:'creditNotes',bill:'bills',pay:'payments'};
 function avCaptureDoc(fn){let html='';const keep=window.showErpDocument;window.showErpDocument=h=>{html=h;};try{fn();}finally{window.showErpDocument=keep;}return html;}
 function avPanel(id,html){
   // Pay and Send open as a panel at the top of the document, under the action bar (package sections 18 and 20).
@@ -116,14 +139,17 @@ function avSendGo(e){
   if(email&&!to)return fail(avT('Partner(s) should have an email address.','يجب أن يكون لدى الطرف عنوان بريد إلكتروني.'));
   if(email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to))return fail(avT('Enter a valid email address.','أدخل بريداً إلكترونياً صحيحاً.'));
   const spec=AV_SEND[avSendCtx.kind],r=spec.list().find(x=>x.id===avSendCtx.id);if(!r)return false;
-  const methods=[email&&'email',post&&'post'].filter(Boolean);
-  r.sentLog=[...(r.sentLog||[]),{at:new Date().toISOString(),by:avUser(),methods,to:email?to:''}];
-  if(save()===false)return false;
+  // The mail app gives no proof of sending: the log says the draft was prepared, never "sent" or "delivered".
+  // Each deliberate click is its own attempt; the button is held while the attempt is recorded.
+  const btn=f.querySelector('button:not([type=button])');if(btn?.disabled)return false;if(btn)btn.disabled=true;
+  const section=AV_SEND_SECTION[avSendCtx.kind],version=r.rev?String(r.rev):(r.no||''),attachment=`${r.no||'document'}.pdf`;
   f.closest('.av-panel')?.remove();
   if(email){const body=avT(`Dear ${spec.party(r)?.name||'customer'},\n\nPlease find ${spec.label[0].toLowerCase()} ${r.no} attached.\n\nRegards,\n${S.company?.nameEn||''}`,`السادة ${spec.party(r)?.name||''}،\n\nمرفق ${spec.label[1]} رقم ${r.no}.\n\nمع التحية،\n${S.company?.nameAr||S.company?.nameEn||''}`);
-    const a=document.createElement('a');a.href=`mailto:${encodeURIComponent(to)}?subject=${encodeURIComponent(f.subject.value)}&body=${encodeURIComponent(body)}`;a.click();}
-  if(post)spec.doc(r,false);
-  toast(avT('Sent','أُرسل'));render();return false;
+    const a=document.createElement('a');a.href=`mailto:${encodeURIComponent(to)}?subject=${encodeURIComponent(f.subject.value)}&body=${encodeURIComponent(body)}`;a.click();
+    if(typeof actPost==='function'&&section)actPost(section,r.id,'mail_prepared',{channel:'email',to:[to],subject:f.subject.value,attachment,version,document:spec.label[0]});}
+  if(post){spec.doc(r,false);if(typeof actPost==='function'&&section)actPost(section,r.id,'print_requested',{channel:'post',attachment,version,document:spec.label[0]});}
+  toast(email?avT('Mail draft prepared in your mail app. Sending is not confirmed.','جُهّز البريد في تطبيق البريد. الإرسال غير مؤكد.'):avT('Print requested for posting.','طُلبت الطباعة للإرسال بالبريد.'));
+  return false;
 }
 
 /* ---- Pay panel (21.4) ---- */
@@ -191,7 +217,7 @@ function avInvoiceOpen(r){
   const net=r2(lines.reduce((s,l)=>s+l.net,0)),vat=r2(avNum(i.total)-net);
   const cns=(S.creditNotes||[]).filter(n=>n.origIrn===i.no||n.id===i.creditedBy),pays=(S.payments||[]).filter(p=>(p.allocations||[]).some(a=>a.docId===i.id)||(p.links||[]).some(a=>a.docId===i.id));
   const acct=erpModuleWrite('accounting'),stage=c.out<=0.005&&!i.creditedBy?2:1,refund=typeof creditRefundable==='function'?creditRefundable(i):0;
-  return avSheet(k,cfg,r,{title:i.no,steps:[['Draft','مسودة'],['Posted','مرحّلة'],['Paid','مدفوعة']],current:stage,ribbon:(i.sentLog||[]).length?avT('SENT','أُرسلت'):'',
+  return avSheet(k,cfg,r,{title:i.no,steps:[['Draft','مسودة'],['Posted','مرحّلة'],['Paid','مدفوعة']],current:stage,ribbon:'',
     actions:[avBtn(avT('Send','إرسال'),`avSend('inv','${esc(i.id)}')`,true),avBtn(avT('Print','طباعة'),`printDoc('${esc(i.id)}','inv')`),
       c.out>0.005&&!i.creditedBy&&acct?avBtn(avT('Pay','سداد'),`avPay('inv','${esc(i.id)}')`,'accent'):'',erpPreviewButton(`printDoc('${esc(i.id)}','inv',true)`),
       !i.creditedBy&&acct?avBtn(avT('Credit note','إشعار دائن'),`promptCN('${esc(i.id)}')`):'',avOff(avT('Debit note','إشعار مدين'),avNotYet),
@@ -199,6 +225,7 @@ function avInvoiceOpen(r){
     fields:[['Customer','العميل',esc(cust.name||''),esc([cust.address,cust.vatNo?avT('VAT','الرقم الضريبي')+' '+cust.vatNo:''].filter(Boolean).join(' · '))],['Invoice Date','تاريخ الفاتورة',esc(i.date||'')],['Due Date','تاريخ الاستحقاق',esc(i.due||'—')],['Payment terms','شروط الدفع',esc(cust.terms?cust.terms+' '+avT('days','يوماً'):'—')],['Sales order','أمر البيع',so?`<a href="#" onclick="go('so','sales');soOpen('${esc(so.id)}');return false">${esc(so.no)}</a>`:'—'],['Customer PO','أمر شراء العميل',esc(so?.cpoNo||i.cpoNo||'—')]],
     tabs:[['lines','Invoice lines','أسطر الفاتورة',()=>avLinesTable(lines)+avTotals([['Untaxed Amount','المبلغ قبل الضريبة',net],['VAT','الضريبة',vat],['Total','الإجمالي',i.total,'g'],['Amount Due','المبلغ المستحق',c.out]])],
       ['journal','Journal items','قيود اليومية',()=>avJournalTab([i.jeId,i.cogsJeId].filter(Boolean))],
+      ...(typeof actCorrespondence==='function'?[['mail','Correspondence','المراسلات',()=>actCorrespondence('invoices',i.id,i)]]:[]),
       ['other','Other info','معلومات أخرى',()=>avKv([['Type','النوع',esc(i.subtype==='standard'?avT('Tax invoice','فاتورة ضريبية'):avT('Simplified tax invoice','فاتورة ضريبية مبسطة'))],['Retention','المحتجز',avMoney(i.ret||0)],['Credit and debit notes','الإشعارات الدائنة والمدينة',cns.map(n=>`<a href="#" onclick="go('cnl','accounting');avOpen('cnl','${esc(n.id)}');return false">${esc(n.no)}</a>`).join(', ')||'—'],['Payments','المدفوعات',pays.map(p=>`<a href="#" onclick="go('payin','accounting');avOpen('payin','${esc(p.id)}');return false">${esc(p.no)}</a> (${esc(p.date)})`).join(', ')||'—'],['ZATCA counter / UUID','عداد الهيئة / المعرّف',esc([i.icv,i.uuid].filter(Boolean).join(' · ')||'—')]])+(refund>0.005&&acct?`<h4>${esc(avT('Refund owed to the customer','مبلغ مستحق الرد للعميل'))}</h4>${refundForm(i.id)}`:'')]]});
 }
 function avLinesTable(lines){
@@ -212,7 +239,7 @@ const avCnCfg={title:['Credit notes','الإشعارات الدائنة'],empty:
   cols:[['Number','الرقم',r=>`<b>${esc(r.rec.no)}</b>`],['Customer','العميل',r=>esc(custName(r.rec.customerId))],['Original invoice','الفاتورة الأصلية',r=>esc(r.rec.origIrn||'')],['Date','التاريخ',r=>esc(r.rec.issueDate||r.rec.date||'')],['Reason','السبب',r=>esc(r.rec.reason||'')],['Total','الإجمالي',r=>avMoney(r.rec.total),'n']]};
 function avCnOpen(r){
   const n=r.rec,inv=(S.invoices||[]).find(i=>i.no===n.origIrn),lines=avInvLines(n),net=r2(lines.reduce((s,l)=>s+l.net,0));
-  return avSheet('cnl',avCnCfg,r,{title:n.no,steps:[['Draft','مسودة'],['Posted','مرحّل'],['Applied','مطبّق']],current:inv?.creditedBy===n.id?2:1,ribbon:(n.sentLog||[]).length?avT('SENT','أُرسل'):'',
+  return avSheet('cnl',avCnCfg,r,{title:n.no,steps:[['Draft','مسودة'],['Posted','مرحّل'],['Applied','مطبّق']],current:inv?.creditedBy===n.id?2:1,ribbon:'',
     actions:[avBtn(avT('Send','إرسال'),`avSend('cn','${esc(n.id)}')`,true),avBtn(avT('Print','طباعة'),`printDoc('${esc(n.id)}','cn')`),erpPreviewButton(`printDoc('${esc(n.id)}','cn',true)`),avBtn('XML',`downloadXml('${esc(n.id)}','cn')`),avBtn(avT('Details','التفاصيل'),`avState('cnl').tab='other';render()`)],
     fields:[['Customer','العميل',esc(custName(n.customerId))],['Date','التاريخ',esc(n.issueDate||n.date||'')],['Original invoice','الفاتورة الأصلية',inv?`<a href="#" onclick="go('inv','accounting');avOpen('inv','${esc(inv.id)}');return false">${esc(inv.no)}</a>`:esc(n.origIrn||'')],['Reason','السبب',esc(n.reason||'')]],
     tabs:[['lines','Credit lines','أسطر الإشعار',()=>avLinesTable(lines)+avTotals([['Untaxed Amount','المبلغ قبل الضريبة',net],['VAT','الضريبة',r2(avNum(n.total)-net)],['Total','الإجمالي',n.total,'g']])],['journal','Journal items','قيود اليومية',()=>avJournalTab([n.jeId].filter(Boolean))],['other','Other info','معلومات أخرى',()=>avKv([['Applied to invoice','مطبّق على الفاتورة',esc(inv?.creditedBy===n.id?inv.no:'—')],['ZATCA counter / UUID','عداد الهيئة / المعرّف',esc([n.icv,n.uuid].filter(Boolean).join(' · ')||'—')]])]]});
@@ -227,7 +254,7 @@ function avPayCfg(kind){const isIn=kind==='in';return {title:isIn?['Customer pay
 function avPaymentOpen(k,kind,r){
   const p=r.rec,isIn=kind==='in',party=avPartner(kind,p.partnerId),docs=isIn?S.invoices:S.bills;
   const alloc=[...(p.allocations||[]).map(a=>({...a,how:avT('Allocated','مخصص')})),...(p.links||[]).map(a=>({...a,how:avT('Linked','مربوط')}))];
-  return avSheet(k,AV[k],r,{title:p.no,steps:[['Draft','مسودة'],['In process','قيد التنفيذ'],['Paid','مدفوعة']],current:2,ribbon:(p.sentLog||[]).length?avT('SENT','أُرسل'):'',
+  return avSheet(k,AV[k],r,{title:p.no,steps:[['Draft','مسودة'],['In process','قيد التنفيذ'],['Paid','مدفوعة']],current:2,ribbon:'',
     actions:[avBtn(avT(isIn?'Send receipt':'Send remittance advice',isIn?'إرسال السند':'إرسال إشعار الدفع'),`avSend('pay','${esc(p.id)}')`,true),avBtn(avT(isIn?'Print receipt':'Print','طباعة السند'),`vcPrint('${esc(p.id)}')`),erpPreviewButton(`vcPrint('${esc(p.id)}',true)`),
       pmFree(p)>0.005&&erpModuleWrite('accounting')?avBtn(avT(isIn?'Apply to invoice':'Apply to bill',isIn?'تطبيق على فاتورة':'تطبيق على فاتورة مورد'),`go('vouch','accounting');vcLinkOpen('${esc(p.id)}')`):'',avBtn(avT('Details','التفاصيل'),`avState('${k}').tab='other';render()`)],
     fields:[['Payment type','نوع الدفعة',esc(avT(isIn?'Receive':'Send',isIn?'قبض':'صرف'))],['Date','التاريخ',esc(p.date||'')],[isIn?'Customer':'Vendor',isIn?'العميل':'المورد',esc(party.name||'')],['Journal','الدفتر',esc(typeof jrnName==='function'?jrnName(p.journal)||p.journal||'':'')],['Amount','المبلغ',avMoney(p.amount)],['Payment method','طريقة الدفع',esc(p.method||avT('Bank','بنك'))],['Memo','البيان',esc(p.memo||'—')]],

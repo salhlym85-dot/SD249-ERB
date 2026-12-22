@@ -103,8 +103,10 @@
     st.sending=true;const snap=st.pending;st.pending=null;
     try{
       const patch=Access.delta(st.remote,snap);
-      const r=await call('data',{method:'PATCH',body:JSON.stringify({baseRev:st.rev,...patch})});
-      if(r.ok){st.rev=r.body.rev;st.remote=snap;st.offline=false;st.lastOk=new Date().toLocaleTimeString();if(!st.pending){bar('');if(st.reloadAfterSave)location.reload();}}
+      const op=(crypto.randomUUID?crypto.randomUUID():String(Date.now())+Math.random().toString(16).slice(2));
+      const r=await call('data',{method:'PATCH',body:JSON.stringify({baseRev:st.rev,op,...patch})});
+      if(r.ok){st.rev=r.body.rev;st.remote=snap;
+        if(Array.isArray(r.body.events)){S.audit=[...(S.audit||[]).filter(e=>!e.local),...r.body.events];window.dispatchEvent(new CustomEvent('erp-activity',{detail:r.body.events}));}st.offline=false;st.lastOk=new Date().toLocaleTimeString();if(!st.pending){bar('');if(st.reloadAfterSave)location.reload();}}
       else if(r.status===409){st.conflict=r.body;bar('Not saved: another user has saved newer data. Download your permitted working copy or reload.','bad',[['Download my copy',downloadMine],['Reload latest',()=>location.reload()]]);}
       else if(r.status===401){lockSession(r.body.error||'Access changed. Sign in again.');}
       else {st.conflict=r.body;bar(escH(r.body.error||'Server rejected the change. Reload before continuing.'),'bad',[['Download my copy',downloadMine],['Reload',()=>location.reload()]]);}
@@ -114,7 +116,8 @@
   }
   function hookAudit(){
     const baseAudit=auditLog;
-    auditLog=function(action,ref,detail){ baseAudit(action,ref,detail); const a=S.audit&&S.audit[S.audit.length-1]; if(a&&st.user) a.by=`${st.user.name||st.user.username} (${st.user.username})`; };
+    // Entries written in the browser are provisional: the server keeps its own log and returns it after each save.
+    auditLog=function(action,ref,detail){ baseAudit(action,ref,detail); const a=S.audit&&S.audit[S.audit.length-1]; if(a&&st.user){ a.by=`${st.user.name||st.user.username} (${st.user.username})`; a.local=true; } };
   }
   function installHooks(){
     storedRev=function(){return loadedRev;};

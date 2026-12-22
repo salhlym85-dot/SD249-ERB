@@ -1,5 +1,6 @@
 import {Alerts} from './alerts.mjs';
 import activity from '../server/activity.js';
+import DocEvents from '../server/doc-events.js';
 import Requests from '../server/requests.js';
 import { Buffer } from 'node:buffer';
 import { gzipSync, gunzipSync } from 'node:zlib';
@@ -78,6 +79,8 @@ export class ErpStore{
   this.tx(()=>{
    this.exec('CREATE TABLE IF NOT EXISTS meta (id INTEGER PRIMARY KEY CHECK(id=1), rev INTEGER NOT NULL, savedBy TEXT NOT NULL, savedByUser TEXT NOT NULL, savedAt TEXT NOT NULL, bytes INTEGER NOT NULL)');
    this.exec("INSERT OR IGNORE INTO meta VALUES (1,0,'','','',0)");
+   this.exec('CREATE TABLE IF NOT EXISTS doc_events (id TEXT PRIMARY KEY, at TEXT NOT NULL, section TEXT NOT NULL, doc_id TEXT NOT NULL, payload TEXT NOT NULL)');
+   this.exec('CREATE INDEX IF NOT EXISTS doc_events_doc ON doc_events(section,doc_id)');
    this.exec('CREATE TABLE IF NOT EXISTS snapshots (rev INTEGER PRIMARY KEY, savedAt TEXT NOT NULL, savedBy TEXT NOT NULL, savedByUser TEXT NOT NULL, bytes INTEGER NOT NULL, storedBytes INTEGER NOT NULL, digest TEXT NOT NULL, note TEXT NOT NULL)');
    this.exec('CREATE TABLE IF NOT EXISTS chunks (rev INTEGER NOT NULL, idx INTEGER NOT NULL, value BLOB NOT NULL, PRIMARY KEY(rev,idx))');
    this.exec('CREATE TABLE IF NOT EXISTS attachment_blobs (digest TEXT PRIMARY KEY, bytes INTEGER NOT NULL, value BLOB NOT NULL)');
@@ -397,7 +400,13 @@ export class ErpEngine{
     return response(result.status,result.body);
    }
    if(route==='rev'&&method==='GET'){const x=need();return x||response(200,{...S.meta(),user:publicUser(this.workspaceUser(me))})}
-   if(route==='activity'&&method==='GET'){const x=need();if(x)return x;const old=S.current();return response(200,{events:Access.project(old.data,me).audit||[]})}
+   if(route==='activity'&&method==='GET'){const x=need();if(x)return x;const old=S.current(),audit=Access.project(old.data,me).audit||[],section=url.searchParams.get('section'),docId=url.searchParams.get('docId');
+    if(!section||!docId)return response(200,{events:audit});
+    const docs=S.rows('SELECT payload FROM doc_events WHERE section=? AND doc_id=? ORDER BY at DESC,id DESC',section,docId).map(r=>JSON.parse(r.payload));
+    return response(200,{events:DocEvents.forDocument(audit,Access.keyCan(Access.workspaceUser(me,old.data),section)?docs:[],section,docId)})}
+   if(route==='activity'&&method==='POST'){const x=need();if(x)return x;me=recheck();const old=S.current();let ev;try{ev=DocEvents.build(parsed,me,old.data,Access)}catch(e){return fail(e.code||400,e.message)}
+    S.exec('INSERT OR IGNORE INTO doc_events VALUES (?,?,?,?,?)',ev.id,ev.at,ev.section,ev.docId,JSON.stringify(ev));
+    return response(200,{event:JSON.parse(S.one('SELECT payload FROM doc_events WHERE id=?',ev.id).payload)})}
    if(route==='data'&&method==='GET'){const x=need();if(x)return x;const old=S.current();return response(200,{rev:old.meta.rev,data:Access.project(old.data,me),savedBy:old.meta.savedBy,savedAt:old.meta.savedAt})}
    if(route==='data'&&['PUT','PATCH'].includes(method)){
     const x=need(method==='PUT'?'admin':'edit');if(x)return x;const b=parsed;me=recheck();
@@ -409,8 +418,9 @@ export class ErpEngine{
     let result;try{result=Access.apply(old.data,me,b)}catch(e){S.audit('write_denied',me.username,'company',e.message);return fail(403,e.message)}
     const {next,changed}=result;if(!validData(next))return fail(400,'Invalid ERP data');
     if(!changed.length)return response(200,{rev:old.meta.rev,savedAt:old.meta.savedAt});
-    next.audit=activity(old.data,next,changed,me);
-    const m=S.commit(next,old,me,'Changed: '+changed.join(', '));return response(200,{rev:m.rev,savedAt:m.savedAt});
+    next.audit=activity(old.data,next,changed,me,{rev:old.meta.rev+1,op:typeof b.op==='string'?b.op:''});
+    const events=next.audit.slice(Array.isArray(old.data.audit)?old.data.audit.length:0);
+    const m=S.commit(next,old,me,'Changed: '+changed.join(', '));return response(200,{rev:m.rev,savedAt:m.savedAt,events:Access.projectEvents(events,me,next)});
    }
    const ym=/^years(?:\/(\d{4})(?:\/(preview|archive|restore))?)?$/.exec(route);
    if(ym){
