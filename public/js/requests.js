@@ -5,6 +5,7 @@
  const kinds=['Exit / re-entry','Iqama renewal','Insurance','Payment','General'];
  const words={'Exit / re-entry':'خروج وعودة','Iqama renewal':'تجديد إقامة',Insurance:'تأمين',Payment:'دفع',General:'عام',approved:'معتمد',pending:'بانتظار الموافقة',completed:'منجز',rejected:'مرفوض',approve:'اعتماد',reject:'رفض',complete:'تنفيذ',create:'إنشاء'};
  Object.assign(words,{checking:'بانتظار المراجعة',second:'بانتظار اعتماد المدير',cancel:'إلغاء الطلب',cancelled:'ملغى',check:'تدقيق',remind:'تذكير',note:'ملاحظة',assign:'تعيين',Payment:'طلب دفع'});
+ Object.assign(words,{returned:'أُعيد للتصحيح',return:'إعادة للتصحيح',resubmit:'إعادة الإرسال',reassign:'تغيير الشخص',checker:'المدقق',approver1:'المعتمِد الأول',approver2:'المعتمِد الثاني'});
  const label=k=>esc(t(k,Object.hasOwn(words,k)?words[k]:k));
  async function api(body,after=0,summary=false){
   const r=await fetch('/api/requests?after='+after+(summary?'&summary=1':''),{method:body?'POST':'GET',headers:{'X-ERP':'1','Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});
@@ -15,9 +16,14 @@
   while(s.more){const next=await api(null,s.rows.at(-1).id);s.rows.push(...next.rows);s.more=next.more}
   s.rows.reverse();return s;
  }
- const review=(s,r)=>r.status==='checking'?r.checker===s.me:['pending','second'].includes(r.status)&&s.admin&&s.me!==r.owner&&r.first!==s.me;
+ // Named route (package): only the person chosen for the current step; earlier requests keep the manager rule.
+ const named=r=>!!r.approver1;
+ const current=r=>r.status==='checking'?r.checker:r.status==='pending'?r.approver1:r.status==='second'?r.approver2:'';
+ const review=(s,r)=>named(r)?['checking','pending','second'].includes(r.status)&&current(r)===s.me:r.status==='checking'?r.checker===s.me:['pending','second'].includes(r.status)&&s.admin&&s.me!==r.owner&&r.first!==s.me;
  const who=(s,u)=>s.names?.[u]||u;
  const waiting=(s,r)=>{
+  if(r.status==='returned')return who(s,r.owner);
+  if(named(r)&&['checking','pending','second'].includes(r.status))return who(s,current(r));
   if(r.status==='checking')return who(s,r.checker);
   if(r.status==='approved')return r.officer?who(s,r.officer):t('Assign officer','تعيين منفذ');
   if(['pending','second'].includes(r.status))return s.managers.filter(m=>m!==r.owner&&m!==r.first&&(!r.payment||m!==r.officer)).map(m=>who(s,m)).join(t(' or ',' أو '));
@@ -44,10 +50,11 @@
  const paymentInfo=r=>r.payment?'<dl class="rqInfo">'+fields.map(([k,en,ar])=>r.payment[k]!==undefined&&r.payment[k]!==''?'<div><dt>'+t(en,ar)+'</dt><dd><bdi>'+esc(String(r.payment[k]))+'</bdi></dd></div>':'').join('')+'</dl>':'';
  const fields=[['date','Request date','تاريخ الطلب','date'],['payeeType','Payee type','نوع المستفيد',['Supplier','Employee','Government','Other']],['payee','Payee','المستفيد'],['bill','PO / Bill (optional)','مرجع الشراء أو الفاتورة (اختياري)'],['priority','Priority','الأولوية',['Normal','Urgent']],['requiredBy','Required by','مطلوب قبل','date'],['method','Method','طريقة الدفع',['Transfer','Cheque','Cash']],['account','Pay from','حساب الدفع'],['iban','IBAN','آيبان المستفيد'],['net','Net SAR','قبل الضريبة','number'],['rate','VAT %','نسبة الضريبة',['15','0']],['vat','VAT SAR','مبلغ الضريبة']];
  Object.assign(words,{Supplier:'مورد',Employee:'موظف',Government:'جهة حكومية',Other:'أخرى',Normal:'عادي',Urgent:'عاجل',Transfer:'تحويل',Cheque:'شيك',Cash:'نقدًا'});
- const timeline=r=>r.events.map(e=>'<div>'+label(e.action)+' · <bdi>'+esc(e.by)+'</bdi> · <bdi>'+esc(auditRiyadh(e.at))+'</bdi> '+esc([e.reference,e.voucher,e.date,e.account].filter(Boolean).join(' · '))+'</div>').join('');
+ const timeline=r=>r.events.map(e=>'<div>'+label(e.action)+' · <bdi>'+esc(e.by)+'</bdi> · <bdi>'+esc(auditRiyadh(e.at))+'</bdi> '+esc([e.step?t(e.step,words[e.step]||e.step)+': '+(state?.names?.[e.from]||e.from)+' → '+(state?.names?.[e.to]||e.to):'',e.reference,e.voucher,e.date,e.account].filter(Boolean).join(' · '))+'</div>').join('');
  const ref=r=>requestReference(r);
- const stageOf=r=>r.status==='second'?t('Second approval','الاعتماد الثاني'):r.status==='checking'?t('Waiting check','بانتظار المراجعة'):['pending','second'].includes(r.status)?t('Waiting manager approval','بانتظار اعتماد المدير'):r.status==='approved'?(r.payment?t('Approved · ready to pay','معتمد · جاهز للسداد'):t('Approved · with officer','معتمد · لدى المنفذ')):r.status==='completed'&&r.payment?t('Paid','مدفوع'):label(r.status);
- const cancellable=(s,r)=>s.me===r.owner&&['checking','pending','second'].includes(r.status);
+ const stageOf=r=>r.status==='returned'?t('Returned for correction','أُعيد للتصحيح'):named(r)&&r.status==='pending'?t('Waiting approver 1','بانتظار المعتمِد الأول'):named(r)&&r.status==='second'?t('Waiting approver 2','بانتظار المعتمِد الثاني'):r.status==='second'?t('Second approval','الاعتماد الثاني'):r.status==='checking'?t('Waiting check','بانتظار المراجعة'):['pending','second'].includes(r.status)?t('Waiting manager approval','بانتظار اعتماد المدير'):r.status==='approved'?(r.payment?t('Approved · ready to pay','معتمد · جاهز للسداد'):t('Approved · with officer','معتمد · لدى المنفذ')):r.status==='completed'&&r.payment?t('Paid','مدفوع'):label(r.status);
+ const cancellable=(s,r)=>s.me===r.owner&&['checking','pending','second','returned'].includes(r.status);
+ const reassignable=(s,r)=>named(r)&&s.me===r.owner&&['checking','pending','second','returned'].includes(r.status);
  // Buttons for every action the signed-in user may take on one request (list row and detail view).
  function actions(s,r){
   const pending=review(s,r),run=r.status==='approved'&&s.me===r.officer;
@@ -55,23 +62,27 @@
    (r.status==='approved'&&r.officer&&(s.admin||s.me===r.owner)?button('remind',t('Remind officer','تذكير المنفذ'),r.id):'')+
    (run?button('note',t('Note to requester','ملاحظة لصاحب الطلب'),r.id):'')+
    (r.extension?button('attachment',t('Download attachment','تنزيل المرفق'),r.id):'')+
-   (pending?(r.status==='checking'?button('check',t('Check','تدقيق'),r.id):button('approve',t('Approve & sign','اعتماد وتوقيع'),r.id))+button('reject',label('reject'),r.id):'')+
+   (pending?(r.status==='checking'?button('check',t('Check','تدقيق'),r.id):button('approve',r.status==='second'&&named(r)?t('Final approval','الاعتماد النهائي'):t('Approve & sign','اعتماد وتوقيع'),r.id))+(named(r)?button('return',t('Return for correction','إعادة للتصحيح'),r.id):'')+button('reject',label('reject'),r.id):'')+
+   (r.status==='returned'&&s.me===r.owner?button('resubmit',t('Correct and resubmit','تصحيح وإعادة الإرسال'),r.id):'')+
+   (reassignable(s,r)?button('reassign',t('Change approver','تغيير المعتمِد'),r.id):'')+
    (run?button('complete',r.payment?t('Record payment','تسجيل السداد'):label('complete'),r.id)+(r.kind!=='Payment'?button('pay',t('Request payment','طلب دفع'),r.id):''):'')+
    (cancellable(s,r)?button('cancel',t('Cancel request','إلغاء الطلب'),r.id):'')+
    (['approved','completed'].includes(r.status)?button('preview',t('Signed form / PDF','النموذج الموقّع / PDF'),r.id):'');
  }
  // Prepared → Checked (payments) → Approved → Paid / Done, with who did each step.
  function steps(s,r){
-  const by=a=>a==='approve2'?r.events.filter(e=>e.action==='approve')[1]:r.events.find(e=>e.action===a),name=u=>s.names?.[String(u).toLowerCase()]||u;
+  // After a return for correction the approvals start again: only events since the last resubmission count.
+  const since=Math.max(0,r.events.map(e=>e.action).lastIndexOf('resubmit')),live=r.events.slice(since);
+  const by=a=>a==='create'?r.events[0]:a==='approve2'?live.filter(e=>e.action==='approve')[1]:live.find(e=>e.action===a),name=u=>s.names?.[String(u).toLowerCase()]||u;
   const list=[['create',t('Prepared','الإعداد'),r.owner]];
   if(r.payment)list.push(['check',t('Checked','المراجعة'),r.checker]);
-  if(r.payment)list.push(['approve',t('Approval 1','الاعتماد الأول'),''],['approve2',t('Approval 2','الاعتماد الثاني'),'']);else list.push(['approve',t('Approved','اعتماد المدير'),'']);
+  if(r.payment)list.push(['approve',t('Approval 1','الاعتماد الأول'),r.approver1||''],['approve2',t('Approval 2','الاعتماد الثاني'),r.approver2||'']);else list.push(['approve',t('Approved','اعتماد المدير'),'']);
   list.push(['complete',r.payment?t('Paid','السداد'):t('Done','التنفيذ'),r.officer]);
   let open=false;
   return '<ol class="rqSteps">'+list.map(([a,title,who])=>{
-   const e=by(a),state=e?'done':open||['rejected','cancelled'].includes(r.status)?'':'current';
+   const e=r.status==='returned'&&a!=='create'?null:by(a),state=e?'done':open||['rejected','cancelled','returned'].includes(r.status)?'':'current';
    if(!e)open=true;
-   return '<li data-state="'+state+'"><b>'+title+'</b><small><bdi>'+esc(e?name(e.by):who?name(who):waiting(s,r)&&state==='current'?waiting(s,r):'—')+'</bdi></small></li>';
+   return '<li data-state="'+state+'"><b>'+title+'</b><small><bdi>'+esc(e?name(e.by):who?name(who):waiting(s,r)&&state==='current'?waiting(s,r):'—')+'</bdi>'+(e?' · '+esc(auditRiyadh(e.at)):'')+'</small></li>';
   }).join('')+'</ol>';
  }
  let filters={scope:'all',size:25},sequence=0,debounce;
@@ -169,6 +180,13 @@
 
   const officers='<option value="">'+t('Choose a person','اختر شخصًا')+'</option>'+s.users.map(u=>'<option value="'+esc(u)+'">'+esc(s.names?.[u]&&s.names[u]!==u?s.names[u]+' (@'+u+')':u)+'</option>').join('');
   const payFields=fields.slice(0,-1).map(([key,en,ar,type])=>`<label>${t(en,ar)}${Array.isArray(type)?'<select name="'+key+'">'+opts(type)+'</select>':'<input name="'+key+'" maxlength="150" type="'+(type||'text')+'" '+(type==='number'?'min="0.01" step=".01" inputmode="decimal"':'')+'>'}</label>`).join('');
+  // Package: the creator picks the checker, Approver 1 and Approver 2 from users holding those rights.
+  const eligible=right=>s.users.filter(u=>u!==s.me&&s.rights?.[u]?.[right]);
+  const chooser=['check','approve1','approve2'].every(k=>eligible(k).length);
+  const pick=(name,right,en,ar)=>'<label>'+t(en,ar)+'<select name="'+name+'"><option value="">—</option>'+eligible(right).map(u=>'<option value="'+esc(u)+'">'+esc(s.names?.[u]||u)+'</option>').join('')+'</select></label>';
+  const people=chooser?'<div class="rqFields rqPeople">'+pick('checker','check','Checker','المدقق')+pick('approver1','approve1','Approver 1','المعتمِد الأول')+pick('approver2','approve2','Approver 2','المعتمِد الثاني')+'</div><p class="rqHint">'+t('Three different people. You cannot choose yourself. Only users with approval rights are listed.','ثلاثة أشخاص مختلفون، ولا يمكنك اختيار نفسك. تظهر فقط أسماء من لديهم صلاحية الاعتماد.')+'</p>':'';
+  const rightsTable='<form data-action="rights"><h4>'+t('Approval rights','صلاحيات الاعتماد')+'</h4><table class="rqRights"><thead><tr><th>'+t('User','المستخدم')+'</th><th>'+t('Can check','مدقق')+'</th><th>'+t('Approver 1','المعتمِد الأول')+'</th><th>'+t('Approver 2','المعتمِد الثاني')+'</th></tr></thead><tbody>'+s.users.map(u=>'<tr><td>'+esc(s.names?.[u]||u)+' <small>@'+esc(u)+'</small></td>'+['check','approve1','approve2'].map(k=>'<td><input type="checkbox" data-user="'+esc(u)+'" data-right="'+k+'" aria-label="'+esc((s.names?.[u]||u)+' · '+k)+'" '+(s.rights?.[u]?.[k]?'checked':'')+'></td>').join('')+'</tr>').join('')+'</tbody></table><button>'+t('Save approval rights','حفظ صلاحيات الاعتماد')+'</button></form>';
+  const approverSignature=!s.admin&&(s.rights?.[s.me]?.approve1||s.rights?.[s.me]?.approve2)?'<details class="rqAdmin"><summary>'+t('My signature','توقيعي')+' <small>'+(s.signed?t('Signature saved','التوقيع محفوظ'):t('Needed before you approve','مطلوب قبل الاعتماد'))+'</small></summary><form data-action="signature"><label>'+t('My signature · PNG or JPEG','توقيعي · PNG أو JPEG')+'<input required type="file" name="file" accept="image/png,image/jpeg"></label><button>'+t('Save signature','حفظ التوقيع')+'</button></form></details>':'';
   dialog.setAttribute('aria-label',title);
   dialog.dir=t('ltr','rtl');
   dialog.innerHTML=`
@@ -182,7 +200,7 @@
       <label><span id="rqAmountLabel"></span><input name="amount" type="number" inputmode="decimal" step=".01" min="0" max="10000000000" placeholder="0.00"></label>
      </div>
      <label>${t('Service officer','منفذ الخدمة')}<select name="officer" required>${officers}</select><small id="rqIdentity" aria-live="polite" dir="auto"></small></label>
-     <fieldset id="rqPay" hidden disabled><legend>${t('Payment · requester → checker → two separate manager approvals → officer pays','الدفع · مقدم الطلب ← المراجع ← اعتماد مديرين مختلفين ← المنفذ يسدد')}</legend><div class="rqFields">${payFields}</div><label>${t('Attachment · optional · PDF, PNG, JPEG up to 1 MiB','مرفق اختياري · PDF أو صورة حتى 1 ميغابايت')}<input name="attachment" type="file" accept="application/pdf,image/png,image/jpeg"></label></fieldset>
+     <fieldset id="rqPay" hidden disabled><legend>${chooser?t('Payment · accountant → checker → approver 1 → approver 2 → payment recorded','الدفع · المحاسب ← المدقق ← المعتمِد الأول ← المعتمِد الثاني ← تسجيل السداد'):t('Payment · requester → checker → two separate manager approvals → officer pays','الدفع · مقدم الطلب ← المراجع ← اعتماد مديرين مختلفين ← المنفذ يسدد')}</legend><div class="rqFields">${payFields}</div>${people}<label>${t('Attachment · optional · PDF, PNG, JPEG up to 1 MiB','مرفق اختياري · PDF أو صورة حتى 1 ميغابايت')}<input name="attachment" type="file" accept="application/pdf,image/png,image/jpeg"></label></fieldset>
      <label>${t('Employee, purpose and details','الموظف والغرض والتفاصيل')}<textarea maxlength="1200" rows="3" name="detail" required dir="auto" placeholder="${t('Include the employee name, dates and reason','اكتب اسم الموظف والتواريخ وسبب الطلب')}"></textarea></label>
      <div class="rqFoot"><span id="rqOfficer" aria-live="polite"></span>
      <button type="reset" class="ghost">${t('Clear','مسح الحقول')}</button><button>${t('Submit for approval','إرسال للاعتماد')}</button></div>
@@ -194,11 +212,11 @@
     <form data-action="route"><div class="rqFields">${typeField}<label>${t('Assigned officer','مسؤول التنفيذ')}<select name="officer" required><option value="">${t('Select an officer','اختر المسؤول')}</option>${opts(s.users)}</select></label></div>
      <button>${t('Save assignment','حفظ التوجيه')}</button>
      ${Object.entries(s.routes).map(([k,v])=>'<div class="rqFoot">'+label(k)+'<bdi>'+esc(v)+'</bdi></div>').join('')}
-    </form></details>`:''}
+    </form>${rightsTable}</details>`:''}${approverSignature}
    <nav id="rqTabs" aria-label="${title}"></nav>
    <div class="rqFilters">
     <label>${t('Search requests','بحث في الطلبات')}<input type="search" data-field="q" maxlength="150" placeholder="${t('Reference, payee, purpose, PO…','الرقم، المستفيد، الغرض، أمر الشراء…')}"></label>
-    <label>${t('Status','الحالة')}<select data-field="status"><option value="">${t('All','الكل')}</option>${opts(['checking','pending','approved','completed','rejected','cancelled'])}</select></label>
+    <label>${t('Status','الحالة')}<select data-field="status"><option value="">${t('All','الكل')}</option>${opts(['checking','pending','second','returned','approved','completed','rejected','cancelled'])}</select></label>
     <label>${t('Officer','المنفذ')}<select data-field="officer">${officers}</select></label>
     <label>${t('Requester','مقدم الطلب')}<select data-field="owner">${officers}</select></label>
     <label>${t('From','من')}<input type="date" data-field="from"></label>
@@ -210,6 +228,9 @@
   const f=dialog.querySelector('#rqNew form');
   const checkerField=dialog.querySelector('[data-action=checker] select');
   if(checkerField)checkerField.value=s.checker;
+  // The manager's payment checker stays the default choice on a new request.
+  const defaultChecker=dialog.querySelector('#rqPay select[name=checker]');
+  if(defaultChecker&&eligible('check').includes(s.defaultChecker))defaultChecker.value=s.defaultChecker;
   const x=f.elements,payBox=f.querySelector('#rqPay');
   const today=new Date(Date.now()+10800000).toISOString().slice(0,10);
   x.date.defaultValue=today;
@@ -280,6 +301,7 @@
  }
  async function submit(form){
   const data=Object.fromEntries(new FormData(form));data.action=form.dataset.action;
+  if(data.action==='rights'){data.rights={};for(const box of form.querySelectorAll('input[data-user]'))(data.rights[box.dataset.user]??={})[box.dataset.right]=box.checked;}
   if(data.attachment?.size){
    if(data.attachment.size>1048576)throw Error(t('File exceeds 1 MiB','حجم المرفق يتجاوز 1 ميغابايت'));
    data.attachment=await new Promise((resolve,reject)=>{
@@ -337,19 +359,30 @@
   }
   if(action==='approve'&&!confirm(t('Sign and approve ','توقيع واعتماد ')+ref(r)+'?'))return;
   if(action!=='approve'){
-   const reject=action==='reject',note=action==='note',optional=['remind','check','assign','cancel'].includes(action),pane=document.createElement('dialog');
+   const reject=action==='reject'||action==='return',note=action==='note',optional=['remind','check','assign','cancel','resubmit'].includes(action),pane=document.createElement('dialog');
+   const stepsOpen={checker:['checking','returned'],approver1:['checking','pending','returned'],approver2:['checking','pending','second','returned']};
+   const holders=right=>state.users.filter(u=>u!==r.owner&&state.rights?.[u]?.[right]);
+   const extra=action==='resubmit'&&r.payment?'<label>'+t('Purpose and details','الغرض والتفاصيل')+'<textarea name="detail" rows="2" maxlength="1200" dir="auto">'+esc(r.detail)+'</textarea></label><div class="rqFields">'+
+     [['payee','Payee','المستفيد'],['bill','PO / Bill (optional)','مرجع الشراء أو الفاتورة (اختياري)'],['requiredBy','Required by','مطلوب قبل','date'],['account','Pay from','حساب الدفع'],['iban','IBAN','آيبان المستفيد'],['net','Net SAR','قبل الضريبة','number']].map(([k,en,ar,type])=>'<label>'+t(en,ar)+'<input name="'+k+'" type="'+(type||'text')+'" '+(type==='number'?'step=".01" min="0.01"':'')+' value="'+esc(String(r.payment[k]??''))+'"></label>').join('')+
+     '<label>'+t('VAT %','نسبة الضريبة')+'<select name="vat">'+['15','0'].map(v=>'<option '+(String(r.payment.rate)===v?'selected':'')+'>'+v+'</option>').join('')+'</select></label><label>'+t('Method','طريقة الدفع')+'<select name="method">'+['Transfer','Cheque','Cash'].map(v=>'<option value="'+v+'" '+(r.payment.method===v?'selected':'')+'>'+label(v)+'</option>').join('')+'</select></label></div>'
+     :action==='reassign'?'<div class="rqFields"><label>'+t('Step','الخطوة')+'<select name="step" required>'+Object.entries(stepsOpen).filter(([,st])=>st.includes(r.status)).map(([k])=>'<option value="'+k+'">'+label(k)+' · '+esc(state.names?.[r[k]]||r[k])+'</option>').join('')+'</select></label><label>'+t('New person','الشخص الجديد')+'<select name="person" required></select></label></div>':'';
    pane.id='rqDecision';pane.dir=dialog.dir;
    pane.innerHTML=`<form><h3>${label(action)} · <bdi>${ref(r)}</bdi></h3>
     <div>${label(r.kind)} · <bdi>${esc(r.owner)}</bdi> ${r.amount?fmt(r.amount)+' SAR':''}</div>
-    <label>${action==='assign'?t('Officer','المنفذ'):note?t('Note to requester','ملاحظة لصاحب الطلب'):optional?t('Note (optional)','ملاحظة اختيارية'):reject?t('Reason for rejection','سبب الرفض'):t('Execution or bank reference','مرجع التنفيذ أو التحويل البنكي')}
+    ${extra}<label>${action==='assign'?t('Officer','المنفذ'):note?t('Note to requester','ملاحظة لصاحب الطلب'):optional?t('Note (optional)','ملاحظة اختيارية'):action==='return'?t('What needs correcting','المطلوب تصحيحه'):action==='reassign'?t('Reason for the change','سبب التغيير'):reject?t('Reason for rejection','سبب الرفض'):t('Execution or bank reference','مرجع التنفيذ أو التحويل البنكي')}
     ${action==='assign'?'<select required name="officer"><option value="">—</option>'+opts(state.users)+'</select>':'<textarea '+(optional?'':'required')+' rows="3" maxlength="'+(reject||note?500:150)+'" dir="auto"></textarea>'}</label>
     ${action==='complete'&&r.payment?'<label>'+t('Posted payment voucher no.','رقم سند الصرف المرحّل')+'<input name="voucher" required></label><label>'+t('Paid on','تاريخ السداد')+'<input type="date" name="date" required></label><label>'+t('Paid from','حساب السداد')+'<input name="account" required value="'+esc(r.payment.account)+'"></label>':''}<div role="alert"></div><div class="bar"><button type="button" class="ghost">${t('Cancel','إلغاء')}</button><button type="submit">${label(action)}</button></div></form>`;
    document.body.append(pane);
+   if(action==='reassign'){
+    const step=pane.querySelector('[name=step]'),person=pane.querySelector('[name=person]');
+    const fill=()=>{const k=step.value,others=['checker','approver1','approver2'].filter(x=>x!==k).map(x=>r[x]);person.innerHTML='<option value="">—</option>'+holders({checker:'check',approver1:'approve1',approver2:'approve2'}[k]).filter(u=>!others.includes(u)&&u!==r[k]).map(u=>'<option value="'+esc(u)+'">'+esc(state.names?.[u]||u)+'</option>').join('');};
+    step.onchange=fill;fill();
+   }
    pane.onclose=()=>pane.remove();
    pane.querySelector('button').onclick=()=>pane.close();
    pane.onsubmit=async e=>{
     e.preventDefault();
-    const reference=pane.querySelector('textarea')?.value.trim()||'',msg=pane.querySelector('[role=alert]');
+    const reference=pane.querySelector('textarea:not([name])')?.value.trim()||'',msg=pane.querySelector('[role=alert]');
     if(!optional&&!reference){msg.textContent=t('Enter a reference or reason','أدخل المرجع أو السبب');return}
     const btn=pane.querySelector('[type=submit]');btn.disabled=true;
     try{await api({action,id,reference,...Object.fromEntries(new FormData(e.target))});pane.close();await show()}

@@ -226,3 +226,11 @@ body:has(#requestsPanel) #clBar.warn{position:static;transform:none;max-width:10
 #rqDetail .rqPurposeTitle{font-size:16px;font-weight:700;margin:6px 0}
 #requestsPanel [data-do=cancel]{color:#9e2835;background:#fff4f4;border:1px solid #efc8cc}
 @media print{.rqSteps{display:flex!important;gap:8px;list-style:none;padding:0}.rqSteps li{flex:1;border-top:3px solid #888;padding:6px}}
+/* Payment request (package Part B section 12): chosen people and approval rights */
+#requestsPanel .rqPeople{margin-top:6px}
+#requestsPanel .rqHint{font-size:12px;color:#5b6b7c;margin:4px 0 0}
+#requestsPanel .rqRights{width:100%;border-collapse:collapse;margin:6px 0 10px;font-size:13px}
+#requestsPanel .rqRights th,#requestsPanel .rqRights td{padding:6px 8px;border-bottom:1px solid #e3e8ee;text-align:start}
+#requestsPanel .rqRights td:not(:first-child),#requestsPanel .rqRights th:not(:first-child){text-align:center;width:110px}
+#requestsPanel .rqRights input{width:auto}
+#requestsPanel tr[data-status=returned] .pill,#requestsPanel article[data-status=returned]{border-color:#f47a20}

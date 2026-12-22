@@ -363,13 +363,17 @@ export class ErpEngine{
    if(route==='requests'){
     const x=need();if(x)return x;
     const result=Requests.handle(this.discuss,method,method==='GET'?Object.fromEntries(url.searchParams):parsed,this.workspaceUser(recheck()),()=>S.current().data);
-    if(method==='POST'&&result.id&&['create','approve','reject','check','assign','note','complete','remind'].includes(parsed.action)){
+    if(method==='POST'&&result.id&&['create','approve','reject','check','assign','note','complete','remind','return','resubmit','reassign'].includes(parsed.action)){
      const row=S.one('SELECT * FROM req_forms WHERE id=?',result.id);
      if(row){
       const payload=JSON.parse(row.payload);
       const recipients=S.users().filter(u=>!u.disabled&&u.role==='admin').map(u=>u.username);
       recipients.push(row.owner);
       if(row.status==='checking')recipients.push(payload.checker);
+      // Named route: the person whose step it is now, and the old and new person after a change.
+      if(row.status==='pending'&&payload.approver1)recipients.push(payload.approver1);
+      if(row.status==='second'&&payload.approver2)recipients.push(payload.approver2);
+      const last=payload.events?.at(-1);if(last?.action==='reassign')recipients.push(last.from,last.to);
       if(['approved','completed'].includes(row.status))recipients.push(row.officer);
       notify('requests',recipients);
      }

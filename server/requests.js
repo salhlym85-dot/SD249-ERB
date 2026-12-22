@@ -74,25 +74,34 @@ function handle(service,method,b,u,readLedger){
  db.exec('CREATE TABLE IF NOT EXISTS req_config (name TEXT PRIMARY KEY,value TEXT)');
  db.exec('CREATE TABLE IF NOT EXISTS req_files (id INTEGER PRIMARY KEY,content TEXT NOT NULL)');
  const checker=db.one("SELECT value FROM req_config WHERE name='checker'")?.value||'';
- const access="(?=1 OR owner=? OR (officer=? AND status IN ('approved','completed')) OR (status='checking' AND json_extract(payload,'$.checker')=?))";
- const args=[+admin,me,me,me];
- const visible=r=>r&&(admin||r.owner===me||r.officer===me&&['approved','completed'].includes(r.status)||r.status==='checking'&&JSON.parse(r.payload).checker===me);
+ // Package Part B section 12: approval rights per user (can check, Approver 1, Approver 2), set by an administrator.
+ db.exec('CREATE TABLE IF NOT EXISTS req_rights (username TEXT PRIMARY KEY, can_check INTEGER, can_approve1 INTEGER, can_approve2 INTEGER)');
+ const rights=Object.fromEntries(db.rows('SELECT * FROM req_rights').map(x=>[x.username,{check:!!x.can_check,approve1:!!x.can_approve1,approve2:!!x.can_approve2}]));
+ const activeUser=v=>!!v&&users.some(x=>key(x.username)===v);
+ const may=(v,right)=>activeUser(v)&&!!rights[v]?.[right];
+ const STEP_RIGHT={checker:'check',approver1:'approve1',approver2:'approve2'};
+ // People named on a request (checker, Approver 1, Approver 2) can always see it.
+ const access="(?=1 OR owner=? OR (officer=? AND status IN ('approved','completed')) OR (status='checking' AND json_extract(payload,'$.checker')=?) OR json_extract(payload,'$.approver1')=? OR json_extract(payload,'$.approver2')=? OR (json_extract(payload,'$.approver1') IS NOT NULL AND json_extract(payload,'$.checker')=?))";
+ const args=[+admin,me,me,me,me,me,me];
+ const visible=r=>{if(!r)return false;const p=JSON.parse(r.payload);return admin||r.owner===me||r.officer===me&&['approved','completed'].includes(r.status)||r.status==='checking'&&p.checker===me||p.approver1===me||p.approver2===me||!!p.approver1&&p.checker===me;};
  if(method==='GET'){
   if(b.summary==='1'){
    return db.one(`SELECT count(*) AS visibleCount,coalesce(sum(CASE WHEN
-    (status IN ('pending','second') AND ?=1 AND owner!=? AND coalesce(json_extract(payload,'$.first'),'')!=? AND (json_extract(payload,'$.kind')!='Payment' OR officer!=?))
+    (status IN ('pending','second') AND json_extract(payload,'$.approver1') IS NULL AND ?=1 AND owner!=? AND coalesce(json_extract(payload,'$.first'),'')!=? AND (json_extract(payload,'$.kind')!='Payment' OR officer!=?))
     OR (status='checking' AND json_extract(payload,'$.checker')=?)
+    OR (status='pending' AND json_extract(payload,'$.approver1')=?) OR (status='second' AND json_extract(payload,'$.approver2')=?)
+    OR (status='returned' AND owner=?)
     OR (status='approved' AND officer=?) THEN 1 ELSE 0 END),0) AS pending,
-    max(json_extract(payload,'$.events[#-1].at')) AS updated FROM req_forms WHERE ${access}`,+admin,me,me,me,me,me,...args);
+    max(json_extract(payload,'$.events[#-1].at')) AS updated FROM req_forms WHERE ${access}`,+admin,me,me,me,me,me,me,me,me,...args);
   }
   let page;
   if(b.page==='1'){
    const kind="json_extract(payload,'$.kind')";
    const date="coalesce(json_extract(payload,'$.payment.date'),date(json_extract(payload,'$.events[0].at'),'+3 hours'))";
-   const review="((status IN ('pending','second') AND ?=1 AND owner!=? AND coalesce(json_extract(payload,'$.first'),'')!=? AND ("+kind+"!='Payment' OR officer!=?)) OR (status='checking' AND json_extract(payload,'$.checker')=?))";
+   const review="((status IN ('pending','second') AND json_extract(payload,'$.approver1') IS NULL AND ?=1 AND owner!=? AND coalesce(json_extract(payload,'$.first'),'')!=? AND ("+kind+"!='Payment' OR officer!=?)) OR (status='checking' AND json_extract(payload,'$.checker')=?) OR (status='pending' AND json_extract(payload,'$.approver1')=?) OR (status='second' AND json_extract(payload,'$.approver2')=?))";
    const scopes={
     all:['1'],mine:['owner=?',me],payment:[kind+"='Payment'"],service:[kind+"!='Payment'"],
-    reviews:[review,+admin,me,me,me,me],tasks:['('+review+" OR (status='approved' AND officer=?))",+admin,me,me,me,me,me],
+    reviews:[review,+admin,me,me,me,me,me,me],tasks:['('+review+" OR (status='approved' AND officer=?) OR (status='returned' AND owner=?))",+admin,me,me,me,me,me,me,me,me],
     ready:[kind+"='Payment' AND status='approved'"],done:["status='completed'"]
    };
    const where=[access],params=[...args];
@@ -119,7 +128,7 @@ function handle(service,method,b,u,readLedger){
   }
   const after=Number(b.after)||0;
   const rows=page?.rows||db.rows('SELECT id,owner,officer,status,payload FROM req_forms WHERE id>? AND '+access+' ORDER BY id LIMIT 201',after,...args);
-  return {...page,me,admin,managers,routes,checker:admin?checker:'',users:users.map(x=>key(x.username)),names:Object.fromEntries(users.map(x=>[key(x.username),x.name||x.username])),signed:admin&&!!sig(),more:rows.length>200,rows:rows.slice(0,200).map(r=>({...JSON.parse(r.payload),id:r.id,owner:r.owner,officer:r.officer,status:r.status}))};
+  return {...page,me,admin,managers,routes,checker:admin?checker:'',defaultChecker:checker,rights,users:users.map(x=>key(x.username)),names:Object.fromEntries(users.map(x=>[key(x.username),x.name||x.username])),signed:admin&&!!sig(),more:rows.length>200,rows:rows.slice(0,200).map(r=>({...JSON.parse(r.payload),id:r.id,owner:r.owner,officer:r.officer,status:r.status}))};
  }
  if(method!=='POST')fail(405,'Unsupported method');
  const id=Number(b.id)||0,kind=clean(b.kind,70),action=b.action;
@@ -141,6 +150,16 @@ function handle(service,method,b,u,readLedger){
   const p=JSON.parse(r.payload);
   return {image:image(r.signature),firstImage:p.firstSignature?image(p.firstSignature):null};
  }
+ // Checker, Approver 1 and Approver 2 chosen on the request: users holding the right, three different people,
+ // none of them the requester or the payment officer.
+ function chosenPeople(src,officer,owner=me){
+  const p={checker:key(clean(src.checker,40)),approver1:key(clean(src.approver1,40)),approver2:key(clean(src.approver2,40))};
+  if(!may(p.checker,'check')||!may(p.approver1,'approve1')||!may(p.approver2,'approve2'))fail(409,'Choose a checker and two approvers who hold those approval rights');
+  if(new Set(Object.values(p)).size<3)fail(409,'The checker and the two approvers must be three different people');
+  if(Object.values(p).includes(owner))fail(409,'The requester cannot check or approve their own request');
+  if(officer&&Object.values(p).includes(officer))fail(409,'The payment officer cannot check or approve the request');
+  return p;
+ }
  let result;
  db.tx(()=>{
   const at=new Date().toISOString(),event={at,by:u.username,action};
@@ -150,11 +169,20 @@ function handle(service,method,b,u,readLedger){
    db.exec("INSERT OR REPLACE INTO req_config VALUES ('checker',?)",b.officer);
    result=b.officer;
   }else if(action==='signature'){
-   if(!admin)fail(403,'Manager only');
+   if(!admin&&!rights[me]?.approve1&&!rights[me]?.approve2)fail(403,'Manager or approver only');
    const image=clean(b.image,190000),bytes=Buffer.from(image.split(',')[1]||'','base64');
    if(!image.startsWith('data:image/png;base64,')||bytes.length<40||bytes.length>131072||bytes.subarray(0,8).toString('hex')!=='89504e470d0a1a0a'||bytes.subarray(12,16).toString()!=='IHDR'||bytes.readUInt32BE(16)>2048||bytes.readUInt32BE(20)>2048||image!=='data:image/png;base64,'+bytes.toString('base64'))fail(400,'Choose a valid PNG signature');
    db.exec('UPDATE req_signatures SET active=0 WHERE owner=?',me);
    db.exec('INSERT INTO req_signatures VALUES (?,?,?,1)',crypto.randomUUID(),me,image);
+  }else if(action==='rights'){
+   if(!admin)fail(403,'Manager only');
+   const next=b.rights&&typeof b.rights==='object'&&!Array.isArray(b.rights)?b.rights:fail(400,'Invalid approval rights');
+   db.exec('DELETE FROM req_rights');
+   for(const [name,r] of Object.entries(next)){
+    const who=key(clean(name,40));if(!activeUser(who))fail(400,'Unknown user '+name);
+    const flags=['check','approve1','approve2'].map(k=>r?.[k]===true||r?.[k]==='on'||r?.[k]===1?1:0);
+    if(flags.some(Boolean))db.exec('INSERT INTO req_rights VALUES (?,?,?,?)',who,...flags);
+   }
   }else if(action==='route'){
    if(!admin)fail(403,'Manager only');
    if(!kind||!users.some(x=>key(x.username)===b.officer))fail(400,'Select an active officer');
@@ -163,12 +191,16 @@ function handle(service,method,b,u,readLedger){
    const officer=key(clean(b.officer,40))||(Object.hasOwn(routes,kind)?routes[kind]:''),detail=clean(b.detail,1200);
    let amount=Number(b.amount||0);
    if(!kind||!detail||!Number.isFinite(amount)||amount<0||amount>1e10||kind==='Payment'&&!(amount>0))fail(400,'Check request and amount');
-   if(!managers.some(m=>m!==me))fail(409,'A different active manager is required');
+   const chosen=kind==='Payment'&&['checker','approver1','approver2'].some(k=>Object.hasOwn(b,k)&&b[k]!=='');
+   if(!chosen&&!managers.some(m=>m!==me))fail(409,'A different active manager is required');
    if(!officer||!users.some(x=>key(x.username)===officer))fail(409,'Update the assigned officer');
    const pay=kind==='Payment',extra=kind==='Payment'?{}:officerDetails(officer);
    if(pay){
-    if(!checker||!users.some(x=>key(x.username)===checker&&x.role!=='admin'))fail(409,'Manager must assign a payment checker');
-    if(checker===me||checker===officer||managers.filter(m=>m!==me&&m!==officer).length<2)fail(409,'Use an independent checker and two managers other than the requester and payment officer');
+    if(chosen)Object.assign(extra,chosenPeople(b,officer));
+    else{
+     if(!checker||!users.some(x=>key(x.username)===checker&&x.role!=='admin'))fail(409,'Manager must assign a payment checker');
+     if(checker===me||checker===officer||managers.filter(m=>m!==me&&m!==officer).length<2)fail(409,'Use an independent checker and two managers other than the requester and payment officer');
+    }
     const net=Math.round(Number(b.net)*100),vat=b.vat===15?Math.round(net*.15):0;
     if(!Number.isSafeInteger(net)||net<=0||![0,15].includes(b.vat)||net+vat!==Math.round(amount*100))fail(400,'Invalid payment total');
     const payment={net:net/100,vat:vat/100,rate:b.vat};
@@ -183,7 +215,7 @@ function handle(service,method,b,u,readLedger){
      if(!type||raw.length>1048576||!raw.subarray(0,8).toString('hex').startsWith(type)||prefix+','+raw.toString('base64')!==b.attachment)fail(400,'Invalid attachment');
      extra.extension=type==='255044462d'?'pdf':type==='ffd8ff'?'jpg':'png';
     }
-    Object.assign(extra,{payment,checker});
+    Object.assign(extra,{payment,checker:extra.checker||checker});
    }
    if(id){
     const parent=get(id);
@@ -209,8 +241,37 @@ function handle(service,method,b,u,readLedger){
     if(action==='note'&&!event.reference)fail(400,'Enter a note');
    }else if(action==='cancel'){
     if(me!==r.owner)fail(403,'Requester only');
-    if(!['checking','pending','second'].includes(status))fail(409,'Already decided');
+    if(!['checking','pending','second','returned'].includes(status))fail(409,'Already decided');
     event.reference=clean(b.reference);status='cancelled';
+   }else if(action==='resubmit'){
+    // Return for correction restarts the approvals: the requester corrects and sends it to the checker again.
+    if(me!==r.owner)fail(403,'Requester only');
+    if(status!=='returned')fail(409,'Only a returned request can be resubmitted');
+    const detail=clean(b.detail,1200);if(detail)payload.detail=detail;
+    if(pay&&b.net!==undefined&&b.net!==''){
+     const net=Math.round(Number(b.net)*100),rate=Number(b.vat),vat=rate===15?Math.round(net*.15):0;
+     if(!Number.isSafeInteger(net)||net<=0||![0,15].includes(rate))fail(400,'Invalid payment total');
+     const next={...payload.payment,net:net/100,vat:vat/100,rate};
+     for(const k of ['payee','method','account','requiredBy','priority','bill','iban'])if(b[k]!==undefined)next[k]=clean(b[k],150);
+     if(!next.payee||!next.account||!['Transfer','Cheque','Cash'].includes(next.method)||!next.requiredBy||next.requiredBy<next.date||next.method==='Transfer'&&!next.iban)fail(400,'Check payment information');
+     payload.payment=next;payload.amount=(net+vat)/100;
+    }
+    delete payload.first;delete payload.firstSignature;
+    event.reference=clean(b.reference);status='checking';
+   }else if(action==='reassign'){
+    // The requester may change the person on a step not yet done, with a written reason; old and new are notified.
+    if(me!==r.owner)fail(403,'Requester only');
+    if(!payload.approver1)fail(409,'This request uses the earlier approval route');
+    const step=b.step,open={checker:['checking','returned'],approver1:['checking','pending','returned'],approver2:['checking','pending','second','returned']}[step];
+    if(!open)fail(400,'Choose the step to change');
+    if(!open.includes(status))fail(409,'This step is already done');
+    const reason=clean(b.reference);if(!reason)fail(400,'Enter the reason for the change');
+    const person=key(clean(b.person,40));
+    if(!may(person,STEP_RIGHT[step]))fail(409,'Choose a person who holds this approval right');
+    const people={checker:payload.checker,approver1:payload.approver1,approver2:payload.approver2,[step]:person};
+    chosenPeople(people,r.officer,r.owner);
+    Object.assign(event,{step,from:payload[step],to:person,reference:reason});
+    payload[step]=person;
    }else if(action==='complete'){
     if(me!==r.officer)fail(403,'Assigned officer only');
     if(status!=='approved')fail(409,'Not approved');
@@ -231,10 +292,13 @@ function handle(service,method,b,u,readLedger){
     }
     status='completed';
    }else{
-    const checking=status==='checking';
-    if(checking?me!==payload.checker:!admin||me===r.owner||payload.first===me||pay&&me===r.officer)fail(403,'Independent reviewer required');
+    const checking=status==='checking',named=!!payload.approver1;
+    // Named route: only the person chosen for the current step acts, strictly in order.
+    const current=checking?payload.checker:status==='pending'?payload.approver1:status==='second'?payload.approver2:'';
+    if(named?me!==current:checking?me!==payload.checker:!admin||me===r.owner||payload.first===me||pay&&me===r.officer)fail(403,named?'Only the person named for this step can act on it':'Independent reviewer required');
     if(!['checking','pending','second'].includes(status))fail(409,'Already decided');
     if(action==='reject'&&clean(b.reference)){status='rejected';event.reference=clean(b.reference)}
+    else if(named&&action==='return'&&clean(b.reference)){status='returned';event.reference=clean(b.reference);delete payload.first;delete payload.firstSignature}
     else if(checking&&action==='check'){event.reference=clean(b.reference);status='pending'}
     else if(!checking&&action==='approve'){
      const stamp=sig()?.id;if(!stamp)fail(400,'Upload your signature first');
