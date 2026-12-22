@@ -1,8 +1,8 @@
 'use strict';
 /* Sales, Purchase and Finance dashboards per the update file of 22 Dec 2026. Isolated server, synthetic data. Every
    figure is checked against the documents behind it; buttons, tabs, search and the period filter are exercised;
-   Working capital follows IAS 1 (current assets − current liabilities by the chart's account types); "By division"
-   uses the documents' division; Arabic phone 390 without sideways scroll. */
+   Working capital follows IAS 1 (current assets − current liabilities by the chart's account types); "By activity"
+   classifies the document lines automatically; Arabic phone 390 without sideways scroll. */
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),assert=require('node:assert/strict');
 const repo=path.resolve(__dirname,'..'),OUT=process.env.UI_OUTPUT||'';
 process.env.DATA_DIR=fs.mkdtempSync(path.join(os.tmpdir(),'dashboards-'));process.env.NODE_ENV='test';process.env.SECURE_COOKIES='0';
@@ -31,7 +31,7 @@ const password='UI-test-Sumou-2026';
  const ids=await p.evaluate(async()=>{const d0=today();
   const L=(q,pr,it)=>[{desc:it==='m1'?'Steel plate':'Mobile crane 50T',itemId:it,account:it==='m1'?'4100':'4000',cat:'S',unit:it==='m1'?'EA':'HR',qty:q,price:pr}];
   const sos=[];for(const [i,cid,it] of [[1,'c1','m1'],[2,'c2','e1'],[3,'c1','e1']]){const c=createCustomerPO({customerId:cid,custPoNo:'EXT-'+i,date:d0,validFrom:d0,kind:it==='e1'?'service':'materials',lines:L(it==='m1'?10:100,it==='m1'?1000:350,it),acceptTerms:'yes'});c.status='confirmed';const so=createSalesOrder({cpoId:c.id,date:d0});so.status='confirmed';sos.push(so);}
-  sos[0].division='trading';const inv=createInvoice({soId:sos[0].id,date:d0});inv.division='trading';
+  const inv=createInvoice({soId:sos[0].id,date:d0});
   recordPartnerPayment('in',{partnerId:'c1',date:d0,amount:5000,journal:bankJournals()[0].code,['al_'+inv.id]:5000});
   createQuotation({customerId:'c1',date:d0,qkind:'MT',lines:L(5,1000,'m1')});
   const po1=createPurchaseOrder({supplierId:'s1',date:d0,lines:[{desc:'Steel plate',account:'5200',cat:'S',unit:'EA',qty:20,price:700}]});po1.status='approved';
@@ -90,7 +90,7 @@ const password='UI-test-Sumou-2026';
  if(OUT){await p.evaluate(()=>{dbUi.purchase.tab='all';go('pdash','purchase');});await p.screenshot({path:path.join(OUT,'purchase-dashboard.png'),fullPage:true});}
  console.log('PASS purchase dashboard: 8 cards from the documents, spend by vendor, billing status, needs attention, 14 quick-access sections, tabs, row opens the PO');
 
- // Finance dashboard: Working capital by IAS 1, the receivables bar, the new queue rows, By division.
+ // Finance dashboard: Working capital by IAS 1, the receivables bar, the new queue rows, By activity.
  await p.evaluate(()=>go('dash','accounting'));
  const wc=await p.evaluate(()=>{const all=sums(null,today());return dashWorkingCapital(all);});
  assert.deepEqual(wc,{ca:12340,cl:7940,value:4400},'cash 5,000 + receivables 6,500 + VAT input 840 − (payables 6,440 + VAT output 1,500)');
@@ -98,11 +98,13 @@ const password='UI-test-Sumou-2026';
  assert.match(kpis,/Working capital 4,400\.00 Current assets 12,340\.00 − current liabilities 7,940\.00/);
  assert.match(kpis,/Receivables balance 6,500\.00 100% current/);
  assert.match((await p.locator('.st-priority').innerText()).replace(/\s+/g,' '),/Vendor bills awaiting approval 0.*Unreconciled bank statement lines 0.*VAT return · net VAT on the ledger 660\.00 SAR/);
- await p.locator('.st-seg button',{hasText:'By division'}).click();
- assert.match((await p.locator('[data-division-chart]').innerText()).replace(/\s+/g,' '),/Rental 0\.00.*Services 0\.00.*100% Trading 10,000\.00.*Not tagged 0\.00/);
- await p.locator('[data-division-chart] .st-month').nth(2).hover();assert.match(await p.locator('[data-division-chart] .st-month').nth(2).locator('.st-tip').innerText(),/Trading[\s\S]*Margin: 100%/);
+ // By activity: classified from the document lines with the system's service rule; nothing to enter.
+ await p.locator('.st-seg button',{hasText:'By activity'}).click();
+ assert.match((await p.locator('[data-activity-chart]').innerText()).replace(/\s+/g,' '),/Equipment rental & services 0\.00.*100% Material supply 10,000\.00.*General 0\.00/,'invoice of the materials order is material supply; the bill without an order is general');
+ await p.locator('[data-activity-chart] .st-month').nth(1).hover();assert.match(await p.locator('[data-activity-chart] .st-month').nth(1).locator('.st-tip').innerText(),/Material supply[\s\S]*Margin: 100%/);
+ await p.locator('[data-activity-chart] .st-month').nth(2).hover();assert.match(await p.locator('[data-activity-chart] .st-month').nth(2).locator('.st-tip').innerText(),/General[\s\S]*Expenses: 5,600\.00/);
  if(OUT)await p.screenshot({path:path.join(OUT,'finance-dashboard.png'),fullPage:true});
- console.log('PASS finance dashboard: working capital (IAS 1), receivables bar, new queue rows, by division with tooltip');
+ console.log('PASS finance dashboard: working capital (IAS 1), receivables bar, new queue rows, by activity with tooltip');
 
  const M=await session('faisal',{width:390,height:800});await M.login();
  await M.p.evaluate(()=>localStorage.setItem('sumou-erp-language','ar'));await M.p.reload();await M.p.waitForFunction(()=>window.ERPCloud?.state?.user&&typeof VIEWS!=='undefined');

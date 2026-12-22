@@ -6,23 +6,34 @@ function setDashRange(n) {
   render();
 }
 
-// "By division": revenue and expenses of the last 12 months per division (Rental, Services, Trading), from the posted
-// documents that carry a division: customer invoices less credit notes, vendor bills and posted employee expenses,
-// all excluding VAT. Documents without a division are shown as "Not tagged".
-function dashDivisionRows() {
+// "By activity": revenue and expenses of the last 12 months, classified from each document line with the system's own
+// service rule (wfService: the order type, a time unit such as hours, days or months, or a rental/service product):
+// equipment rental and services, material supply, and general (lines that are neither, and employee expenses).
+// Nothing has to be entered; amounts exclude VAT.
+const DASH_ACT = [['rental', 'Equipment rental & services', 'تأجير المعدات والخدمات'], ['materials', 'Material supply', 'توريد المواد'], ['general', 'General', 'عام']];
+function dashLineActivity(l, so) {
+  if (so && so.kind === 'service') return 'rental';
+  if (typeof wfService === 'function' && wfService(so || {}, l)) return 'rental';
+  const it = l.itemId && (S.items || []).find(x => x.id === l.itemId);
+  if (it?.type === 'material' || so) return 'materials';
+  return 'general';
+}
+const dashLineNet = l => Number(l.net ?? (Number(l.qty) || 0) * (Number(l.price) || 0)) || 0;
+function dashActivityRows() {
   const to = today(), d = new Date(to + 'T00:00:00'); d.setMonth(d.getMonth() - 11); d.setDate(1);
   const from = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01`, inRange = x => x && x >= from && x <= to;
-  const keys = [...(window.ERPDivision?.LIST || []).map(x => x[0]), ''], row = k => ({ key: k, label: k ? ERPDivision.label(k, ERPText.language) : ERPText.text('Not tagged'), revenue: 0, expense: 0 });
-  const rows = new Map(keys.map(k => [k, row(k)])), at = k => rows.get(window.ERPDivision?.valid(k) ? k : '');
-  for (const i of S.invoices || []) if (inRange(i.date)) at(i.division).revenue += Number(i.net) || 0;
-  for (const c of S.creditNotes || []) if (inRange(c.date || c.issueDate)) at(c.division).revenue -= Number(c.net) || 0;
-  for (const b of S.bills || []) if (inRange(b.date)) at(b.division).expense += Number(b.net) || 0;
-  for (const x of S.employeeExpenses || []) if (x.status === 'posted' && inRange(x.date)) at(x.division).expense += (Number(x.amount) || 0) - (Number(x.vat) || 0);
-  return { from, to, rows: [...rows.values()].map(r => { const revenue = r2(r.revenue), expense = r2(r.expense), net = r2(revenue - expense); return { ...r, revenue, expense, net, margin: revenue > 0 ? Math.round(net / revenue * 1000) / 10 : 0 }; }).filter(r => r.key || r.revenue || r.expense) };
+  const rows = new Map(DASH_ACT.map(([key, en, ar]) => [key, { key, label: ERPText.language === 'ar' ? ar : en, revenue: 0, expense: 0 }]));
+  const soOf = id => (S.salesOrders || []).find(s => s.id === id), poOf = id => (S.purchaseOrders || []).find(p => p.id === id);
+  const add = (doc, so, field, sign = 1) => { for (const l of doc.lines || []) rows.get(dashLineActivity(l, so))[field] += sign * dashLineNet(l); };
+  for (const i of S.invoices || []) if (inRange(i.date)) add(i, soOf(i.soId), 'revenue');
+  for (const c of S.creditNotes || []) if (inRange(c.date || c.issueDate)) { const inv = (S.invoices || []).find(i => i.no === c.origIrn || i.id === c.invId); add(c, inv && soOf(inv.soId), 'revenue', -1); }
+  for (const b of S.bills || []) if (inRange(b.date)) { const po = poOf(b.poId); add(b, po && soOf(po.soId), 'expense'); }
+  for (const x of S.employeeExpenses || []) if (x.status === 'posted' && inRange(x.date)) rows.get('general').expense += (Number(x.amount) || 0) - (Number(x.vat) || 0);
+  return { from, to, rows: [...rows.values()].map(r => { const revenue = r2(r.revenue), expense = r2(r.expense), net = r2(revenue - expense); return { ...r, revenue, expense, net, margin: revenue > 0 ? Math.round(net / revenue * 1000) / 10 : 0 }; }) };
 }
 const dashTip = (title, m) => `<div class="st-tip" role="tooltip"><b>${esc(title)}</b><span>${ERPText.text('Revenue')}: ${fmt(m.revenue)}</span><span>${ERPText.text('Expenses')}: ${fmt(m.expense)}</span><span>${ERPText.text('Net profit')}: ${fmt(m.net)}</span><span>${ERPText.text('Margin')}: ${m.revenue > 0 ? m.margin + '%' : '—'}</span></div>`;
 function dashMonthlyTrend() {
-  if (dashRange === 'div') return dashDivisionTrend();
+  if (dashRange === 'act') return dashActivityTrend();
   const now = new Date(), months = [];
   for (let i = dashRange - 1; i >= 0; i--) {
     const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
@@ -57,7 +68,7 @@ function dashMonthlyTrend() {
       <div class="st-seg">
         <button class="${dashRange === 6 ? 'on' : ''}" onclick="setDashRange(6)">6M</button>
         <button class="${dashRange === 12 ? 'on' : ''}" onclick="setDashRange(12)">12M</button>
-        <button class="${dashRange === 'div' ? 'on' : ''}" onclick="setDashRange('div')">${ERPText.markupLabel("By division")}</button>
+        <button class="${dashRange === 'act' ? 'on' : ''}" onclick="setDashRange('act')">${ERPText.markupLabel("By activity")}</button>
       </div>
     </div>
     <div class="st-perf-strip">
@@ -97,17 +108,17 @@ function dashWorkingCapital(all) {
   }
   return { ca: r2(ca), cl: r2(cl), value: r2(ca - cl) };
 }
-function dashDivisionTrend() {
-  const { from, to, rows } = dashDivisionRows(), max = Math.max(1, ...rows.flatMap(x => [x.revenue, x.expense]));
+function dashActivityTrend() {
+  const { from, to, rows } = dashActivityRows(), max = Math.max(1, ...rows.flatMap(x => [x.revenue, x.expense]));
   const tot = rows.reduce((a, r) => ({ revenue: a.revenue + r.revenue, expense: a.expense + r.expense }), { revenue: 0, expense: 0 });
   return `<div class="st-trend-card card">
     <div class="st-section-head">
-      <div><h3>${ERPText.markupLabel("Financial performance")}</h3><div class="muted">${ERPText.markupLabel("By division · documents of the last 12 months, excluding VAT")} (<bdi>${esc(from)} → ${esc(to)}</bdi>)</div></div>
-      <div class="st-seg"><button onclick="setDashRange(6)">6M</button><button onclick="setDashRange(12)">12M</button><button class="on" onclick="setDashRange('div')">${ERPText.markupLabel("By division")}</button></div>
+      <div><h3>${ERPText.markupLabel("Financial performance")}</h3><div class="muted">${ERPText.markupLabel("By activity · document lines of the last 12 months, excluding VAT")} (<bdi>${esc(from)} → ${esc(to)}</bdi>)</div></div>
+      <div class="st-seg"><button onclick="setDashRange(6)">6M</button><button onclick="setDashRange(12)">12M</button><button class="on" onclick="setDashRange('act')">${ERPText.markupLabel("By activity")}</button></div>
     </div>
     <div class="st-perf-strip"><div><small>${ERPText.markupLabel("Revenue")}</small><b>${fmt(tot.revenue)}</b></div><div><small>${ERPText.markupLabel("Expenses")}</small><b>${fmt(tot.expense)}</b></div><div><small>${ERPText.markupLabel("Net profit")}</small><b class="${tot.revenue - tot.expense < 0 ? 'bad' : 'good'}">${fmt(r2(tot.revenue - tot.expense))}</b></div></div>
     <div class="st-legend"><span><i class="st-dot rev"></i>${ERPText.markupLabel("Revenue")}</span><span><i class="st-dot exp"></i>${ERPText.markupLabel("Expenses")}</span><span class="muted" style="margin-left:auto">SAR</span></div>
-    <div class="st-trend" data-division-chart style="grid-template-columns:repeat(${rows.length},minmax(0,1fr))">
+    <div class="st-trend" data-activity-chart style="grid-template-columns:repeat(${rows.length},minmax(0,1fr))">
       ${rows.map(m => `<div class="st-month" tabindex="0">${dashTip(m.label, m)}
           <span class="st-margin-tag ${m.net < 0 ? 'bad' : 'good'}">${m.revenue > 0 ? m.margin + '%' : '—'}</span>
           <div class="st-bars"><div class="st-bar rev" style="height:${Math.max(m.revenue ? 4 : 0, (m.revenue / max) * 100)}%"></div><div class="st-bar exp" style="height:${Math.max(m.expense ? 4 : 0, (m.expense / max) * 100)}%"></div></div>
