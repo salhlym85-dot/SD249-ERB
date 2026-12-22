@@ -10,6 +10,45 @@ const PO_PAGE=80;
 const poSupplier=p=>(S.suppliers||[]).find(x=>x.id===p.supplierId)||{};
 const poSO=p=>soArr('salesOrders').find(s=>s.id===p.soId)||soArr('salesOrders').find(s=>(p.lines||[]).some(l=>s.lines.some(x=>x.id===l.soLineId)));
 const poBuyer=p=>p.buyer||p.preparedBy||p.createdBy||'';
+
+/* ---- Purchase navigation in the same design as Sales: Dashboard, Orders (with counts), Vendor bills (opens
+   Accounting), Products, Vendors, Approvals, Reports. The purchase pages have no workflow bar on top. ---- */
+const PO_ORDERS=[['prf','Purchase Requests','طلبات الشراء','📝'],['rfq','RFQs','طلبات عروض الأسعار','📨'],['po','Purchase Orders','أوامر الشراء','📦'],['grn','Receipts','الاستلام','📥'],['sts','Supplier Timesheets','ساعات الموردين','⏱'],['tobill','To Bill','جاهز للفوترة','🧾']];
+function poCount(v){
+  try{
+    switch(v){
+      case 'prf':return soArr('purchaseRequests').length;
+      case 'rfq':return soArr('rfqs').length;
+      case 'po':return soArr('purchaseOrders').length;
+      case 'grn':return soArr('poReceipts').length;
+      case 'sts':return soArr('supplierTimesheets').length;
+      case 'tobill':return soArr('purchaseOrders').filter(o=>wfNotCancelled(o)&&o.lines.some(l=>wfReadyPurchase(o,l)>0)).length;
+    }
+  }catch{}
+  return 0;
+}
+if(typeof APPS!=='undefined'&&APPS.purchase){
+  APPS.purchase.items=[['pdash','Dashboard'],['prf','Purchase Requests'],['rfq','RFQs'],['po','Purchase Orders'],['grn','Receipts'],['tobill','To Bill'],['bill','Vendor bills'],['payreq','Payment requests'],['items','Products'],['parties','Vendors'],['apflow','Approvals'],['prep','Reports'],['pflow','Purchase Workflow']];
+}
+if(typeof navHtmlCore==='function'){
+  const poNavBase=navHtmlCore;
+  navHtmlCore=function(){
+    const app=appOfView(view);
+    if(app!=='purchase')return poNavBase();
+    ui.app=app;
+    const btn=(v,label)=>canView(v)?`<button class="${v===view?'on':''}" onclick="go('${v}','purchase')">${esc(ERPText.text(label))}</button>`:'';
+    const items=PO_ORDERS.filter(([v])=>canView(v));
+    const on=items.some(([v])=>v===view);
+    const panel=items.map(([v,en,ar,icon])=>`<button class="acc-menu-item ${v===view?'acc-current':''}" onclick="go('${v}','purchase')"><span class="acc-item-icon">${icon}</span><span>${esc(soT(en,ar))}</span><em class="so-dd-n">${poCount(v)}</em><span class="acc-item-chevron">›</span></button>`).join('');
+    const orders=items.length?`<div class="dd acc-dd so-orders-dd"><button class="ddtop acc-nav-button${on?' on':''}" type="button" aria-haspopup="true" aria-expanded="false"><span>📦 ${esc(soT('Orders','الطلبات'))}</span><svg class="acc-chevron" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg></button><div class="ddpanel acc-menu-panel"><div class="acc-menu-intro"><span class="acc-menu-icon">📦</span><div><b>${esc(soT('Orders','الطلبات'))}</b><small>${esc(soT('Purchase requests, RFQs, purchase orders, receipts, supplier timesheets and billing','طلبات الشراء وطلبات عروض الأسعار وأوامر الشراء والاستلام وساعات الموردين والفوترة'))}</small></div></div><div class="acc-menu-grid"><section class="acc-menu-section">${panel}</section></div></div></div>`:'';
+    const bills=canView('bill')?`<button onclick="go('bill','accounting')" title="${esc(soT('Opens in Accounting','تُفتح في المحاسبة'))}">${esc(soT('Vendor bills','فواتير الموردين'))} ↗</button>`:'';
+    return `<span class="appname">${esc(ERPText.text(APPS.purchase.name))}</span><div class="menu">${btn('pdash','Dashboard')}${orders}${bills}${btn('items','Products')}${btn('parties','Vendors')}${btn('apflow','Approvals')}${btn('prep','Reports')}</div>`;
+  };
+}
+if(typeof cyCurrent==='function'){
+  const poCyBase=cyCurrent;
+  cyCurrent=function(v){const k=poCyBase(v);return k==='purchase'&&v!=='pflow'?null:k;};
+}
 function poSource(p){
   const so=poSO(p);if(so)return so.no;
   const prf=soArr('purchaseRequests').find(r=>r.id===p.prfId||r.poId===p.id);if(prf)return prf.no;

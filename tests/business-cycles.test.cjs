@@ -62,7 +62,7 @@ const {server}=require(repo+'/server/server');const {chromium}=require(process.e
  await p.evaluate(()=>go('sflow','sales'));
  await p.locator('table[data-cy="sales-orders"]').getByRole('button',{name:/Create invoice/}).click();
  assert.equal(await p.evaluate(()=>view),'toinv');
- await p.evaluate(()=>go('pdash','purchase'));await p.locator('#nav').getByRole('button',{name:'Purchase Workflow',exact:true}).click();
+ await p.evaluate(()=>go('pdash','purchase'));assert.match(await nav(),/Dashboard\s+📦 Orders[\s\S]*Vendor bills[\s\S]*Vendors\s+Approvals\s+Reports/,'purchase menu in the sales design');await p.evaluate(()=>go('pflow','purchase'));
  assert.match(await p.locator('table[data-cy="purchase-orders"]').innerText(),/Approve PO/);
  await p.locator('#nav').getByRole('button',{name:'Approvals',exact:true}).click();
  assert.equal(await p.locator('table[data-cy="approvals"] tbody tr').count(),4);
