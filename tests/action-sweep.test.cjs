@@ -72,6 +72,7 @@ const {server}=require('../server/server');
    // Start each click from the list: no open record, customer statements on the customer side.
    if(typeof soUi!=='undefined')soUi.open='';if(typeof poUi!=='undefined')poUi.open='';if(typeof avState==='function')for(const k of Object.keys(AV))avState(k).open='';
    if(typeof stm!=='undefined')stm={...stm,kind:'cust',letters:false};
+   if(typeof exUi!=='undefined')Object.assign(exUi,{sec:'mine',open:'',creating:false,msg:null});
    go(v);
    if(newForm)document.querySelector('#app button[onclick^="toggleNew("],#app button[onclick^="togglePay("]')?.click();
   };

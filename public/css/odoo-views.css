@@ -119,3 +119,30 @@ html[dir=rtl] .od-steps li{clip-path:polygon(9px 0,100% 0,calc(100% - 9px) 50%,1
 [dir=rtl] #app .av-ribbon{transform:rotate(-45deg)}
 #app .av-vendor-doc .av-doc{width:100%;height:520px;border:1px solid #d1dce7;border-radius:6px}
 #app .od-btns button.av-accent{background:#f47a20;border-color:#f47a20;color:#fff}
+/* Employee Expenses (package A3): one screen with sections */
+.so-blue{background:#e3eefb;color:#1d4f91}
+#app .ex-app{font-size:22px;margin:0 0 6px}
+#app .ex-sections{margin:0 0 14px}
+#app .ex-flow{display:flex;align-items:center;gap:0;background:#fff;border:1px solid var(--line,#dde3ea);border-radius:8px;margin:0 0 12px;padding:10px 6px}
+#app .ex-flow>div{flex:1;text-align:center}#app .ex-flow b{display:block;font-size:20px;color:var(--sumou-navy,#0b2342);font-variant-numeric:tabular-nums}#app .ex-flow span{font-size:12px;color:var(--mute,#5b6b7c)}
+#app .ex-flow>i{font-style:normal;color:#aeb7c4;font-size:20px}
+#app .ex-msg{border-radius:6px;padding:9px 12px;margin:0 0 12px;font-weight:600}#app .ex-ok{background:#e2f4e8;color:#17703f}#app .ex-bad{background:#fbe3e1;color:#b3261e}
+#app .ex-note{margin:0 0 8px}
+#app .ex-sheet .card+.card{margin-top:14px}
+#app .ex-title{width:100%;font-size:24px;font-weight:700;border:0;border-bottom:1px solid var(--line,#dde3ea);border-radius:0;padding:4px 0;margin:2px 0 14px}
+#app .ex-h1{font-size:26px;margin:2px 0 14px}
+#app .ex-cols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 28px}
+#app .ex-row{display:grid;grid-template-columns:140px minmax(0,1fr);align-items:center;gap:8px;min-height:36px}
+#app .ex-row>label{color:var(--mute,#5b6b7c);font-size:13px}
+#app .ex-row input[type=number]{max-width:140px}
+#app .ex-row label.chk{display:inline-flex;align-items:center;gap:6px;margin-inline-end:14px}
+#app .ex-row label.chk input{width:auto;margin:0}
+#app .ex-receipt .ex-doc{display:block;width:100%;max-height:70vh;min-height:320px;object-fit:contain;border:1px solid #d1dce7;border-radius:6px;margin-top:8px;background:#fff}
+#app .ex-attach{display:flex;flex-direction:column;gap:4px;margin-top:10px;font-weight:600}
+#app .ex-filter{display:flex;gap:14px;flex-wrap:wrap;align-items:end}
+#app .ex-barcol{width:34%}#app .ex-bar{background:#eef1f5;border-radius:4px;height:10px;overflow:hidden}#app .ex-bar i{display:block;height:100%;background:#f47a20}
+#app .ex-tot td{border-top:1.5px solid #c3ccd7}
+@media (max-width:800px){#app .ex-cols{grid-template-columns:1fr}#app .ex-flow{flex-direction:column;gap:8px}#app .ex-flow>i{display:none}#app .ex-table{display:block;overflow-x:auto}}
+/* the search box is a label: keep icon and field on one line whatever the general label rule says */
+#app label.od-search{display:flex;flex-direction:row;align-items:center;gap:6px;flex:1 1 280px;max-width:520px;padding:0 10px;margin:0;min-height:36px}
+#app label.od-search input{width:auto;flex:1;margin:0;min-height:34px;padding:0}

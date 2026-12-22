@@ -71,7 +71,7 @@ const {server}=require(repo+'/server/server');const {chromium}=require(process.e
  await p.waitForFunction(()=>S.purchaseOrders.some(x=>x.status==='approved'&&x.supplierId==='s1'));
  assert.equal(await p.locator('table[data-cy="approvals"] tbody tr').count(),3,'approved in place');
  await p.evaluate(()=>go('tflow','accounting'));assert.equal(await p.locator('table[data-cy="pay-due"] tbody tr').count(),2);
- await p.evaluate(()=>go('xflow','hr'));assert.match(await nav(),/Employee Expenses/);assert.equal(await p.locator('table[data-cy="expense-claims"] tbody tr').count(),2);
+ await p.evaluate(()=>go('hrexp','hr'));assert.match(await nav(),/Employee Expenses/);assert.equal(await p.locator('.ex-table tbody tr.so-row').count(),2);
  await p.locator('#erpLanguage').click();await p.waitForFunction(()=>document.documentElement.lang==='ar'&&window.ERPCloud?.state?.user);
  await p.evaluate(()=>go('sflow','sales'));assert.equal(await p.locator('.cy-title').innerText(),'سير عمل المبيعات');assert.match(await nav(),/الطلبات/);
  await p.setViewportSize({width:360,height:800});await p.evaluate(()=>go('sflow','sales'));

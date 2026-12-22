@@ -164,11 +164,12 @@ const {server}=require('../server/server');
   assert.equal(await p.getByRole('button',{name:'Issue invoice from approved logs'}).count(),0);
   console.log('PASS overlapping rentals are rejected, and approved rental hours with customer acceptance post once to a linked invoice and ledger entry');
   await p.evaluate(()=>{const so=S.salesOrders[0];erpPrfFromSO(so.id);});await wait();assert.equal(await p.evaluate(()=>S.purchaseRequests.at(-1).soId),await p.evaluate(()=>S.salesOrders[0].id));console.log('PASS linked internal purchase request from sales order');await p.evaluate(()=>go('sdash','sales'));assert.match(await p.locator('#app').innerText(),/Sales dashboard/);await p.evaluate(()=>go('pdash','purchase'));assert.match(await p.locator('#app').innerText(),/Purchase Dashboard/);await p.evaluate(()=>go('cts','sales'));assert.match(await p.locator('#app').innerText(),/Customer Timesheets/);await p.evaluate(()=>go('tobill','purchase'));assert.match(await p.locator('#app').innerText(),/To Bill/);assert.deepEqual(errors,[]);
-  await p.evaluate(()=>{S.settings.expenseAccounts={travel:S.coa.find(a=>a.type==='expense').code};save();go('hrexp','hr')});await wait();
-  await p.locator('#expenseEntry [name=receipt]').setInputFiles({name:'test.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-1.4\\n%%EOF')});
+  // Employee Expenses screen (package A3): New, fill the form, attach the receipt, Submit to Manager.
+  await p.evaluate(()=>{S.settings.expenseAccounts={FUL:S.coa.find(a=>a.type==='expense').code};save();go('hrexp','hr');exNew()});await wait();
+  await p.locator('input[name=receipt][form=expenseEntry]').setInputFiles({name:'test.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-1.4\\n%%EOF')});
   await p.evaluate(()=>{const f=document.querySelector('#expenseEntry');
-   for(const [name,value] of Object.entries({empId:'staff1',category:'travel',description:'Trip',date:'2026-12-02',amount:'100',vat:'15',reference:'TEST-ONLY'}))f.elements[name].value=value;
-   f.requestSubmit()});await p.waitForFunction(()=>S.employeeExpenses.length>0);await wait();
+   for(const [name,value] of Object.entries({empId:'staff1',category:'FUL',description:'Trip',date:'2026-12-02',total:'115',taxes:'15',reference:'TEST-ONLY'}))f.elements[name].value=value;});
+  await p.getByRole('button',{name:'Submit to Manager'}).click();await p.waitForFunction(()=>S.employeeExpenses.length>0);await wait();
   await p.evaluate(()=>approveHr43Expense(S.employeeExpenses.at(-1).id));await wait();
   await p.evaluate(()=>postHr43Expense(S.employeeExpenses.at(-1).id));await wait();
   const expenseResult=await p.evaluate(()=>{

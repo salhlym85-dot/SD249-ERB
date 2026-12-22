@@ -259,14 +259,16 @@ function expenseIssues(next,old,user){
   const account=historic?(p?.expenseAccount||x.expenseAccount||({travel:'5400',accommodation:'5410',meals:'5420',other:'5490'})[x.category]):ExpensePolicy.account(next,x.category);
   if(x.status==='posted'&&(!account||(!historic&&x.expenseAccount!==account)||(p?.status==='posted'&&p.expenseAccount!==x.expenseAccount)))reject('Assign the category to an active expense account before posting');
   if(old){
-   const transitions={draft:['draft','submitted'],submitted:['draft','approved','rejected'],rejected:['draft'],approved:['posted'],posted:['posted']};
+   const transitions={draft:['draft','submitted'],submitted:['draft','approved','rejected'],rejected:['draft'],approved:['posted','draft'],posted:['posted']};
    if(!p?!['draft','submitted'].includes(x.status):!transitions[p.status]?.includes(x.status)||p.paid)reject('Invalid claim transition');
    if(p?.status==='submitted'&&x.status==='draft'&&!allowed('approve'))reject('HR approval required to reset a submission');
+   // Package A3.3: the manager can reset an approved, unposted claim to draft; the approval is cleared.
+   if(p?.status==='approved'&&x.status==='draft'&&(!allowed('approve')||x.approvedBy))reject('HR approval required to reset an approval');
    if(p&&(!['draft','submitted'].includes(x.status)||p.status==='submitted')&&['receipt','cash','paidBy','vendor','amount','vat','date','reference','category','description','empId'].some(k=>!eq(p[k],x[k])))reject('Resubmit changed claims before approval');
    if(['approved','rejected'].includes(x.status)&&!allowed('approve'))reject('HR approval required');
    if(x.status==='posted'&&p?.status==='approved'&&user&&!require('../public/js/access-policy.js').can(user,'accounting','write'))reject('Accounting access required to post expenses');
    if(x.status==='approved'&&user&&x.approvedBy!==user.username)reject('Approval must match the signed-in manager');
-   if(p?.approvedBy&&x.approvedBy!==p.approvedBy)reject('The approving manager cannot be changed');
+   if(p?.approvedBy&&x.status!=='draft'&&x.approvedBy!==p.approvedBy)reject('The approving manager cannot be changed');
    if(x.status==='rejected'&&!String(x.reason||'').trim())reject('Enter a rejection reason');
    if(x.paid&&!company&&p?.status!=='posted')reject('Post the claim before paying');
   }
