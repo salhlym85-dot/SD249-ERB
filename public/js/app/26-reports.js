@@ -332,7 +332,14 @@ function render(){
   g1Menus();
   if(cloud&&!canView(view)){view=Object.keys(VIEWS).find(v=>canView(v))||'';}
   if(!view){$('#nav').innerHTML='';$('#rail').innerHTML='';$('#app').innerHTML=("<div class=\"card\"><h2>"+ERPText.markupLabel("No assigned workspaces")+"</h2><p>"+ERPText.markupLabel("Contact your administrator to request access.")+"</p></div>");return;}
-  $('#nav').innerHTML=navHtml(); refreshRail(); $('#launcher').innerHTML=launcherInner();
+  $('#nav').innerHTML=navHtml(); refreshRail(); $('#launcher').innerHTML=view==='home'?'':launcherInner();
+  if(view==='home'){
+    window.ERPDiscuss?.leave();
+    $('#app').innerHTML=appKeys().length
+      ? '<section class="launcher workspace-home">'+launcherInner(true)+'</section>'
+      : '<div class="card"><h2>'+ERPText.markupLabel("No assigned workspaces")+'</h2><p>'+ERPText.markupLabel("Contact your administrator to request access.")+'</p></div>';
+    return;
+  }
   if(view==='discuss'){if(!cloud||!document.querySelector('#app #discRoot'))$('#app').innerHTML=VIEWS.discuss();if(cloud)window.ERPDiscuss?.mount();else window.ERPDiscuss?.leave();return;}
   window.ERPDiscuss?.leave();
   const activeWorkspace=appOfView(view);

@@ -78,3 +78,28 @@
 @media print {
   #rail, #launcher { display: none !important; }
 }
+
+/* Reuse the module launcher in the page, without a dashboard underneath. */
+@media screen {
+  .erp-workspace #app .workspace-home {
+    display:block; position:static; padding:clamp(24px,5vw,64px) 16px;
+    border-radius:12px; min-height:calc(100dvh - 175px);
+  }
+  .erp-workspace #app .workspace-home .launcher-heading h2 {
+    display:block; width:100%; text-align:center; color:#fff; margin:0;
+  }
+  .erp-workspace #app .workspace-home input.search {
+    display:block; max-width:560px; margin:0 auto 26px; background:#fff; color:#0e2a3b;
+  }
+  .workspace-home .tiles {grid-template-columns:repeat(5,minmax(0,1fr))}
+  .workspace-home .tile {max-width:100%;min-width:0;white-space:normal;overflow-wrap:anywhere}
+  .workspace-home .tile .ic {background:#0e2a3b;color:var(--accent);border:1px solid #ffffff24}
+  .workspace-home .tile .ic svg {fill:currentColor}
+  .workspace-home .tile:focus-visible {outline:2px solid white}
+  @media(max-width:900px){.workspace-home .tiles{grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}}
+  @media(max-width:540px){
+    .workspace-home .tiles{grid-template-columns:repeat(2,minmax(0,1fr));gap:4px}
+    .workspace-home .tile .ic{width:54px;height:54px;border-radius:15px}
+    .workspace-home .tile .ic svg{width:32px;height:32px}
+  }
+}

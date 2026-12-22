@@ -226,7 +226,7 @@ function folderButtons(){
   if(folderHandle) return `<button onclick="writeFolder().then(()=>toast('Saved to PC folder')).catch(e=>toast(e.message,true))">Save now</button> <button class="ghost" onclick="disconnectFolder()">${ERPText.markupLabel("Disconnect")}</button>`;
   return `<button onclick="connectFolder()">${ERPText.markupLabel("Connect PC folder")}</button>`;
 }
-let S=location.protocol==='file:'?load():blank(), view='dash', rep={type:'tb',from:'',to:'',acc:'1100'};
+let S=location.protocol==='file:'?load():blank(), view='home', rep={type:'tb',from:'',to:'',acc:'1100'};
 let txDepth=0, loadedRev=S.rev||0;
 function nextNo(p,date=today()){
   if(p==='JE') return nextJournalId('JE',date,'MISC');

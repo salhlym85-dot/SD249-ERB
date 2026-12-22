@@ -33,7 +33,7 @@ const GRID_ICON=moduleSvg('<rect x="2" y="2" width="8.5" height="8.5" rx="1.5"/>
 const RAIL_ORDER=['discuss','calendar','contacts','sales','purchase','inventory','accounting','timesheet','hr','rental','settings'];
 // A workspace is explicit context, independent of shared screen identifiers.
 let ui={newOpen:{},launcher:false,pay:null,app:null};
-const canView=v=>!window.ERPCloud?.active||ERPAccess.viewAllowed(ERPCloud.state.user,v);
+const canView=v=>!window.ERPCloud?.active||(v==='home'?Boolean(ERPCloud.state.user):ERPAccess.viewAllowed(ERPCloud.state.user,v));
 const railRank=k=>{const i=RAIL_ORDER.indexOf(k);return i<0?RAIL_ORDER.length-1.5:i;};
 const appKeys=()=>Object.keys(APPS).sort((a,b)=>railRank(a)-railRank(b)).filter(k=>k==='discuss'?canView('discuss'):k==='timesheet'?canView('logs')||canView('sts'):k==='contacts'?APPS[k].items.some(([v])=>canView(v)):!window.ERPCloud?.active||ERPAccess.can(ERPCloud.state.user,k));
 const accountingShared=new Set(['inv','bill','parties','payreq']);
@@ -107,6 +107,7 @@ function ddHtml(m,grp){
 }
 function displayedModuleMenu(app,v){if(!appKeys().includes('accounting')||app==='settings'||app==='accounting'||['inv','bill','parties'].includes(v))return true;return !ACC_MENU.some(m=>m.items?.some(it=>!it.off&&allowedMenu(it)&&/ddGo\('([^']+)'/.exec(it.js||'')?.[1]===v));}
 function navHtmlCore(){
+  if(view==='home')return '<span class="appname">'+ERPText.markupLabel("Apps")+'</span>';
   const app=appOfView(view);ui.app=app;
   if(app==='accounting'){
     const grp=({gll:'acc',fincompare:'rep',cashforecast:'rep'}[view]||ACC_GROUP[view]||view);
@@ -119,7 +120,7 @@ function navHtmlCore(){
 function navHtml(){
   return navHtmlCore()+`<button class="st-global-search" type="button" onclick="stOpenCommand()" title="${ERPText.markupLabel("Search records and actions (Ctrl+K)")}" aria-label="${ERPText.markupLabel("Search records and actions")}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="10.7" cy="10.7" r="6.2"/><path d="m16 16 4 4"/></svg><span class="search-label">${ERPText.markupLabel("Search workspace")}</span><kbd>Ctrl K</kbd></button>`;
 }
-const currentRailKey=()=>ui.launcher?'apps':appOfView(view);
+const currentRailKey=()=>ui.launcher||view==='home'?'apps':appOfView(view);
 const moduleIcon=k=>k==='apps'?GRID_ICON:APP_ICON[k]||GRID_ICON;
 const moduleAccent=k=>APP_ACCENT[k]||APP_ACCENT.settings;
 function railHtml(){
@@ -141,22 +142,24 @@ function refreshRail(){
   if(Number.isFinite(top))rail.scrollTop=top;if(Number.isFinite(left))rail.scrollLeft=left;
   if(focused)rail.querySelector(`button[data-module="${focused}"]`)?.focus?.({preventScroll:true});
 }
-function launcherInner(){
-  return `<button class="close" type="button" onclick="toggleLauncher(false)" title="${ERPText.markupLabel("Close")}" aria-label="${ERPText.markupLabel("Close apps")}">×</button>
+function launcherInner(home=false){
+  const close=home?'':`<button class="close" type="button" onclick="toggleLauncher(false)" title="${ERPText.markupLabel("Close")}" aria-label="${ERPText.markupLabel("Close apps")}">×</button>`;
+  return `${close}
   <div class="launcher-heading"><h2>${ERPText.markupLabel("SUMOU workspace")}</h2><p>${ERPText.markupLabel("Open a module to manage your daily operations.")}</p></div>
-  <input class="search" aria-label="${ERPText.markupLabel("Search apps")}" placeholder="${ERPText.markupLabel("Search apps...")}" oninput="filterApps(this.value)">
+  <input class="search" aria-label="${ERPText.markupLabel("Search apps")}" placeholder="${ERPText.markupLabel("Search apps...")}" oninput="filterApps(this.value,this.parentElement)">
   <div class="tiles">${appKeys().map(k=>`<button type="button" class="tile" data-name="${esc(APPS[k].name+" "+ERPText.text(APPS[k].name))}" style="--accent:${moduleAccent(k)}" onclick="openApp('${k}')"><span class="ic">${moduleIcon(k)}</span><span>${esc(ERPText.text(APPS[k].name))}</span></button>`).join('')}</div>`;
 }
 function toggleLauncher(open,restoreFocus=true){
+  if(open&&view==='home'){document.querySelector('#app .search')?.focus();return;}
   const prev=ui.launcher;ui.launcher=open;
   const el=document.getElementById('launcher'); if(!el) return;
   el.classList.toggle('open',open);syncRailActive();
   if(open){ const q=el.querySelector('.search'); if(q){ q.value=''; filterApps(''); q.focus(); } }
   else if(prev&&restoreFocus)document.querySelector('#rail button[data-module="apps"]')?.focus?.({preventScroll:true});
 }
-function filterApps(q){
+function filterApps(q,root=document.getElementById('launcher')){
   q=String(q).trim().toLowerCase();
-  document.querySelectorAll('#launcher .tile').forEach(t=>{t.style.display=t.dataset.name.toLowerCase().includes(q)?'':'none';});
+  root.querySelectorAll('.tile').forEach(t=>{t.style.display=t.dataset.name.toLowerCase().includes(q)?'':'none';});
 }
 function openApp(k){ if(!appKeys().includes(k))return toast('Access denied',true); const item=APPS[k].items.find(([v])=>canView(v)&&routeInApp(k,v)); if(!item)return toast('No permitted screens',true); toggleLauncher(false,false); go(item[0],k); const button=document.querySelector(`#rail button[data-module="${k}"]`);button?.scrollIntoView?.({block:'nearest',inline:'nearest'});button?.focus?.({preventScroll:true}); }
 function go(v,workspace){
