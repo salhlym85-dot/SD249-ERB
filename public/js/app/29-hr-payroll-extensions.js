@@ -277,59 +277,156 @@ function exportHr43Wps(id){
   saveFile(`WPS-preparation-${pr.period}.csv`,blob);
   auditLog('WPS export',pr.id,`CSV preparation file generated for ${pr.period}`);save();
 }
-function saveHr43Expense(ev){
+async function saveHr43Expense(ev){
   ev.preventDefault();const f=Object.fromEntries(new FormData(ev.target));
   try{
     const amount=r2(Number(f.amount)),vat=r2(Number(f.vat));
     if(!f.empId||!validDate(f.date)||!String(f.description||'').trim()||!(amount>0)||vat<0) throw new Error('Enter employee, date, description, positive amount and valid VAT.');
-    const rec={id:uid('exp'),empId:f.empId,date:f.date,description:String(f.description).trim(),category:f.category,
-      amount,vat,reference:String(f.reference||'').trim(),status:'submitted',jeId:''};
-    S.employeeExpenses.push(rec);auditLog('expense claim',rec.id,`${empName(rec.empId)} submitted ${rec.description} for SAR ${fmt(amount+vat)}`);
-    save();render();toast('Expense claim submitted');
+    const previous=S.employeeExpenses.find(x=>x.id===ev.target.dataset.edit);
+    if(ev.target.dataset.edit&&(!previous||previous.status!=='draft'))throw Error('Reopen the current claim before editing.');
+    const isDraft=ev.submitter?.value==='draft';
+    const receipt=f.receipt?.size?await ERPPoAttachment.fromFile(f.receipt):previous?.receipt;
+    if(!receipt&&!isDraft)throw Error('Attach receipt before submission');
+    if(f.paidBy==='company'&&!bankJournals().some(j=>j.account===f.cash))throw Error('Select the paying company journal');
+    if(previous&&!['draft','submitted','rejected'].includes(previous.status))throw Error('Claim already processed');
+    if(vat&&(!f.reference.trim()||Math.round(amount*100*.15)!==Math.round(vat*100)))throw Error('Enter a receipt reference and standard recoverable VAT only');
+    if(f.reference.trim()&&S.employeeExpenses.some(x=>x!==previous&&x.empId===f.empId&&x.status!=='rejected'&&x.reference?.trim().toLowerCase()===f.reference.trim().toLowerCase()))throw Error('Receipt already submitted');
+    const rec={id:previous?.id||uid('exp'),empId:f.empId,date:f.date,description:String(f.description).trim(),category:f.category,
+      amount,vat,receipt,paidBy:f.paidBy,cash:f.cash||'',vendor:f.vendor||'',reference:String(f.reference||'').trim(),status:isDraft?'draft':'submitted',jeId:''};
+    if(previous)Object.assign(previous,rec,{reason:""});else S.employeeExpenses.push(rec);auditLog('expense claim',rec.id,`${empName(rec.empId)} ${rec.status} ${rec.description} for SAR ${fmt(amount+vat)}`);
+    save();render();toast(isDraft?'Draft saved':'Expense claim submitted');
   }catch(e){toast(e.message,true);}return false;
+}
+
+function expenseManager(){return window.ERPCloud?.state?.user?.role==='admin'}
+async function uploadExpenseDraft(input){
+ const file=input.files[0];if(!file||!erpModuleWrite('hr'))return;
+ try{
+  const receipt=await ERPPoAttachment.fromFile(file);
+  const x={id:uid('exp'),empId:'',description:file.name.slice(0,160),date:today(),category:'EXP_GEN',amount:0,vat:0,reference:'',receipt,status:'draft',paidBy:'employee',cash:'',vendor:'',jeId:''};
+  S.employeeExpenses.push(x);auditLog('expense draft uploaded',x.id,file.name);
+  Object.assign(exFilter,{page:0,status:'draft',from:'',to:'',q:'',group:''});
+  if(save()!==false){render();reviseExpense(x.id,false)}
+ }catch(e){toast(e.message,true)}
+}
+function deleteExpenseDraft(id){
+ const record=S.employeeExpenses.find(x=>x.id===id);
+ if(record?.status!=='draft'||!erpModuleWrite('hr')||!confirm(soT('Delete this draft?','حذف المسودة؟')))return;
+ S.employeeExpenses=S.employeeExpenses.filter(x=>x!==record);
+ auditLog('expense draft deleted',id,record.description);save();render();
+}
+function expenseSettings(){
+ if(!expenseManager())return '';
+ const accounts=S.coa.filter(ExpensePolicy.eligible);
+ return `<details class="card" id="expenseAccounts"><summary>${soT('Expense categories & accounts','فئات المصروفات وحساباتها')}</summary><form onsubmit="return assignExpenseAccounts(event)"><div class="grid">${Object.entries(ExpensePolicy.categories).map(([key,label])=>`<label>[${esc(key)}] ${soT(...label)}<select name="${esc(key)}"><option value="">—</option>${accounts.map(a=>`<option value="${esc(a.code)}" ${S.settings?.expenseAccounts?.[key]===a.code?'selected':''}>${esc(a.code)} · ${esc(a.name)}</option>`).join('')}</select></label>`).join('')}</div><button type="submit">${ERPText.text('Save')}</button></form></details>`;
+}
+function assignExpenseAccounts(e){
+ e.preventDefault();if(!expenseManager())return false;
+ const map=Object.fromEntries([...new FormData(e.target)].filter(([,v])=>v));
+ if(Object.keys(map).some(k=>!ExpensePolicy.account({settings:{expenseAccounts:map},coa:S.coa},k)))return false;
+ S.settings.expenseAccounts=map;auditLog('expense account mapping','settings',JSON.stringify(map));save();render();return false;
 }
 function approveHr43Expense(id){
   const x=S.employeeExpenses.find(a=>a.id===id);if(!x||x.status!=='submitted')return;
-  x.status='approved';x.approvedAt=new Date().toISOString();auditLog('expense approved',id,`approved SAR ${fmt(x.amount+x.vat)}`);save();render();toast('Expense approved');
+  if(!x.receipt)return toast('Receipt required',true);
+  if(!expenseManager())return toast('Approval permission required',true);
+  x.status='approved';x.approvedBy=ERPCloud.state.user.username;x.approvedAt=new Date().toISOString();auditLog('expense approved',id,`approved SAR ${fmt(x.amount+x.vat)}`);save();render();toast('Expense approved');
 }
 function postHr43Expense(id){
   const x=S.employeeExpenses.find(a=>a.id===id);if(!x||x.status!=='approved')return toast('Only approved expense claims can be posted.',true);
   try{
-    const expAcc=({travel:'5400',accommodation:'5410',meals:'5420',other:'5490'})[x.category]||'5490';
-    ensureAccounts([[expAcc,({travel:'Travel expense',accommodation:'Accommodation expense',meals:'Meals expense',other:'Other staff expense'})[x.category]||'Other staff expense','expense'],['2350','Employee expense payable','liability'],['1300','Input VAT','asset']]);
+    const expAcc=ExpensePolicy.account(S,x.category);
+    if(!expAcc)throw Error(soT('Ask an administrator to assign this expense category to an active account.','يجب ربط فئة المصروف بحساب نشط بواسطة المدير.'));
+    if(!erpModuleWrite('accounting'))throw Error('Accounting access required');
     atomicRun(()=>{
+    x.expenseAccount=expAcc;
+    ensureAccounts([['2350','Employee expense payable','liability'],['1300','Input VAT','asset']]);
       const lines=[{account:expAcc,debit:x.amount,credit:0,desc:x.description,partner:x.empId}];
       if(x.vat) lines.push({account:'1300',debit:x.vat,credit:0,desc:'Input VAT'});
-      lines.push({account:'2350',debit:0,credit:r2(x.amount+x.vat),desc:'Employee expense payable',partner:x.empId});
+      const company=x.paidBy==='company';
+      lines.push({account:company?x.cash:'2350',debit:0,credit:r2(x.amount+x.vat),desc:company?'Petty cash':'Employee expense payable',partner:x.empId});
       const je=post(x.date,`Employee expense ${x.id} – ${x.description}`,lines,'HR-EXP');
+      if(company)Object.assign(x,{paid:true,paidDate:x.date,paymentAccount:x.cash,paymentNo:je.id});
       x.jeId=je.id;x.status='posted';x.postedAt=new Date().toISOString();
       auditLog('expense posted',x.id,`posted to ${je.id}`);
     });
     save();render();toast('Expense posted to accounting');
   }catch(e){toast(e.message,true);}
 }
-function payHr43Expense(id,account,date){
+function payHr43Expense(id,account,date,requestNo){
   const x=S.employeeExpenses.find(a=>a.id===id); if(!x||x.status!=='posted'||x.paid) throw new Error('Only posted, unpaid expense claims can be paid');
-  if(!validDate(date)) throw new Error('Payment date is required');
+  if(!validDate(date)||date<x.date) throw new Error('Payment cannot precede the claim');
   const jr=bankJournals().find(j=>j.account===String(account)); if(!jr) throw new Error('Choose a valid bank or cash journal');
   const amount=r2(x.amount+x.vat); const no=nextJournalId('PAY',date,jr.code);
   const je=post(date,`Expense payment ${no} – ${x.id} ${x.description}`,[{account:'2350',debit:amount,partner:x.empId},{account:jr.account,credit:amount}],'PAY',jr.code);
-  x.paid=true; x.paidDate=date; x.paymentAccount=jr.account; x.paymentNo=no; x.paymentJeId=je.id;
+  x.paid=true; x.paidDate=date; x.paymentAccount=jr.account; x.paymentNo=je.id; x.paymentJeId=je.id;x.requestNo=requestNo;
   auditLog('expense paid',x.id,`Paid ${fmt(amount)} via ${jr.name}; ${no}`);
 }
-function payHr43ExpenseForm(e,id){e.preventDefault();const f=Object.fromEntries(new FormData(e.target));try{payHr43Expense(id,f.account,f.date);save();render();toast('Expense payment recorded');}catch(err){toast(err.message,true);}return false;}
+function payHr43ExpenseForm(e,id){e.preventDefault();const f=Object.fromEntries(new FormData(e.target));try{payHr43Expense(id,f.account,f.date,f.requestNo);save();render();toast('Expense payment recorded');}catch(err){toast(err.message,true);}return false;}
+function requestExpensePayment(id){
+ const x=S.employeeExpenses.find(r=>r.id===id);
+ if(!x||x.paid||x.status!=='posted')return;
+ openRequests({payment:true,payeeType:'Employee',payee:empName(x.empId),bill:x.id,net:x.amount,vat:x.vat?15:0,detail:x.description});
+}
+function resetSubmittedExpense(id){
+ const x=S.employeeExpenses.find(r=>r.id===id);
+ if(!x||!(x.status==='submitted'&&expenseManager()||x.status==='rejected'&&erpModuleWrite('hr')))return;
+ x.status='draft';auditLog('expense returned to draft',id,x.description);save();render();
+}
+function reviseExpense(id,reject){
+ const x=S.employeeExpenses.find(r=>r.id===id);
+ if(!x||x.status==='posted')return;
+ if(reject){
+   if(!expenseManager()||!(x.status==='submitted'))return;
+   const reason=prompt('Reason for rejection')?.trim();if(!reason)return;
+   x.status='rejected';x.reason=reason;auditLog('expense rejected',id,reason);save();render();return;
+ }
+ const f=document.querySelector('#expenseEntry');f.dataset.edit=id;
+ for(const name of ['empId','date','description','category','amount','vat','reference','vendor','paidBy','cash'])f.elements[name].value=x[name]??(name==='paidBy'?'employee':'');
+ f.closest('details').open=true;f.elements.description.focus();
+}
+function expenseReport(mode){
+ const headers=['Date','Employee','Description','Reference','Net','VAT','Total','Status','Journal','Voucher'];
+ const rows=exFilter.filtered.map(x=>[x.date,empName(x.empId),x.description,x.reference||'',x.amount,x.vat,r2(x.amount+x.vat),x.paid?'Paid':x.status,x.jeId||'',x.paymentJeId||'']);
+ if(exFilter.group){
+  const g=groupedClaims(exFilter);
+  if(mode==='excel')return saveFile('Expense-summary.xlsx',xlsxBlob('Expenses',g.headers,g.rows,[2,3]));
+  return dxOpen('Expense summary','<h1>'+ERPText.text('Expense summary')+'</h1>'+regTable(g.headers,g.rows),true);
+ }
+ if(mode==='excel')return saveFile('Employee-expenses.xlsx',xlsxBlob('Expenses',headers,rows,[4,5,6]));
+ const row=(arr,tag)=>'<tr>'+arr.map(v=>'<'+tag+'>'+esc(String(v))+'</'+tag+'>').join('')+'</tr>';
+ return dxOpen('Employee expenses','<style>td,th{padding:4px;border:1px solid #ccd5df;overflow-wrap:anywhere;font-size:9px}tr{break-inside:avoid}th{background:#edf2f6}</style><h1>Employee expenses · SAR</h1><table><thead>'+row(headers,'th')+'</thead><tbody>'+rows.map(r=>row(r.map(v=>typeof v==='number'?fmt(v):v),'td')).join('')+'</tbody></table>',true);
+}
+function claimDetail(x){
+ const journal=S.journal.find(j=>j.id===x.jeId);
+ const details=[['Employee',empName(x.empId)],['Expense date',x.date],['Manager',x.approvedBy],['Approved',x.approvedAt],['Category',x.category],['Vendor',x.vendor],
+ ['Reference',x.reference],['Paid by',x.paidBy||'employee'],['Account',journal?.lines.find(l=>l.debit>0&&l.account!=='1300')?.account||ExpensePolicy.account(S,x.category)],['Net',fmt(x.amount)],['VAT',fmt(x.vat)],['Total',fmt(r2(x.amount+x.vat))+' SAR'],['Reason',x.reason]];
+ return `<div class="reg"><div class="regbar"><button onclick="exFilter.detail=null;render()">← ${ERPText.text('Back')}</button>${journal?regLink('je',journal):''}<span class="pill">${hr43Status(x.paid?'paid':x.status)}</span></div>
+ <div class="reg-pair"><article class="card"><small>${ERPText.text('Description')}</small><h2>${esc(x.description)}</h2>${regFields(details.map(([k,v])=>[ERPText.text(k),v]))}</article>
+ <aside class="card"><h3>${ERPText.text('Receipt')}</h3>${x.receipt?`<button data-id="${esc(x.id)}" onclick="previewOriginalPo(S.employeeExpenses.find(x=>x.id===this.dataset.id).receipt)">${esc(x.receipt.name)}</button>${claimImage(x.receipt)}`:'—'}</aside></div></div>`;
+}
+function claimImage(file){
+ try{
+  ERPPoAttachment.validate(file);
+  if(['image/jpeg','image/png'].includes(file.mime))return '<img style="display:block;width:100%;object-fit:contain;max-height:65vh" alt="Receipt" src="data:'+file.mime+';base64,'+file.data+'">';
+ }catch{}
+ return '';
+}
 function vHr43Expenses(){
-  const rows=S.employeeExpenses.slice().reverse().map(x=>`<tr><td>${esc(x.date)}</td><td>${esc(empName(x.empId))}</td><td>${esc(x.description)}</td><td>${esc(x.category)}</td><td class="n">${fmt(x.amount)}</td><td class="n">${fmt(x.vat)}</td><td>${hr43Status(x.status)}${x.paid?' · Paid':''}</td><td>${x.status==='submitted'?`<button onclick="approveHr43Expense('${x.id}')">${ERPText.markupLabel("Approve")}</button>`:x.status==='approved'?`<button onclick="postHr43Expense('${x.id}')">Post to GL</button>`:x.status==='posted'&&!x.paid?`<form class="bar" onsubmit="return payHr43ExpenseForm(event,'${x.id}')"><input type="date" name="date" value="${today()}" required><select name="account">${bankJournals().map(j=>`<option value="${j.account}">${esc(j.name)}</option>`).join('')}</select><button>Pay expense</button></form>`:esc(x.paymentNo||x.jeId||'')}</td></tr>`).join('')
+ const selected=exFilter.detail&&S.employeeExpenses.find(x=>x.id===exFilter.detail);
+ if(selected)return claimDetail(selected);
+
+  const rows=expensePageRows().map(x=>`<tr><td>${esc(x.date)}</td><td>${esc(empName(x.empId))}</td><td><button class="reg-link" data-id="${esc(x.id)}" onclick="exFilter.detail=this.dataset.id;render()">${esc(x.description)}</button></td><td>${esc(x.category)}</td><td class="n">${fmt(x.amount)}</td><td class="n">${fmt(x.vat)}</td><td>${x.receipt?'<button type="button" class="ghost" data-id="'+esc(x.id)+'" onclick="previewOriginalPo(S.employeeExpenses.find(x=>x.id===this.dataset.id).receipt)">Receipt</button>':''}${x.jeId?regLink('je',S.journal.find(j=>j.id===x.jeId)):''}${hr43Status(x.status)}${x.paid?' · Paid':''}</td><td>${x.status==='rejected'?`<button data-id="${esc(x.id)}" onclick="resetSubmittedExpense(this.dataset.id)">${soT('Reset to draft','إعادة للمسودة')}</button>`:x.status==='draft'?`<button data-id="${esc(x.id)}" onclick="deleteExpenseDraft(this.dataset.id)">${ERPText.text('Delete')}</button><button data-id="${esc(x.id)}" onclick="reviseExpense(this.dataset.id,false)">Edit</button>`:''}${expenseManager()&&(x.status==='submitted')?`<button data-id="${esc(x.id)}" onclick="reviseExpense(this.dataset.id,true)">Reject</button>`:esc(x.reason||'')}${x.status==='submitted'&&expenseManager()?`<button data-id="${esc(x.id)}" onclick="resetSubmittedExpense(this.dataset.id)">${soT('Return to draft','إعادة للمسودة')}</button><button data-id="${esc(x.id)}" onclick="approveHr43Expense(this.dataset.id)">${ERPText.markupLabel("Approve")}</button>`:x.status==='approved'&&erpModuleWrite('accounting')?`<button data-id="${esc(x.id)}" onclick="postHr43Expense(this.dataset.id)">Post to GL</button>`:x.status==='posted'&&!x.paid?`<button data-id="${esc(x.id)}" onclick="requestExpensePayment(this.dataset.id)">Request payment</button><form class="bar" data-id="${esc(x.id)}" onsubmit="return payHr43ExpenseForm(event,this.dataset.id)"><input type="date" name="date" min="${esc(x.date)}" value="${today()}" required><select name="account">${bankJournals().map(j=>`<option value="${j.account}">${esc(j.name)}</option>`).join('')}</select>${paymentRequestField()}<button>Pay expense</button></form>`:esc(x.paymentNo||x.jeId||'')}</td></tr>`).join('')
     ||'<tr><td colspan="8" class="muted">No employee expense claims yet.</td></tr>';
-  return `<h2>${ERPText.markupLabel("Employee expense claims")}</h2><div class="hr43-note">Claims follow Submitted → Approved → Posted. Posting creates a balanced journal entry and is blocked unless the selected local ERP folder is connected. Enter VAT only where supported by a valid tax invoice and the company’s VAT treatment.</div>
-    <div class="card"><h3>${ERPText.markupLabel("Submit expense claim")}</h3><form onsubmit="return saveHr43Expense(event)"><div class="grid">
+  return `<h2>${ERPText.markupLabel("Employee expense claims")}</h2>${erpModuleWrite('hr')?'<button onclick="document.getElementById(\'claimUpload\').click()">'+soT('Upload receipt','رفع إيصال')+'</button><input hidden id="claimUpload" type="file" accept="image/jpeg,image/png,application/pdf" onchange="uploadExpenseDraft(this)">':''}${expenseMetrics()}${expenseSettings()}
+    <details class="card" id="expenseNew"><summary>＋ ${soT('New expense','مصروف جديد')}</summary><form id="expenseEntry" onsubmit="saveHr43Expense(event);return false"><div class="grid">
       <label>${ERPText.markupLabel("Employee")}<select name="empId" required>${hr43EmployeeOptions()}</select></label><label>${ERPText.markupLabel("Date")}<input type="date" name="date" value="${today()}" required></label>
       <label>${ERPText.markupLabel("Description")}<input name="description" required maxlength="160"></label>
-      <label>${ERPText.markupLabel("Category")}<select name="category"><option value="travel">Travel</option><option value="accommodation">Accommodation</option><option value="meals">${ERPText.markupLabel("Meals")}</option><option value="other">${ERPText.markupLabel("Other")}</option></select></label>
+      <label>${ERPText.markupLabel("Category")}<select name="category">${Object.entries(ExpensePolicy.categories).map(([code,label])=>'<option value="'+esc(code)+'">['+esc(code)+'] '+soT(...label)+'</option>').join('')}</select></label>
       <label>Net amount (SAR)<input type="number" name="amount" min="0.01" step="0.01" required></label>
       <label>VAT amount (SAR)<input type="number" name="vat" min="0" step="0.01" value="0"></label>
-      <label>Receipt / reference<input name="reference" maxlength="100"></label></div><div class="actions"><button>Submit claim</button></div></form></div>
-    <div class="card"><h3>${ERPText.markupLabel("Claims register")}</h3><table class="data"><tr><th>${ERPText.markupLabel("Date")}</th><th>${ERPText.markupLabel("Employee")}</th><th>${ERPText.markupLabel("Description")}</th><th>${ERPText.markupLabel("Category")}</th><th class="n">Net</th><th class="n">${ERPText.markupLabel("VAT")}</th><th>${ERPText.markupLabel("Status")}</th><th>Action / Journal</th></tr>${rows}</table></div>`;
+      <label>Receipt / reference<input name="reference" maxlength="100"></label><label>Receipt<input name="receipt" type="file" accept="application/pdf,image/jpeg,image/png"></label><label>Vendor<input name="vendor" maxlength="120"></label><label>Paid by<select name="paidBy"><option value="employee">Employee</option><option value="company">Company</option></select></label><label>Company journal<select name="cash"><option value="">—</option>${bankJournals().map(j=>`<option value="${esc(j.account)}">${esc(j.name)}</option>`).join("")}</select></label></div><div class="actions"><button>Submit claim</button><button value="draft" class="ghost">Save draft</button><button type="button" class="ghost" onclick="render()">Cancel</button></div></form></details>
+    <div class="card"><h3>${ERPText.markupLabel("Claims register")}</h3><div class="bar"><button class="ghost" onclick="expenseReport(\'excel\')">Excel</button><button class="ghost" onclick="expenseReport()">Preview / PDF</button></div><table class="data"><tr><th>${ERPText.markupLabel("Date")}</th><th>${ERPText.markupLabel("Employee")}</th><th>${ERPText.markupLabel("Description")}</th><th>${ERPText.markupLabel("Category")}</th><th class="n">Net</th><th class="n">${ERPText.markupLabel("VAT")}</th><th>${ERPText.markupLabel("Status")}</th><th>Action / Journal</th></tr>${rows}</table></div>`;
 }
 function vHr43GosiRef(){return vHr43Gosi();}
 function hr43Install(){

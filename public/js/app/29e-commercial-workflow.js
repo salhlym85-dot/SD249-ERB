@@ -183,6 +183,7 @@ function wfSalesQueueActions(order,open,ready){
  }
  return actions.join(' ');
 }
+function wfClosedToggle(){return '<label><input type="checkbox" '+(ui.includeClosedOrders?'checked':'')+' onchange="ui.includeClosedOrders=this.checked;render()"> '+ERPText.markupLabel('Include fully billed orders')+'</label>'}
 function wfToInvoice(){
  const rows=S.salesOrders.filter(wfNotCancelled).slice().reverse().map(order=>{
   let readyValue=0,openValue=0,readyQty=0,openQty=0;
@@ -190,12 +191,13 @@ function wfToInvoice(){
    const r=wfReadySales(order,l),o=Math.max(0,l.qty-wfNum(l.invoicedQty));
    readyQty+=r;openQty+=o;readyValue+=r*l.price;openValue+=o*l.price;
   }
+  if(openQty<=1e-9&&!ui.includeClosedOrders)return '';
   const pending=order.lines.filter(l=>l.qty>wfNum(l.invoicedQty)&&!wfAux(l));
   const mixed=pending.some(l=>wfService(order,l))&&pending.some(l=>!wfService(order,l));
   let state=!wfConfirmed(order)?'Order needs confirmation':openQty<=1e-9?'Fully invoiced':readyQty>0?'Ready to invoice':mixed?'Delivery and service evidence needed':pending.some(l=>wfService(order,l))?'Customer timesheet needed':'Confirmed delivery needed';
   return '<tr><td>'+esc(order.no)+'</td><td>'+esc(custName(order.customerId))+'</td><td>'+esc(order.cpoNo||'-')+'</td><td class="n">'+fmt(openValue)+'</td><td class="n">'+fmt(readyValue)+'</td><td><span class="pill '+(readyQty>0?'paid':'open')+'">'+esc(state)+'</span></td><td class="inline">'+wfSalesQueueActions(order,openQty,readyQty)+'</td></tr>';
  }).join('');
- return pageHead('To Invoice','')+'<div class="card"><p class="muted">Net values exclude VAT. Follow the next action on each order to record evidence or raise its invoice.</p>'+searchBox()+("<table class=\"data\"><tr><th>"+ERPText.markupLabel("Sales order")+"</th><th>"+ERPText.markupLabel("Customer")+"</th><th>"+ERPText.markupLabel("Customer PO")+"</th><th>"+ERPText.markupLabel("Remaining value")+"</th><th>"+ERPText.markupLabel("Ready value")+"</th><th>"+ERPText.markupLabel("Status")+"</th><th>"+ERPText.markupLabel("Next actions")+"</th></tr>")+(rows||'<tr><td colspan="7">Nothing to invoice</td></tr>')+'</table></div>';
+ return pageHead('To Invoice','')+wfClosedToggle()+'<div class="card"><p class="muted">Net values exclude VAT. Follow the next action on each order to record evidence or raise its invoice.</p>'+searchBox()+("<table class=\"data\"><tr><th>"+ERPText.markupLabel("Sales order")+"</th><th>"+ERPText.markupLabel("Customer")+"</th><th>"+ERPText.markupLabel("Customer PO")+"</th><th>"+ERPText.markupLabel("Remaining value")+"</th><th>"+ERPText.markupLabel("Ready value")+"</th><th>"+ERPText.markupLabel("Status")+"</th><th>"+ERPText.markupLabel("Next actions")+"</th></tr>")+(rows||'<tr><td colspan="7">Nothing to invoice</td></tr>')+'</table></div>';
 }
 function wfTimesheetOpen(id){if(!erpModuleWrite('sales'))return;go('cts','sales');draft.ctsSO=id;ui.newOpen.cts=true;render();}
 function wfTimesheetForm(){
@@ -226,8 +228,8 @@ function wfOpenReceipt(id){
  go('grn','purchase');
  ui.grn={poId:id};render();
 }
-function wfPurchaseQueueActions(order,open,ready){
- const actions=[wfRegisterButton('po',order.no)];
+function wfPurchaseQueueActions(order,open,ready,detail=false){
+ const actions=detail?[]:[wfRegisterButton('po',order.no)];
  if(!erpModuleWrite('purchase')||!wfConfirmed(order)||open<=1e-9)return actions.join(' ');
  if(ready>0)actions.unshift(wfDocumentButton('billFrom',order.id,'Create bill'));
  const pending=order.lines.filter(l=>l.qty-wfNum(l.billedQty)-wfReadyPurchase(order,l)>1e-9&&!wfAux(l));
@@ -245,12 +247,13 @@ function wfBillQueue(){
    const r=wfReadyPurchase(order,l),o=Math.max(0,l.qty-wfNum(l.billedQty));
    readyQty+=r;openQty+=o;readyValue+=r*l.price;openValue+=o*l.price;
   }
+  if(openQty<=1e-9&&!ui.includeClosedOrders)return '';
   const pending=order.lines.filter(l=>l.qty>wfNum(l.billedQty)&&!wfAux(l));
   const service=pending.some(l=>wfService(order,l)),stock=pending.some(l=>!wfService(order,l));
   const state=!wfConfirmed(order)?'Approval needed':openQty<=1e-9?'Fully billed':readyQty>0?'Ready to bill':service&&stock?'Receipt and supplier timesheet needed':service?'Approved supplier timesheet needed':'Goods receipt needed';
   return '<tr><td>'+esc(order.no)+'</td><td>'+esc(supName(order.supplierId))+'</td><td><span class="pill '+(readyQty>0?'paid':'open')+'">'+esc(state)+'</span></td><td class="n">'+fmt(openValue)+'</td><td class="n">'+fmt(readyValue)+'</td><td class="inline">'+wfPurchaseQueueActions(order,openQty,readyQty)+'</td></tr>';
  }).join('');
- return pageHead('To Bill','')+'<div class="card"><p class="muted">Net values exclude VAT. Follow the next action on each order to register its receipt or supplier timesheet and prepare the bill.</p>'+searchBox()+("<table class=\"data\"><tr><th>"+ERPText.markupLabel("Purchase order")+"</th><th>"+ERPText.markupLabel("Supplier")+"</th><th>"+ERPText.markupLabel("Status")+"</th><th>"+ERPText.markupLabel("Remaining value")+"</th><th>"+ERPText.markupLabel("Ready value")+"</th><th>"+ERPText.markupLabel("Next actions")+"</th></tr>")+(rows||'<tr><td colspan="6">No orders</td></tr>')+'</table></div>';
+ return pageHead('To Bill','')+wfClosedToggle()+'<div class="card"><p class="muted">Net values exclude VAT. Follow the next action on each order to register its receipt or supplier timesheet and prepare the bill.</p>'+searchBox()+("<table class=\"data\"><tr><th>"+ERPText.markupLabel("Purchase order")+"</th><th>"+ERPText.markupLabel("Supplier")+"</th><th>"+ERPText.markupLabel("Status")+"</th><th>"+ERPText.markupLabel("Remaining value")+"</th><th>"+ERPText.markupLabel("Ready value")+"</th><th>"+ERPText.markupLabel("Next actions")+"</th></tr>")+(rows||'<tr><td colspan="6">No orders</td></tr>')+'</table></div>';
 }
 function wfTermsCard(){return erpModuleWrite('settings')?("<div class=\"card\"><h3>"+ERPText.markupLabel("Customer PO terms template")+"</h3><p class=\"muted\">Changes only affect newly created customer purchase orders.</p><form onsubmit=\"return saveTerms(event)\"><label>Default company terms<textarea name=\"terms\" rows=\"5\">")+esc(termsText())+'</textarea></label><button>Save terms</button></form></div>':'';}
 VIEWS.cpo=wfCPO;VIEWS.toinv=wfToInvoice;VIEWS.cts=wfCTSView;VIEWS.tobill=wfBillQueue;
@@ -280,6 +283,11 @@ function wfRelatedCard(){
  const ids=new Set(so.map(s=>s.id));const pos=x.k==='po'?[d]:(S.purchaseOrders||[]).filter(p=>ids.has(p.soId));const pids=new Set(pos.map(p=>p.id));
  const rows=[];const add=(route,type,docs)=>{if(canView(route))for(const a of docs)rows.push('<tr><td>'+esc(type)+'</td><td>'+esc(a.no)+'</td><td>'+esc(a.date||a.endDate||'')+'</td><td>'+esc(a.status||'Recorded')+'</td><td>'+wfRegisterButton(route,a.no,'Open document')+'</td></tr>');};
  add('so','Sales order',so);add('dnote','Delivery note',(S.deliveryNotes||[]).filter(d=>ids.has(d.soId)));add('cts','Customer timesheet',(S.customerTimesheets||[]).filter(d=>ids.has(d.soId)));add('inv','Customer invoice',(S.invoices||[]).filter(i=>ids.has(i.soId)));add('po','Supplier PO',pos);add('grn','Goods receipt',(S.poReceipts||[]).filter(r=>pids.has(r.poId)));add('sts','Supplier timesheet',(S.supplierTimesheets||[]).filter(t=>pids.has(t.poId)));add('bill','Vendor bill',(S.bills||[]).filter(b=>pids.has(b.poId)));
+ for(const [kind,route,docs] of [['in','inv',S.invoices.filter(i=>ids.has(i.soId))],['out','bill',S.bills.filter(b=>pids.has(b.poId))]]){
+  if(!canView(route))continue;
+  const targets=new Set(docs.map(d=>d.id));
+  add('vouch',kind==='in'?'Collection':'Supplier payment',(S.payments||[]).filter(p=>p.kind===kind&&p.allocations?.some(a=>targets.has(a.docId))));
+ }
  return '<div class="card"><h3>Related documents · '+esc(d.no)+'</h3><table class="data"><tr><th>Type</th><th>Reference</th><th>Date</th><th>Status</th><th></th></tr>'+rows.join('')+'</table><button class="ghost" onclick="draft.wfRelated=null;render()">Close</button></div>';
 }
 function wfPurchaseDashboard(){const orders=S.purchaseOrders.filter(wfNotCancelled),active=orders.filter(wfConfirmed),ready=active.reduce((n,p)=>n+p.lines.reduce((s,l)=>s+wfReadyPurchase(p,l)*l.price,0),0),pending=orders.filter(p=>!wfConfirmed(p)).length,open=active.reduce((n,p)=>n+p.lines.reduce((s,l)=>s+Math.max(0,l.qty-wfNum(l.billedQty))*l.price,0),0);return pageHead('Purchase dashboard','')+("<div class=\"kpis\"><div class=\"kpi\"><small>"+ERPText.markupLabel("Purchase orders")+"</small><b>")+orders.length+'</b></div><div class="kpi"><small>Pending approval</small><b>'+pending+'</b></div><div class="kpi"><small>Remaining to bill (net)</small><b>'+fmt(open)+'</b></div><div class="kpi"><small>Matched / ready (net)</small><b>'+fmt(ready)+'</b></div></div><div class="card"><h3>Purchase workflow</h3><div class="actions">'+[['prf','Purchase requests'],['rfq','RFQs'],['po','Purchase orders'],['grn','Receipts'],['sts','Supplier timesheets'],['tobill','To Bill'],['bill','Vendor bills']].map(([v,t])=>'<button class="ghost" onclick="go(\''+v+'\')">'+t+'</button>').join('')+'</div></div>';}

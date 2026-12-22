@@ -59,6 +59,7 @@ function discussService(){
  const {DatabaseSync}=require('node:sqlite'),db=new DatabaseSync(path.join(DATA,'discussions.sqlite'));
  db.exec('PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;');
  const adapter={exec(q,...p){return db.prepare(q).run(...p)},rows(q,...p){return db.prepare(q).all(...p)},one(q,...p){return db.prepare(q).get(...p)||null},tx(fn){db.exec('BEGIN IMMEDIATE');try{const v=fn();db.exec('COMMIT');return v}catch(e){db.exec('ROLLBACK');throw e}}};
+ server.once("close",()=>{db.close();discussionStore=null});
  discussionStore=new Discuss.DiscussService(adapter,()=>users,security);return discussionStore;
 }
 const pub=u=>({username:u.username,name:u.name,role:u.role,disabledWorkspaces:u.disabledWorkspaces||[],permissions:Access.permissions(u),actionPermissions:Access.actionPermissions(u),disabled:!!u.disabled,createdAt:u.createdAt,lastLogin:u.lastLogin||''});
@@ -90,6 +91,8 @@ const sameToken=(a,b)=>typeof a==='string'&&typeof b==='string'&&crypto.timingSa
 let committed=State.loadState(DATA),meta=committed.meta;
 let writing=Promise.resolve();const validData=State.validData;
 async function storeData(data,user,note,strict=false,extra={}){
+ if(discussionStore||fs.existsSync(path.join(DATA,"discussions.sqlite")))try{require("./requests").protectVouchers(discussService().db,committed.data,data)}
+ catch(e){if(e.code===409)e.code=422;throw e}
  const result=State.commit(DATA,data,meta,user,note,{before:committed.data,strict,locks:!strict,...extra});
  committed=result.state;meta=committed.meta;
  for(const record of result.salesApprovals)security('sales_control_override',user.username,record.ref,`${record.kind}: ${record.checks.join(', ')}; revision ${meta.rev}`);
@@ -169,7 +172,7 @@ async function api(req,res,route){
     const body=method==='GET'?{}:await readBody(req,route==='requests'?1500000:method==='POST'&&/\/messages$/.test(route)?Discuss.LIMITS.bodyBytes:method==='PATCH'&&route.startsWith('discuss/profile/')?Discuss.LIMITS.profileBodyBytes:80*1024);
     const fresh=sessionUser(req);if(!fresh)return send(res,401,{error:'Session expired'});
     const actor=Access.workspaceUser(fresh.u,committed.data);
-    if(route==='requests'){try{return send(res,200,require('./requests').handle(discussService(),method,method==='GET'?Object.fromEntries(new URL(req.url,'http://localhost').searchParams):body,actor))}catch(e){if(Number.isInteger(e.code))return send(res,e.code,{error:e.message});throw e}}
+    if(route==='requests'){try{await writing;return send(res,200,require('./requests').handle(discussService(),method,method==='GET'?Object.fromEntries(new URL(req.url,'http://localhost').searchParams):body,actor,()=>committed.data))}catch(e){if(Number.isInteger(e.code))return send(res,e.code,{error:e.message});throw e}}
     if(!Access.discussionRouteEnabled(actor,route))return send(res,403,{error:'Discussion is disabled for this company'});
     try{return send(res,200,discussService().handle(route,method,body,actor,new URL(req.url,'http://localhost').searchParams))}
     catch(e){if([400,401,403,404,405,409,413,429].includes(e.code))return send(res,e.code,{error:e.message});throw e;}

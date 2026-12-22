@@ -173,6 +173,7 @@ export class ErpStore{
  commit(data,old,user,note,{strict=false,event='save',locks=!strict,guardUser=user,archived=null}={}){
   if(!validData(data))throw problem(400,'Not valid ERP data (chart of accounts or journal missing)');
   let salesApprovals=[];
+  Requests.protectVouchers(this,old.data,data);
   Integrity.guard(data,old.data,{strict,locks,user:guardUser,archived,onSalesApprovals:records=>{salesApprovals=records;}});
   const raw=Buffer.from(JSON.stringify(data),'utf8');if(raw.length>LIMITS.dataBytes)throw problem(413,'Company data exceeds the 12 MiB free deployment limit. Export a verified backup before migrating to a larger host.');
   const packed=attachments.packFiles(data);
@@ -361,7 +362,7 @@ export class ErpEngine{
    };
    if(route==='requests'){
     const x=need();if(x)return x;
-    const result=Requests.handle(this.discuss,method,method==='GET'?Object.fromEntries(url.searchParams):parsed,this.workspaceUser(recheck()));
+    const result=Requests.handle(this.discuss,method,method==='GET'?Object.fromEntries(url.searchParams):parsed,this.workspaceUser(recheck()),()=>S.current().data);
     if(method==='POST'&&result.id&&['create','approve','reject','check','assign','note','complete','remind'].includes(parsed.action)){
      const row=S.one('SELECT * FROM req_forms WHERE id=?',result.id);
      if(row){

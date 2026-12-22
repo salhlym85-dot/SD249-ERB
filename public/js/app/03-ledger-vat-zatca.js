@@ -212,6 +212,14 @@ function taxDocumentTotals(from,to){
   collect(S.invoices,sales,1);
   collect(S.creditNotes,sales,-1);
   collect(S.bills,purch,1);
+  const posted=new Map(S.journal.map(j=>[j.id,j]));
+  for(const claim of S.employeeExpenses||[]){
+    if(claim.status!=='posted'||!claim.vat||!inRange(claim.date,from,to))continue;
+    const j=posted.get(claim.jeId);
+    if(!claim.reference?.trim()||j?.source!=='HR-EXP'||j.reversedBy||!j.lines.some(l=>l.account==='1300'&&l.debit===claim.vat)||r2(claim.amount*.15)!==claim.vat){unclassified++;continue}
+    purch.S.taxable=r2(purch.S.taxable+claim.amount);
+    purch.S.vat=r2(purch.S.vat+claim.vat);
+  }
   return {sales,purch,unclassified};
 }
 

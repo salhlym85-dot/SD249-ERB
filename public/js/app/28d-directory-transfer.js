@@ -9,7 +9,7 @@ const directoryFleetColumns = [
   ['code','Unit code',true,'CR-150-01'], ['category','Category',true,'Mobile crane'],
   ['make','Make'], ['model','Model'], ['capacity','Capacity'], ['plate','Plate number'], ['serial','Serial no.'],
   ['meter','Current hour meter',false,0], ['hour_rate','Hourly rate'], ['day_rate','Daily rate'], ['month_rate','Monthly rate'],
-  ['min_hours','Minimum hours per day'], ['operator_rate','Operator rate / hr'],
+  ['operator_rate','Operator rate / hr'],
   ['standby_rate','Standby rate / hr'], ['fuel_rate','Fuel recharge / litre'],
   ['mobilisation_fee','Mobilisation fee'], ['service_interval','Service every (hours)']
 ];
@@ -176,7 +176,7 @@ function directoryInsert(kind,r) {
     const category=RENT_CATS.find(value=>[value,ERPText.arabic(value)].some(label=>label.toLowerCase()===s('category').toLowerCase()));
     if (S.fleet.some(unit=>unit.code.toLowerCase()===s('code').toLowerCase())) throw Error('This equipment code already exists.');
     return addUnit({code:s('code'),category,make:s('make'),model:s('model'),capacity:s('capacity'),plate:s('plate'),serial:s('serial'),
-      meter:n('meter'),hourRate:n('hour_rate'),dayRate:n('day_rate'),monthRate:n('month_rate'),minHours:n('min_hours'),
+      meter:n('meter'),hourRate:n('hour_rate'),dayRate:n('day_rate'),monthRate:n('month_rate'),
       opRate:n('operator_rate'),standbyRate:n('standby_rate'),fuelRate:n('fuel_rate'),mobFee:n('mobilisation_fee'),serviceInterval:n('service_interval')});
   }
   if (kind==='customers'||kind==='suppliers') {
@@ -282,7 +282,7 @@ async function directorySaveUpload(dialog) {
 }
 
 function directoryRecordValues(kind,p) {
-  if (kind==='fleet') return {...p,hour_rate:p.hourRate,day_rate:p.dayRate,month_rate:p.monthRate,min_hours:p.minHours,
+  if (kind==='fleet') return {...p,hour_rate:p.hourRate,day_rate:p.dayRate,month_rate:p.monthRate,
     operator_rate:p.opRate,standby_rate:p.standbyRate,fuel_rate:p.fuelRate,mobilisation_fee:p.mobFee,service_interval:p.serviceInterval};
   if (kind==='customers'||kind==='suppliers') return {...p,name_ar:p.nameAr,vat_no:p.vatNo,unified_no:p.unifiedNo,
     terms_days:p.terms,credit_limit:p.creditLimit};

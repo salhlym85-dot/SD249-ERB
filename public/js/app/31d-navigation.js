@@ -27,7 +27,7 @@ if(typeof ACC_MENU!=='undefined'){
   const next=[
     {k:'dash',l:'Dashboard',v:'dash'},
     {k:'trx',l:'Transactions',items:[
-      {h:'Customers'},{l:'Customer Invoices',js:"ddGo('inv')"},{l:'Customer Receipts',js:"ddGo('payin')"},{l:'Customer Credit Notes',js:"ddGo('inv','sec-cn')"},{l:'Customer Debit Notes',off:1},{l:'Customer Refunds',off:1},
+      {h:'Customers'},{l:'Customer statements',js:"stm.kind='cust';ddGo('stm')"},{l:'Customer Invoices',js:"ddGo('inv')"},{l:'Customer Receipts',js:"ddGo('payin')"},{l:'Customer Credit Notes',js:"ddGo('inv','sec-cn')"},{l:'Customer Debit Notes',off:1},{l:'Customer Refunds',off:1},
       {h:'Suppliers'},{l:'Supplier Invoices',js:"ddGo('bill')"},{l:'Supplier Payments',js:"ddGo('payout')"},{l:'Supplier Credit Notes',off:1},{l:'Supplier Debit Notes',off:1},{l:'Supplier Refunds',off:1},
       {h:'Employees and requests'},{l:'Employee Expenses',js:"cyGo('xflow','expenses')"},{l:'Employee Advances',js:"go('hrloans','hr')"},{l:'Payment Requests',js:"ddGo('payreq')"},
       {h:'Workflow'},{l:'Payments & Receipts',js:"ddGo('tflow')"}]},
@@ -42,7 +42,7 @@ if(typeof ACC_MENU!=='undefined'){
       {h:'Approvals'},{l:'Approvals queue',js:"cyGo('apflow','approvals')"},
       {h:'Review'},{l:'Accounting review',js:"ddGo('vrev')"},{l:'Reconciliation & Period Close',js:"ddGo('financeops')"}]},
     {k:'fup',l:'Collections & Follow-Ups',v:'fup'},
-    {...old.rep,l:'Reports'},
+    {...old.rep,l:'Reports',items:[{l:'Reporting center',js:"ddGo('rep')"},...(Array.isArray(old.rep.items)?old.rep.items:[])]},
     {...old.cfg,l:'Settings'}
   ].filter(Boolean);
   ACC_MENU.splice(0,ACC_MENU.length,...next);

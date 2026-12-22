@@ -100,7 +100,7 @@ function stOwnTools(t){
 }
 const stVisible=el=>!!(el.getClientRects().length&&(!el.checkVisibility||el.checkVisibility()));
 function stEnhance(){
-  if(typeof view==='undefined'||ST_SKIP_VIEWS.has(view))return;
+  if(typeof view==='undefined'||ST_SKIP_VIEWS.has(view)||ui.register||['hrexp','stm'].includes(view))return;
   const app=document.getElementById('app');if(!app)return;
   for(const t of app.querySelectorAll('table')){
     if(t.dataset.stDone||t.closest('[data-st-tools],dialog,.dp-modal,td,.od-sheet,.od-card'))continue;

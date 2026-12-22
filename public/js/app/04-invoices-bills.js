@@ -228,7 +228,7 @@ function payableCodes(){
   return [...s].filter(c=>acc(c));
 }
 const payableLines=(b,amount)=>billPayableSplit(b,amount).map(x=>({account:x.account,debit:x.amount,partner:b.supplierId}));
-function payBill(id,{amount,date,account}){
+function payBill(id,{amount,date,account,requestNo}){
   const b=S.bills.find(x=>x.id===id); if(!b) throw new Error('Bill not found');
   const amt_=r2(Number(amount)); if(!(amt_>0)) throw new Error('Enter a positive amount');
   const out=r2(b.total-b.paid);
@@ -245,7 +245,7 @@ function payBill(id,{amount,date,account}){
   const je=post(date,`Vendor payment ${paymentNo} – ${b.no}`,lines,'PAY',cashJournal.code);
   b.paid=r2(b.paid+applied); b.payments.push({date,amount:amt_,applied,advance:excess,account,paymentNo:je.id,jeId:je.id});
   S.payments=S.payments||[];
-  const rec={id:je.id,no:je.id,kind:'out',date,partnerId:b.supplierId,amount:amt_,account,journal:cashJournal.code,memo:'',jeId:je.id,allocations:applied>0?[{docId:b.id,docNo:b.no,amount:applied}]:[],advance:excess,directBill:true};
+  const rec={id:je.id,no:je.id,kind:'out',date,partnerId:b.supplierId,amount:amt_,account,journal:cashJournal.code,memo:'',jeId:je.id,allocations:applied>0?[{docId:b.id,docNo:b.no,amount:applied}]:[],advance:excess,requestNo,directBill:true};
   S.payments.push(rec); return rec;
 }
 

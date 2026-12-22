@@ -138,7 +138,7 @@ window.vatReviewToggle=e=>{state.reviewOpen=e.open;};
 window.ERPReturnForm={model:vatModel,html:vatPrintHtml,xlsx:vatXlsx};
 // Legacy reports that choose VAT now use the same current form and exports.
 const oldRep=VIEWS.rep;
-VIEWS.rep=()=>rep.type==='vat'?'<button class="ghost" type="button" onclick="rep.type=\'tb\';render()">Other account reports</button>'+vatView():oldRep();
+VIEWS.rep=()=>reportCenter()+(rep.type==='vat'?'<button class="ghost" type="button" onclick="rep.type=\'tb\';render()">Other account reports</button>'+vatView():oldRep());
 VIEWS.vatr=vatView;vVAT=vatView;
 VIEWS.vrev=()=>auditCard();
 const prevRender=render;

@@ -86,6 +86,8 @@ function printSoa(){
   w.document.close();
 }
 function vStm(){
+  if(stm.kind==="cust"&&!stm.letters)return statementHub();
+
   const list=stm.kind==='cust'?S.customers:S.suppliers;
   const opts=list.map(p=>`<option value="${p.id}" ${p.id===stm.id?'selected':''}>${esc(p.name)}</option>`).join('');
   const {html}=soaHtmlFor(stm.kind,stm.id,stm.from||null,stm.to||null);
@@ -98,7 +100,7 @@ function vStm(){
     }).join('')||("<tr><td colspan=\"4\" class=\"muted\">"+ERPText.markupLabel("None")+"</td></tr>");
     return `<table class="data"><tr><th>${ERPText.markupLabel("Name")}</th><th>${ERPText.markupLabel("VAT no.")}</th><th class="n">${ERPText.markupLabel("Open balance")}</th><th></th></tr>${rows}</table>`;
   };
-  return `<h2>${ERPText.markupLabel("Statements &amp; letters")}</h2>
+  return `<button onclick="stmPick(\x27cust\x27,\x27\x27)">${soT("Customer statements","كشوف العملاء")}</button><h2>${ERPText.markupLabel("Statements &amp; letters")}</h2>
   <div class="card"><h3>${ERPText.markupLabel("Statement of account")}</h3>
     <form class="bar noprint" onchange="stmChange(this)">
       <label>${ERPText.markupLabel("Party")}<select name="kind"><option value="cust" ${stm.kind==='cust'?'selected':''}>${ERPText.markupLabel("Customer")}</option><option value="sup" ${stm.kind==='sup'?'selected':''}>${ERPText.markupLabel("Supplier")}</option></select></label>
@@ -126,7 +128,7 @@ function stmChange(f){
   stm={kind:d.kind,id:d.id||'',from:d.from||'',to:d.to||''};
   render();
 }
-function stmPick(kind,id){stm={...stm,kind,id};go('stm');}
+function stmPick(kind,id){stm={...stm,kind,id,letters:false};go('stm');}
 function printLetter(e){
   e.preventDefault(); const f=Object.fromEntries(new FormData(e.target));
   const w=window.open('','_blank'); if(!w){toast('Pop-up blocked – allow pop-ups to print',true);return false;}

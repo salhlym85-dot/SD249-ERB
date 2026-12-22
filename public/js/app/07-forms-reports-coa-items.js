@@ -102,11 +102,14 @@ function readJLines(id){
     debit:Number(r.querySelector('.jdr').value)||0,credit:Number(r.querySelector('.jcr').value)||0
   }));
 }
+function paymentRequestField(value=''){
+ return '<label>PRF<input name="requestNo" placeholder="PRF-2026-000001" value="'+esc(value||'')+'" maxlength="40"></label>';
+}
 function payForm(id,kind){
   const item=kind==='inv'?S.invoices.find(x=>x.id===id):S.bills.find(x=>x.id===id);
   const retSel=kind==='inv'&&item.ret>0?`<select name="kind"><option value="trade">Trade</option><option value="ret">${ERPText.markupLabel("Retention")}</option></select>`:'';
   return `<form onsubmit="return doPay(event,${jsAttrString(kind)},${jsAttrString(id)})"><input name="amount" type="number" step="0.01" min="0" placeholder="${ERPText.markupLabel("Amount")}" required>
-    <input name="date" type="date" value="${today()}" required>${retSel}
+    <input name="date" type="date" value="${today()}" required>${retSel}${kind==='inv'?'':paymentRequestField()}
     <select name="account">${bankJournals().map(j=>`<option value="${j.account}" ${j.code==='BANK'?'selected':''}>${esc(j.name)}</option>`).join('')}</select><button>${ERPText.markupLabel("Record")}</button></form>`;
 }
 function doPay(e,kind,id){
