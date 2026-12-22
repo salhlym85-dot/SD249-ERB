@@ -146,3 +146,32 @@ html[dir=rtl] .od-steps li{clip-path:polygon(9px 0,100% 0,calc(100% - 9px) 50%,1
 /* the search box is a label: keep icon and field on one line whatever the general label rule says */
 #app label.od-search{display:flex;flex-direction:row;align-items:center;gap:6px;flex:1 1 280px;max-width:520px;padding:0 10px;margin:0;min-height:36px}
 #app label.od-search input{width:auto;flex:1;margin:0;min-height:34px;padding:0}
+/* Reporting center (package Part B section 13) */
+#app .rc-head{display:flex;align-items:center;justify-content:space-between;gap:10px}#app .rc-head h2{margin:0}
+#app .rc-chips{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:10px 0 14px}
+#app .rc-chip{background:#fff;border:1px solid var(--line,#dde3ea);border-radius:16px;padding:4px 12px;color:var(--ink,#16243b);font-weight:500;min-height:30px}
+#app .rc-chip.on{background:var(--sumou-navy,#0b2342);border-color:var(--sumou-navy,#0b2342);color:#fff}
+#app .rc-menu-wrap{position:relative}#app .rc-menu-btn{border-radius:6px;min-height:32px}
+#app .rc-menu{position:absolute;z-index:30;inset-inline-start:0;top:110%;display:grid;grid-template-columns:repeat(3,minmax(170px,1fr));gap:12px;background:#fff;border:1px solid var(--line,#dde3ea);border-radius:8px;box-shadow:0 10px 30px #0b234226;padding:12px;min-width:560px}
+#app .rc-menu small{display:block;color:var(--mute,#5b6b7c);font-weight:700;margin-bottom:4px}
+#app .rc-menu button{display:block;width:100%;text-align:start;background:none;border:0;color:var(--ink,#16243b);padding:6px 8px;border-radius:5px}
+#app .rc-menu button:hover,#app .rc-menu button.on{background:#eef3f9;color:var(--sumou-navy,#0b2342)}
+#app .rc-card fieldset{border:0;padding:0;margin:0 0 12px}#app .rc-card legend{font-weight:600;font-size:13px;margin-bottom:6px;color:var(--ink,#16243b)}
+#app .rc-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px 20px}
+#app .rc-radio{display:inline-flex;flex-direction:row;align-items:center;gap:6px;margin-inline-end:16px;font-size:13px}#app .rc-radio input{width:auto;margin:0}
+#app .rc-seg{display:inline-flex;border:1px solid var(--line,#dde3ea);border-radius:6px;overflow:hidden}
+#app .rc-seg .rc-radio{margin:0;padding:5px 12px;border-inline-end:1px solid var(--line,#dde3ea)}#app .rc-seg .rc-radio:last-child{border:0}
+#app .rc-seg .rc-radio:has(input:checked){background:var(--sumou-navy,#0b2342);color:#fff}
+#app .rc-quick{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:8px}#app .rc-quick button{min-height:28px;padding:2px 10px;border-radius:14px}
+#app .rc-ms{border:1px solid var(--line,#dde3ea);border-radius:6px;padding:6px 10px;background:#fff}
+#app .rc-ms summary{cursor:pointer;font-size:13px}#app .rc-ms-panel{max-height:260px;overflow:auto;margin-top:8px}
+#app .rc-ms-panel label{display:flex;flex-direction:row;align-items:center;gap:6px;font-size:13px;padding:2px 0}#app .rc-ms-panel label input{width:auto;margin:0}
+#app .rc-ms-tools{display:flex;gap:6px;margin:6px 0}#app .rc-ms-group{font-weight:700;font-size:12px;color:var(--mute,#5b6b7c);margin-top:6px}
+#app .rc-actions{display:flex;gap:8px;align-items:center;border-top:1px solid var(--line,#dde3ea);padding-top:12px;margin-top:4px}#app .rc-actions span{flex:1}
+#app .rc-result-head{display:flex;align-items:center;justify-content:space-between}#app .rc-result-head h3{margin:0}
+#app .rc-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px;margin:12px 0}
+#app .rc-tiles>div{background:#f5f8fb;border:1px solid var(--line,#dde3ea);border-radius:6px;padding:8px 10px}#app .rc-tiles small{display:block;color:var(--mute,#5b6b7c);font-size:11px}
+#app .rc-kpis>div{flex:1;padding:0 12px}#app .rc-kpis small{display:block;color:var(--mute,#5b6b7c);font-size:12px}#app .rc-kpis b{font-size:22px;color:var(--sumou-navy,#0b2342)}
+@media (max-width:800px){#app .rc-menu{grid-template-columns:1fr;min-width:0;width:90vw}}
+#app .rc-actions,#app .rc-head,#app .rc-seg{flex-wrap:wrap}
+@media (max-width:600px){#app .rc-actions span{display:none}#app .rc-actions button{flex:1 1 auto}#app .rc-seg{display:flex}#app .rc-seg .rc-radio{flex:1 1 auto}#app .rc-tiles{grid-template-columns:1fr 1fr}#app .rc-kpis{flex-direction:column}}

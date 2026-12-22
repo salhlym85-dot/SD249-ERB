@@ -49,10 +49,12 @@ function balOf(m,code){
 const sumType=(m,type)=>r2(S.coa.filter(a=>a.type===type).reduce((s,a)=>s+balOf(m,a.code),0));
 function accRows(types,m){
   let t=0,h='';
+  // Display accounts (reporting center): 'all' lists every account, 'movements' those with entries; default non-zero.
+  const show=globalThis.rcDisplayMode;
   S.coa.filter(a=>types.includes(a.type)).forEach(a=>{
-    if(!m[a.code]) return;
+    if(!m[a.code]&&show!=='all') return;
     const v=r2((a.type==='contra'?-1:1)*balOf(m,a.code));
-    if(Math.abs(v)<0.005) return;
+    if(Math.abs(v)<0.005&&show!=='all'&&show!=='movements') return;
     t=r2(t+v);
     h+=`<tr><td>${a.code}</td><td>${esc(a.name)}</td><td class="n">${fmt(v)}</td></tr>`;
   });

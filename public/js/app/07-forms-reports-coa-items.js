@@ -330,11 +330,11 @@ function repChange(f){const d=Object.fromEntries(new FormData(f));rep={type:d.ty
 
 /* ---------- reports ---------- */
 function rTB(from,to){
-  const m=sums(from,to); let td=0,tc=0,h='';
+  const m=sums(from,to),show=globalThis.rcDisplayMode; let td=0,tc=0,h='';
   S.coa.forEach(a=>{
-    if(!m[a.code]) return;
-    const net=r2(m[a.code].d-m[a.code].c), dr=net>0?net:0, cr=net<0?-net:0;
-    if(!dr&&!cr) return;
+    if(!m[a.code]&&show!=='all') return;
+    const x=m[a.code]||{d:0,c:0},net=r2(x.d-x.c), dr=net>0?net:0, cr=net<0?-net:0;
+    if(!dr&&!cr&&show!=='all'&&show!=='movements') return;
     td=r2(td+dr); tc=r2(tc+cr);
     h+=`<tr><td>${a.code}</td><td>${esc(a.name)}</td><td class="n">${dr?fmt(dr):''}</td><td class="n">${cr?fmt(cr):''}</td></tr>`;
   });
