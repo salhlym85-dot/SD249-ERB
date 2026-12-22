@@ -48,6 +48,8 @@
     "test:product-window": "node tests/product-window.test.cjs",
     "test:invoice-activity": "node tests/invoice-activity.test.cjs",
     "test:activity-free": "node tests/activity-free.test.mjs",
-    "test:customer-po-window": "node tests/customer-po-window.test.cjs"
+    "test:customer-po-window": "node tests/customer-po-window.test.cjs",
+    "test:quotation-window": "node tests/quotation-window.test.cjs",
+    "test:delivery-note-window": "node tests/delivery-note-window.test.cjs"
   }
 }

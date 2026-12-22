@@ -134,10 +134,12 @@ const password='UI-test-Sumou-2026';
  console.log('PASS sales order from the balance, way back, second order for the same balance refused (client and server)');
 
  // Save failure and two users: nothing recorded as done.
+ await p.waitForFunction(()=>Array.isArray(S.audit)&&S.audit.length>0);
  const before=await p.evaluate(id=>S.audit.filter(e=>e.docId===id).length,ids.used);
  await p.evaluate(id=>{const o=S.customerPos.find(x=>x.id===id);o.lines[0].qty=1;save();},ids.used);await settle(p);
  assert.ok(await conflict(p),'reducing below the ordered quantity is refused');
  await p.reload();await p.waitForFunction(()=>window.ERPCloud?.state?.user&&typeof VIEWS!=='undefined');
+ await p.waitForFunction(()=>Array.isArray(S.audit)&&S.audit.length>0);
  assert.equal(await p.evaluate(id=>S.audit.filter(e=>e.docId===id).length,ids.used),before,'no event for a refused save');
  const T=await session('shafeeq');await T.login();await open(T.p,ids.full);await open(p,ids.full);
  for(const [page,q] of [[T.p,'13'],[p,'14']]){await page.locator('.od-btns button',{hasText:'Edit'}).click();await page.locator('#wfLines [name=qty]').first().fill(q);}

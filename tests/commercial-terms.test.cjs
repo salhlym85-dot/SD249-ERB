@@ -79,7 +79,9 @@ async function main(){
     assert.equal(state.settings.qt.materialTerms,materialTerms);
     assert.deepEqual(state.quotations,data.quotations);
 
-    await page.locator('tr').filter({hasText:'QT-OLD'}).locator('[data-doc-preview]').click();
+    // Quotations open in the record window (no buttons on list rows); the preview is in the open quotation.
+    await page.locator('tr').filter({hasText:'QT-OLD'}).first().click();
+    await page.locator('#app .od-actions [data-doc-preview]').click();
     const document=page.frameLocator('iframe.erp-doc-preview-frame');
     assert.deepEqual(await document.locator('.terms li').allTextContents(),[
       'Working hours: Scheduled operation.',
@@ -89,6 +91,7 @@ async function main(){
     assert.match(await document.locator('.qt-closing').innerText(),/Best Regards,[\s\S]*Example Salesperson[\s\S]*Mobile:/);
     await page.locator('dialog.erp-doc-preview').getByRole('button',{name:'Close'}).click();
 
+    await page.locator('.od-crumb button',{hasText:'Quotations'}).click();
     await page.getByRole('button',{name:'New',exact:true}).click();
     const form=page.locator('form[onsubmit="return saveQT(event)"]');
     await form.locator('select[name=customerId]').selectOption('buyer');
@@ -114,9 +117,11 @@ async function main(){
     assert.equal(newest.lines[0].desc,'Material fixture');
     assert.deepEqual(newest.lines.map(line=>line.unit),['WEEKLY','Crew & shift']);
     assert.equal(newest.net,225);
-    await page.locator('tr').filter({hasText:newest.no}).getByRole('button',{name:'Edit',exact:true}).click();
+    // The saved quotation opens in its record window; Edit and Discard are in its action bar.
+    await page.locator('#app .od-title h1',{hasText:newest.no}).waitFor();
+    await page.locator('#app .od-btns').getByRole('button',{name:'Edit',exact:true}).click();
     assert.deepEqual(await page.locator('#qtL .lu').evaluateAll(fields=>fields.map(f=>f.value)),['Weekly','Crew & shift']);
-    await page.getByRole('button',{name:'Discard',exact:true}).click();
+    await page.locator('#app .od-btns').getByRole('button',{name:'Discard',exact:true}).click();
     assert.deepEqual(await page.evaluate(()=>['week','WK','أسبوع','Per week','10-hour shift','Crew & shift'].map(qtUnitCode)),
       ['WEEKLY','WEEKLY','WEEKLY','WEEKLY','10-hour shift','Crew & shift']);
 
@@ -228,7 +233,8 @@ async function main(){
     const viewer=await open('salesviewer');
     await viewer.page.evaluate(()=>go('qt','sales'));
     assert.equal(await viewer.page.locator('textarea[name=materialTerms]').count(),0);
-    await viewer.page.locator('tr').filter({hasText:'QT-OLD'}).locator('[data-doc-preview]').click();
+    await viewer.page.locator('tr').filter({hasText:'QT-OLD'}).first().click();
+    await viewer.page.locator('#app .od-actions [data-doc-preview]').click();
     assert.match(await viewer.page.frameLocator('iframe.erp-doc-preview-frame').locator('.terms').innerText(),/Scheduled operation/);
     const projection=await viewer.page.evaluate(()=>({template:S.settings.qt.terms,purchase:S.settings.poWording}));
     assert.equal(projection.template,equipmentTerms);

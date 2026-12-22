@@ -4,7 +4,8 @@
    signed-in user, the revision and the operation reference, and is tied to the document's stable id and type.
    One event per document per save, with the changed fields (previous and new values) under one title.
    Timesheets, customer invoices (with their receipts and credit notes), customer purchase orders (with the sales
-   orders made from them) and products get business wording;
+   orders made from them), quotations (with their revisions and the orders made from them), delivery notes (with their
+   invoices) and products get business wording;
    other sections keep the generic description. */
 const uuid=()=>globalThis.crypto?.randomUUID?globalThis.crypto.randomUUID():require('node:crypto').randomUUID();
 const safeValue=v=>['string','number','boolean'].includes(typeof v)?String(v).slice(0,65):'';
@@ -145,11 +146,84 @@ function cpoEvents(old,next,emit){
  }
 }
 
+/* ---- quotations, with the customer POs and sales orders made from them ---- */
+const QT_FIELDS=['customerId','kind','date','validUntil','attention','subject','payTerms','vatShow','note','conditions','transport','useTimesheet'];
+const QT_LINE=['desc','descAr','itemId','brand','unit','qty','listPrice','disc','price','mob','cat','reason','account'];
+const qtStatus=q=>q?.status||'approved';
+function qtEvents(old,next,emit){
+ const A=new Map(arr(old.quotations).map(o=>[o.id,o])),B=new Map(arr(next.quotations).map(o=>[o.id,o]));
+ const links=new Map(),link=(id,x)=>{if(!id)return;if(!links.has(id))links.set(id,[]);links.get(id).push(x);};
+ const was=k=>new Set(arr(old[k]).map(o=>o?.id));
+ const oldCpo=was('customerPos'),oldSo=was('salesOrders');
+ for(const o of arr(next.customerPos))if(o?.quotationId&&!oldCpo.has(o.id))link(o.quotationId,{f:'customer_po_created',to:safeValue(o.no||o.id),ref:safeValue(o.custPoNo)});
+ for(const o of arr(next.salesOrders)){const q=o?.quotationId||o?.qtId;if(q&&!oldSo.has(o.id))link(q,{f:'sales_order_created',to:safeValue(o.no||o.id),total:r2(o.total)});}
+ for(const id of new Set([...A.keys(),...B.keys(),...links.keys()])){
+  const a=A.get(id),b=B.get(id),extra=links.get(id)||[];
+  if(same(a,b)&&!extra.length)continue;
+  if(!b&&!a)continue;
+  const changes=[],facts={};
+  if(!a){facts.act='created';facts.total=r2(b.total);facts.lines=arr(b.lines).length;facts.revision=num(b.rev);}
+  else if(!b)facts.act='deleted';
+  else{
+   const sa=qtStatus(a),sb=qtStatus(b);
+   if(sa!==sb){facts.act=sb==='review'?'submitted':sb==='approved'?'approved':sa==='review'&&sb==='draft'?'returned_to_draft':'status';changes.push({f:'status',from:sa,to:sb});}
+   if(num(a.rev)!==num(b.rev)){facts.act=facts.act&&facts.act!=='status'?facts.act:'revised';facts.revision=num(b.rev);changes.push({f:'revision',from:'RVS-'+String(num(a.rev)).padStart(2,'0'),to:'RVS-'+String(num(b.rev)).padStart(2,'0')});}
+   for(const k of QT_FIELDS)if(!same(a[k]??'',b[k]??''))changes.push({f:k,from:safeValue(a[k]),to:safeValue(b[k])});
+   if(!same(a.contact?.name||'',b.contact?.name||''))changes.push({f:'contact',from:safeValue(a.contact?.name),to:safeValue(b.contact?.name)});
+   const la=arr(a.lines),lb=arr(b.lines);
+   lb.forEach((l,i)=>{const row=String(i+1),w=la[i];if(!w){changes.push({f:'line_added',row,to:safeValue(l.desc)+' · '+num(l.qty)+' × '+r2(l.price)});return;}
+    for(const k of QT_LINE)if(!same(w[k]??'',l[k]??''))changes.push({f:'line_'+k,row,from:safeValue(w[k]),to:safeValue(l[k])});});
+   la.slice(lb.length).forEach((l,j)=>changes.push({f:'line_removed',row:String(lb.length+j+1),from:safeValue(l.desc)}));
+   if(!same(a.timesheet,b.timesheet))changes.push({f:'timesheet_rows',from:arr(a.timesheet).length,to:arr(b.timesheet).length});
+   if(r2(a.total)!==r2(b.total)){facts.totalFrom=r2(a.total);facts.totalTo=r2(b.total);}
+  }
+  changes.push(...extra);
+  if(!facts.act)facts.act=extra.length&&changes.length===extra.length?(extra[0].f==='customer_po_created'?'customer_po':'sales_order'):changes.length?'edited':'updated';
+  emit('quotations',b||a||{id},a,b,facts,changes);
+ }
+}
+
+/* ---- material delivery notes, with the invoices made from them ---- */
+const DN_FIELDS=['date','customerId','soId','invId','project','location','vehicle','driver','ref','notes','preparedBy','waybill','tripNo','receivedBy','receivedOn','podRef'];
+const DN_ROW=['desc','unit','qty','remarks'];
+const dnSt=d=>d?.status==='issued'||!d?.status?'planned':d.status;
+const dnQty=d=>r2(arr(d?.rows).reduce((n,r)=>n+num(r.qty),0));
+function dnEvents(old,next,emit){
+ const A=new Map(arr(old.deliveryNotes).map(o=>[o.id,o])),B=new Map(arr(next.deliveryNotes).map(o=>[o.id,o]));
+ const links=new Map(),link=(id,x)=>{if(!id)return;if(!links.has(id))links.set(id,[]);links.get(id).push(x);};
+ const oldInv=new Set(arr(old.invoices).map(i=>i?.id));
+ for(const i of arr(next.invoices)){if(!i||oldInv.has(i.id))continue;const ids=new Set([...arr(i.dnIds),...arr(i.fulfillment).filter(f=>f?.kind==='dn').map(f=>f.id),i.dnId].filter(Boolean));for(const id of ids)link(id,{f:'invoice_created',to:safeValue(i.no||i.id),total:r2(i.total)});}
+ for(const id of new Set([...A.keys(),...B.keys(),...links.keys()])){
+  const a=A.get(id),b=B.get(id),extra=links.get(id)||[];
+  if(same(a,b)&&!extra.length)continue;
+  if(!a&&!b)continue;
+  const changes=[],facts={};
+  if(!a){facts.act='created';facts.rows=arr(b.rows).length;facts.qty=dnQty(b);facts.status=dnSt(b);}
+  else if(!b)facts.act='deleted';
+  else{
+   const sa=dnSt(a),sb=dnSt(b);
+   if(sa!==sb){facts.act=sb==='cancelled'?'cancelled':sb==='pod'?'pod':sb==='delivered'?'delivered':'status';changes.push({f:'status',from:sa,to:sb});}
+   for(const k of DN_FIELDS)if(!same(a[k]??'',b[k]??''))changes.push({f:k,from:safeValue(a[k]),to:safeValue(b[k])});
+   // The driver's ID is personal data: the log says it changed, without the values.
+   if(!same(a.driverId??'',b.driverId??''))changes.push({f:'driverId'});
+   const ra=arr(a.rows),rb=arr(b.rows);
+   rb.forEach((r,i)=>{const row=String(i+1),w=ra[i];if(!w){changes.push({f:'line_added',row,to:safeValue(r.desc)+' · '+num(r.qty)+' '+safeValue(r.unit)});return;}
+    for(const k of DN_ROW)if(!same(w[k]??'',r[k]??''))changes.push({f:'line_'+k,row,from:safeValue(w[k]),to:safeValue(r[k])});});
+   ra.slice(rb.length).forEach((r,j)=>changes.push({f:'line_removed',row:String(rb.length+j+1),from:safeValue(r.desc)}));
+   if(!a.billedInvId&&b.billedInvId&&!extra.some(x=>x.f==='invoice_created'))extra.push({f:'invoice_linked',to:safeValue(b.billedInvNo||b.billedInvId)});
+   if(dnQty(a)!==dnQty(b)){facts.qtyFrom=dnQty(a);facts.qtyTo=dnQty(b);}
+  }
+  for(const x of extra)if(!changes.some(c=>c.f===x.f&&c.to===x.to))changes.push(x);
+  if(!facts.act)facts.act=extra.length&&changes.length===extra.length?'invoiced':changes.length?'edited':'updated';
+  emit('deliveryNotes',b||a,a,b,facts,changes);
+ }
+}
+
 function activity(old,next,changed,user,opts={}){
  const at=new Date().toISOString(),events=[],base={at,by:user.username,byName:safeValue(user.name||user.username),rev:opts.rev??null,op:safeValue(opts.op||'')};
  const emit=(section,doc,a,b,facts,changes)=>events.push({...base,id:uuid(),v:2,section,kind:section,docId:String(doc?.id||doc?.code||''),ref:safeValue(doc?.no||doc?.code||doc?.name||doc?.id),
   action:!a?'Created':!b?'Deleted':'Updated',facts,changes:changes.slice(0,200),detail:''});
- const special=new Set(['supplierTimesheets','invoices','items','customerPos']);
+ const special=new Set(['supplierTimesheets','invoices','items','customerPos','quotations','deliveryNotes']);
  for(const section of changed){
   if(['audit','seq','hrNotices','calendarFired','indexedDbVerifiedAt'].includes(section))continue;
   if(section==='supplierTimesheets'||section==='items'){
@@ -179,6 +253,8 @@ function activity(old,next,changed,user,opts={}){
  // Invoices change through their own section and through receipts and credit notes.
  if(changed.some(s=>['invoices','payments','creditNotes'].includes(s)))invoiceEvents(old,next,emit);
  if(changed.some(s=>s==='customerPos'||s==='salesOrders'))cpoEvents(old,next,emit);
+ if(changed.some(s=>['quotations','customerPos','salesOrders'].includes(s)))qtEvents(old,next,emit);
+ if(changed.some(s=>s==='deliveryNotes'||s==='invoices'))dnEvents(old,next,emit);
  return [...(Array.isArray(old.audit)?old.audit:[]),...events];
 }
 activity.events=(old,next,changed,user,opts)=>activity(old,next,changed,user,opts).slice(arr(old.audit).length);

@@ -107,8 +107,9 @@ async function main(){
     assert.equal(current.data.journal.length,seed.journal.length);
     assert.equal(current.data.invoices.length,0);
 
-    const original=page.locator('#app tr').filter({hasText:created.no});
-    await original.getByRole('button',{name:'Edit',exact:true}).click();
+    // The saved note opens in its record window; Edit is in its action bar.
+    await page.locator('#app .od-title h1',{hasText:created.no}).waitFor();
+    await page.locator('#app .od-btns').getByRole('button',{name:'Edit',exact:true}).click();
     await rows.first().locator('[name=qty]').fill('4.25');
     await form.getByRole('button',{name:'Save changes',exact:true}).click();
     await form.waitFor({state:'detached'});
@@ -120,6 +121,7 @@ async function main(){
     const invalid=await api('data','PATCH',{baseRev:revised.rev,changes:{deliveryNotes:invalidRows},remove:[]},cookie);
     assert.ok([403,422].includes(invalid.status),JSON.stringify(invalid.body));
 
+    await page.locator('.od-crumb button',{hasText:'Delivery notes'}).click();
     await page.getByRole('button',{name:'New',exact:true}).click();
     await source.selectOption('SO-MIXED');
     assert.deepEqual(await rows.locator('[name=qty]').evaluateAll(inputs=>inputs.map(input=>input.value)),['3.75','4']);

@@ -158,7 +158,7 @@ async function main(){
       await page.evaluate(route=>go(route),route);
       const row=page.locator('#app tr').filter({hasText:number});
       // Orders, invoices and bills open first (no buttons on list rows); the preview is in the open order.
-      const opened=['po','so','inv','bill','sts','cpo'].includes(route);
+      const opened=['po','so','inv','bill','sts','cpo','qt'].includes(route);
       if(opened)await row.first().click();
       await (opened?page.locator('#app .od-actions [data-doc-preview]'):row.locator('[data-doc-preview]')).first().click();
       await dialog.frameLocator('iframe').getByText(expected,{exact:true}).first().waitFor();

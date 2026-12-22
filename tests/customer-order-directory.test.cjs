@@ -118,7 +118,8 @@ async function main(){
 
     await page.locator('#nav .so-orders-dd .ddtop').click();await page.locator('#nav .so-orders-dd .acc-menu-item',{hasText:'Quotations'}).click();
     const quoteRow=page.locator('#app tr').filter({hasText:'QT-ZETA'});
-    await quoteRow.getByRole('button',{name:'Register customer PO',exact:true}).click();
+    await quoteRow.first().click();
+    await page.locator('#app .od-actions').getByRole('button',{name:'Register customer PO',exact:true}).click();
     assert.equal(await customer.inputValue(),'zeta');
     assert.equal(await quote.inputValue(),'qt-zeta');
     assert.equal(await form.locator('#wfLines [name=desc]').inputValue(),'Zeta quotation line');
