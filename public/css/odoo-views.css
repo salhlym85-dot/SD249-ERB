@@ -175,3 +175,6 @@ html[dir=rtl] .od-steps li{clip-path:polygon(9px 0,100% 0,calc(100% - 9px) 50%,1
 @media (max-width:800px){#app .rc-menu{grid-template-columns:1fr;min-width:0;width:90vw}}
 #app .rc-actions,#app .rc-head,#app .rc-seg{flex-wrap:wrap}
 @media (max-width:600px){#app .rc-actions span{display:none}#app .rc-actions button{flex:1 1 auto}#app .rc-seg{display:flex}#app .rc-seg .rc-radio{flex:1 1 auto}#app .rc-tiles{grid-template-columns:1fr 1fr}#app .rc-kpis{flex-direction:column}}
+/* Equipment links: machine on sales and supplier order lines */
+#app .eq-machine{display:flex;flex-direction:row;align-items:center;gap:6px;margin-top:4px;font-size:12px;color:var(--mute,#5b6b7c);font-weight:600}
+#app .eq-machine select{width:auto;max-width:320px;min-height:28px;font-size:12px;padding:2px 6px}

@@ -147,7 +147,7 @@ function soLinesTab(s){
   const rows=(s.lines||[]).map(l=>{
     const aux=wfAux(l),it=prodOf?.(l.itemId),unit=(S.fleet||[]).find(u=>u.id===it?.unitId||u.code===it?.code);
     const amt=r2(soNum(l.qty)*soNum(l.price)),mob=aux&&/MOB/i.test(l.desc||'')?amt:0;
-    return `<tr><td>${it?`<b>[${esc(it.code||'')}]</b> `:''}${esc(l.desc||it?.name||'')}${unit?.plate?`<small>${esc(soT('Plate','اللوحة'))} ${esc(unit.plate)}</small>`:''}${!l.itemId&&!aux?`<small class="so-warn">${esc(soT('No product on this line','لا يوجد منتج في هذا السطر'))}</small>`:''}</td>
+    return `<tr><td>${it?`<b>[${esc(it.code||'')}]</b> `:''}${esc(l.desc||it?.name||'')}${unit?.plate?`<small>${esc(soT('Plate','اللوحة'))} ${esc(unit.plate)}</small>`:''}${!l.itemId&&!aux?`<small class="so-warn">${esc(soT('No product on this line','لا يوجد منتج في هذا السطر'))}</small>`:''}${!aux&&wfService(s,l)&&typeof eqSoLineCell==='function'?eqSoLineCell(s,l):''}</td>
       <td class="n">${fmt(l.qty)}</td><td class="n">${fmt(soDelivered(s,l))}</td><td class="n">${fmt(l.invoicedQty||0)}</td><td>${esc(l.unit||'')}</td><td class="n">${fmt(l.price)}</td><td class="n">${mob?fmt(mob):'0.00'}</td><td class="n">0.00</td><td>${vat(l).toFixed(0)}%</td><td class="n">${fmt(amt)}</td></tr>`;
   }).join('');
   const net=soNet(s),total=soNum(s.total),tax=r2(total-net);

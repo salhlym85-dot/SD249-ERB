@@ -33,7 +33,10 @@ function addUnit(d,existing){
     hourRate:n(d.hourRate),dayRate:n(d.dayRate),monthRate:n(d.monthRate),
     opRate:n(d.opRate),standbyRate:n(d.standbyRate),fuelRate:n(d.fuelRate),mobFee:n(d.mobFee),
     account:existing?.category===d.category?(existing.account||CAT_ACCOUNT[d.category]):CAT_ACCOUNT[d.category],
-    serviceInterval:n(d.serviceInterval),meter:n(d.meter),status:existing?.status||'available'};
+    serviceInterval:n(d.serviceInterval),meter:n(d.meter),status:existing?.status||'available',
+    // Ownership: company fleet, or sub-hired from one supplier for good (set here or by the first supplier PO).
+    ownership:(d.ownership??existing?.ownership)==='subhire'?'subhire':'company',supplierId:(d.ownership??existing?.ownership)==='subhire'?String(d.supplierId??existing?.supplierId??''):''};
+  if(unit.supplierId&&!(S.suppliers||[]).some(x=>x.id===unit.supplierId))throw Error('Choose the supplier who owns this machine.');
   if(existing){
     const latest=S.logs.reduce((max,log)=>log.unitId===unit.id&&Number.isFinite(log.meterEnd)?Math.max(max,log.meterEnd):max,0);
     if(unit.meter<latest&&unit.meter!==existing.meter)throw Error('Meter cannot be below an existing usage log reading.');
@@ -336,6 +339,8 @@ function vFleet(){
       <label>${ERPText.markupLabel("Make")}<input name="make" value="${val("make")}"></label><label>${ERPText.markupLabel("Model")}<input name="model" value="${val("model")}"></label>
       <label>${ERPText.markupLabel("Capacity")}<input name="capacity" placeholder="150 t" value="${val("capacity")}"></label>
       <label>${ERPText.markupLabel("Plate no.")}<input name="plate" value="${val("plate")}"></label><label>${ERPText.markupLabel("Serial no.")}<input name="serial" value="${val("serial")}"></label>
+      <label>${ERPText.markupLabel("Ownership")}<select name="ownership" onchange="this.form.supplierId.disabled=this.value!=='subhire'"><option value="company" ${edit?.ownership!=='subhire'?'selected':''}>${ERPText.markupLabel("Company fleet")}</option><option value="subhire" ${edit?.ownership==='subhire'?'selected':''}>${ERPText.markupLabel("Sub-hired from a supplier")}</option></select></label>
+      <label>${ERPText.markupLabel("Supplier (owner)")}<select name="supplierId" ${edit?.ownership==='subhire'?'':'disabled'}><option value="">${ERPText.markupLabel("Set by the first supplier PO")}</option>${(S.suppliers||[]).map(x=>`<option value="${esc(x.id)}" ${edit?.supplierId===x.id?'selected':''}>${esc(x.name)}</option>`).join('')}</select></label>
       <label>${ERPText.markupLabel("Current hour meter")}<input name="meter" type="number" step=".01" min="0" value="${val("meter", "0")}"></label>
       <h4 class="rentalSection">${rentalText("Rental rates · SAR","أسعار التأجير · ر.س")}</h4>
       <label>${ERPText.markupLabel("Hourly rate")}<input name="hourRate" type="number" step="0.01" min="0" value="${val("hourRate")}"></label>

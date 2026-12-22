@@ -1,0 +1,130 @@
+'use strict';
+/* Equipment register and machine links (owner's rule, 22 Dec 2026). A product is a type of equipment; each sales-order
+   rental line names the actual machine from the fleet. The register shows every machine with its owner (company fleet
+   or the supplier it is sub-hired from), its customer and sales order, its supplier purchase order, timesheets,
+   rental contracts, invoices and bills, so each machine's documents are in one place. The rules themselves are in
+   equipment-links.js and are checked again on the server. */
+const eqUi={open:'',q:''};
+const eqT=(en,ar)=>ERPText.language==='ar'?ar:en;
+const eqArr=k=>Array.isArray(S[k])?S[k]:[];
+const eqUnit=id=>eqArr('fleet').find(u=>u.id===id);
+const eqSupplierName=id=>eqArr('suppliers').find(x=>x.id===id)?.name||'';
+const eqCustomerName=id=>eqArr('customers').find(x=>x.id===id)?.name||'';
+const eqLabel=u=>u?[u.code,u.plate,eqT(u.category,ERPText.text(u.category))].filter(Boolean).join(' · '):'';
+function eqOwnerText(u){
+  if(!u)return '';
+  const o=ERPEquipment.owner(S,u.id);
+  if(o.kind==='company')return eqT('Company fleet','أسطول الشركة');
+  return o.supplierId?eqT('Sub-hired · ','مستأجر من · ')+eqSupplierName(o.supplierId):eqT('Sub-hired · supplier set by the first PO','مستأجر · يُحدد المورد بأول أمر شراء');
+}
+// Problems a change would add; nothing is saved when there is one.
+function eqTry(change,undo,what){
+  const before=ERPEquipment.issues(S).map(x=>JSON.stringify(x));
+  change();
+  const left=[...before],fresh=ERPEquipment.issues(S).filter(x=>{const k=JSON.stringify(x),i=left.indexOf(k);if(i>=0){left.splice(i,1);return false;}return true;});
+  if(fresh.length){undo();toast(fresh[0].detail,true);render();return false;}
+  auditLog('equipment link',what.ref,what.detail);save();render();return true;
+}
+/* ---- sales-order rental line: pick the machine ---- */
+function eqSoLineCell(s,l){
+  const u=eqUnit(l.unitId),editable=erpModuleWrite('sales')&&ERPEquipment.live(s);
+  if(!editable)return u?`<small class="eq-machine">🚜 ${esc(eqLabel(u))}</small>`:'';
+  const busy=new Map(ERPEquipment.bookings(S).filter(b=>!(b.soId===s.id&&b.lineId===l.id)).map(b=>[b.unitId,b.soNo]));
+  const opts=eqArr('fleet').filter(x=>x.active!==false||x.id===l.unitId).map(x=>`<option value="${esc(x.id)}" ${x.id===l.unitId?'selected':''}>${esc(eqLabel(x))}${busy.has(x.id)?' — '+esc(eqT('on ','على '))+esc(busy.get(x.id)):''}${x.ownership==='subhire'?' · '+esc(eqT('sub-hired','مستأجر')):''}</option>`).join('');
+  return `<label class="eq-machine" onclick="event.stopPropagation()">🚜 ${esc(eqT('Machine','المعدة'))}<select aria-label="${esc(eqT('Machine','المعدة'))}" onchange="eqSetMachine('${esc(s.id)}','${esc(l.id)}',this.value)"><option value="">${esc(eqT('Choose the machine','اختر المعدة'))}</option>${opts}</select></label>`;
+}
+function eqSetMachine(soId,lineId,unitId){
+  const s=eqArr('salesOrders').find(x=>x.id===soId),l=s?.lines?.find(x=>x.id===lineId);
+  if(!l||!erpModuleWrite('sales'))return;
+  const prev=l.unitId;
+  eqTry(()=>{if(unitId)l.unitId=unitId;else delete l.unitId;},()=>{if(prev)l.unitId=prev;else delete l.unitId;},{ref:s.no||s.id,detail:(l.desc||'')+' → '+(eqUnit(unitId)?.code||'—')});
+}
+/* ---- supplier PO line: the machine comes from the sales-order line, or is named on the line ---- */
+function eqPoLineCell(p,l){
+  const soLine=eqArr('salesOrders').flatMap(s=>s.lines||[]).find(x=>x.id===l.soLineId);
+  const id=l.unitId||soLine?.unitId,u=eqUnit(id);
+  if(u||l.soLineId||!erpModuleWrite('purchase')||!ERPEquipment.live(p))return u?`<small class="eq-machine">🚜 ${esc(eqLabel(u))} · ${esc(eqOwnerText(u))}</small>`:'';
+  const opts=eqArr('fleet').filter(x=>x.ownership==='subhire'&&x.active!==false&&(!x.supplierId||x.supplierId===p.supplierId)).map(x=>`<option value="${esc(x.id)}">${esc(eqLabel(x))}</option>`).join('');
+  return opts?`<label class="eq-machine">🚜 ${esc(eqT('Machine','المعدة'))}<select aria-label="${esc(eqT('Machine','المعدة'))}" onchange="eqSetPoMachine('${esc(p.id)}','${esc(l.id)}',this.value)"><option value="">${esc(eqT('Not a machine line','ليس سطر معدة'))}</option>${opts}</select></label>`:'';
+}
+function eqSetPoMachine(poId,lineId,unitId){
+  const p=eqArr('purchaseOrders').find(x=>x.id===poId),l=p?.lines?.find(x=>x.id===lineId);
+  if(!l||!erpModuleWrite('purchase'))return;
+  const prev=l.unitId;
+  eqTry(()=>{if(unitId)l.unitId=unitId;else delete l.unitId;},()=>{if(prev)l.unitId=prev;else delete l.unitId;},{ref:p.no||p.id,detail:(l.desc||'')+' → '+(eqUnit(unitId)?.code||'—')});
+}
+/* ---- the register ---- */
+function eqDocs(u){
+  const today_=today();
+  const so=ERPEquipment.bookings(S).filter(b=>b.unitId===u.id);
+  const lineIds=new Set(so.map(b=>b.lineId));
+  const po=ERPEquipment.poLinks(S).filter(x=>x.unitId===u.id),poLineIds=new Set(po.map(x=>x.lineId));
+  const cts=eqArr('customerTimesheets').filter(t=>(t.rows||[]).some(r=>lineIds.has(r.soLineId)));
+  const sts=eqArr('supplierTimesheets').filter(t=>(t.poAllocations||[]).some(a=>poLineIds.has(a.poLineId)));
+  const contracts=ERPEquipment.contracts(S).filter(c=>c.unitId===u.id);
+  const invoices=eqArr('invoices').filter(i=>(i.lines||[]).some(x=>lineIds.has(x.soLineId)));
+  const bills=eqArr('bills').filter(b=>(b.lines||[]).some(x=>poLineIds.has(x.poLineId)));
+  const covers=x=>(!x.from||x.from<=today_)&&(!x.to||today_<=x.to);
+  const now=[...so,...contracts].find(covers),next=[...so,...contracts].filter(x=>x.from>today_).sort((a,b)=>a.from.localeCompare(b.from))[0];
+  return {so,po,cts,sts,contracts,invoices,bills,now,next};
+}
+function eqStatus(u,d){
+  if(u.active===false)return ['Inactive','غير نشطة','grey'];
+  if(d.now)return ['On hire','مؤجرة','warn'];
+  if(d.next)return ['Booked','محجوزة','blue'];
+  return ['Available','متاحة','ok'];
+}
+const eqPeriod=x=>x?`${x.from||'…'} → ${x.to||eqT('open','مفتوحة')}`:'—';
+function eqList(){
+  const q=eqUi.q.trim().toLowerCase();
+  const rows=eqArr('fleet').filter(u=>!q||[u.code,u.plate,u.category,eqOwnerText(u)].join(' ').toLowerCase().includes(q)).slice().sort((a,b)=>String(a.code).localeCompare(String(b.code)));
+  const body=rows.map(u=>{const d=eqDocs(u),cur=d.now||d.next,soNo=cur?.soNo||'',customer=cur?eqCustomerName(cur.customerId):'';
+    return `<tr class="so-row" tabindex="0" data-unit="${esc(u.id)}" onclick="eqUi.open='${esc(u.id)}';render()" onkeydown="if(event.key==='Enter'){eqUi.open='${esc(u.id)}';render()}">
+      <td><b>${esc(u.code)}</b></td><td>${esc(u.plate||'—')}</td><td>${esc(ERPText.text(u.category||''))}</td><td>${esc(eqOwnerText(u))}</td>
+      <td>${esc(customer||'—')}</td><td>${esc(soNo||(cur?.contractId||'—'))}</td><td>${esc(eqPeriod(cur))}</td><td>${esc(d.po.map(x=>x.poNo).join(', ')||'—')}</td>
+      <td class="n">${d.cts.length+d.sts.length}</td><td>${soPill(eqStatus(u,d))}</td></tr>`;}).join('')
+    ||`<tr><td colspan="10" class="muted">${esc(eqT('No machines in the fleet yet.','لا توجد معدات في الأسطول بعد.'))}</td></tr>`;
+  return `<div class="od-head"><h2>${esc(eqT('Equipment register','سجل المعدات'))}</h2>
+    <label class="od-search">🔍<input type="search" value="${esc(eqUi.q)}" placeholder="${esc(eqT('Search machine, plate, category or owner','ابحث بالمعدة أو اللوحة أو الفئة أو المالك'))}" oninput="eqUi.q=this.value;soListRefresh()"></label></div>
+    <p class="muted">${esc(eqT('Each machine has one customer at a time and, if sub-hired, one supplier. Pick the machine on each sales-order rental line.','لكل معدة عميل واحد في الوقت نفسه، ومورد واحد إن كانت مستأجرة. اختر المعدة في كل سطر تأجير بأمر البيع.'))}</p>
+    <table class="od-table eq-table"><thead><tr><th>${esc(eqT('Machine','المعدة'))}</th><th>${esc(eqT('Plate','اللوحة'))}</th><th>${esc(eqT('Category','الفئة'))}</th><th>${esc(eqT('Owner','المالك'))}</th><th>${esc(eqT('Customer','العميل'))}</th><th>${esc(eqT('Sales order / contract','أمر البيع / العقد'))}</th><th>${esc(eqT('Rental period','فترة التأجير'))}</th><th>${esc(eqT('Supplier PO','أمر شراء المورد'))}</th><th class="n">${esc(eqT('Timesheets','الساعات'))}</th><th>${esc(eqT('Status','الحالة'))}</th></tr></thead><tbody>${body}</tbody></table>`;
+}
+function eqCard(u){
+  const d=eqDocs(u),sec=(en,ar,items)=>`<section class="so-rel"><h4>${esc(eqT(en,ar))} <span class="so-n">${items.length}</span></h4>${items.length?`<table class="od-table"><tbody>${items.join('')}</tbody></table>`:`<p class="muted">—</p>`}</section>`;
+  const link=(label,js)=>`<button type="button" class="reg-link" onclick="${js}">${esc(label)}</button>`;
+  return `<div class="od-head od-crumb"><button type="button" class="ghost" onclick="eqUi.open='';render()">${esc(eqT('Equipment register','سجل المعدات'))}</button><span>/</span><b>${esc(eqLabel(u))}</b></div>
+  <div class="card od-form"><div class="od-title"><h1>${esc(u.code)}</h1><div>${soPill(eqStatus(u,d))}</div></div>
+    <div class="od-grid">${[['Plate','اللوحة',u.plate||'—'],['Category','الفئة',ERPText.text(u.category||'')],['Owner','المالك',eqOwnerText(u)],['Customer now','العميل الحالي',d.now?eqCustomerName(d.now.customerId)||'—':'—'],['Rental period','فترة التأجير',eqPeriod(d.now||d.next)],['Make / model','الصنع / الطراز',[u.make,u.model,u.capacity].filter(Boolean).join(' ')||'—']].map(([en,ar,v])=>`<div><label>${esc(eqT(en,ar))}</label><b>${esc(v)}</b></div>`).join('')}</div>
+    ${sec('Sales orders','أوامر البيع',d.so.map(b=>`<tr><td>${link(b.soNo,`go('so','sales');soOpen('${esc(b.soId)}')`)}</td><td>${esc(eqCustomerName(b.customerId))}</td><td>${esc(eqPeriod(b))}</td></tr>`))}
+    ${sec('Supplier purchase orders','أوامر شراء الموردين',d.po.map(x=>`<tr><td>${link(x.poNo,`go('po','purchase');poOpen('${esc(x.poId)}')`)}</td><td>${esc(eqSupplierName(x.supplierId))}</td><td>${esc(x.date)}</td></tr>`))}
+    ${sec('Customer timesheets','ساعات العميل',d.cts.map(t=>`<tr><td>${link(t.no||t.id,`go('cts','sales')`)}</td><td>${esc([t.startDate,t.endDate].filter(Boolean).join(' → '))}</td><td>${esc(t.status||'')}</td></tr>`))}
+    ${sec('Supplier timesheets','ساعات المورد',d.sts.map(t=>`<tr><td>${link(t.no||t.id,`go('sts','timesheet')`)}</td><td>${esc([t.startDate,t.endDate].filter(Boolean).join(' → '))}</td><td>${esc(t.status||'')}</td></tr>`))}
+    ${sec('Rental contracts','عقود التأجير',d.contracts.map(c=>`<tr><td>${link(c.contractId,`go('contracts','rental')`)}</td><td>${esc(eqCustomerName(c.customerId))}</td><td>${esc(eqPeriod(c))}</td></tr>`))}
+    ${sec('Customer invoices','فواتير العملاء',d.invoices.map(i=>`<tr><td>${link(i.no,`regOpen('inv','${esc(i.id)}')`)}</td><td>${esc(i.date||'')}</td><td class="n">${fmt(i.total)}</td></tr>`))}
+    ${sec('Vendor bills','فواتير الموردين',d.bills.map(b=>`<tr><td>${link(b.no,`regOpen('bill','${esc(b.id)}')`)}</td><td>${esc(b.date||'')}</td><td class="n">${fmt(b.total)}</td></tr>`))}
+  </div>`;
+}
+function vEquipmentRegister(){const u=eqUi.open&&eqUnit(eqUi.open);if(!u)eqUi.open='';return u?eqCard(u):eqList();}
+if(typeof VIEWS!=='undefined')VIEWS.equip=vEquipmentRegister;
+if(typeof APPS!=='undefined'&&APPS.rental&&!APPS.rental.items.some(i=>i[0]==='equip'))APPS.rental.items.splice(1,0,['equip','Equipment register']);
+if(typeof go==='function'){const eqGoBase=go;go=function(v,w){if(v!=='equip'||view!=='equip')eqUi.open='';return eqGoBase(v,w);};}
+// A rental contract in the equipment-rental module cannot take a machine that a sales order has for the same period.
+if(typeof addContractUnit==='function'){
+  const eqContractBase=addContractUnit;
+  addContractUnit=function(ctId,d,...rest){
+    const c=eqArr('contracts').find(x=>x.id===ctId),unitId=d?.unitId;
+    if(c&&unitId){const k={from:c.startDate||'',to:c.endDate||''},hit=ERPEquipment.bookings(S).find(b=>b.unitId===unitId&&ERPEquipment.overlap(b,k));
+      if(hit)throw Error(eqT('This machine is on sales order ','هذه المعدة على أمر البيع ')+hit.soNo+eqT(' in an overlapping period.',' في فترة متداخلة.'));}
+    return eqContractBase.call(this,ctId,d,...rest);
+  };
+}
+// A supplier PO made from a sales order is checked before it is saved: company machines and other suppliers' machines are refused.
+if(typeof g1MakePO==='function'){
+  const eqMakePoBase=g1MakePO;
+  g1MakePO=function(...args){
+    const before=ERPEquipment.issues(S).map(x=>JSON.stringify(x)),po=eqMakePoBase.apply(this,args);
+    const fresh=ERPEquipment.issues(S).filter(x=>{const k=JSON.stringify(x),i=before.indexOf(k);if(i>=0){before.splice(i,1);return false;}return true;});
+    if(fresh.length)throw Error(fresh[0].detail);
+    return po;
+  };
+}

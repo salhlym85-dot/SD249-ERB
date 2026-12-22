@@ -6,6 +6,7 @@ const {closeIssues,quotationApprovalIssues}=require('./closing-controls.js');
 const {createHash}=require('node:crypto');
 const {validConfig:validApprovalArtwork}=require('./purchase-approval.js');
 const Divisions=require('../public/js/divisions.js');
+const Equipment=require('../public/js/equipment-links.js');
 const {referencedPartyIds,rentalDatesOverlap,validDisabledWorkspaces,validTransactionNumber}=require('../public/js/access-policy.js');
 // Server-side validation of accounting facts, independent of the browser.
 const eq=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
@@ -314,6 +315,8 @@ function guard(next,old,{strict=false,locks=true,user,onSalesApprovals,archived=
  if(old&&!strict&&!eq(next.payRequests||[],old.payRequests||[]))bad.push({code:'legacy_request',ref:'PRQ',detail:'Use Requests & approvals'});
  bad.push(...expenseIssues(next,strict?null:old,user),...attachmentIssues(next,old));
  if(!strict)bad.push(...Divisions.issues(next,old));
+ // Equipment: one customer at a time, one supplier for good. Existing conflicts stay visible; a write cannot add one.
+ bad.push(...(old&&!strict?Equipment.added(old,next):Equipment.issues(next)));
  const mapping=data=>[data?.settings?.vatLedger,data?.settings?.extraCashAccounts];
  const changedMapping=JSON.stringify(mapping(next))!==JSON.stringify(mapping(old));
  if(changedMapping&&old&&!strict&&user&&user.role!=='admin')
