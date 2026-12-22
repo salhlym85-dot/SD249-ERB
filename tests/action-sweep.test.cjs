@@ -20,7 +20,11 @@ const {server}=require('../server/server');
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.goto(url);await page.locator('input[name=username]').fill('admin');await page.locator('input[name=password]').fill(password);await page.locator('#submit').click();await page.waitForSelector('#clUser',{timeout:20000});
  await page.evaluate(()=>go('imp'));
+ let downloads=0;
  for(const kind of await page.evaluate(()=>Object.keys(IMPORT_LABEL))){
+  // Chromium blocks the 11th automatic download from one page; a reload resets that count.
+  if(downloads&&downloads%8===0){await page.reload();await page.waitForSelector('#clUser',{timeout:20000});await page.evaluate(()=>go('imp'));}
+  downloads++;
   await page.locator('#impKind').selectOption(kind);
   const downloaded=page.waitForEvent('download',{timeout:5000});
   await page.locator('button[onclick^="downloadTemplate"]').click();
@@ -64,7 +68,10 @@ const {server}=require('../server/server');
   window.actionKey=b=>[b.getAttribute("form"),b.getAttribute('onclick'),b.getAttribute('aria-label'),b.innerText.trim(),b.title,b.type].join('|');
   window.prepare=(v,newForm)=>{
    document.querySelectorAll('dialog[open]').forEach(d=>d.close());
-   ui.jrnEdit='';ui.newOpen={};draft={so:'',po:'',cpo:''};
+   ui.jrnEdit='';ui.newOpen={};ui.wfDirect=false;ui.g1po=null;draft={so:'',po:'',cpo:''};
+   // Start each click from the list: no open record, customer statements on the customer side.
+   if(typeof soUi!=='undefined')soUi.open='';if(typeof poUi!=='undefined')poUi.open='';if(typeof avState==='function')for(const k of Object.keys(AV))avState(k).open='';
+   if(typeof stm!=='undefined')stm={...stm,kind:'cust',letters:false};
    go(v);
    if(newForm)document.querySelector('#app button[onclick^="toggleNew("],#app button[onclick^="togglePay("]')?.click();
   };

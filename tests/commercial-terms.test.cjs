@@ -213,14 +213,14 @@ async function main(){
     assert.equal((await newPoSaved).status(),200);
     const newPo=(await request('data','GET',null,cookie)).data.data.purchaseOrders.at(-1);
     assert.deepEqual(newPo.lines.map(line=>line.unit),['WEEKLY','طقم عمل']);
-    await page.locator('tr').filter({hasText:newPo.no}).getByRole('button',{name:'Edit order',exact:true}).click();
+    await page.evaluate(id=>{go('po','purchase');poOpen(id);},newPo.id);await page.locator('#app .od-actions').getByRole('button',{name:'Edit order',exact:true}).click();
     await page.locator('#wfLines input[name=unit]').first().fill('Per week');
     const editPoSaved=page.waitForResponse(res=>res.url()===origin+'/api/data'&&res.request().method()==='PATCH');
     await page.locator('#wfOrderForm').getByRole('button',{name:'Save changes'}).click();
     assert.equal((await editPoSaved).status(),200);
     const poUpdated=(await request('data','GET',null,cookie)).data.data.purchaseOrders.at(-1);
     assert.deepEqual(poUpdated.lines.map(line=>line.unit),['WEEKLY','طقم عمل']);
-    await page.locator('tr').filter({hasText:newPo.no}).locator('[data-doc-preview]').click();
+    await page.evaluate(id=>{go('po','purchase');poOpen(id);},newPo.id);await page.locator('#app .od-actions [data-doc-preview]').first().click();
     const poPreview=page.frameLocator('iframe.erp-doc-preview-frame');
     assert.match(await poPreview.locator('table.tbl').innerText(),/Weekly[\s\S]*طقم عمل/);
     await page.locator('dialog.erp-doc-preview').getByRole('button',{name:'Close'}).click();

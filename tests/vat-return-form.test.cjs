@@ -35,7 +35,7 @@ const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
   fs.writeFileSync(path.join(output,'vat-return-example.xlsx'),Buffer.from(bytes));
   console.log('PASS signed VAT amounts, exact 16-box form, manual correction, one-page A4 PDF and formatted XLSX generated');
   await p.evaluate(()=>go('dash','accounting'));await p.locator('.accounting-menu').waitFor();
-  await p.locator('.acc-dd .ddtop').filter({hasText:'Reporting'}).click();
+  await p.locator('.acc-dd .ddtop').filter({hasText:'Reports'}).click();
   await p.locator('.acc-dd.is-open .acc-menu-panel').waitFor();assert.ok(await p.locator('.acc-dd.is-open .acc-menu-section').count()>=2);
   await p.screenshot({path:path.join(output,'accounting-menu.png')});
   await p.locator('.acc-dd.is-open .acc-menu-item').filter({hasText:'VAT Return'}).click();

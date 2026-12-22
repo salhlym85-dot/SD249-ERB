@@ -30,15 +30,17 @@ function poRows(){
 }
 function poSplitBase(base){
   // The existing screen holds the creation, edit, conditions and document cards; they stay available here.
-  let html=base();const head=pageHead('Purchase orders','po'),at=html.indexOf(head);if(at>=0)html=html.slice(0,at)+html.slice(at+head.length);
-  const marker='<div class="card">'+searchBox(),cut=html.indexOf(marker);if(cut<0)return {top:'',bottom:''};
+  const full=base();let html=full;const head=pageHead('Purchase orders','po'),at=html.indexOf(head);if(at>=0)html=html.slice(0,at)+html.slice(at+head.length);
+  // An editor or creation form replaces the list (owner's screen): show it as it is.
+  const marker='<div class="card">'+searchBox(),cut=html.indexOf(marker);if(cut<0)return {editor:full};
   const end=html.indexOf('</table></div>',cut);
   return {top:html.slice(0,cut),bottom:end>0?html.slice(end+'</table></div>'.length):''};
 }
 function vPurchaseOrdersList(base){
   const rows=poRows(),pages=Math.max(1,Math.ceil(rows.length/PO_PAGE));poUi.page=Math.min(poUi.page,pages-1);
   const slice=rows.slice(poUi.page*PO_PAGE,(poUi.page+1)*PO_PAGE),from=rows.length?poUi.page*PO_PAGE+1:0,to=poUi.page*PO_PAGE+slice.length;
-  const {top,bottom}=poSplitBase(base);
+  const parts=poSplitBase(base);if(parts.editor!=null)return parts.editor;
+  const {top,bottom}=parts;
   const body=slice.map(p=>{const b=poBuyer(p),acts=(p.notes||[]).length;return `<tr class="so-row" tabindex="0" data-po="${esc(p.id)}" onclick="poOpen('${esc(p.id)}')" onkeydown="if(event.key==='Enter')poOpen('${esc(p.id)}')">
     <td class="so-chk" onclick="event.stopPropagation()"><input type="checkbox" aria-label="${esc(p.no)}"></td><td><b>${esc(p.no)}</b></td><td>${esc(p.deliveryDate||p.deadline||p.date||'')}</td><td>${esc(poSupplier(p).name||'')}</td>
     <td>${b?`<span class="so-avatar" style="background:#b02a5b">${esc(soInitials(b))}</span> ${esc(b)}`:'<span class="muted">—</span>'}</td><td>${esc(poSource(p)||'—')}</td><td>🕓${acts?` <small>${acts}</small>`:''}</td>

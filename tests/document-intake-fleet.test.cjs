@@ -155,8 +155,8 @@ async function main(){
     for(const [route,number,expected] of documents){
       await page.evaluate(route=>go(route),route);
       const row=page.locator('#app tr').filter({hasText:number});
-      // Sales and purchase orders open first (no buttons on list rows); the preview is in the open order.
-      const opened=['po','so'].includes(route);
+      // Orders, invoices and bills open first (no buttons on list rows); the preview is in the open order.
+      const opened=['po','so','inv','bill'].includes(route);
       if(opened)await row.first().click();
       await (opened?page.locator('#app .od-actions [data-doc-preview]'):row.locator('[data-doc-preview]')).first().click();
       await dialog.frameLocator('iframe').getByText(expected,{exact:true}).first().waitFor();

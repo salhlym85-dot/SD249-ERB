@@ -11,14 +11,15 @@ await p.route('**/*',r=>{let u=new URL(r.request().url());if(u.hostname!=='local
 await p.goto('http://localhost/');await p.waitForFunction(()=>window.ERPCloud?.state.rev>0);
 for(let [k,id] of [['inv','i'],['bill','b'],['je','JE-0001'],['po','p']]){
 if(k==='bill')await p.evaluate(()=>{const canvas=document.createElement('canvas');canvas.width=680;canvas.height=680;const ctx=canvas.getContext('2d');ctx.fillStyle='white';ctx.fillRect(0,0,680,680);ctx.fillStyle='#173850';ctx.font='bold 30px Arial';ctx.fillText('Atlas Equipment  /  DEMO',42,72);ctx.font='22px Arial';['Vendor invoice  AT-2540','15 December 2026','Excavator rental with operator','120 hours × SAR 350.00','Subtotal                         42,000.00','VAT                                 6,300.00','Total SAR                      48,300.00'].forEach((v,i)=>ctx.fillText(v,42,145+i*55));const data=canvas.toDataURL().split(',')[1];S.billAttachments=[{id:'a',name:'AT-2540-demo.png',data,size:atob(data).length,mime:'image/png',billId:'b',uploadedOn:'2026-12-15'}]});
-await p.evaluate(([k,id])=>regOpen(k,id),[k,id]);await p.locator('.reg-sheet').waitFor();if(k==='bill'){await p.locator('.reg-side select').selectOption('a');await p.waitForFunction(()=>document.querySelector('.regfile img')?.naturalWidth>0)}
-await p.waitForTimeout(150);await p.screenshot({path:folder+k+'-detail.png'});console.log(k,(await p.locator('.reg-sheet').innerText()).slice(-125));
-if(k==='inv'){await p.locator('[data-r-tab="1"]').click();if(!await p.locator('[data-r-panel="1"]').isVisible())throw Error('tab');await p.locator('[data-r-tab="0"]').click()}
+await p.evaluate(([k,id])=>regOpen(k,id),[k,id]);await p.locator('#app .od-title h1').waitFor();if(k==='bill'){await p.waitForFunction(()=>document.querySelector('#app .av-vendor-doc img')?.naturalWidth>0)}
+await p.waitForTimeout(150);await p.screenshot({path:folder+k+'-detail.png'});console.log(k,(await p.locator('#app .od-sheet').innerText()).replace(/\s+/g,' ').slice(0,125));
+if(k==='inv'){await p.locator('#app .od-tabs button').nth(1).click();await p.locator('#app [data-av-tab="journal"]').waitFor();await p.locator('#app .od-tabs button').first().click()}
 }
-await p.locator('.reg-sheet button[data-doc="b"]').click();
-await p.locator('.reg-sheet h2',{hasText:'BILL-0001'}).waitFor();
-await p.locator('[onclick="regBack()"]').click();
-await p.locator('.reg-sheet h2',{hasText:'PO-0001'}).waitFor();
+// Links between documents open the same views: bill to its PO and back.
+await p.evaluate(()=>regOpen('bill','b'));await p.locator('#app .av-related .reg-link',{hasText:'PO-0001'}).click();
+await p.locator('#app .od-title h1',{hasText:'PO-0001'}).waitFor();
+await p.evaluate(()=>regOpen('bill','b'));await p.locator('#app .od-title h1',{hasText:'BILL-0001'}).waitFor();
+await p.evaluate(()=>regOpen('po','p'));await p.locator('#app .od-title h1',{hasText:'PO-0001'}).waitFor();
 await p.setViewportSize({width:390,height:844});await p.screenshot({path:folder+'po-mobile.png',fullPage:true});if(await p.evaluate(()=>document.documentElement.scrollWidth>390))throw Error('Mobile overflow');
 await p.setViewportSize({width:1440,height:980});
 await p.evaluate(()=>{

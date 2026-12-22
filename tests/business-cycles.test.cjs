@@ -38,9 +38,14 @@ const {server}=require(repo+'/server/server');const {chromium}=require(process.e
   if(po2){po2.status='approved';step('bill',()=>createBill({poId:po2.id,date:d0,supplierInvNo:'SF-881'}));}
   step('direct bill',()=>createBill({direct:true,supplierId:'s2',date:d0,supplierInvNo:'SF-990',lines:[{desc:'Office rent',account:'5200',cat:'S',qty:1,price:5000}]}));
   (S.purchaseRequests||(S.purchaseRequests=[])).push({id:'prf1',no:'PRQ-0001',date:d0,requestedBy:'Site engineer',purpose:'Cement for KJO',status:'submitted',lines:[{desc:'Cement',qty:100,estPrice:18,unit:'BAG'}]});
-  S.employeeExpenses=[{id:'X1',date:d0,empId:'E1',description:'Fuel for site visit',category:'Fuel',amount:250,vat:0,status:'submitted'},{id:'X2',date:d0,empId:'E2',description:'Hotel – Jubail',category:'Travel',amount:900,vat:0,status:'approved'}];
-  save();await new Promise(r=>setTimeout(r,300));
-  await new Promise(r=>{const t=setInterval(()=>{if(!ERPCloud.state.pending&&!ERPCloud.state.sending){clearInterval(t);r();}},100);});
+  // Claims follow the expense rules: receipt and category on submission, approval as a separate step by the signed-in manager.
+  const receipt={name:'receipt.png',mime:'image/png',data:btoa('\x89PNG\r\n\x1a\n0000')};
+  S.employeeExpenses=[{id:'X1',date:d0,empId:'E1',description:'Fuel for site visit',category:'FUL',amount:250,vat:0,status:'submitted',receipt},{id:'X2',date:d0,empId:'E2',description:'Hotel – Jubail',category:'travel',amount:900,vat:0,status:'submitted',receipt:{...receipt,name:'hotel.png'}}];
+  const settle=async()=>{save();await new Promise(r=>setTimeout(r,300));await new Promise(r=>{const t=setInterval(()=>{if(!ERPCloud.state.pending&&!ERPCloud.state.sending){clearInterval(t);r();}},100);});};
+  await settle();
+  Object.assign(S.employeeExpenses[1],{status:'approved',approvedBy:ERPCloud.state.user.username});
+  await settle();
+  if(ERPCloud.state.conflict)out.push('save: '+ERPCloud.state.conflict.error);
   return out;
  });
  if(log.some(x=>!x.endsWith(': ok')))throw Error('Seed failed: '+log.join('; '));

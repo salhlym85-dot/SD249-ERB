@@ -45,8 +45,8 @@ const {server}=require(repo+'/server/server');const {chromium}=require(process.e
  console.log('PASS letterhead: profile header on VAT mismatch, built-in on match, upload saved as PNG');
 
  // 2. Journal voucher print.
- await p.evaluate(()=>go('je'));await p.locator('#app table.data tr').nth(1).click();
- const [jv]=await Promise.all([p.waitForEvent('popup'),p.locator('[data-jv-print]').first().click()]);await jv.waitForLoadState();
+ await p.evaluate(()=>go('je'));await p.locator('#app tr.so-row').first().click();
+ const [jv]=await Promise.all([p.waitForEvent('popup'),p.locator('#app .od-actions').getByRole('button',{name:'Print journal voucher'}).click()]);await jv.waitForLoadState();
  assert.match(await jv.locator('h1').innerText(),/JOURNAL VOUCHER/);
  const tot=await jv.locator('table.grid tr').last().innerText();const nums=tot.match(/[\d,]+\.\d\d/g);
  assert.ok(nums&&nums.length===2&&nums[0]===nums[1],'voucher debit and credit totals match: '+tot);
@@ -107,7 +107,7 @@ const {server}=require(repo+'/server/server');const {chromium}=require(process.e
  }
  assert.deepEqual(leftovers,{},'untranslated interface text in Arabic');
  await p.evaluate(()=>go('inv'));
- const pills=await p.evaluate(()=>[...document.querySelectorAll('#app .pill')].map(x=>x.className+'='+x.textContent.trim()));assert.ok(pills.length&&pills.every(x=>/[\u0600-\u06FF]/.test(x)),'invoice status badges are translated');
+ const pills=await p.evaluate(()=>[...document.querySelectorAll('#app .pill,#app .so-pill')].map(x=>x.className+'='+x.textContent.trim()));assert.ok(pills.length&&pills.every(x=>/[\u0600-\u06FF]/.test(x)),'invoice status badges are translated');
  console.log('PASS Arabic interface: '+screens.length+' main screens fully translated, statuses translated, no stalls');
  assert.deepEqual(errors,[]);
  await b.close();server.close();
