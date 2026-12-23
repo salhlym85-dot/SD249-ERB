@@ -46,12 +46,26 @@ function planInvoice(d){
     if(!l.account) throw new Error(`"${l.desc}": choose an income or sales account. Set it on the product or on the line.`);
   });
   validateLines(picked,d.direct?ANY_ACC_CLASS:'revenue');
+  const fulfillment=d.direct?[]:wfAllocateSales(so,picked,d.dnIds,d.date);
   const cogs={}, stockIssues=[], pendingIss=[];
   const whId=d.whId||invCfg().defaultWh;
-  if(!whById(whId)) throw new Error('Choose the warehouse to issue the goods from');
+
   picked.forEach(l=>{
     const p=prodOf(l.itemId); if(!p) return;
-    const a=itemAccounts(p); if(a.type!=='material'||g1NonStock()) return;
+    const a=itemAccounts(p); if(a.type!=='material') return;
+    if(!d.direct){
+      const value=materialDeliveryValue(l,fulfillment,d.date);
+      if(value!=null){
+        stkCheckAccount(a.inventory,['asset'],'Inventory');
+        stkCheckAccount(a.expense,['expense'],'Cost of sale');
+        const key=a.expense+'|'+a.inventory;
+        if(value>0)cogs[key]=r2((cogs[key]||0)+value);
+        return;
+      }
+      if(!fulfillment.some(x=>x.lineId===l.soLineId))throw Error('Deliver material before invoicing: '+p.name);
+    }
+    if(g1NonStock())return;
+    if(!whById(whId)||whById(whId).active===false) throw new Error('Choose an active warehouse to issue the goods from');
     if(!a.inventory||!a.expense) throw new Error(`${p.name}: material products need an inventory account and an expense account`);
     stkCheckDate(p.id,d.date);
     const plan=stkIssuePlan(p,whId,q4(l.qty*uomFactor(p,l.unit)),{pending:pendingIss});
@@ -66,8 +80,8 @@ function planInvoice(d){
   const c=calcLines(picked);
   const retPct=Math.min(100,Math.max(0,Number(d.retPct)||0));
   const ret=r2(c.total*retPct/100);
-  const fulfillment=d.direct?[]:wfAllocateSales(so,picked,d.dnIds,d.date);
-  return {so,po,buyer,c,subtype,retPct,ret,cogsLines,stockIssues,whId,fulfillment};
+
+  return {so,po,buyer,c,subtype,retPct,ret,cogsLines,stockIssues,whId:stockIssues.length?whId:'',fulfillment};
 }
 function creditOutstanding(custId){ return r2(S.invoices.filter(i=>i.customerId===custId).reduce((s,i)=>s+invCalc(i).out,0)); }
 // blocks a new invoice when it would take the customer above their credit limit (0 = no limit)
@@ -178,7 +192,16 @@ function planBill(d){
     let debit=String(l.account||''), payable='2000';
     if(a){
       if(!d.direct){ if(!a.payable) throw new Error(`${p.name}: set a payable account on the product before billing it`); payable=a.payable; }
-      if(a.type==='material'&&g1NonStock()){
+      const receipts=a.type==='material'&&!d.direct?(S.poReceipts||[]).filter(g=>g.poId===po.id&&g.lines.some(x=>x.poLineId===l.poLineId)):[];
+      if(receipts.some(g=>g.physicalId)){
+        const received=receipts.filter(g=>g.physicalId&&g.date<=d.date).reduce((n,g)=>n+g.lines.filter(x=>x.poLineId===l.poLineId).reduce((s,x)=>s+x.qty,0),0);
+        const prev=S.bills.filter(b=>b.poId===po.id).flatMap(b=>b.lines).filter(x=>x.poLineId===l.poLineId&&x.physicalReceipt).reduce((n,x)=>n+x.qty,0);
+        if(q4(prev+l.qty)>q4(received))throw Error('Check received quantities and receipt dates: '+p.name);
+        debit=stkCheckAccount(a.inventory,['asset'],'Inventory');
+        l.physicalReceipt=true;l.recvBase=q4(l.qty*uomFactor(p,l.unit));l.recvValue=r2(l.qty*l.price);
+      }else if(a.type==='material'&&!d.direct&&!receipts.length){
+        throw Error('Receive material before billing: '+p.name);
+      }else if(a.type==='material'&&g1NonStock()){
         if(!a.expense) throw new Error(`${p.name}: set a cost of sales (expense) account on the product`);
         debit=a.expense;
       } else if(a.type==='material'){

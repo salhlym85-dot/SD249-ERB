@@ -529,7 +529,8 @@ function vStockOnHand(){
   let notRecv=0;
   S.bills.forEach(b=>(b.lines||[]).forEach(l=>{ const it=itemById(l.itemId); if(it&&it.type==='material') notRecv+=(l.net||0)-(l.recvValue||0); }));
   notRecv=r2(notRecv);
-  const unexpl=r2(gl-stockVal-notRecv);
+  const {unbilledIn,unbilledOut}=materialPendingValues();
+  const unexpl=r2(gl-stockVal-notRecv+unbilledIn-unbilledOut);
   const negN=items.filter(i=>stkQty(i.id)<0).length, lowN=items.filter(i=>(Number(i.minStock)||0)>0&&stkQty(i.id)<=Number(i.minStock)).length;
   return `${pageHead('Stock on hand','')}
   <div class="card"><div class="muted">Costing: ${cfg.costing==='fifo'?ERPText.text("FIFO (cost layers)"):ERPText.text("Weighted average")} · Negative stock: ${cfg.allowNegative?'allowed with warning':'blocked'} · Expiry warning: ${cfg.expiryDays} days · Default warehouse: ${esc(whLabel(cfg.defaultWh))}</div>
@@ -543,9 +544,11 @@ function vStockOnHand(){
       <tr><td>Stock value (stock movements)</td><td class="n">${fmt(stockVal)}</td></tr>
       <tr><td>Inventory accounts in the ledger</td><td class="n">${fmt(gl)}</td></tr>
       <tr><td>Bills posted but not yet received into stock</td><td class="n">${fmt(notRecv)}</td></tr>
+      <tr><td>${ERPText.language==='ar'?'مواد مستلمة دون فاتورة':'Received pending supplier bill'}</td><td class="n">${fmt(unbilledIn)}</td></tr>
+      <tr><td>${ERPText.language==='ar'?'تكلفة تسليمات غير مفوترة':'Delivered cost pending customer invoice'}</td><td class="n">${fmt(unbilledOut)}</td></tr>
       <tr><td><b>Unexplained difference</b></td><td class="n"><b>${fmt(unexpl)}</b></td></tr>
     </table>
-    <p class="muted">Ledger = stock value + bills not yet received. A difference here usually means invoices issued before this module was switched on (their cost of sales was posted with no stock movement). Enter those goods as an opening stock receipt dated before the first sale, or record the difference in a stock count.</p></div>`;
+    </div>`;
 }
 const stockRegister={from:'',to:'',query:'',page:0};
 function filterStockRegister(event){
@@ -616,7 +619,7 @@ function vStockDocs(){
     [d.no,d.memo,whLabel(d.whId),whLabel(d.toWhId),d.jeId,...(d.lines||[]).map(l=>l.itemName)].join(' ').toLowerCase().includes(query.toLowerCase()))).slice().reverse();
   const pages=Math.max(1,Math.ceil(matches.length/40));
   stockRegister.page=Math.min(stockRegister.page,pages-1);
-  const docs=matches.slice(stockRegister.page*40,(stockRegister.page+1)*40).map(d=>`<tr><td>${esc(d.no)}</td><td>${esc(d.date)}</td><td>${ERPText.markupLabel(stkTypeLabel(d.type))}</td>
+  const docs=matches.slice(stockRegister.page*40,(stockRegister.page+1)*40).map(d=>`<tr data-record-id="${esc(d.id)}"><td>${esc(d.no)}</td><td>${esc(d.date)}</td><td>${ERPText.markupLabel(stkTypeLabel(d.type))}</td>
     <td>${esc(whLabel(d.whId))}${d.toWhId?' → '+esc(whLabel(d.toWhId)):''}</td>
     <td>${(d.lines||[]).map(l=>esc(l.itemName)+': '+esc(l.qty)+' '+esc(l.unit)).join('<br>')||'—'}</td>
     <td class="n">${fmt(d.value||0)}</td>
@@ -714,7 +717,7 @@ function vWarehouses(){
   const rows=S.warehouses.map(w=>{
     const isDef=w.id===cfg.defaultWh, act=w.active!==false;
     const acts=[act&&!isDef?`<button class="ghost" onclick="setDefaultWh('${w.id}')">${ERPText.markupLabel("Make default")}</button>`:'', act&&!isDef?`<button class="ghost" onclick="toggleWh('${w.id}')">${ERPText.markupLabel("Deactivate")}</button>`:'', !act?`<button class="ghost" onclick="toggleWh('${w.id}')">${ERPText.markupLabel("Activate")}</button>`:''].join(' ');
-    return `<tr><td>${esc(w.code)}</td><td>${esc(w.name)}</td><td>${isDef?("<span class=\"pill paid\">"+ERPText.markupLabel("Default")+"</span>"):''}</td><td>${act?ERPText.text("Active"):ERPText.text("Inactive")}</td><td class="n">${fmt(r2(S.stockMoves.filter(m=>m.whId===w.id).reduce((s,m)=>s+m.value,0)))}</td><td class="inline">${acts}</td></tr>`;
+    return `<tr data-record-id="${esc(w.id)}"><td>${esc(w.code)}</td><td>${esc(w.name)}</td><td>${isDef?("<span class=\"pill paid\">"+ERPText.markupLabel("Default")+"</span>"):''}</td><td>${act?ERPText.text("Active"):ERPText.text("Inactive")}</td><td class="n">${fmt(r2(S.stockMoves.filter(m=>m.whId===w.id).reduce((s,m)=>s+m.value,0)))}</td><td class="inline">${acts}</td></tr>`;
   }).join('');
   return `${pageHead('Warehouses & stock settings','')}${directoryTransferBar('warehouses')}
   <div class="card"><h3>${ERPText.markupLabel("Warehouses")}</h3>
@@ -731,3 +734,105 @@ function vWarehouses(){
 }
 
 
+
+// A physical movement carries the purchase value or actual issue cost. Only invoices post GL.
+function materialWhField(id){
+ return '<label>'+esc(ERPText.language==='ar'?'المستودع':'Warehouse')+'<select name="stockWh">'+whOptions(id||invCfg().defaultWh)+'</select></label>';
+}
+function materialRows(doc,incoming){
+ const order=incoming?S.purchaseOrders.find(p=>p.id===doc.poId):S.salesOrders.find(p=>p.id===doc.soId);
+ if(!order)return [];
+ const rows=new Map();
+ for(const r of incoming?doc.lines:doc.rows){
+  const id=incoming?r.poLineId:r.soLineId,line=order.lines.find(l=>l.id===id);
+  const it=itemById(line?.itemId);
+  if(!it||it.type!=='material')continue;
+  const qty=q4((rows.get(id)?.qty||0)+Number(r.qty));
+  if(!(qty>0))throw Error('Invalid material quantity');
+  rows.set(id,{line,it,qty,base:q4(qty*uomFactor(it,line.unit))});
+ }
+ return [...rows.values()];
+}
+function materialReverse(doc){
+ if(!doc?.physicalId)return;
+ const src=S.stockDocs.find(x=>x.id===doc.physicalId);
+ if(!src||S.stockDocs.some(x=>x.reversalOf===src.id))throw Error('Review linked stock document');
+ checkEntryDate(src.date);
+ const rev=stkDocNew('reversal',nextSeqNo('REV'),src.date,src.whId,{reversalOf:src.id,memo:doc.no});
+ for(const line of src.lines){
+  for(const id of line.moves){
+   const m=S.stockMoves.find(x=>x.id===id);
+   if(!m||S.stockMoves.some(x=>x.itemId===m.itemId&&x.seq>m.seq&&x.src!==m.src&&x.src!=='REV:'+rev.id))
+    throw Error('Reverse subsequent movements for this material first');
+   if(m.qty>0&&m.serials?.length)throw Error('Review serialized receipt before reversal');
+   const back={...m,id:uid('mv'),seq:nextStockSeq(),qty:-m.qty,value:-m.value,src:'REV:'+rev.id,type:'reversal',reversalOf:id};
+   S.stockMoves.push(back);
+   for(const sn of m.serialIds||[]){const serial=S.stockSerials.find(x=>x.id===sn);serial.status='in';serial.moveOutId=null;}
+  }
+  rev.lines.push({...line,qty:-line.qty,value:-line.value,moves:S.stockMoves.filter(m=>line.moves.includes(m.reversalOf)).map(m=>m.id)});
+ }
+ rev.value=-src.value; delete doc.physicalId;
+}
+function materialMove(doc,incoming,form={}){
+ if(!incoming&&(!['delivered','pod'].includes(g1DnSt(doc))||doc.invId))return materialReverse(doc);
+ const rows=materialRows(doc,incoming);
+ const date=incoming?doc.date:doc.deliveredOn||doc.date;
+ const wh=doc.stockWh||invCfg().defaultWh;
+ if(doc.physicalId){
+  const old=S.stockDocs.find(x=>x.id===doc.physicalId);
+  if(old&&old.whId===wh&&old.date===date&&old.lines.length===rows.length&&rows.every(r=>old.lines.some(l=>l.lineId===r.line.id&&l.itemId===r.it.id&&l.qty===r.base)))return;
+  throw Error('Reverse the original movement before changing its quantities or warehouse');
+ }
+ if(!rows.length)return;
+ if(!whById(wh)||whById(wh).active===false)throw Error('Choose an active warehouse');
+ checkEntryDate(date);
+ const type=incoming?'grn':'delivery',s=stkDocNew(type,doc.no,date,wh,{sourceId:doc.id,memo:doc.no});
+ doc.physicalId=s.id;doc.stockWh=wh;
+ for(const {it,line,qty,base} of rows){
+  stkCheckDate(it.id,date);
+  let moves;
+  if(incoming){
+   if(!Number.isFinite(+line.price)||line.price<0)throw Error('Invalid purchase price');
+   const value=r2(qty*line.price);
+   moves=[stkApplyReceipt(it,wh,{qty:base,value,date,type,src:'GRN:'+s.id,ref:doc.no,lotNo:form['lot_'+line.id],serials:parseSerials(form['sn_'+line.id])}).move];
+  }else{
+   if(base>stkQty(it.id,wh))throw Error('Insufficient stock: '+it.name);
+   const plan=stkIssuePlan(it,wh,base);
+   moves=stkApplyIssue(plan,{date,type,src:'DN:'+s.id,ref:doc.no});
+  }
+  const value=r2(Math.abs(moves.reduce((n,m)=>n+m.value,0)));
+  s.lines.push({itemId:it.id,itemName:it.name,lineId:line.id,orderQty:qty,qty:base,unit:it.unit,value,moves:moves.map(m=>m.id)});
+  s.value=r2(s.value+value);
+ }
+}
+function materialDeliveryValue(line,links,date){
+ let qty=0,total=0;
+ for(const link of links.filter(x=>x.lineId===line.soLineId&&x.kind==='dn')){
+  const d=S.deliveryNotes.find(x=>x.id===link.id);
+  if(!d?.physicalId)continue;
+  const doc=S.stockDocs.find(x=>x.id===d.physicalId);
+  const row=doc?.lines.find(x=>x.lineId===link.lineId&&x.itemId===line.itemId);
+  if(!row||doc.date>date)throw Error('Check delivery date and stock document');
+  const used=wfEvidenceAllocated('dn',link.id,link.lineId);
+  if(q4(used+link.qty)>row.orderQty)throw Error('Delivery quantity exceeded');
+  // Prorate cents cumulatively so the last invoice clears the exact delivery cost.
+  link.stockCost=r2(r2(row.value*(used+link.qty)/row.orderQty)-r2(row.value*used/row.orderQty));
+  link.stockDocId=doc.id;
+  total=r2(total+link.stockCost);qty=q4(qty+link.qty);
+ }
+ if(!qty)return null;
+ if(qty!==q4(line.qty))throw Error('Invoice legacy and warehouse deliveries separately');
+ return total;
+}
+
+function materialPendingValues(){
+ const live=new Set([...(S.poReceipts||[]),...(S.deliveryNotes||[])].map(d=>d.physicalId).filter(Boolean));
+ let unbilledIn=0,unbilledOut=0;
+ for(const d of S.stockDocs)if(live.has(d.id)){
+  if(d.type==='grn')unbilledIn+=d.value;
+  if(d.type==='delivery')unbilledOut+=d.value;
+ }
+ for(const b of S.bills)for(const l of b.lines||[])if(l.physicalReceipt)unbilledIn-=l.recvValue;
+ for(const i of S.invoices)if(!i.creditedBy)for(const l of i.fulfillment||[])if(l.stockDocId)unbilledOut-=l.stockCost;
+ return {unbilledIn:r2(unbilledIn),unbilledOut:r2(unbilledOut)};
+}

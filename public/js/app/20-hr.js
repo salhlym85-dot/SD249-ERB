@@ -196,7 +196,7 @@ function vSalary(){
   const cur=active.map(employeeWithCurrentSalary).map(e=>{ const log=salaryHistoryRows(e);
     const since=log.filter(x=>x.effective<=t).reduce((m,x)=>x.effective>m?x.effective:m,'')||e.hireDate;
     const next=log.filter(x=>x.effective>t).map(x=>x.effective).sort()[0]||'—';
-    return `<tr><td>${e.no}</td><td>${esc(e.name)}</td><td class="n">${fmt(e.basic)}</td><td class="n">${fmt(e.housing)}</td><td class="n">${fmt(e.transport)}</td><td class="n">${fmt(e.other)}</td>
+    return `<tr data-record-id="${esc(e.id)}"><td>${e.no}</td><td>${esc(e.name)}</td><td class="n">${fmt(e.basic)}</td><td class="n">${fmt(e.housing)}</td><td class="n">${fmt(e.transport)}</td><td class="n">${fmt(e.other)}</td>
       <td class="n"><b>${fmt(empMonthly(e))}</b></td><td>${since}</td><td>${next}</td></tr>`;}).join('')
     ||("<tr><td colspan=\"9\" class=\"muted\">"+ERPText.markupLabel("No active employees")+"</td></tr>");
   const he=draft.salEmp?S.employees.find(x=>x.id===draft.salEmp):null;
@@ -808,7 +808,7 @@ function vLeave(){
   const bal=active.map(e=>`<tr><td>${esc(e.name)}</td><td class="n">${e.leaveDays}</td><td class="n">${leaveCommitted(e.id,year,['approved'])}</td>
     <td class="n">${leaveCommitted(e.id,year,['requested'])}</td><td class="n"><b>${r2(e.leaveDays-leaveCommitted(e.id,year))}</b></td></tr>`).join('')
     ||("<tr><td colspan=\"5\" class=\"muted\">"+ERPText.markupLabel("No active employees")+"</td></tr>");
-  const rows=S.leaves.slice().reverse().map(l=>`<tr><td>${l.no}</td><td>${esc(empName(l.empId))}</td><td>${esc(ERPText.text(LEAVE_TYPES[l.type]))}</td><td>${l.from}</td><td>${l.to}</td>
+  const rows=S.leaves.slice().reverse().map(l=>`<tr data-record-id="${esc(l.id)}"><td>${l.no}</td><td>${esc(empName(l.empId))}</td><td>${esc(ERPText.text(LEAVE_TYPES[l.type]))}</td><td>${l.from}</td><td>${l.to}</td>
     <td class="n">${l.days}</td><td><span class="pill ${l.status==='approved'?'paid':l.status==='requested'?'open':'credited'}">${esc(ERPText.text(l.status))}</span></td>
     <td class="inline">${l.status==='requested'?`<button class="ghost" onclick="setLeaveNow('${l.id}','approved')">${ERPText.markupLabel("Approve")}</button> <button class="ghost" onclick="setLeaveNow('${l.id}','rejected')">${ERPText.markupLabel("Reject")}</button>`:''} ${l.status==='approved'?`${erpPreviewButton(`printLeave('${l.id}',true)`)}<button class="ghost" onclick="printLeave('${l.id}')">${ERPText.markupLabel("Print")}</button> <button class="ghost" onclick="openEmailDoc('leave','${l.id}')">${ERPText.markupLabel("Email")}</button>`:''}</td><td>${leaveVisaCell(l)}</td></tr>`).join('')
     ||'<tr><td colspan="9" class="muted">No leave requests yet</td></tr>';
@@ -827,11 +827,11 @@ function vLeave(){
   let histCard=`<div class="card"><h3>${ERPText.markupLabel("Leave history by employee")}</h3><form class="bar"><label>${ERPText.markupLabel("Employee")}<select onchange="setLeaveHist(this.value)"><option value="">${ERPText.markupLabel("Select…")}</option>${histOpts}</select></label></form></div>`;
   if(he){
     const hl=S.leaves.filter(l=>l.empId===he.id).slice().reverse();
-    const hrows=hl.map(l=>`<tr><td>${l.no}</td><td>${esc(ERPText.text(LEAVE_TYPES[l.type]))}</td><td>${l.from}</td><td>${l.to}</td><td class="n">${l.days}</td><td>${esc(ERPText.text(l.status))}</td><td>${esc(l.decidedBy||'—')}</td><td>${l.decidedOn||'—'}</td><td class="inline">${l.status==='approved'?`${erpPreviewButton(`printLeave('${l.id}',true)`)}<button class="ghost" onclick="printLeave('${l.id}')">${ERPText.markupLabel("Print")}</button> <button class="ghost" onclick="openEmailDoc('leave','${l.id}')">${ERPText.markupLabel("Email")}</button>`:''}</td></tr>`).join('')
+    const hrows=hl.map(l=>`<tr class="record-entry" tabindex="0" data-leave="${esc(l.id)}" onclick="avOpen('leave',this.dataset.leave)" onkeydown="if(event.key==='Enter')this.click()"><td>${l.no}</td><td>${esc(ERPText.text(LEAVE_TYPES[l.type]))}</td><td>${l.from}</td><td>${l.to}</td><td class="n">${l.days}</td><td>${esc(ERPText.text(l.status))}</td><td>${esc(l.decidedBy||'—')}</td><td>${l.decidedOn||'—'}</td></tr>`).join('')
       ||'<tr><td colspan="9" class="muted">No leave on record</td></tr>';
     histCard+=`<div class="card"><h3>${ERPText.markupLabel("Leave history:")} ${esc(he.name)}</h3>
       <p class="muted">${ERPText.markupLabel("Annual leave")} ${year}: entitlement ${he.leaveDays}, approved ${leaveCommitted(he.id,year,['approved'])}, requested ${leaveCommitted(he.id,year,['requested'])}, left ${r2(he.leaveDays-leaveCommitted(he.id,year))}. Iqama expiry: ${he.iqamaExpiry||'—'} · Exit/re-entry expiry: ${he.exitReentryExpiry||'—'}</p>
-      <table class="data"><tr><th>${ERPText.markupLabel("No.")}</th><th>${ERPText.markupLabel("Type")}</th><th>${ERPText.markupLabel("From")}</th><th>${ERPText.markupLabel("To")}</th><th class="n">${ERPText.markupLabel("Days")}</th><th>${ERPText.markupLabel("Status")}</th><th>${ERPText.markupLabel("Decided by")}</th><th>${ERPText.markupLabel("Decided on")}</th><th>${ERPText.markupLabel("Print")}</th></tr>${hrows}</table></div>`;
+      <table class="data"><tr><th>${ERPText.markupLabel("No.")}</th><th>${ERPText.markupLabel("Type")}</th><th>${ERPText.markupLabel("From")}</th><th>${ERPText.markupLabel("To")}</th><th class="n">${ERPText.markupLabel("Days")}</th><th>${ERPText.markupLabel("Status")}</th><th>${ERPText.markupLabel("Decided by")}</th><th>${ERPText.markupLabel("Decided on")}</th></tr>${hrows}</table></div>`;
   }
   return `${pageHead('Leave requests','leave')}${form}
   <div class="card"><h3>Annual leave, ${year}</h3>${searchBox()}<table class="data"><tr><th>${ERPText.markupLabel("Employee")}</th><th class="n">${ERPText.markupLabel("Entitlement")}</th><th class="n">${ERPText.markupLabel("Taken")}</th><th class="n">${ERPText.markupLabel("Requested")}</th><th class="n">${ERPText.markupLabel("Left")}</th></tr>${bal}</table></div>
@@ -860,7 +860,7 @@ function vPayroll(){
       <div class="actions"><button>${ERPText.markupLabel("Calculate")}</button><button type="button" class="ghost" onclick="toggleNew('payroll')">${ERPText.markupLabel("Discard")}</button></div>
     </form>
     ${ui.pay?`<h3>${ERPText.markupLabel("Preview")}</h3>${payPreview(ui.pay)}`:''}</div>`:'';
-  const runs=S.payrolls.slice().reverse().map(p=>`<tr><td>${p.id}</td><td>${p.period}</td><td>${p.date}</td><td class="n">${fmt(p.grossTotal)}</td><td class="n">${fmt(p.netTotal)}</td>
+  const runs=S.payrolls.slice().reverse().map(p=>`<tr data-record-id="${esc(p.id)}"><td>${p.id}</td><td>${p.period}</td><td>${p.date}</td><td class="n">${fmt(p.grossTotal)}</td><td class="n">${fmt(p.netTotal)}</td>
     <td class="n">${fmt(r2(p.gosiEmpTotal+p.gosiErTotal))}</td><td class="n">${fmt(p.netPaid)} / ${fmt(p.gosiPaid)}</td>
     <td class="inline"><button class="ghost" onclick="exportPayroll('${p.id}')">${ERPText.markupLabel("Excel")}</button></td>
     <td class="inline"><form onsubmit="return doPayroll(event,'${p.id}')"><select name="kind"><option value="net">Net salaries</option><option value="gosi">${ERPText.markupLabel("GOSI")}</option></select>
@@ -924,7 +924,7 @@ function vEmpDocs(){
     <div class="actions"><button>${ERPText.markupLabel("Upload")}</button><button type="button" class="ghost" onclick="toggleNew('edocs')">${ERPText.markupLabel("Discard")}</button></div></form></div>`:'';
   const docs=(S.employeeDocs||[]).filter(d=>!emp||d.empId===emp.id).slice().reverse();
   const rows=docs.map(d=>{const e=S.employees.find(x=>x.id===d.empId)||{};
-    return `<tr><td>${esc(e.name||'')}</td><td>${esc(d.docType)}</td><td>${esc(d.name)}<div class="muted" style="font-size:12px">${(DOC_MIME[d.mime]||'').toUpperCase()} · ${Math.round(d.size/1024)} KB</div></td>
+    return `<tr data-record-id="${esc(d.id)}"><td>${esc(e.name||'')}</td><td>${esc(d.docType)}</td><td>${esc(d.name)}<div class="muted" style="font-size:12px">${(DOC_MIME[d.mime]||'').toUpperCase()} · ${Math.round(d.size/1024)} KB</div></td>
       <td>${d.expiry||'—'}</td><td>${d.uploadedOn}</td><td>${esc(d.note||'')}</td>
       <td class="inline"><button class="ghost" onclick="previewEmpDoc(${jsAttrString(d.id)})">${ERPText.markupLabel("Preview")}</button> <button class="ghost" onclick="downloadEmpDoc(${jsAttrString(d.id)})">${ERPText.markupLabel("Download")}</button> ${erpModuleWrite('hr')?`<button class="ghost" onclick="deleteEmpDoc(${jsAttrString(d.id)})">${ERPText.markupLabel("Delete")}</button>`:''}</td></tr>`;}).join('')
     ||'<tr><td colspan="7" class="muted">No documents uploaded yet</td></tr>';

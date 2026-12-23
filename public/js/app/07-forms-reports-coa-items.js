@@ -66,13 +66,18 @@ function addLine(id){
   ].join('');
   box.appendChild(r);
 }
+// Defaults only apply to a fresh selection, never to copied document lines.
+function productLinePrice(it,buy,customerId){
+  if(it.type!=='material'||buy)return '';
+  return (customerId?g1CustPrice(customerId,it.id):null)??it.price??'';
+}
 function applyItem(row,it){
   const box=row.closest('.lines'), exp=!!box&&box.dataset.type==='expense';
   const a=itemAccounts(it);
   row.querySelector('.ld').value=it.name; row.querySelector('.lda').value=it.nameAr||'';
   row.querySelector('.la').value=(exp?a.expense:(a.income||a.sales))||'';
-  row.querySelector('.lc').value=it.cat; row.querySelector('.lp').value=it.price; row.querySelector('.lr').value=it.reason||'';
-  if(!exp){ const cid=row.closest('form')?.querySelector('[name=customerId]')?.value; const cp=cid?g1CustPrice(cid,it.id):null; if(cp!=null) row.querySelector('.lp').value=cp; }
+  row.querySelector('.lc').value=it.cat; row.querySelector('.lp').value=productLinePrice(it,exp,row.closest('form')?.querySelector('[name=customerId]')?.value); row.querySelector('.lr').value=it.reason||'';
+
   const u=row.querySelector('.lu');
   if(u)u.value=commercialUnitLabel(it.unit);
 }
@@ -743,7 +748,13 @@ function itemCodeNumber(type){
   return Math.max((Number(S.seq?.[itemSeqKey(type)])||ITEM_CODE_START-1),scanned)+1;
 }
 const nextItemCode=type=>itemPrefix(type)+String(itemCodeNumber(type)).padStart(5,'0');
-function itemTypeChanged(sel){ const f=sel.form; if(f&&!draft.itemEdit) f.elements.code.value=nextItemCode(sel.value); }
+function itemProductFields(f){
+  const material=f.elements.type.value==='material';
+  for(const key of ['inventoryAccount','salesAccount','cost','price','minStock','reorderQty','trackLot','trackSerial']){
+    f.elements[key].closest('label').hidden=!material;
+  }
+}
+function itemTypeChanged(sel){ const f=sel.form; itemProductFields(f); if(f&&!draft.itemEdit) f.elements.code.value=nextItemCode(sel.value); }
 function addItem(d,existing){
   let code=String(d.code||'').trim()||(existing?existing.code:''), genNum=0;
   const codeType=d.type==='material'?'material':'rental';
@@ -753,6 +764,8 @@ function addItem(d,existing){
   if(S.items.some(i=>i.code===code&&(!existing||i.id!==existing.id))) throw new Error(`Item code ${code} already exists`);
   if(!name) throw new Error('Item name is required');
   const type=d.type==='material'?'material':'rental';
+  if(existing&&existing.type!==type&&S.stockMoves?.some(m=>m.itemId===existing.id))throw Error(ERPText.language==='ar'?'لا يمكن تغيير نوع صنف له حركات مخزون':'Cannot change type after stock movements');
+  if(type==='rental'&&existing?.type!=='rental')d={...d,price:0,cost:0,inventoryAccount:'',minStock:0,reorderQty:0,trackLot:false,trackSerial:false};
   const pick=(k,types,label)=>{
     const v=String(d[k]||'').trim(); if(!v) return '';
     const a=acc(v);
@@ -803,7 +816,7 @@ function cancelItemEdit(){ draft.itemEdit=''; render(); }
 function fillItemForm(id){
   const it=S.items.find(i=>i.id===id), f=document.getElementById('itemForm'); if(!it||!f) return;
   const a=itemAccounts(it), el=n=>f.elements[n];
-  el('code').value=it.code; el('name').value=it.name; el('nameAr').value=it.nameAr||''; el('type').value=a.type;
+  el('code').value=it.code; el('name').value=it.name; el('nameAr').value=it.nameAr||''; el('type').value=a.type; itemProductFields(f);
   el('incomeAccount').value=a.income; el('salesAccount').value=it.salesAccount||''; el('payableAccount').value=a.payable;
   el('inventoryAccount').value=a.inventory; el('expenseAccount').value=a.expense;
   el('cost').value=it.cost||0; el('cat').value=it.cat||'S'; el('reason').value=it.reason||''; el('price').value=it.price; el('unit').value=it.unit||'EA';

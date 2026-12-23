@@ -383,6 +383,7 @@ function saveQTContact(e){e.preventDefault();const f=Object.fromEntries(new Form
   const cfg=qtCfg();
   S.settings={...S.settings,qt:{...cfg,contacts:[...cfg.contacts,c]}}; save(); render(); toast('Contact person added'); return false;}
 function removeQTContact(i){const cfg=qtCfg();
+  if(typeof avState==='function')avState('sper').open='';
   S.settings={...S.settings,qt:{...cfg,contacts:cfg.contacts.filter((_,j)=>j!==i)}}; save(); render(); toast('Contact person removed');}
 const MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 function fmtDMY(v){if(!v) return ''; const [y,m,dd]=String(v).split('-'); return `${Number(dd)}-${MON[Number(m)-1]}-${String(y).slice(2)}`;}

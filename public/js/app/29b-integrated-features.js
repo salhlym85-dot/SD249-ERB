@@ -423,7 +423,7 @@ const deny=()=>toast('Not permitted. Contact your administrator.',true);
         :`<div class="ax-empty"><b>No purchase requests here</b>Use <b style="display:inline">+ New request</b> to ask purchasing for materials or services.</div>`}</div></div>`;
   }
   const prfRun=(fn,msg)=>{ if(!allowed('purchase',true)){deny();return false;} try{ get('atomicRun')(fn); get('save')(); get('render')(); if(msg) get('toast')(msg); return true; }catch(x){ get('toast')(x.message,true); return false; } };
-  window.erpPrfFromSO=id=>{if(!allowed('purchase',true))return deny();const S=get('S'),so=S.salesOrders.find(s=>s.id===id);if(!wfConfirmed(so))return get('toast')('Confirm the sales order first',true);const done=prfRun(()=>{const lines=so.lines.filter(l=>!wfAux(l)).map(l=>({soLineId:l.id,itemId:l.itemId||'',desc:l.desc,unit:l.unit||'EA',qty:Math.max(0,q4(l.qty-g1SoLinePO(l.id)-(S.purchaseRequests||[]).filter(r=>r.soId===id&&['draft','submitted','approved','rfq'].includes(r.status)).flatMap(r=>r.lines||[]).filter(x=>x.soLineId===l.id).reduce((n,x)=>n+wfNum(x.qty),0))),estPrice:g1ItemCost(l.itemId)||'',remarks:''})).filter(l=>l.qty>0);if(!lines.length)throw Error('No remaining quantities to request');const date=get('today')(),no=prfNo(date),r={id:uid('prf'),no,date,createdBy:prfUser(),requestedBy:prfUser(),department:'Sales',purpose:'For '+so.no,projectId:so.projectId||'',site:so.site||'',priority:'Normal',soId:so.id,soNo:so.no,lines,status:'draft'};(S.purchaseRequests||(S.purchaseRequests=[])).push(r);PRF_UI.edit=r.id;PRF_UI.open=true;get('auditLog')('purchase request',no,'Created from '+so.no);});if(done)get('go')('prf','purchase');};
+  window.erpPrfFromSO=id=>{if(!allowed('purchase',true))return deny();const S=get('S'),so=S.salesOrders.find(s=>s.id===id);if(!wfConfirmed(so))return get('toast')('Confirm the sales order first',true);const done=prfRun(()=>{const lines=so.lines.filter(l=>!wfAux(l)).map(l=>({soLineId:l.id,itemId:l.itemId||'',desc:l.desc,unit:l.unit||'EA',qty:Math.max(0,q4(l.qty-g1SoLinePO(l.id)-(S.purchaseRequests||[]).filter(r=>r.soId===id&&['draft','submitted','approved','rfq'].includes(r.status)).flatMap(r=>r.lines||[]).filter(x=>x.soLineId===l.id).reduce((n,x)=>n+wfNum(x.qty),0))),estPrice:prodOf(l.itemId)?.type==='material'?(g1ItemCost(l.itemId)||''):'',remarks:''})).filter(l=>l.qty>0);if(!lines.length)throw Error('No remaining quantities to request');const date=get('today')(),no=prfNo(date),r={id:uid('prf'),no,date,createdBy:prfUser(),requestedBy:prfUser(),department:'Sales',purpose:'For '+so.no,projectId:so.projectId||'',site:so.site||'',priority:'Normal',soId:so.id,soNo:so.no,lines,status:'draft'};(S.purchaseRequests||(S.purchaseRequests=[])).push(r);PRF_UI.edit=r.id;PRF_UI.open=true;get('auditLog')('purchase request',no,'Created from '+so.no);});if(done)get('go')('prf','purchase');};
   window.erpPrfNew=()=>{ if(!allowed('purchase',true))return deny(); PRF_UI.open=true; PRF_UI.edit=''; get('render')(); };
   window.erpPrfClose=()=>{ PRF_UI.open=false; PRF_UI.edit=''; get('render')(); };
   window.erpPrfEdit=id=>{ if(!allowed('purchase',true))return deny(); PRF_UI.open=true; PRF_UI.edit=id; get('render')(); window.scrollTo(0,0); };
@@ -696,23 +696,31 @@ const deny=()=>toast('Not permitted. Contact your administrator.',true);
 
 
   const materialSetupAllowed=()=>allowed('inventory',true)&&allowed('accounting',true)&&action('accounting','approve');
+  function materialExpenseCode(){
+    const matches=get('S').coa.filter(a=>a.active!==false&&a.type==='expense'&&/^(cost of materials sold|cost of material sales|cost of sales[ ,–-]+material supply|تكلفة المواد المباعة|تكلفة مبيعات المواد)$/i.test(a.name.trim()));
+    if(matches.length>1)throw Error('Multiple matching material cost accounts. Review the chart of accounts.');
+    if(matches.length)return matches[0].code;
+    if(acc('5210'))throw Error('5210 is occupied. Review the material cost account.');
+    return '5210';
+  }
   function materialSetup(){
     if(!materialSetupAllowed())return deny();
     if(!confirm('Enable tracked materials stock and automatic receipts? Review existing stock and accounts before enabling. Existing journal entries will not be changed.'))return;
     try{atomicRun(()=>{
       ensureInventory();
-      for(const [code,name,type] of [['1435','Materials inventory','asset'],['4112','Sales - Materials','revenue'],['5206','Cost of Materials Sold','expense']]){
+      const expenseCode=materialExpenseCode();
+      for(const [code,name,type] of [['1435','Materials inventory','asset'],['4112','Sales - Materials','revenue'],[expenseCode,'Cost of Materials Sold','expense']]){
         const old=acc(code);if(old&&(old.type!==type||old.active===false))throw Error('Account '+code+' is inactive or has a different account type.');
         if(!old)get('S').coa.push({code,name,type,active:true});
       }
       const payable=acc('2000');if(!payable||payable.type!=='liability'||payable.active===false)throw Error('Active trade payable account 2000 is required.');
-      const S=get('S');S.items.filter(x=>x.type==='material').forEach(it=>{const a=itemAccounts(it);if(!a.inventory)it.inventoryAccount='1435';if(!a.income&&!a.sales)it.incomeAccount='4112';if(!a.expense)it.expenseAccount='5206';if(!a.payable)it.payableAccount='2000';});
+      const S=get('S');S.items.filter(x=>x.type==='material').forEach(it=>{const a=itemAccounts(it);if(!a.inventory)it.inventoryAccount='1435';if(!a.income&&!a.sales)it.incomeAccount='4112';if(!a.expense)it.expenseAccount=expenseCode;if(!a.payable)it.payableAccount='2000';});
       Object.assign(S.invSettings,{nonStock:false,autoReceive:true,allowNegative:false});auditLog('settings','materials stock','Enabled tracked materials and automatic receipt');
     });save();render();toast('Tracked materials enabled. Opening quantities must reflect real stock.');}catch(e){toast(e.message,true);}
   }
   window.erpEnableTrackedMaterials=materialSetup;
   const oldItem=addItem;
-  addItem=function(d,existing){if(d?.type==='material'&&get('S').invSettings?.autoReceive===true){d={...d};for(const [key,code] of [['inventoryAccount','1435'],['expenseAccount','5206'],['payableAccount','2000']])if(!d[key]&&acc(code)?.active!==false&&acc(code))d[key]=code;if(!d.incomeAccount&&!d.salesAccount&&!d.account&&acc('4112')?.active!==false&&acc('4112'))d.incomeAccount='4112';}return oldItem(d,existing);};
+  addItem=function(d,existing){if(d?.type==='material'&&get('S').invSettings?.autoReceive===true){d={...d};for(const [key,code] of [['inventoryAccount','1435'],['expenseAccount',d.expenseAccount||materialExpenseCode()],['payableAccount','2000']])if(!d[key]&&acc(code)?.active!==false&&acc(code))d[key]=code;if(!d.incomeAccount&&!d.salesAccount&&!d.account&&acc('4112')?.active!==false&&acc('4112'))d.incomeAccount='4112';}return oldItem(d,existing);};
   const oldBill=createBill;
   createBill=function(d){return linkBill(d,data=>{
     const bill=oldBill(data),cfg=get('S').invSettings||{};

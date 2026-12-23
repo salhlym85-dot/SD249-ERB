@@ -113,7 +113,7 @@ function g1SoSupplyPill(so){
 function g1SoPO(soId){ if(!erpModuleWrite('purchase'))return toast('Purchase edit access is required.',true);if(!wfConfirmed(S.salesOrders.find(s=>s.id===soId)))return toast('Confirm sales order first',true);ui.g1po={soId}; go('so'); setTimeout(()=>document.getElementById('g1poCard')?.scrollIntoView({behavior:'smooth'}),30); }
 function g1SoPOCard(){
   const so=ui.g1po&&S.salesOrders.find(s=>s.id===ui.g1po.soId); if(!so||!erpModuleWrite('purchase')) return '';
-  const rows=so.lines.map(l=>{ const rem=q4(Number(l.qty)-g1SoLinePO(l.id)); const cost=g1ItemCost(l.itemId);
+  const rows=so.lines.map(l=>{ const rem=q4(Number(l.qty)-g1SoLinePO(l.id)); const cost=prodOf(l.itemId)?.type==='material'?g1ItemCost(l.itemId):null;
     return `<tr><td>${esc(l.desc)}</td><td>${esc(l.unit||'')}</td><td class="n">${l.qty}</td><td class="n">${q4(l.qty-rem)}</td>
       <td class="n"><input type="number" name="q_${l.id}" value="${Math.max(0,rem)}" min="0" step="any" style="width:80px"></td>
       <td class="n"><input type="number" name="p_${l.id}" value="${cost||''}" min="0" step="0.01" style="width:100px" placeholder="${ERPText.markupLabel("Supplier price")}"></td>
@@ -250,7 +250,7 @@ function g1SaveGrn(e){ e.preventDefault(); if(!erpModuleWrite('purchase'))return
       if(!lines.length) throw new Error('Enter a received quantity on at least one line');
       S.poReceipts=S.poReceipts||[]; const no=nextNo('GRN');
       g={id:uid('grn'),no,date:f.date,poId:po.id,poNo:po.no,supplierId:po.supplierId,ref:String(f.ref||'').trim(),direct:f.direct==='yes',dnNo:String(f.dnNo||'').trim(),note:String(f.note||'').trim(),lines};
-      S.poReceipts.push(g); auditLog('goods receipt',no,`Against ${po.no}${g.direct?' · delivered direct to customer site':''}`); });
+      g.stockWh=f.stockWh; materialMove(g,true,f); S.poReceipts.push(g); auditLog('goods receipt',no,`Against ${po.no}${g.direct?' · delivered direct to customer site':''}`); });
     ui.grn={poId:''}; save(); render(); toast(`${g.no} recorded`); }catch(err){ toast(err.message,true); } return false; }
 function receiptBilled(g){
  return !!g.billId||(S.bills||[]).some(b=>b.poId&&b.poId===g.poId&&(b.lines||[]).some(l=>l.poLineId&&(g.lines||[]).some(row=>row.poLineId===l.poLineId)));
@@ -259,7 +259,7 @@ function g1DeleteGrn(id){if(!canDeleteShipment())return toast('Administrator acc
   const po=S.purchaseOrders.find(p=>p.id===g.poId);
   const bad=receiptBilled(g)||po&&g.lines.some(l=>{ const pl=po.lines.find(x=>x.id===l.poLineId); return pl&&(pl.billedQty||0)>q4(g1PoLineReceived(pl.id)+wfSupplierEvidence(po,pl)-l.qty)+1e-9; });
   if(bad){ toast('This receipt is already matched to a supplier bill and cannot be deleted',true); return; }
-  if(!confirm(`Delete receipt ${g.no}?`)) return; S.poReceipts=S.poReceipts.filter(x=>x!==g); auditLog('delete goods receipt',g.no,'Deleted'); save(); render(); }
+  if(!confirm(`Delete receipt ${g.no}?`)) return; try{atomicRun(()=>{materialReverse(g); S.poReceipts=S.poReceipts.filter(x=>x!==g); auditLog('delete goods receipt',g.no,'Deleted');}); render();}catch(err){toast(err.message,true);} }
 function g1MatchRows(){
   const out=[]; (S.purchaseOrders||[]).forEach(po=>{ if(po.status==='cancelled') return; po.lines.forEach(l=>{ const o=Number(l.qty)||0, r=g1PoLineReceived(l.id), s=wfSupplierEvidence(po,l), b=Number(l.billedQty)||0, matched=q4(r+s);
     let st='OK', cls='paid';
@@ -273,13 +273,13 @@ function vGRN(){
   const openPOs=S.purchaseOrders.filter(p=>wfConfirmed(p)&&p.lines.some(l=>wfReceiptRemaining(p,l)>0));
   const po=S.purchaseOrders.find(p=>p.id===ui.grn.poId&&wfConfirmed(p));
   const form=`<div class="card"><h3>${ERPText.markupLabel("Record a receipt against a purchase order")}</h3>
-    <p class="muted">Use this when the supplier delivers, to your yard or directly to the customer's site. No stock is posted. The supplier bill is then checked against the quantity received.</p>
+
     <label>${ERPText.markupLabel("Purchase order")}<select onchange="ui.grn.poId=this.value;render()"><option value="">${ERPText.markupLabel("Select…")}</option>${openPOs.map(p=>`<option value="${p.id}" ${p.id===ui.grn.poId?'selected':''}>${esc(p.no)} · ${esc((S.suppliers.find(s=>s.id===p.supplierId)||{}).name||'')}${p.soNo?' · for '+esc(p.soNo):''}</option>`).join('')}</select></label>
     ${po?`<form onsubmit="return g1SaveGrn(event)"><input type="hidden" name="poId" value="${po.id}"><div class="grid">
-      <label>${ERPText.markupLabel("Receipt date")}<input type="date" name="date" value="${today()}" required></label><label>Supplier delivery note / waybill no.<input name="ref"></label>
+      <label>${ERPText.markupLabel("Receipt date")}<input type="date" name="date" value="${today()}" required></label>${po.lines.some(l=>prodOf(l.itemId)?.type==='material')?materialWhField():''}<label>Supplier delivery note / waybill no.<input name="ref"></label>
       <label class="chk"><input type="checkbox" name="direct" value="yes" ${po.soId?'checked':''}> Delivered directly to the customer's site</label><label>Our delivery note no. (if any)<input name="dnNo"></label><label>${ERPText.markupLabel("Note")}<input name="note"></label></div>
       <table class="data"><tr><th>${ERPText.markupLabel("Line")}</th><th>${ERPText.markupLabel("Unit")}</th><th class="n">${ERPText.markupLabel("Ordered")}</th><th class="n">Received so far</th><th class="n">Received now</th></tr>
-      ${po.lines.map(l=>{ const rec=g1PoLineReceived(l.id), rem=wfReceiptRemaining(po,l); return `<tr><td>${esc(l.desc)}</td><td>${esc(l.unit||'')}</td><td class="n">${l.qty}</td><td class="n">${rec}</td><td class="n">${rem>0?`<input type="number" name="q_${l.id}" value="${rem}" min="0" max="${rem}" step="any" style="width:90px">`:'—'}</td></tr>`; }).join('')}</table>
+      ${po.lines.map(l=>{ const rec=g1PoLineReceived(l.id), rem=wfReceiptRemaining(po,l),it=prodOf(l.itemId); return `<tr><td>${esc(l.desc)}${rem&&it?.trackLot?'<label>Lot / الدفعة<input name="lot_'+esc(l.id)+'"></label>':''}${rem&&it?.trackSerial?'<label>Serials / الأرقام التسلسلية<input name="sn_'+esc(l.id)+'"></label>':''}</td><td>${esc(l.unit||'')}</td><td class="n">${l.qty}</td><td class="n">${rec}</td><td class="n">${rem>0?`<input type="number" name="q_${l.id}" value="${rem}" min="0" max="${rem}" step="any" style="width:90px">`:'—'}</td></tr>`; }).join('')}</table>
       <div class="actions"><button>${ERPText.markupLabel("Save receipt")}</button></div></form>`:''}</div>`;
   const list=(S.poReceipts||[]).slice().reverse().map(g=>`<tr><td>${esc(g.no)}</td><td>${g.date}</td><td>${esc(g.poNo)}</td><td>${esc((S.suppliers.find(s=>s.id===g.supplierId)||{}).name||'')}</td><td>${esc(g.ref||'')}</td><td>${g.direct?'Customer site':'Our yard'}</td><td class="n">${g.lines.reduce((a,l)=>a+l.qty,0)}</td><td>${erpPreviewButton("previewGoodsReceipt(this.dataset.id)",g.id)}${canDeleteShipment()&&!receiptBilled(g)?`<button class="ghost btn-del" onclick="g1DeleteGrn(${jsAttrString(g.id)})">${ERPText.markupLabel("Delete")}</button>`:''}</td></tr>`).join('')||'<tr><td colspan="8" class="muted">No receipts yet</td></tr>';
   const m=g1MatchRows().filter(x=>x.st!=='OK'||x.r>0||x.s>0||x.b>0);
@@ -305,9 +305,9 @@ function g1DnStatus(id,st){
     if(st==='pod'&&!(d.receivedBy&&d.receivedOn)){ const who=prompt('Proof of delivery: received by (name)',d.receivedBy||''); if(!who) throw new Error('Receiver name is needed for proof of delivery'); const on=prompt('Received on (YYYY-MM-DD)',d.receivedOn||today()); if(!validDate(on)) throw new Error('Enter a valid date'); d.receivedBy=who.trim(); d.receivedOn=on; d.podRef=d.podRef||(prompt('Signed copy reference (optional)','')||''); }
     if(st==='delivered'||st==='pod') d.deliveredOn=d.deliveredOn||today();
     if(['delivered','pod'].includes(st)&&d.soId){const so=S.salesOrders.find(s=>s.id===d.soId);if(so)wfExecutionDate(so,d.deliveredOn||d.date);}
-    const old=g1DnStLabel(d); d.status=st; auditLog('delivery status',d.no,`${old} → ${g1DnStLabel(d)}`);});render(); }catch(err){ toast(err.message,true); render(); }
+    const old=g1DnStLabel(d),prior=g1DnSt(d); d.status=st; if(d.physicalId||!['delivered','pod'].includes(prior))materialMove(d,false); auditLog('delivery status',d.no,`${old} → ${g1DnStLabel(d)}`);});render(); }catch(err){ toast(err.message,true); render(); }
 }
-function g1TripStatus(trip,st){if(!erpModuleWrite('sales'))return toast('Sales edit access is required.',true);if(!['planned','loaded','transit','delivered'].includes(st))return toast('Invalid trip status',true);try{atomicRun(()=>{(S.deliveryNotes||[]).filter(d=>(d.tripNo||'')===trip&&!['cancelled','pod'].includes(g1DnSt(d))).forEach(d=>{if(!['delivered','pod'].includes(st)&&(d.billedInvId||d.invId||wfEvidenceUsed('dn',d.id)))throw Error('Invoiced delivery cannot be moved back');d.status=st;if(st==='delivered')d.deliveredOn=d.deliveredOn||today();});auditLog('trip status',trip,st);});render();}catch(e){render();toast(e.message,true);} }
+function g1TripStatus(trip,st){if(!erpModuleWrite('sales'))return toast('Sales edit access is required.',true);if(!['planned','loaded','transit','delivered'].includes(st))return toast('Invalid trip status',true);try{atomicRun(()=>{(S.deliveryNotes||[]).filter(d=>(d.tripNo||'')===trip&&!['cancelled','pod'].includes(g1DnSt(d))).forEach(d=>{if(!['delivered','pod'].includes(st)&&(d.billedInvId||d.invId||wfEvidenceUsed('dn',d.id)))throw Error('Invoiced delivery cannot be moved back');const prior=g1DnSt(d);d.status=st;if(st==='delivered')d.deliveredOn=d.deliveredOn||today();if(d.physicalId||!['delivered','pod'].includes(prior))materialMove(d,false);});auditLog('trip status',trip,st);});render();}catch(e){render();toast(e.message,true);} }
 function g1DnInvoice(id){
   if(!erpModuleWrite('sales'))return toast('Sales edit access is required.',true);
   const d=(S.deliveryNotes||[]).find(x=>x.id===id); if(!d) return;
@@ -374,7 +374,7 @@ function vSalesCtl(){
     <label>Credit limit / overdue check<select name="creditMode"><option value="warn" ${c.creditMode==='warn'?'selected':''}>Warn and ask for approval</option><option value="block" ${c.creditMode==='block'?'selected':''}>Block</option></select></label>
     <label class="chk"><input type="checkbox" name="deliveredOnly" value="yes" ${c.deliveredOnly?'checked':''}> Invoice only confirmed delivery / approved service evidence</label>
     <label class="chk"><input type="checkbox" name="receivedOnly" value="yes" ${c.receivedOnly?'checked':''}> Require matched purchase receipts / approved service evidence</label>
-    <label class="chk"><input type="checkbox" name="allowDirectSO" value="yes" ${c.allowDirectSO?'checked':''}> Allow direct sales orders</label><label class="chk"><input type="checkbox" name="allowDirectInvoice" value="yes" ${c.allowDirectInvoice?'checked':''}> Allow direct customer invoices</label><label class="chk"><input type="checkbox" name="allowDirectBill" value="yes" ${c.allowDirectBill?'checked':''}> Allow direct vendor bills</label><label class="chk"><input type="checkbox" name="nonStock" value="yes" ${ns?'checked':''}> Buy-and-sell, no stock (supplier bills post to cost of sales; inventory workspace remains available)</label>
+    <label class="chk"><input type="checkbox" name="allowDirectSO" value="yes" ${c.allowDirectSO?'checked':''}> Allow direct sales orders</label><label class="chk"><input type="checkbox" name="allowDirectInvoice" value="yes" ${c.allowDirectInvoice?'checked':''}> Allow direct customer invoices</label><label class="chk"><input type="checkbox" name="allowDirectBill" value="yes" ${c.allowDirectBill?'checked':''}> Allow direct vendor bills</label><label class="chk"><input type="checkbox" name="nonStock" value="yes" ${ns?'checked':''}> Direct and legacy invoices only: no stock movement</label>
     <div class="actions"><button>${ERPText.markupLabel("Save controls")}</button></div></form>
     <p class="muted">${window.ERPCloud?.active?"The server checks approved quotations, confirmed orders, deliveries and invoices using the signed-in account.":"Checks run at quotation, sales order and delivery note. Approvals are written to the audit log with the current audit user label. This is a local check, not a secure login."}</p></div>
   <div class="card"><h3>${ERPText.markupLabel("Customer prices")}</h3><form class="grid" onsubmit="return g1AddCustPrice(event)">

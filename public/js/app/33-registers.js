@@ -153,7 +153,7 @@ function bindRegisterNumbers(){
  const refs=new Map();
  for(const k of kinds)if(canView(regRoute(k)))for(const d of regRecords(k))refs.set(String(d.no||d.id),[k,d]);
  for(const cell of document.querySelectorAll('#app table tr td:first-child')){
-  if(cell.children.length)continue;
+  if(cell.children.length||cell.closest('.record-entry'))continue;
   const hit=refs.get(cell.textContent.trim());if(hit)cell.innerHTML=regLink(...hit);
  }
 }

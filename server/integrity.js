@@ -45,6 +45,48 @@ function fleetAvailabilityChanges(next,old){
   }
   return issues;
 }
+function inspectPhysicalStock(d,add){
+ const index=k=>new Map(list(d,k).map(x=>[x.id,x]));
+ const docs=index('stockDocs'),moves=index('stockMoves'),items=index('items');
+ const reversed=new Set(),claimed=new Set();
+ for(const s of docs.values())if(s.reversalOf){
+  if(reversed.has(s.reversalOf)||!docs.has(s.reversalOf))add('stock_reversal',s.id,'Invalid or repeated stock reversal');
+  reversed.add(s.reversalOf);
+ }
+ for(const key of ['poReceipts','deliveryNotes']){
+  const incoming=key==='poReceipts',orders=index(incoming?'purchaseOrders':'salesOrders');
+  for(const r of list(d,key)){
+   if(!r.physicalId)continue;
+   const s=docs.get(r.physicalId),order=orders.get(incoming?r.poId:r.soId);
+   if(!s||!order||s.sourceId!==r.id||s.whId!==r.stockWh||s.type!==(incoming?'grn':'delivery')||s.jeId||reversed.has(s.id)||claimed.has(s.id)||s.date!==(incoming?r.date:r.deliveredOn||r.date)||(!incoming&&!['delivered','pod'].includes(r.status))){
+    add('physical_link',r.id,'Invalid receipt or delivery stock link');continue;
+   }
+   claimed.add(s.id);
+   const expected=new Map(),orderLines=new Map(list(order,'lines').map(l=>[l.id,l]));
+   for(const l of list(r,incoming?'lines':'rows')){
+    const id=incoming?l.poLineId:l.soLineId;
+    if(items.get(orderLines.get(id)?.itemId)?.type==='material')expected.set(id,(expected.get(id)||0)+Number(l.qty));
+   }
+   let total=0;
+   for(const l of list(s,'lines')){
+    let qty=0,value=0;
+    const ol=orderLines.get(l.lineId),count=expected.get(l.lineId);
+    for(const id of list(l,'moves')){
+     const m=moves.get(id);
+     if(!m||m.itemId!==l.itemId||m.whId!==s.whId||m.date!==s.date||m.src!==(incoming?'GRN:':'DN:')+s.id||m.type!==s.type||!(incoming?m.qty>0:m.qty<0)){
+      add('physical_move',s.id,'Stock movement does not match its source');continue;
+     }
+     qty+=m.qty;value+=m.value;
+    }
+    if(!count||ol?.itemId!==l.itemId||Math.abs(count-l.orderQty)>0.00001||Math.abs(Math.abs(qty)-l.qty)>0.00001||cents(Math.abs(value))!==cents(l.value)||incoming&&Math.round(count*ol.price*100+1e-7)!==cents(l.value))
+     add('physical_quantity',s.id,'Check material quantity and value against the source lines');
+    expected.delete(l.lineId);total+=l.value;
+   }
+   if(expected.size||!list(s,'lines').length||cents(total)!==cents(s.value))add('physical_total',s.id,'Incomplete stock movement');
+  }
+ }
+ for(const s of docs.values())if(s.sourceId&&['delivery','grn'].includes(s.type)&&!claimed.has(s.id)&&!reversed.has(s.id))add('orphan_stock',s.id,'Reverse physical movement before removing its source');
+}
 function inspect(d){
  const issues=[];const add=(code,ref,detail)=>issues.push({code,ref:String(ref),detail});
  if(d?.companyApprovalArtwork!==undefined&&!validApprovalArtwork(d.companyApprovalArtwork))add('approval_artwork','companyApprovalArtwork','Invalid company approval artwork or print size');
@@ -137,6 +179,7 @@ function inspect(d){
   }
   for(const p of Array.isArray(r?.payments)?r.payments:[])if(p?.jeId&&!entries.has(p.jeId))add('missing_payroll_payment',ref,'Missing salary payment journal');
  }
+ inspectPhysicalStock(d,add);
  for(const move of list(d,'stockMoves')){
   const ids=Array.isArray(move?.serialIds)?move.serialIds:[];
   const numbers=Array.isArray(move?.serials)?move.serials:[];

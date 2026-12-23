@@ -1,12 +1,12 @@
 /* Legacy screens mix navigation, read filters and business writes. Keep the
    write controls aligned with the destination grants used by the server. */
 const workspaceWriteHandlers={
-  accounting:'addJrn jrnEdit delJrn newJournalEntry saveAcc saveAccEdit deleteAccount foCreateRecon foPrepareClose foSaveAccountReview foCreateCenter foTagLine foCreateBudget foCreateRecurring foSavePartyRecon finSaveCashAssumptions saveAsset doDep foImportPartyStatement foImportStatementCsv',
-  sales:'dnNew dnEdit dnDelete wfEditCTS wfSaveCTS wfTimesheetOpen',
+  accounting:'linkPaymentDocs unlinkPayment addJrn jrnEdit delJrn newJournalEntry saveAcc saveAccEdit deleteAccount foCreateRecon foPrepareClose foSaveAccountReview foCreateCenter foTagLine foCreateBudget foCreateRecurring foSavePartyRecon finSaveCashAssumptions saveAsset doDep foImportPartyStatement foImportStatementCsv',
+  sales:'saveLead editLead deleteLead leadToQuote leadToCustomer setLeadStage setLeadFollowUp addLeadActivity deleteLeadActivity dnNew dnEdit dnDelete wfEditCTS wfSaveCTS wfTimesheetOpen',
   purchase:'g1SaveGrn g1DeleteGrn savePOCond savePOEdits resetPOEdits prSave',
-  inventory:'stkAddRow stkCamScan addWarehouse saveInvSettings stkSubmit stkReceiveFromBill',
+  inventory:'setDefaultWh toggleWh stkAddRow stkCamScan addWarehouse saveInvSettings stkSubmit stkReceiveFromBill',
   rental:'saveUnit editFleetUnit toggleFleetUnit serviceDone saveContract saveContractUnit saveLog editLog deleteLog',
-  hr:'saveHr43Attendance saveHr43Loan saveHr43GosiRule saveHr43Eos saveHr43Expense generateSalarySlips saveHRSettings',
+  hr:'cancelSalaryRevision saveSalaryRevision saveLeaveVisa visaOpen setLeaveNow saveHr43Attendance saveHr43Loan saveHr43GosiRule saveHr43Eos saveHr43Expense generateSalarySlips saveHRSettings',
   calendar:'calNew calSetCfg calSave calDelete',
   settings:'saveCompany saveLock saveTaxRate g1SaveCfg',
 };

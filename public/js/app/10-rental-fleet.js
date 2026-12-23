@@ -323,7 +323,7 @@ function vFleet(){
     const on=onRentUnit(u), c=on?S.contracts.find(x=>x.id===on):null;
     const st=u.active===false?'Inactive':u.status&&u.status!=='available'?u.status:on?'On hire':'Available';
     const actions=writable?fleetRowActions(u):'';
-    return `<tr><td>${esc(u.code)}</td><td>${esc(ERPText.text(u.category))}<br><span class="muted">${esc(u.make)} ${esc(u.model)} ${esc(u.capacity)}</span></td>
+    return `<tr data-record-id="${esc(u.id)}"><td>${esc(u.code)}</td><td>${esc(ERPText.text(u.category))}<br><span class="muted">${esc(u.make)} ${esc(u.model)} ${esc(u.capacity)}</span></td>
       <td>${esc(u.plate)}<br><span class="muted">${esc(u.serial)}</span></td>
       <td class="n">${fmt(u.meter)}</td>
       <td class="n">${u.serviceInterval?fmt(u.nextService):'—'}${serviceDue(u)?("<br><span class=\"bad\">"+ERPText.markupLabel("Service due")+"</span>"):''}</td>
@@ -366,8 +366,7 @@ function saveContractUnit(e){e.preventDefault();const f=Object.fromEntries(new F
   try{atomicRun(()=>addContractUnit(f.contractId,f));render();toast('Unit added to contract');}catch(err){toast(err.message,true);}return false;}
 function pickUnit(form){
   const u=unitById(form.unitId.value); if(!u) return;
-  const b=form.basis.value;
-  form.rate.value=b==='hour'?u.hourRate:b==='day'?u.dayRate:u.monthRate;
+  form.rate.value='';
   form.opRate.value=u.opRate; form.standbyRate.value=u.standbyRate;
   form.fuelRate.value=u.fuelRate; form.mobFee.value=u.mobFee;
 }
@@ -417,8 +416,8 @@ function vContracts(){
   const custOpts=partySelectOptions('cust');
   const ctOpts=S.contracts.filter(c=>c.status==='active').map(c=>`<option value="${c.id}">${c.id} · ${esc(custById(c.customerId)?.name||'')}</option>`).join('');
   const unitOpts=S.fleet.filter(fleetUnitAvailable).map(u=>`<option value="${u.id}">${esc(u.code)} · ${esc(u.category)}</option>`).join('');
-  const rows=S.contracts.slice().reverse().map(c=>`<tr><td>${c.id}</td><td>${esc(custById(c.customerId)?.name||'')}</td><td>${esc(c.site)}</td>
-    <td>${esc(c.po)||'—'}</td><td>${c.startDate} → ${c.endDate||ERPText.text("open")}</td><td class="n">${c.retPct}%</td>
+  const rows=S.contracts.slice().reverse().map(c=>`<tr data-record-id="${esc(c.id)}"><td>${c.id}</td><td>${esc(custById(c.customerId)?.name||'')}</td><td>${esc(c.site)}</td>
+    <td>${esc(c.po)||'—'}</td><td>${c.startDate} → ${c.endDate||ERPText.text("open")}</td><td class="n">${c.retPct==null?'—':esc(c.retPct)+'%'}</td>
     <td>${c.units.map(cu=>{const u=unitById(cu.unitId);return `${esc(u?.code)} · ${BASIS[cu.basis]} ${fmt(cu.rate)}${rentalRateEditor(c,cu)}${cu.offHireDate?esc(cu.offHireDate+' · '+cu.returnRef):erpModuleWrite('rental')&&c.status==='active'?`<details><summary>${rentalText('Off-hire','إنهاء التأجير')}</summary><form data-cid="${esc(c.id)}" data-unit="${esc(cu.unitId)}" onsubmit="returnEquipment(event);return false"><label>${rentalText('Return date','تاريخ الإرجاع')}<input name="end" type="date" required></label><label>${rentalText('Return note','سند الإرجاع')}<input name="ref" required></label><button>${rentalText('Confirm return','تأكيد الإرجاع')}</button></form></details>`:''}`;}).join('<br>')||'<span class="muted">no units</span>'}</td>
     <td><span class="pill ${c.status==='active'?'paid':'open'}">${c.status}</span>${canView('hbill')?`<button class="ghost" data-contract="${esc(c.id)}" onclick="openContractBilling(this.dataset.contract)">${rentalText('Billing','الفوترة')}</button>`:''}</td></tr>`).join('')
     ||'<tr><td colspan="8" class="muted">No contracts yet</td></tr>';
@@ -491,7 +490,7 @@ function vLogs(){
   const list=logResults();logPage=Math.min(logPage,Math.max(0,Math.ceil(list.length/50)-1));
   const rows=list.slice(logPage*50,logPage*50+50).map(l=>{
     const u=unitById(l.unitId), c=S.contracts.find(x=>x.id===l.contractId);
-    return `<tr><td>${l.date}</td><td>${esc(u?.code)}</td><td>${l.contractId}</td>
+    return `<tr data-record-id="${esc(l.id)}"><td>${l.date}</td><td>${esc(u?.code)}</td><td>${l.contractId}</td>
       <td class="n">${fmt(l.hours)}</td><td class="n">${l.standbyHours?fmt(l.standbyHours):''}</td><td class="n">${l.fuelLiters?fmt(l.fuelLiters):''}</td>
       <td>${l.operator?ERPText.text("Yes"):ERPText.text("No")}</td><td>${esc(l.note)}</td>
       <td>${l.approved?("<span class=\"pill paid\">"+ERPText.markupLabel("Approved")+"</span>"):'<button class="ghost" onclick="approveOne(\''+l.id+'\')">Approve</button>'}</td>
@@ -580,6 +579,7 @@ function vBilling(){
   }
   return `<h2>${ERPText.markupLabel("Hourly billing")}</h2>
   ${rentalActions()}
+  ${billCt&&canView('contracts')?`<button class="ghost" data-id="${esc(billCt.id)}" onclick="recordJump('contracts',this.dataset.id)">${esc(t('Open contract','فتح العقد'))} · ${esc(billCt.id)}</button>`:''}
   <div class="card rentalBill"><div class="bar"><h3>${ERPText.markupLabel("Bill period")}</h3><span class="pill">${status}</span><button class="ghost" onclick="billSel=billUndo.pop();render()" ${billUndo.length?'':'disabled'}>${t('Undo','تراجع')}</button><button class="ghost" onclick="changeRentalPeriod(emptyRentalBill())">${t('Reset','إعادة ضبط')}</button></div>
     <form class="grid" onsubmit="return false" onchange="billChange(this,event.target)">
       <label>${ERPText.markupLabel("Contract")}<select name="cid"><option value="">${ERPText.markupLabel("Select…")}</option>${ctOpts}</select></label>

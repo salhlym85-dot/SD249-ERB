@@ -17,6 +17,14 @@ function actTime(at){
 const actMoney=v=>fmt(Number(v)||0)+' '+actT('SAR','ر.س');
 const actHours=v=>(v===''||v==null)?'—':(Number(v)||0).toLocaleString('en-US',{maximumFractionDigits:2})+' '+actT('h','س');
 const ACT_FIELDS={
+ hourRate:['Hourly rate','سعر الساعة'],dayRate:['Daily rate','السعر اليومي'],monthRate:['Monthly rate','السعر الشهري'],
+ standbyRate:['Standby rate','سعر الاستعداد'],fuelRate:['Fuel rate','سعر الوقود'],opRate:['Operator rate','سعر المشغل'],
+ meter:['Meter','العداد'],serviceInterval:['Service interval','فترة الصيانة'],approved:['Approved','معتمد'],
+ balance:['Balance','الرصيد'],monthly:['Monthly instalment','القسط الشهري'],grossTotal:['Gross','الإجمالي'],
+ netTotal:['Net','الصافي'],netPaid:['Paid','المدفوع'],gosiPaid:['GOSI paid','التأمينات المدفوعة'],
+ from:['From','من'],to:['To','إلى'],days:['Days','الأيام'],stage:['Stage','المرحلة'],followUp:['Follow-up','المتابعة'],
+ value:['Value','القيمة'],cost:['Cost','التكلفة'],accum:['Accumulated depreciation','مجمع الإهلاك'],life:['Useful life','العمر الإنتاجي'],
+ creditLimit:['Credit limit','حد الائتمان'],
   status:['Status','الحالة'],po:['Purchase order','أمر الشراء'],supplierId:['Supplier','المورد'],month:['Month','الشهر'],startDate:['Start date','تاريخ البداية'],endDate:['End date','تاريخ النهاية'],type:['Type','النوع'],
   holidays:['Holidays','العطلات'],day_states:['Day states (breakdown, standby, release)','حالات الأيام (تعطل، استعداد، إرجاع)'],row_sub:['Plate','اللوحة'],row_driverName:['Driver','السائق'],row_iqama:['Driver ID changed','تغيّرت هوية السائق'],row_name:['Name','الاسم'],row_equipment:['Equipment','المعدة'],row_releaseDate:['Release date','تاريخ الإرجاع'],
   date:['Date','التاريخ'],due:['Due date','تاريخ الاستحقاق'],note:['Note','الملاحظة'],terms:['Terms','الشروط'],custPoNo:['Customer PO','أمر شراء العميل'],customerId:['Customer','العميل'],
@@ -58,6 +66,13 @@ function actTitle(e){
   if(e.act==='mail_prepared')return actT(`Prepared an email in the mail app to ${(e.meta?.to||[]).join(', ')||'—'} — sending is not confirmed`,`جهّز بريداً في تطبيق البريد إلى ${(e.meta?.to||[]).join('، ')||'—'} — الإرسال غير مؤكد`);
   if(e.v!==2)return null;
   const s=e.section;
+  if(typeof recordSpecs!=='undefined'&&s&&(['customers','suppliers'].includes(s)||Object.values(recordSpecs).some(spec=>spec[0]===s))){
+    const change=(e.changes||[]).find(c=>['approved','status','stage','active'].includes(c.f));
+    if(change)return actChange(change,s);
+    if(e.action==='Created')return actT('Created the record','أنشأ السجل');
+    if(e.action==='Deleted')return actT('Deleted the record','حذف السجل');
+    if(e.changes?.length)return actT('Updated the record','عدّل السجل')+' · '+e.changes.map(c=>actField(c.f)).join('، ');
+  }
   if(s==='supplierTimesheets'){
     const tot=f.totalFrom!=null?actT(`; total ${actHours(f.totalFrom)} → ${actHours(f.totalTo)}`,`، وتغيّر الإجمالي من ${actHours(f.totalFrom)} إلى ${actHours(f.totalTo)}`):'';
     const hours=(e.changes||[]).filter(c=>c.f==='regular'||c.f==='overtime');
@@ -199,7 +214,7 @@ function actEvents(section,docId,ref){
   return [...own,...earlier,...docs].filter(e=>{const k=e.id||JSON.stringify(e);if(seen.has(k))return false;seen.add(k);return true;})
     .sort((a,b)=>String(b.at).localeCompare(String(a.at))||String(b.id||'').localeCompare(String(a.id||'')));
 }
-const actType=e=>e.act||e.facts?.act||(e.legacy?'earlier':'updated');
+const actType=e=>e.act||e.facts?.act||(e.legacy?'earlier':e.action==='Created'?'created':e.action==='Deleted'?'deleted':'updated');
 const ACT_TYPES={created:['Created','إنشاء'],edited:['Edited','تعديل'],approved:['Approved','اعتماد'],signed:['Signed','توقيع'],signature_cancelled:['Signature cancelled','إلغاء التوقيع'],po_linked:['PO linked','ربط أمر شراء'],po_unlinked:['PO unlinked','فك الربط'],
   payment:['Receipt','تحصيل'],paid:['Fully paid','سداد كامل'],payment_reversed:['Receipt reversed','عكس تحصيل'],credit_note:['Credit note','إشعار دائن'],duplicated:['Copy','نسخة'],archived:['Archived','أرشفة'],restored:['Restored','استعادة'],deleted:['Deleted','حذف'],
   print_requested:['Print requested','طلب طباعة'],submitted:['Submitted for review','إرسال للمراجعة'],confirmed:['Confirmed','تأكيد'],returned_to_draft:['Back to draft','إعادة إلى مسودة'],cancelled:['Cancelled','إلغاء'],sales_order:['Sales order','أمر بيع'],customer_po:['Customer PO','أمر شراء العميل'],revised:['New revision','مراجعة جديدة'],delivered:['Delivered','تسليم'],supplier_added:['Supplier invited','دعوة مورد'],supplier_removed:['Supplier removed','إزالة مورد'],prices:['Supplier prices','أسعار الموردين'],ordered:['Ordered','طلب شراء'],rejected:['Rejected','رفض'],rfq:['Sent for quotes','طلب عروض'],po_raised:['Purchase order','أمر شراء'],pod:['Proof of delivery','إثبات التسليم'],status:['Status','الحالة'],invoiced:['Invoiced','فوترة'],sales_order_cancelled:['Sales order cancelled','إلغاء أمر بيع'],attachment:['Original','الأصل'],mail_prepared:['Mail prepared','تجهيز بريد'],updated:['Updated','تحديث'],earlier:['Earlier entry','قيد سابق'],correspondence:['Correspondence','مراسلات']};
@@ -245,13 +260,14 @@ const actRec=(section,docId)=>Array.isArray(S[section])?S[section].find(x=>Strin
 function actPanel(section,docId){
   const rec=actRec(section,docId),key=section+'|'+docId;
   if(!actUi.docs.has(key))setTimeout(()=>actFetch(section,docId),0);
+  else setTimeout(()=>actRefresh(key),0);
   return `<aside class="od-chatter act-panel" data-act="${esc(key)}">${actInner(section,docId,rec?.no||rec?.code,rec)}</aside>`;
 }
 function actRefresh(key){
   const [section,docId]=key.split('|'),rec=actRec(section,docId);
   for(const el of document.querySelectorAll(`.act-panel[data-act="${CSS.escape(key)}"]`))el.innerHTML=actInner(section,docId,rec?.no||rec?.code,rec);
   const n=actRows(section,docId,rec?.no||rec?.code,rec).all.length;
-  for(const el of document.querySelectorAll('[data-act-count]'))el.textContent=n;
+  if(document.querySelector('.act-panel[data-act="'+CSS.escape(key)+'"]'))for(const el of document.querySelectorAll('[data-act-count]'))el.textContent=n;
   for(const el of document.querySelectorAll(`[data-act-corr="${CSS.escape(key)}"]`))el.innerHTML=actCorrInner(section,docId,rec);
 }
 async function actFetch(section,docId){

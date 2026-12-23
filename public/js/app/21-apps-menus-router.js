@@ -166,7 +166,7 @@ function go(v,workspace){
   ui.register=null;
   window.closeRequests?.();
   if(!canView(v))return toast('Access denied: contact your administrator.',true);
-  if(v!==view){ ui.newOpen={}; ui.wfDirect=false; draft={so:'',po:'',cpo:''}; }
+  if(v!==view){ if(typeof workspaceRecordExit==='function')workspaceRecordExit(view); ui.newOpen={}; ui.wfDirect=false; draft={so:'',po:'',cpo:''}; }
   toggleLauncher(false,false); ui.app=appOfView(v,workspace||ui.app); view=v; render();
 }
 document.addEventListener('keydown',e=>{if(e.key==='Escape') toggleLauncher(false);});

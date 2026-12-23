@@ -32,7 +32,7 @@ const password='UI-test-Sumou-2026';
 
  // List.
  await p.evaluate(()=>go('items','sales'));
- assert.equal((await p.locator('[data-av-list] thead').innerText()).replace(/\s+/g,' ').trim(),'Code Product Type Use Unit Default price / hourly rate Status');
+ assert.equal((await p.locator('[data-av-list] thead').innerText()).replace(/\s+/g,' ').trim(),'Code Product Type Use Unit Material sale price Status');
  assert.equal(await p.locator('[data-av-list] tbody button').count(),0);
  await p.locator('select.av-filter').nth(1).selectOption('material');
  assert.equal(await p.locator('[data-av-list] tbody tr').count(),1);
@@ -50,17 +50,17 @@ const password='UI-test-Sumou-2026';
  // Edit: discard writes nothing; save logs the field change.
  const before=await p.evaluate(()=>[JSON.stringify(S.items),ERPCloud.state.rev]);
  await p.locator('.od-btns button',{hasText:'Edit'}).click();
- await p.locator('#itemForm [name=price]').fill('999');
+ assert.ok(await p.locator('#itemForm [name=price]').isHidden());await p.locator('#itemForm [name=name]').fill('Discard test');
  await p.locator('.od-btns button',{hasText:'Discard'}).click();
  assert.deepEqual(await p.evaluate(()=>[JSON.stringify(S.items),ERPCloud.state.rev]),before,'discard writes nothing');
  await p.locator('.od-btns button',{hasText:'Edit'}).click();
- await p.locator('#itemForm [name=price]').fill('360');
+ await p.locator('#itemForm [name=name]').fill('Mobile crane 60T');
  await p.locator('#itemForm button:not([type=button])').first().click();await settle(p);assert.equal(await conflict(p),null);
  await p.locator('#app .od-title h1').waitFor();
  const ev=await p.evaluate(()=>S.audit.filter(e=>e.section==='items'&&e.docId==='i1').at(-1));
- assert.equal(ev.facts.act,'edited');assert.ok(ev.changes.some(c=>c.f==='price'&&c.from==='350'&&c.to==='360'));
+ assert.equal(ev.facts.act,'edited');assert.ok(ev.changes.some(c=>c.f==='name'&&c.from==='Mobile crane 50T'&&c.to==='Mobile crane 60T'));
  await p.locator('.act-panel',{hasText:'Edited the product'}).waitFor();
- console.log('PASS edit: discard writes nothing; save logs the price change');
+ console.log('PASS edit: discard writes nothing; save logs the name change');
 
  // Duplicate.
  await p.locator('.od-btns button',{hasText:'Duplicate'}).click();await settle(p);

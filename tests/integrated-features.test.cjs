@@ -47,14 +47,14 @@ const {server}=require('../server/server');
   const linked=await p.evaluate(()=>{
     const item=addItem({code:'TEST-MAT',name:'TEST MATERIAL',type:'material',cat:'S',unit:'EA',price:20,cost:10});
     const id=(item?.id||S.items.find(x=>x.code==='TEST-MAT').id);
-    const bill=createBill({direct:true,supplierId:'s1',supplierInvNo:'TEST-BILL-01',date:today(),stsId:'ts1',lines:[{itemId:id,desc:'TEST MATERIAL',unit:'EA',qty:5,price:10,cat:'S',account:'5206'}]});
+    const bill=createBill({direct:true,supplierId:'s1',supplierInvNo:'TEST-BILL-01',date:today(),stsId:'ts1',lines:[{itemId:id,desc:'TEST MATERIAL',unit:'EA',qty:5,price:10,cat:'S',account:'5210'}]});
     let duplicated=false;try{createBill({direct:true,supplierId:'s1',supplierInvNo:'TEST-BILL-02',date:today(),stsId:'ts1',lines:[{desc:'Test rental',qty:1,price:5,cat:'S',account:'5200'}]});}catch(e){duplicated=/unbilled timesheet/.test(e.message);}
     save();return {bill,ts:S.supplierTimesheets.find(x=>x.id==='ts1'),moves:S.stockMoves.filter(m=>m.src==='BILL:'+bill.id),duplicated,account:S.journal.find(j=>j.id===bill.jeId).lines};
   });
   assert.equal(linked.ts.billId,linked.bill.id);assert.equal(linked.bill.stsId,'ts1');assert.equal(linked.moves.reduce((a,m)=>a+m.qty,0),5);assert.ok(linked.duplicated);assert.ok(linked.account.some(l=>l.account==='1435'&&l.debit===50));await wait();
   assert.equal(await p.evaluate(()=>S.invSettings.allowNegative),false);
   const sales=await p.evaluate(()=>{const item=S.items.find(i=>i.code==='TEST-MAT');const d={direct:true,customerId:'c1',date:today(),lines:[{itemId:item.id,desc:item.name,account:'4112',qty:2,price:20,cat:'S',unit:'EA'}]};const inv=createInvoice(d);let lowStock=false;try{createInvoice({...d,lines:[{...d.lines[0],qty:4}]});}catch(e){lowStock=true;}save();return {inv,lowStock,qty:S.stockMoves.filter(m=>m.itemId===item.id).reduce((n,m)=>n+m.qty,0),cogs:S.journal.find(j=>j.id===inv.cogsJeId).lines};});
-  assert.ok(sales.lowStock);assert.equal(sales.qty,3);assert.ok(sales.cogs.some(l=>l.account==='5206'&&l.debit===20));await wait();
+  assert.ok(sales.lowStock);assert.equal(sales.qty,3);assert.ok(sales.cogs.some(l=>l.account==='5210'&&l.debit===20));await wait();
   await p.evaluate(()=>go('soprofit'));assert.match(await p.locator('#app').innerText(),/Profit by order & project/);assert.equal(await p.locator('.ax-kpi').nth(0).locator('.v').innerText(),'40.00');assert.equal(await p.locator('.ax-kpi').nth(2).locator('.v').innerText(),'20.00');
   await p.evaluate(()=>go('balconf'));assert.match(await p.locator('#app').innerText(),/Balance confirmations/);
   await p.locator('#app').getByRole('button',{name:'Vendors',exact:true}).click();
@@ -66,5 +66,61 @@ const {server}=require('../server/server');
   const denied=await buyer.evaluate(async()=>{const current=S.purchaseRequests.slice();const r=await fetch('api/data',{method:'PATCH',headers:{'Content-Type':'application/json','X-ERP':'1'},body:JSON.stringify({baseRev:ERPCloud.state.rev,changes:{purchaseRequests:[...current,{id:'illegal-approval',no:'ILLEGAL',status:'approved'}]},remove:[]})});return r.status;});assert.equal(denied,403);
   await buyer.close();assert.deepEqual(errors,[]);
   console.log('PASS updated timesheet import, atomic bill linkage, stock receipt, report routes, balance letter and permissions');
+  const rentalCheck=await p.evaluate(()=>{
+    const it={id:'roller',type:'rental',price:900,cost:700,unit:'HR'};
+    S.items.push(it);
+    const po={id:'hire',lines:[{id:'hire-line',itemId:it.id,price:375,qty:8}]};
+    S.purchaseOrders.push(po);
+    const count=S.stockMoves.length;
+    materialMove({poId:po.id,lines:[{poLineId:'hire-line',qty:8}]},true);
+    const result=[productLinePrice(it,true),productLinePrice(it,false,'c1'),S.stockMoves.length-count];
+    S.purchaseOrders.pop();S.items.pop();
+    return result;
+  });
+  assert.deepEqual(rentalCheck,['','',0]);
+  const example=await p.evaluate(()=>{
+    const date=today(),it=addItem({code:'COMP',name:'Compressor',type:'material',unit:'EA',cat:'S'});
+    const line={itemId:it.id,desc:it.name,qty:3,unit:'EA',cat:'S',price:500};
+    const po={id:'PO-C',no:'PO-C',supplierId:'s1',status:'confirmed',date,lines:[{...line,id:'pl'}]};
+    const so={id:'SO-C',no:'SO-C',customerId:'c1',status:'confirmed',date,lines:[{...line,qty:2,id:'sl',price:800,account:'4112'}]};
+    S.purchaseOrders.push(po);S.salesOrders.push(so);
+    const g={id:'g',no:'GR-C',date,poId:po.id,lines:[{poLineId:'pl',qty:3}]};
+    const d={id:'d',no:'DN-C',date,soId:so.id,status:'delivered',rows:[{soLineId:'sl',qty:2}]};
+    const balance=()=>[stkQty(it.id),stkValue(it.id)];
+    const n=S.journal.length;
+    materialMove(g,true);(S.poReceipts??=[]).push(g);
+    const receipt=balance();
+    materialMove(d,false);(S.deliveryNotes??=[]).push(d);d.status='pod';materialMove(d,false);
+    const pending=materialPendingValues();const shipped=balance(),before=S.journal.length-n;
+    const bill=createBillCore({poId:po.id,date,supplierInvNo:'COMP123'});
+    const invoices=[1,2].map(()=>createInvoiceCore({soId:so.id,date,qtys:{sl:1},dnIds:[d.id]}));
+    const amount=(id,a,side)=>S.journal.find(e=>e.id===id).lines.filter(l=>l.account===a).reduce((n,l)=>n+l[side],0);
+    const costs=invoices.map(i=>amount(i.cogsJeId,it.expenseAccount,'debit'));
+    const credit=invoices.map(i=>amount(i.cogsJeId,it.inventoryAccount,'credit'));
+    const methods=['wac','fifo'].map(costing=>{
+      S.invSettings.costing=costing;
+      const item=addItem({code:'TEST-'+costing,name:costing,type:'material',unit:'EA',cat:'S'});
+      for(const price of [500,700])stkApplyReceipt(item,invCfg().defaultWh,{qty:1,unitCost:price,date});
+      return stkIssuePlan(item,invCfg().defaultWh,1).value;
+    });
+    return {pending,cleared:materialPendingValues(),receipt,shipped,before,after:balance(),costs,credit,methods,received:bill.lines[0].recvBase,inventory:amount(bill.jeId,it.inventoryAccount,'debit')};
+  });
+  assert.deepEqual(example,{pending:{unbilledIn:1500,unbilledOut:1000},cleared:{unbilledIn:0,unbilledOut:0},receipt:[3,1500],shipped:[1,500],before:0,after:[1,500],costs:[500,500],credit:[500,500],methods:[600,500],received:3,inventory:1500});
+  const journalView=await p.evaluate(()=>{
+    const it=addItem({code:'SAMPLE-M',name:'Material',type:'material',unit:'EA',cat:'S'});
+    const row={itemId:it.id,qty:1,unit:'EA',desc:'Material',cat:'S',price:1000};
+    const bill=createBill({direct:true,supplierId:'s1',supplierInvNo:'VIEW-BILL',date:today(),lines:[{...row,account:it.expenseAccount}]});
+    const inv=createInvoice({direct:true,customerId:'c1',date:today(),lines:[{...row,price:1500,account:'4112'}]});
+    const text=(key,doc)=>{go(key);avOpen(key,doc.id);avState(key).tab='journal';render();return document.querySelector('#app .od-tab-body').innerText;};
+    return [text('bill',bill),text('inv',inv)];
+  });
+  assert.match(journalView[0],/1,150.00/);assert.match(journalView[1],/2,725.00/);
+  assert.match(journalView[1],/33.3%/);assert.match(journalView[1],/500.00 SAR/);
+  const sample=await p.evaluate(()=>S);
+  const physicalIssues=()=>require('../server/integrity').inspect(sample).filter(e=>e.code.startsWith('physical_')||e.code==='orphan_stock');
+  assert.deepEqual(physicalIssues(),[]);
+  sample.stockMoves.find(m=>m.type==='delivery').value=-10;
+  assert.ok(physicalIssues().some(e=>e.code==='physical_quantity'));
+  console.log('PASS physical receipt and delivery, POD, vendor bill and two partial sales invoices, WAC and FIFO');
  }finally{await browser.close();}
 })().catch(err=>{console.error(err);process.exitCode=1;}).finally(()=>server.close());

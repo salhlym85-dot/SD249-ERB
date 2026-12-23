@@ -32,6 +32,7 @@ const password='UI-test-Sumou-2026';
  await p.goto('/');await p.waitForFunction(()=>window.ERPCloud?.state?.user&&typeof VIEWS!=='undefined');
  const ids=await p.evaluate(async()=>{
   const d0=today(),L=[{desc:'Steel plate',itemId:'m1',account:'4100',cat:'S',unit:'EA',qty:500,price:1000}];
+  ensureInventory();stkApplyReceipt(itemById('m1'),invCfg().defaultWh,{qty:10,unitCost:500,date:d0,ref:'Opening'});
   const cpo=createCustomerPO({customerId:'c1',custPoNo:'EXT-DN',date:d0,validFrom:d0,lines:L,acceptTerms:'yes'});cpo.status='confirmed';
   const so=createSalesOrder({cpoId:cpo.id,date:d0});so.status='confirmed';
   const mk=(qty,st,extra={})=>{const no=nextDnNo(d0),d={id:uid('dn'),no,date:d0,customerId:'c1',soId:so.id,invId:'',project:'Site A',location:'Jubail',vehicle:'TRK 1',driver:'Ali',driverId:'2100000001',ref:'',notes:'',preparedBy:'',rows:[{desc:'Steel plate',unit:'EA',qty,remarks:'',soLineId:so.lines[0].id}],waybill:'',tripNo:'',status:st,receivedBy:'',receivedOn:'',podRef:'',deliveredOn:st==='delivered'?d0:'',...extra};(S.deliveryNotes=S.deliveryNotes||[]).push(d);return d.id;};
@@ -74,7 +75,10 @@ const password='UI-test-Sumou-2026';
  await p.locator('.act-panel',{hasText:'Marked as delivered (from Planned)'}).waitFor();
  await p.locator('.od-btns select').selectOption('pod');await settle(p);
  await p.locator('.act-panel',{hasText:'Proof of delivery received from Site keeper'}).waitFor();
- console.log('PASS status change and proof of delivery logged');
+ assert.equal(await p.evaluate(()=>stkQty('m1')),5);
+ assert.equal(await p.evaluate(()=>stkValue('m1')),2500);
+ assert.equal(await conflict(p),null);
+ console.log('PASS status change and proof of delivery logged, single physical issue');
 
  // Edit inside the window.
  await open(p,ids.delivered);const rev=await p.evaluate(()=>ERPCloud.state.rev);

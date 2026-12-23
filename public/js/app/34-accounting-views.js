@@ -13,7 +13,7 @@ const avMoney=n=>fmt(n)+' '+avT('SAR','ر.س');
 const avUser=()=>window.ERPCloud?.state?.user?.name||window.ERPCloud?.state?.user?.username||'';
 const avJe=id=>(S.journal||[]).find(j=>j.id===id)||(S.jeDrafts||[]).find(j=>j.id===id);
 const avPartner=(kind,id)=>(kind==='in'?S.customers:S.suppliers).find(x=>x.id===id)||{};
-const avPill=(st)=>`<span class="so-pill so-${st[2]}">● ${esc(avT(st[0],st[1]))}</span>`;
+const avPill=(st)=>!st[0]?'':`<span class="so-pill so-${st[2]}">● ${esc(avT(st[0],st[1]))}</span>`;
 const AV_OVERDUE=['Overdue','متأخرة','bad'],AV_PAID=['Paid','مدفوعة','ok'],AV_PART=['Partly paid','مدفوعة جزئياً','warn'],AV_POSTED=['Posted','مرحّلة','grey'],AV_DRAFT=['Draft','مسودة','grey'],AV_REVIEW=['Waiting approval','بانتظار الاعتماد','warn'];
 
 /* ---- generic list and open view ---- */
@@ -55,12 +55,12 @@ function avOpen(k,id){avGuard(()=>{const s=avState(k);if(!s.open){s.scroll=windo
 let avReturn=null;
 function avApplyReturn(){
   if(!avReturn)return;if(Date.now()>avReturn.until){avReturn=null;return;}
-  const row=document.querySelector(`#app tr[data-av="${CSS.escape(avReturn.id||'')}"]`);if(!row)return;
+  const row=document.querySelector(`#app [data-av="${CSS.escape(avReturn.id||'')}"]`);if(!row)return;
   if(!avReturn.scrolled){window.scrollTo?.(0,avReturn.scroll||0);avReturn.scrolled=true;}
   if(document.activeElement!==row&&(!document.activeElement||document.activeElement===document.body||!document.getElementById('app')?.contains(document.activeElement)))row.focus({preventScroll:true});
 }
 function avBack(k){avGuard(()=>{const s=avState(k);s.open='';avReturn={id:s.focus,scroll:s.scroll||0,until:Date.now()+1500};render();avApplyReturn();setTimeout(avApplyReturn,60);});}
-function avStep(k,dir){const ids=avRows(k).map(r=>r.id),i=ids.indexOf(avState(k).open);if(i<0)return;avOpen(k,ids[(i+dir+ids.length)%ids.length]);}
+function avStep(k,dir){const ids=avState(k).recordIds||avRows(k).map(r=>r.id),i=ids.indexOf(avState(k).open);if(i<0)return;avOpen(k,ids[(i+dir+ids.length)%ids.length]);}
 function avRelated(k,d){
   // Links to the documents around this one (owner's register links), opened in these same views.
   if(typeof regLink!=='function'||!d)return '';
@@ -96,6 +96,41 @@ function avLog(rec){
     ...(rec.notes||[]).map(n=>({...n,text:'📝 '+n.text})),
     ...(S.audit||[]).filter(a=>a&&(a.ref===rec.no||a.ref===rec.id)).map(a=>({at:a.at,by:a.by||'',text:[ERPText.text(a.action||''),a.detail||''].filter(Boolean).join(' · ')}))].sort((a,b)=>String(b.at).localeCompare(String(a.at)));
   return `<aside class="od-chatter"><div class="od-chatter-tabs"><span class="on">${esc(avT('Log','السجل'))}</span></div><ol class="od-log">${items.map(x=>`<li><span class="so-avatar">${esc(soInitials(x.by))}</span><div><b>${esc(x.by||'—')}</b> <small>${esc(String(x.at||'').replace('T',' ').slice(0,16))}</small><div>${esc(x.text)}</div></div></li>`).join('')||`<li class="muted">${esc(avT('No activity yet','لا يوجد نشاط بعد'))}</li>`}</ol></aside>`;
+}
+function avTradeJournal(doc,due,buy){
+ const ids=[doc.jeId,doc.cogsJeId].filter(Boolean),entries=ids.map(id=>S.journal.find(j=>j.id===id));
+ if(!entries.length||entries.some(e=>!e))return avJournalTab(ids);
+ const t=(en,ar)=>esc(avT(en,ar)),sumSide=(e,k)=>r2(e.lines.reduce((s,l)=>s+avNum(l[k]),0));
+ let debit=0,credit=0,balanced=true;
+ const body=entries.map(e=>{
+  const dr=sumSide(e,'debit'),cr=sumSide(e,'credit');
+  debit=r2(debit+dr);credit=r2(credit+cr);balanced=balanced&&dr===cr&&dr>0;
+  return e.lines.map(l=>`<tr><td>${esc(l.account)} · ${esc(acc(l.account)?.name||'')}<small style="display:block">${esc(e.id)} · ${esc(e.date)}</small></td><td class="n">${l.debit?fmt(l.debit):''}</td><td class="n">${l.credit?fmt(l.credit):''}</td></tr>`).join('');
+ }).join('');
+ const lines=avInvLines(doc),net=r2(lines.reduce((n,l)=>n+l.net,0));
+ let info='';
+ if(buy&&lines.some(l=>l.physicalReceipt))info='<p class="trade-notice">'+t('Materials received into inventory. This bill records their value without another receipt.','تم استلام المواد في المخزون. تثبت الفاتورة قيمتها دون تكرار الاستلام.')+'</p>';
+ let html=info+`<div class="record-scroll"><table class="od-table"><thead><tr><th>${t('Account','الحساب')}</th><th class="n">${t('Debit (SAR)','مدين (ر.س)')}</th><th class="n">${t('Credit (SAR)','دائن (ر.س)')}</th></tr></thead><tbody>${body}</tbody><tfoot><tr><th>${t('Totals','الإجمالي')}</th><th class="n">${fmt(debit)}</th><th class="n">${fmt(credit)}</th></tr></tfoot></table></div>
+ <p class="trade-notice ${balanced?'balanced':'invalid'}">${balanced?t('Debits equal credits','القيود متوازنة'):t('Check journal entries','تحقق من توازن القيود')}</p>`;
+ if(!buy){
+  const rows=[];
+  for(const f of doc.fulfillment||[])if(f.stockDocId){
+   const d=S.stockDocs.find(x=>x.id===f.stockDocId),l=d?.lines.find(x=>x.lineId===f.lineId);
+   if(l)rows.push({id:l.itemId,ref:d.no,name:l.itemName,unit:l.unit,qty:q4(l.qty*f.qty/l.orderQty),cost:f.stockCost});
+  }
+  for(const id of doc.stockMoveIds||[]){
+   const m=S.stockMoves.find(x=>x.id===id);if(!m||m.qty>=0)continue;
+   const it=itemById(m.itemId);
+   rows.push({id:m.itemId,ref:m.ref,name:it?.name,unit:it?.unit,qty:-m.qty,cost:-m.value});
+  }
+  if(rows.length){
+   const cost=r2(rows.reduce((s,r)=>s+r.cost,0)),profit=r2(net-cost);
+   html+='<h4>'+t('Stock movement','حركة المخزون')+'</h4>'+recordTable([['Item','الصنف'],['Reference','المرجع'],['Description','الوصف'],['Quantity out','الكمية المصروفة'],['Unit cost (SAR)','تكلفة الوحدة'],['Value (SAR)','القيمة']],rows.map(r=>[itemById(r.id)?.code||r.id,r.ref,r.name,r.qty+' '+(r.unit||''),r.qty?fmt(r.cost/r.qty):'—',fmt(r.cost)]));
+   const full=lines.every(l=>rows.some(r=>r.id===l.itemId))&&cost===(entries[1]?sumSide(entries[1],'debit'):0);
+   if(full)html+='<div class="trade-summary">'+[[t('Sales excl. VAT','المبيعات قبل الضريبة'),avMoney(net)],[t('Cost of sales','تكلفة المبيعات'),avMoney(cost)],[t('Gross profit','مجمل الربح'),avMoney(profit)],[t('Margin','هامش الربح'),net?(100*profit/net).toFixed(1)+'%':'—']].map(([k,v])=>'<div>'+k+'<strong><bdi>'+esc(v)+'</bdi></strong></div>').join('')+'</div>';
+  }
+ }
+ return html+avTotals([['Untaxed amount','المبلغ قبل الضريبة',net],['VAT','الضريبة',r2(doc.total-net)],['Total','الإجمالي',doc.total,'g'],['Amount due','المبلغ المستحق',due]]);
 }
 function avJournalTab(ids){
   const entries=ids.map(avJe).filter(Boolean);
@@ -231,7 +266,7 @@ function avInvoiceOpen(r){
       avBtn('XML',`downloadXml('${esc(i.id)}','inv')`),avBtn(avT('Details','التفاصيل'),`avState('inv').tab='other';render()`)],
     fields:[['Customer','العميل',esc(cust.name||''),esc([cust.address,cust.vatNo?avT('VAT','الرقم الضريبي')+' '+cust.vatNo:''].filter(Boolean).join(' · '))],['Invoice Date','تاريخ الفاتورة',esc(i.date||'')],['Due Date','تاريخ الاستحقاق',esc(i.due||'—')],['Payment terms','شروط الدفع',esc(cust.terms?cust.terms+' '+avT('days','يوماً'):'—')],['Sales order','أمر البيع',so?`<a href="#" onclick="go('so','sales');soOpen('${esc(so.id)}');return false">${esc(so.no)}</a>`:'—'],['Customer PO','أمر شراء العميل',esc(so?.cpoNo||i.cpoNo||'—')]],
     tabs:[['lines','Invoice lines','أسطر الفاتورة',()=>avLinesTable(lines)+avTotals([['Untaxed Amount','المبلغ قبل الضريبة',net],['VAT','الضريبة',vat],['Total','الإجمالي',i.total,'g'],['Amount Due','المبلغ المستحق',c.out]])],
-      ['journal','Journal items','قيود اليومية',()=>avJournalTab([i.jeId,i.cogsJeId].filter(Boolean))],
+      ['journal','Journal items','قيود اليومية',()=>avTradeJournal(i,c.out,false)],
       ...(typeof actCorrespondence==='function'?[['mail','Correspondence','المراسلات',()=>actCorrespondence('invoices',i.id,i)]]:[]),
       ['other','Other info','معلومات أخرى',()=>avKv([['Type','النوع',esc(i.subtype==='standard'?avT('Tax invoice','فاتورة ضريبية'):avT('Simplified tax invoice','فاتورة ضريبية مبسطة'))],['Retention','المحتجز',avMoney(i.ret||0)],['Credit and debit notes','الإشعارات الدائنة والمدينة',cns.map(n=>`<a href="#" onclick="go('cnl','accounting');avOpen('cnl','${esc(n.id)}');return false">${esc(n.no)}</a>`).join(', ')||'—'],['Payments','المدفوعات',pays.map(p=>`<a href="#" onclick="go('payin','accounting');avOpen('payin','${esc(p.id)}');return false">${esc(p.no)}</a> (${esc(p.date)})`).join(', ')||'—'],['ZATCA counter / UUID','عداد الهيئة / المعرّف',esc([i.icv,i.uuid].filter(Boolean).join(' · ')||'—')]])+(refund>0.005&&acct?`<h4>${esc(avT('Refund owed to the customer','مبلغ مستحق الرد للعميل'))}</h4>${refundForm(i.id)}`:'')]]});
 }
@@ -295,7 +330,7 @@ function avBillOpen(r){
       out>0.005&&acct&&typeof requestBillPayment==='function'?avBtn(avT('Request payment','طلب سداد'),`requestBillPayment('${esc(b.id)}')`):'',erpModuleWrite('purchase')?avBtn(avT('Edit','تعديل'),`openBillEdit('${esc(b.id)}')`):'',(b.paid||0)<=0.005&&acct?avBtn(avT('Reset to Draft','إعادة إلى مسودة'),`resetBillToDraft('${esc(b.id)}')`):''],
     fields:[['Vendor','المورد',esc(sup.name||''),esc([sup.address,sup.vatNo?avT('VAT','الرقم الضريبي')+' '+sup.vatNo:''].filter(Boolean).join(' · '))],['Bill Reference','مرجع الفاتورة',esc(b.supplierInvNo||'—')],['Bill Date','تاريخ الفاتورة',esc(b.date||'')],['Accounting Date','تاريخ القيد',esc(avJe(b.jeId)?.date||b.date||'')],['Payment Reference','مرجع الدفع',esc(b.no)],['Due Date','تاريخ الاستحقاق',esc(b.due||'—')],['Payment terms','شروط الدفع',esc(sup.terms?sup.terms+' '+avT('days','يوماً'):'—')],['Currency','العملة','SAR']],
     tabs:[['lines','Invoice Lines','أسطر الفاتورة',()=>avLinesTable(lines)+avTotals([['Untaxed Amount','المبلغ قبل الضريبة',net],['VAT Taxes','الضريبة',r2(avNum(b.total)-net)],['Total','الإجمالي',b.total,'g'],['Amount Due','المبلغ المستحق',out]])],
-      ['journal','Journal Items','قيود اليومية',()=>avJournalTab([b.jeId].filter(Boolean))],
+      ['journal','Journal Items','قيود اليومية',()=>avTradeJournal(b,out,true)],
       ...(typeof billAttachHtml==='function'?[['att','Attachments','المرفقات',()=>billAttachHtml(b)]]:[]),
       ['other','Other Info','معلومات أخرى',()=>avKv([['Purchase order','أمر الشراء',po?`<a href="#" onclick="go('po','purchase');poOpen('${esc(po.id)}');return false">${esc(po.no)}</a>`:'—'],['Matched timesheet','كشف الساعات المطابق',esc(b.stsId?((S.supplierTimesheets||[]).find(t=>t.id===b.stsId)?.no||b.stsId):'—')],['Goods & service receipts','استلام البضائع والخدمات',esc((S.poReceipts||[]).filter(g=>g.poId===b.poId).map(g=>g.no).join(', ')||'—')],['Payments','المدفوعات',(S.payments||[]).filter(p=>(p.allocations||[]).some(a=>a.docId===b.id)||(p.links||[]).some(a=>a.docId===b.id)).map(p=>`<a href="#" onclick="go('payout','accounting');avOpen('payout','${esc(p.id)}');return false">${esc(p.no)}</a>`).join(', ')||'—']])]],side:docSide});
 }

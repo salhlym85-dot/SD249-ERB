@@ -120,7 +120,7 @@ function crmBoardHtml(){
   const cols=CRM_STAGES.map(([k,lb])=>{
     const xs=crmList().filter(l=>l.stage===k&&crmMatches(l)).sort((a,b)=>String(a.followUp||'9999').localeCompare(String(b.followUp||'9999')));
     const cards=xs.map(l=>{ const od=l.followUp&&l.followUp<t&&!['won','lost'].includes(l.stage);
-      return `<div class="crm-card" draggable="true" ondragstart="event.dataTransfer.setData('text/plain','${l.id}')" onclick="crmOpen('${l.id}')">
+      return `<div class="crm-card" tabindex="0" role="button" onkeydown="if(event.key==='Enter')this.click()" draggable="true" ondragstart="event.dataTransfer.setData('text/plain','${l.id}')" onclick="crmOpen('${l.id}')">
         <div class="crm-t">${esc(l.name)}</div><div class="crm-m">${esc(l.contact||'')}${l.source?` • ${esc(l.source)}`:''}</div>
         <div class="crm-v">SAR ${fmt(Number(l.value)||0)}</div>${l.followUp?`<div class="crm-f ${od?'od':''}">${od?'Overdue · ':'Follow-up · '}${esc(l.followUp)}</div>`:''}</div>`; }).join('');
     return `<div class="crm-col" style="border-top-color:${col[k]||'#999'}" ondragover="event.preventDefault()" ondrop="crmDrop(event,'${k}')"><div class="crm-ch"><span>${lb}</span><span class="crm-tot">SAR ${fmt(r2(xs.reduce((a,x)=>a+(Number(x.value)||0),0)))} · ${xs.length}</span></div>${cards||'<div class="muted" style="padding:6px">—</div>'}</div>`; }).join('');
@@ -129,7 +129,7 @@ function crmBoardHtml(){
     .crm-back{position:fixed;inset:0;background:#0006;z-index:1000;display:flex;justify-content:flex-end}.crm-dr{background:#fff;width:100%;max-width:440px;height:100%;padding:22px;overflow-y:auto}.crm-dr h2{margin:0;font-size:18px}.crm-ai{border-left:3px solid #2563eb;padding-left:11px;margin-bottom:12px}.crm-ai b{font-size:11px;color:#2563eb;text-transform:uppercase}.crm-ai div{font-size:14px;margin:2px 0}.crm-ai small{color:#6b7280}</style><div class="crm-board">${cols}</div>`;
 }
 function crmDrop(e,stage){ e.preventDefault(); const id=e.dataTransfer.getData('text/plain'); if(id&&leadById(id)) setLeadStage(id,stage); }
-function crmOpen(id){ ui.crmDrawer=id; render(); }
+function crmOpen(id){ avOpen('crm',id); }
 function crmClose(){ ui.crmDrawer=''; render(); }
 function crmDrawerHtml(){
   const l=ui.crmDrawer?leadById(ui.crmDrawer):null; if(!l) return '';
@@ -179,7 +179,7 @@ function vCRM(){
       const c=cust.find(x=>x.id===l.customerId);
       const acts=(l.activities||[]).slice().sort((a,b)=>String(b.date).localeCompare(String(a.date)));
       const last=acts[0];
-      return `<tr><td>${esc(l.name)}${l.contact?`<div class="muted">${esc(l.contact)}</div>`:''}${l.notes?`<div class="muted">${esc(l.notes)}</div>`:''}</td>
+      return `<tr data-record-id="${esc(l.id)}"><td>${esc(l.name)}${l.contact?`<div class="muted">${esc(l.contact)}</div>`:''}${l.notes?`<div class="muted">${esc(l.notes)}</div>`:''}</td>
         <td>${esc(l.phone||'')}${l.email?`<div class="muted">${esc(l.email)}</div>`:''}</td>
         <td>${esc(l.source||'—')}</td>
         <td><select onchange="setLeadStage('${l.id}',this.value)">${CRM_STAGES.map(([k,lb])=>`<option value="${k}" ${k===l.stage?'selected':''}>${lb}</option>`).join('')}</select></td>
@@ -195,5 +195,5 @@ function vCRM(){
     ||'<tr><td colspan="10" class="muted">No leads yet. Click New to add one.</td></tr>';
   return `${pageHead('Leads & opportunities','crm')}
     <div style="display:flex;gap:10px;flex-wrap:wrap;margin:8px 0 12px">${cards}</div>${form}
-    ${crmToolbar()}${ui.crmView==='list'?`    <div class="card"><table><thead><tr><th>${ERPText.markupLabel("Lead")}</th><th>${ERPText.markupLabel("Phone / email")}</th><th>${ERPText.markupLabel("Source")}</th><th>${ERPText.markupLabel("Stage")}</th><th class="n">${ERPText.markupLabel("Value (SAR)")}</th><th>${ERPText.markupLabel("Next follow-up")}</th><th>${ERPText.markupLabel("Customer")}</th><th>${ERPText.markupLabel("Quotation")}</th><th>${ERPText.markupLabel("Last activity")}</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>`:crmBoardHtml()}${crmDrawerHtml()}`;
+    ${crmToolbar()}${ui.crmView==='list'||avState('crm').open?`    <div class="card"><table><thead><tr><th>${ERPText.markupLabel("Lead")}</th><th>${ERPText.markupLabel("Phone / email")}</th><th>${ERPText.markupLabel("Source")}</th><th>${ERPText.markupLabel("Stage")}</th><th class="n">${ERPText.markupLabel("Value (SAR)")}</th><th>${ERPText.markupLabel("Next follow-up")}</th><th>${ERPText.markupLabel("Customer")}</th><th>${ERPText.markupLabel("Quotation")}</th><th>${ERPText.markupLabel("Last activity")}</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>`:crmBoardHtml()}${crmDrawerHtml()}`;
 }

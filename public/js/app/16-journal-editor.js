@@ -257,7 +257,7 @@ function vFA(){
     <button type="button" class="ghost" onclick="openAssetDisposal('')">${ERPText.markupLabel("Cancel")}</button></div></form></div>`:'';
   const rows=S.assets.map(a=>{
     const monthly=r2((a.cost-a.salvage)/(a.life*12));
-    return `<tr><td>${a.id}</td><td>${esc(a.name)}</td><td>${a.date}</td><td class="n">${fmt(a.cost)}</td><td class="n">${fmt(a.salvage)}</td>
+    return `<tr data-record-id="${esc(a.id)}"><td>${a.id}</td><td>${esc(a.name)}</td><td>${a.date}</td><td class="n">${fmt(a.cost)}</td><td class="n">${fmt(a.salvage)}</td>
       <td class="n">${a.life}</td><td class="n">${fmt(monthly)}</td><td class="n">${fmt(a.accum)}</td><td class="n">${fmt(a.disposal?0:r2(a.cost-a.accum))}</td>
       <td>${a.disposal?`<b>${ERPText.markupLabel("Disposed")}</b> ${esc(a.disposal.date)}<br>${esc(a.disposal.jeId)}`:canDispose?`<button type="button" class="ghost" data-id="${esc(a.id)}" onclick="openAssetDisposal(this.dataset.id)">${ERPText.markupLabel("Dispose asset")}</button>`:''}</td></tr>`;
   }).join('')||'<tr><td colspan="10" class="muted">No fleet assets yet</td></tr>';

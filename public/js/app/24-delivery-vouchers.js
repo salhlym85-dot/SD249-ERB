@@ -147,10 +147,10 @@ function dnSave(e){
     if(!so0&&!inv0)checkPartyActive(custById(f.customerId),prev?.customerId);
     if(ui.dn.inv&&(!inv0||inv0.customerId!==f.customerId))throw new Error('Invoice must belong to the selected customer');
     if(!prev&&so0){ const amt=r2(rows.reduce((a,r)=>{ const l=so0.lines.find(x=>x.id===r.soLineId); return a+(l?Number(r.qty)*Number(l.price)*(1+(CATRATE[l.cat]||0)):0); },0)); g1SalesGate({customerId:f.customerId,total:amt,stage:'delivery note',ref:so0.no,checkPrice:false}); }
-    const base={date:f.date,customerId:f.customerId,soId:ui.dn.so||'',invId:ui.dn.inv||'',project:f.project.trim(),location:f.location.trim(),vehicle:f.vehicle.trim(),driver:f.driver.trim(),driverId:f.driverId.trim(),ref:f.ref.trim(),notes:f.notes.trim(),preparedBy:f.preparedBy.trim(),rows,
+    const base={stockWh:f.stockWh||prev?.stockWh,date:f.date,customerId:f.customerId,soId:ui.dn.so||'',invId:ui.dn.inv||'',project:f.project.trim(),location:f.location.trim(),vehicle:f.vehicle.trim(),driver:f.driver.trim(),driverId:f.driverId.trim(),ref:f.ref.trim(),notes:f.notes.trim(),preparedBy:f.preparedBy.trim(),rows,
       waybill:String(f.waybill||'').trim(),tripNo:String(f.tripNo||'').trim(),status:st,receivedBy:String(f.receivedBy||'').trim(),receivedOn:f.receivedOn||'',podRef:String(f.podRef||'').trim(),deliveredOn:['delivered','pod'].includes(st)?((prev&&prev.deliveredOn)||f.date):''};
-    if(ui.dn.edit){ const d=S.deliveryNotes.find(x=>x.id===ui.dn.edit); if(!d) throw new Error('Delivery note not found'); Object.assign(d,base); auditLog('edit delivery note',d.no,'Updated'); }
-    else { const no=nextDnNo(f.date); S.deliveryNotes.push({id:uid('dn'),no,...base}); auditLog('delivery note',no,'Created'); }
+    if(ui.dn.edit){ const d=S.deliveryNotes.find(x=>x.id===ui.dn.edit); if(!d) throw new Error('Delivery note not found'); const legacyDelivered=!d.physicalId&&['delivered','pod'].includes(g1DnSt(d)); Object.assign(d,base); if(!legacyDelivered)materialMove(d,false); auditLog('edit delivery note',d.no,'Updated'); }
+    else { const no=nextDnNo(f.date); const note={id:uid('dn'),no,...base};materialMove(note,false);S.deliveryNotes.push(note); auditLog('delivery note',no,'Created'); }
     });dnCloseForm();toast('Delivery note saved');
   }catch(err){ toast(err.message,true); } return false;
 }
@@ -159,7 +159,7 @@ function deliveryBilled(d){
  return !!(d.billedInvId||d.invId||(S.invoices||[]).some(i=>i.dnIds?.includes(d.id)||i.fulfillment?.some(f=>f.kind==='dn'&&f.id===d.id)));
 }
 function canDeleteShipment(){return !window.ERPCloud?.active||ERPCloud.state.user?.role==='admin'}
-function dnDelete(id){if(!canDeleteShipment())return toast('Administrator access required',true); if(!erpModuleWrite('sales'))return toast('Sales edit access is required.',true);const d=(S.deliveryNotes||[]).find(x=>x.id===id); if(d&&(deliveryBilled(d))){ toast(`${d.no} is invoiced and cannot be deleted`,true); return; } if(!d||!confirm(`Delete delivery note ${d.no}?`)) return;try{atomicRun(()=>{S.deliveryNotes=S.deliveryNotes.filter(x=>x!==d);auditLog('delete delivery note',d.no,'Deleted');});render();toast('Delivery note deleted');}catch(e){render();toast(e.message,true);} }
+function dnDelete(id){if(!canDeleteShipment())return toast('Administrator access required',true); if(!erpModuleWrite('sales'))return toast('Sales edit access is required.',true);const d=(S.deliveryNotes||[]).find(x=>x.id===id); if(d&&(deliveryBilled(d))){ toast(`${d.no} is invoiced and cannot be deleted`,true); return; } if(!d||!confirm(`Delete delivery note ${d.no}?`)) return;try{atomicRun(()=>{materialReverse(d);S.deliveryNotes=S.deliveryNotes.filter(x=>x!==d);auditLog('delete delivery note',d.no,'Deleted');});render();toast('Delivery note deleted');}catch(e){render();toast(e.message,true);} }
 function dnMark(id){ const d=(S.deliveryNotes||[]).find(x=>x.id===id); if(!d) return;g1DnStatus(id,g1DnSt(d)==='delivered'?'planned':'delivered'); }
 function dnPrint(id,preview=false){
   const d=(S.deliveryNotes||[]).find(x=>x.id===id); if(!d) return;
@@ -262,7 +262,7 @@ function vDN(){
   const form=open?`<div class="card"><h3>${ed?'Edit '+esc(ed.no):'New material delivery note'}</h3><p class="muted">A delivery note does not post to the ledger. Pick a sales order or invoice to copy its lines, or type the materials manually.</p>
     <form id="deliveryNoteForm" onsubmit="return dnSave(event)"><div class="grid">
       <label>${ERPText.markupLabel("Customer")}<select name="customerId" data-party-lookup required onchange="dnChangeCustomer(this.value)">${cOpts}</select></label>
-      <label>Delivery date<input type="date" name="date" value="${esc(v.date||today())}" required></label>
+      ${order?.lines?.some(l=>prodOf(l.itemId)?.type==='material')?materialWhField(v.stockWh):''}<label>Delivery date<input type="date" name="date" value="${esc(v.date||today())}" required></label>
       <label>Sales order (optional)<select name="sourceOrder" onchange="dnSource('so',this.value)">${soOpts}</select></label>
       <label>Invoice (optional)<select name="sourceInvoice" onchange="dnSource('inv',this.value)">${invOpts}</select></label>
       <label>Project / site<input name="project" value="${esc(v.project||'')}"></label>
@@ -342,7 +342,12 @@ function vcPrint(id,preview=false){
   ${dxSig(isIn?['Prepared by | أعدّه','Accountant | المحاسب','Approved by | الاعتماد','Payer signature | توقيع الدافع <div class="stamp">STAMP</div>']:['Prepared by | أعدّه','Accountant | المحاسب','Approved by | الاعتماد','Receiver signature | توقيع المستلم <div class="stamp">STAMP</div>'])}`,preview);
 }
 ui.vc=ui.vc||{kind:'all',link:''};
-function vcLinkOpen(id){ ui.vc.link=ui.vc.link===id?'':id; render(); }
+function vcLinkOpen(id){
+  if(view==='vouch'&&typeof avState==='function'&&avState('vouch').open!==id){
+    ui.vc.kind='all';ui.vc.link=id;avOpen('vouch',id);return;
+  }
+  ui.vc.link=ui.vc.link===id?'':id;render();
+}
 function linkPaymentDocs(e,id){
   e.preventDefault(); const f=Object.fromEntries(new FormData(e.target)), p=(S.payments||[]).find(x=>x.id===id);
   try{
@@ -388,7 +393,7 @@ function vVouch(){
   const tabs=[['all','All'],['in','Receipt vouchers'],['out','Payment vouchers']].map(([v,l])=>`<button type="button" class="${k===v?'':'ghost'}" onclick="ui.vc.kind='${v}';render()">${l}</button>`).join(' ');
   const list=(S.payments||[]).filter(p=>k==='all'||p.kind===k).slice().sort((a,b)=>a.date<b.date?1:a.date>b.date?-1:(a.no<b.no?1:-1));
   const rows=list.map(p=>{ const free=pmFree(p), isIn=p.kind==='in';
-    return `<tr><td>${esc(p.no)}</td><td>${isIn?ERPText.text("Receipt"):ERPText.text("Payment")}</td><td>${p.date}</td><td>${esc(dxPartner(p.kind,p.partnerId).name||p.partnerId)}</td><td>${esc([...(p.allocations||[]).map(a=>a.docNo),...(p.links||[]).map(l=>l.docNo)].join(', '))||'<span class="muted">—</span>'}</td><td class="n">${fmt(p.amount)}</td><td class="n">${free>0.005?`<span class="pill partial">${fmt(free)}</span>`:'<span class="muted">0.00</span>'}</td>
+    return `<tr data-record-id="${esc(p.id)}"><td>${esc(p.no)}</td><td>${isIn?ERPText.text("Receipt"):ERPText.text("Payment")}</td><td>${p.date}</td><td>${esc(dxPartner(p.kind,p.partnerId).name||p.partnerId)}</td><td>${esc([...(p.allocations||[]).map(a=>a.docNo),...(p.links||[]).map(l=>l.docNo)].join(', '))||'<span class="muted">—</span>'}</td><td class="n">${fmt(p.amount)}</td><td class="n">${free>0.005?`<span class="pill partial">${fmt(free)}</span>`:'<span class="muted">0.00</span>'}</td>
     <td class="inline">${erpPreviewButton(`vcPrint('${p.id}',true)`)}<button class="ghost" onclick="vcPrint('${p.id}')">${ERPText.markupLabel("Print voucher")}</button> <button class="ghost" onclick="vcLinkOpen('${p.id}')">${(p.links||[]).length||free>0.005?'Link / unlink':'Links'}</button></td></tr>${vcLinkPanel(p)}`; }).join('')||'<tr><td colspan="8" class="muted">No receipts or payments yet. Record them under Customer payments / Vendor payments.</td></tr>';
   return `<div class="pagehead"><h2>${ERPText.markupLabel("Receipt &amp; payment vouchers")}</h2></div><p class="muted">Every customer receipt and vendor payment has a printable voucher. Use <b>${ERPText.markupLabel("Link")}</b> to settle bills or invoices manually from the unlinked amount of a payment (for example an advance posted before the bill existed).</p>
    <div class="card"><div class="inline">${tabs}</div>${searchBox()}<table class="data"><tr><th>${ERPText.markupLabel("Voucher no.")}</th><th>${ERPText.markupLabel("Type")}</th><th>${ERPText.markupLabel("Date")}</th><th>${ERPText.markupLabel("Partner")}</th><th>${ERPText.markupLabel("Settles")}</th><th class="n">${ERPText.markupLabel("Amount")}</th><th class="n">${ERPText.markupLabel("Unlinked")}</th><th>${ERPText.markupLabel("Actions")}</th></tr>${rows}</table></div>`;

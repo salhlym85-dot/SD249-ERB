@@ -258,3 +258,22 @@ html[dir=rtl] .od-steps li{clip-path:polygon(9px 0,100% 0,calc(100% - 9px) 50%,1
 /* The chart's tooltip sits inside the chart area, over the bars, so the chart's frame never clips it. */
 .st-trend{overflow:visible}
 .st-month .st-tip{bottom:auto;top:18px}
+
+#app .record-entry{cursor:pointer}
+#app .record-entry:hover,#app .record-entry:focus-visible{background:#edf6fa;outline:2px solid #347898;outline-offset:-2px}
+#app .record-actions{display:contents}
+#app .record-create{margin:12px 0}
+#app .record-create>summary{display:inline-flex;cursor:pointer;align-items:center;gap:8px;background:#102b47;color:white;padding:10px 16px;border-radius:7px;font-weight:600}
+#app .record-create>summary:before{content:'+'}
+#app .record-create[open]>summary:before{content:'−'}
+#app .record-scroll,#app .od-tab-body{overflow-x:auto;max-width:100%}
+#app .record-units details{margin:10px 0}
+#app .record-units summary{color:#165c86;cursor:pointer}
+#app .od-tab-body form.bar{display:flex;flex-wrap:wrap;gap:10px}
+@media(max-width:600px){#app .od-tab-body form.bar>*{max-width:100%;flex:1 1 140px}}
+
+#app .trade-notice{padding:10px 12px;background:#eaf3fb;border-inline-start:4px solid #194967;border-radius:5px}
+#app .trade-notice.balanced{color:#10583e;background:#e8f6f0;border-color:#19644a}
+#app .trade-notice.invalid{color:#85291d;background:#fff1ee;border-color:#ab3927}
+#app .trade-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(126px,1fr));gap:12px;margin:16px 0;color:#526578}
+#app .trade-summary strong{display:block;color:#0c2542;margin-top:4px}

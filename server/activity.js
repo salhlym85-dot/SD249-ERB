@@ -323,6 +323,9 @@ function grnEvents(old,next,emit){
  }
 }
 
+// Only scalar business fields; never include uploaded content or personal identifiers.
+const recordAuditSections=new Set('fleet contracts logs assets employeeLoans eosSettlements employeeDocs payrolls leaves employees suppliers customers leads stockDocs warehouses payments'.split(' '));
+const recordAuditFields='active status date startDate endDate hours rate amount name total terms creditLimit hourRate dayRate monthRate standbyRate fuelRate opRate serviceInterval meter approved balance monthly grossTotal netTotal netPaid gosiPaid from to days stage followUp value cost accum life'.split(' ');
 function activity(old,next,changed,user,opts={}){
  const at=new Date().toISOString(),events=[],base={at,by:user.username,byName:safeValue(user.name||user.username),rev:opts.rev??null,op:safeValue(opts.op||'')};
  const emit=(section,doc,a,b,facts,changes)=>events.push({...base,id:uuid(),v:2,section,kind:section,docId:String(doc?.id||doc?.code||''),ref:safeValue(doc?.no||doc?.code||doc?.name||doc?.id),
@@ -350,7 +353,14 @@ function activity(old,next,changed,user,opts={}){
     if(fields.has(k))detail.push(k+' '+(a?safeValue(a[k])+' → ':'')+safeValue(b?.[k]));
     else if(a&&b)detail.push(k.slice(0,40));
    }
-   events.push({...base,id:uuid(),v:2,section,kind:section,docId:String(record.id||record.code||id),action:a===undefined?'Created':b===undefined?'Deleted':'Updated',ref,detail:detail.slice(0,8).join(' · ').slice(0,400)});
+   const changes=[];
+   if(recordAuditSections.has(section)&&a&&b){
+    for(const f of recordAuditFields){
+     if(!same(a[f],b[f])&&[a[f],b[f]].every(v=>v==null||['string','boolean','number'].includes(typeof v)))
+      changes.push({f,from:safeValue(a[f]),to:safeValue(b[f])});
+    }
+   }
+   events.push({...base,id:uuid(),v:2,section,kind:section,...(changes.length?{changes}:{}),docId:String(record.id||record.code||id),action:a===undefined?'Created':b===undefined?'Deleted':'Updated',ref,detail:detail.slice(0,8).join(' · ').slice(0,400)});
   }
   if(count>100)events.push({...base,id:uuid(),v:2,section,action:'Batch',ref:'',detail:'Additional records: '+(count-100)});
  }

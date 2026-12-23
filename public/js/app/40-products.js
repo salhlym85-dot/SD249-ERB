@@ -26,7 +26,7 @@ const prCfg={
   dim:r=>prArchived(r.rec),
   cols:[['Code','الكود',r=>`<b><bdi>${esc(r.rec.code)}</bdi></b>`],['Product','المنتج',r=>`${esc(r.rec.name)}${r.rec.nameAr?`<small dir="rtl">${esc(r.rec.nameAr)}</small>`:''}`],['Type','النوع',r=>esc(prT(...prType(r.rec)))],
     ['Use','الاستخدام',r=>{const n=prSos(r.rec.id).length,m=prMachines(r.rec.id).length;return esc(prT(`${n} sales orders`,`${n} أوامر بيع`))+(r.rec.type==='material'?'':' · '+esc(prT(`${m} machines`,`${m} معدات`)));}],
-    ['Unit','الوحدة',r=>`<bdi data-no-translate>${esc(r.rec.unit||'')}</bdi>`],['Default price / hourly rate','السعر الافتراضي / أجر الساعة',r=>fmt(r.rec.price),'n']]
+    ['Unit','الوحدة',r=>`<bdi data-no-translate>${esc(r.rec.unit||'')}</bdi>`],['Material sale price','سعر بيع المادة',r=>r.rec.type==='material'?fmt(r.rec.price):'—','n']]
 };
 /* ---- the existing form, inside the window ---- */
 function prFormHtml(){
@@ -38,6 +38,7 @@ function prNew(){avGuard(()=>{draft.itemEdit='';ui.prNew=true;avState('items').o
 function prEdit(id){draft.itemEdit=id;ui.prNew=false;render();fillItemForm(id);prWatch();}
 function prDiscard(){avDirty=null;draft.itemEdit='';ui.prNew=false;render();}
 function prWatch(){setTimeout(()=>{const f=document.getElementById('itemForm');if(!f)return;
+  itemProductFields(f);
   f.querySelector('button.ghost[onclick="cancelItemEdit()"]')?.setAttribute('onclick','prDiscard()');
   f.addEventListener('input',()=>{avDirty={save:()=>{f.requestSubmit();return !document.getElementById('itemForm');},discard:()=>{draft.itemEdit='';ui.prNew=false;}};},{once:true});},0);}
 /* ---- duplicate, archive, restore, delete ---- */
@@ -81,9 +82,9 @@ function prOpen(r){
       w?(arch?avBtn(prT('Restore','استعادة'),`prArchive('${id}',false)`):avBtn(prT('Archive','أرشفة'),`prArchive('${id}',true)`)):'',
       w?avBtn(prT('Delete','حذف'),`prDelete('${id}')`):''],
     fields:[['Product','المنتج',esc(it.name)+(it.nameAr?`<small dir="rtl">${esc(it.nameAr)}</small>`:'')],['Type','النوع',esc(prT(...prType(it)))],['Unit','الوحدة',`<bdi data-no-translate>${esc(it.unit||'—')}</bdi>`],
-      [it.type==='material'?'Default price':'Hourly rate',it.type==='material'?'السعر الافتراضي':'أجر الساعة',fmt(it.price)+' '+prT('SAR','ر.س')],
+      ...(it.type==='material'?[['Default sale price','سعر البيع الافتراضي',fmt(it.price)+' '+prT('SAR','ر.س')]]:[]),
       ['VAT','الضريبة',esc(`${it.cat||'S'} · ${rate}%`)+(it.reason?`<small>${esc(it.reason)}</small>`:'')],
-      ...(it.type==='material'?[['Cost','التكلفة',fmt(it.cost||0)+' '+prT('SAR','ر.س')]]:[]),['Accounts','الحسابات',esc(typeof acctSummary==='function'?acctSummary(it):'')]],
+      ...(it.type==='material'?[['Stock quantity','كمية المخزون',esc(String(stkQty(it.id)))],['Stock value','قيمة المخزون',fmt(stkValue(it.id))+' '+prT('SAR','ر.س')],['Average unit cost','متوسط تكلفة الوحدة',stkQty(it.id)>0?fmt(stkValue(it.id)/stkQty(it.id)):'—']]:[]),['Accounts','الحسابات',esc(typeof acctSummary==='function'?acctSummary(it):'')]],
     tabs:editing?[['form','Edit','تعديل',()=>prFormHtml()]]:[
       ['sos','Sales orders','أوامر البيع',()=>`<p class="muted">${esc(prT(`Used in ${sos.length} sales orders.`,`مستخدم في ${sos.length} أوامر بيع.`))}</p>${sos.length?`<table class="od-table"><tbody>${sos.map(s=>`<tr><td><button type="button" class="reg-link" onclick="go('so','sales');soOpen('${esc(s.id)}')">${esc(s.no)}</button></td><td>${esc(typeof custName==='function'?custName(s.customerId):'')}</td><td><bdi>${esc(s.date||'')}</bdi></td></tr>`).join('')}</tbody></table>`:''}`],
       ...(it.type==='material'?[]:[['machines','Machines','المعدات',()=>machines.length?`<table class="od-table"><tbody>${machines.map(u=>`<tr><td><button type="button" class="reg-link" onclick="go('equip','rental');eqUi.open='${esc(u.id)}';render()">${esc(u.code)}</button></td><td><bdi>${esc(u.plate||'')}</bdi></td></tr>`).join('')}</tbody></table>`:`<p class="muted">${esc(prT('No machine chosen on its sales orders yet.','لم تُختر معدة في أوامر بيعه بعد.'))}</p>`]]),

@@ -91,20 +91,23 @@ function eqList(){
 }
 function eqCard(u){
   const d=eqDocs(u),sec=(en,ar,items)=>`<section class="so-rel"><h4>${esc(eqT(en,ar))} <span class="so-n">${items.length}</span></h4>${items.length?`<table class="od-table"><tbody>${items.join('')}</tbody></table>`:`<p class="muted">—</p>`}</section>`;
-  const link=(label,js)=>`<button type="button" class="reg-link" onclick="${js}">${esc(label)}</button>`;
+  const link=(label,js,target="")=>`<button data-target="${esc(target)}" type="button" class="reg-link" onclick="${js}">${esc(label)}</button>`;
   return `<div class="od-head od-crumb"><button type="button" class="ghost" onclick="eqUi.open='';render()">${esc(eqT('Equipment register','سجل المعدات'))}</button><span>/</span><b>${esc(eqLabel(u))}</b></div>
   <div class="card od-form"><div class="od-title"><h1>${esc(u.code)}</h1><div>${soPill(eqStatus(u,d))}</div></div>
     <div class="od-grid">${[['Plate','اللوحة',u.plate||'—'],['Category','الفئة',ERPText.text(u.category||'')],['Owner','المالك',eqOwnerText(u)],['Customer now','العميل الحالي',d.now?eqCustomerName(d.now.customerId)||'—':'—'],['Rental period','فترة التأجير',eqPeriod(d.now||d.next)],['Make / model','الصنع / الطراز',[u.make,u.model,u.capacity].filter(Boolean).join(' ')||'—']].map(([en,ar,v])=>`<div><label>${esc(eqT(en,ar))}</label><b>${esc(v)}</b></div>`).join('')}</div>
     ${sec('Sales orders','أوامر البيع',d.so.map(b=>`<tr><td>${link(b.soNo,`go('so','sales');soOpen('${esc(b.soId)}')`)}</td><td>${esc(eqCustomerName(b.customerId))}</td><td>${esc(eqPeriod(b))}</td></tr>`))}
     ${sec('Supplier purchase orders','أوامر شراء الموردين',d.po.map(x=>`<tr><td>${link(x.poNo,`go('po','purchase');poOpen('${esc(x.poId)}')`)}</td><td>${esc(eqSupplierName(x.supplierId))}</td><td>${esc(x.date)}</td></tr>`))}
-    ${sec('Customer timesheets','ساعات العميل',d.cts.map(t=>`<tr><td>${link(t.no||t.id,`go('cts','sales')`)}</td><td>${esc([t.startDate,t.endDate].filter(Boolean).join(' → '))}</td><td>${esc(t.status||'')}</td></tr>`))}
-    ${sec('Supplier timesheets','ساعات المورد',d.sts.map(t=>`<tr><td>${link(t.no||t.id,`go('sts','timesheet')`)}</td><td>${esc([t.startDate,t.endDate].filter(Boolean).join(' → '))}</td><td>${esc(t.status||'')}</td></tr>`))}
-    ${sec('Rental contracts','عقود التأجير',d.contracts.map(c=>`<tr><td>${link(c.contractId,`go('contracts','rental')`)}</td><td>${esc(eqCustomerName(c.customerId))}</td><td>${esc(eqPeriod(c))}</td></tr>`))}
+    ${sec('Customer timesheets','ساعات العميل',d.cts.map(t=>`<tr><td>${link(t.no||t.id,`go('cts','sales');avOpen('cts',this.dataset.target)`,t.id)}</td><td>${esc([t.startDate,t.endDate].filter(Boolean).join(' → '))}</td><td>${esc(t.status||'')}</td></tr>`))}
+    ${sec('Supplier timesheets','ساعات المورد',d.sts.map(t=>`<tr><td>${link(t.no||t.id,`go('sts','timesheet');avOpen('sts',this.dataset.target)`,t.id)}</td><td>${esc([t.startDate,t.endDate].filter(Boolean).join(' → '))}</td><td>${esc(t.status||'')}</td></tr>`))}
+    ${sec('Rental contracts','عقود التأجير',d.contracts.map(c=>`<tr><td>${link(c.contractId,`go('contracts','rental');avOpen('contracts',this.dataset.target)`,c.contractId)}</td><td>${esc(eqCustomerName(c.customerId))}</td><td>${esc(eqPeriod(c))}</td></tr>`))}
     ${sec('Customer invoices','فواتير العملاء',d.invoices.map(i=>`<tr><td>${link(i.no,`regOpen('inv','${esc(i.id)}')`)}</td><td>${esc(i.date||'')}</td><td class="n">${fmt(i.total)}</td></tr>`))}
     ${sec('Vendor bills','فواتير الموردين',d.bills.map(b=>`<tr><td>${link(b.no,`regOpen('bill','${esc(b.id)}')`)}</td><td>${esc(b.date||'')}</td><td class="n">${fmt(b.total)}</td></tr>`))}
   </div>`;
 }
-function vEquipmentRegister(){const u=eqUi.open&&eqUnit(eqUi.open);if(!u)eqUi.open='';return u?eqCard(u):eqList();}
+function vEquipmentRegister(){const u=eqUi.open&&eqUnit(eqUi.open);if(!u)eqUi.open='';if(!u)return eqList();
+ const html=eqCard(u),start=html.indexOf('<div class="card od-form">');
+ const fleet=canView('fleet')?'<button class="ghost" data-unit="'+esc(u.id)+'" onclick="recordJump(&quot;fleet&quot;,this.dataset.unit)">'+esc(eqT('Fleet & rate cards','الأسطول والأسعار'))+'</button>':'';
+ return html.slice(0,start)+fleet+'<div class="od-sheet">'+html.slice(start)+actPanel('fleet',u.id)+'</div>';}
 if(typeof VIEWS!=='undefined')VIEWS.equip=vEquipmentRegister;
 if(typeof APPS!=='undefined'&&APPS.rental&&!APPS.rental.items.some(i=>i[0]==='equip'))APPS.rental.items.splice(1,0,['equip','Equipment register']);
 if(typeof go==='function'){const eqGoBase=go;go=function(v,w){if(v!=='equip'||view!=='equip')eqUi.open='';return eqGoBase(v,w);};}

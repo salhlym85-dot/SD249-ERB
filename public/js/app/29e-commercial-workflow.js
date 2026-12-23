@@ -116,14 +116,14 @@ function wfPickOrderItem(select){
  if(!item)return;
  const form=select.form,row=select.closest('tr'),buy=!!form.elements.supplierId,accounts=itemAccounts(item);
  const field=name=>row.querySelector('[name="'+name+'"]');
- const customerPrice=buy?null:g1CustPrice(form.elements.customerId.value,item.id);
+
  field('desc').value=item.name;
  field('descAr').value=item.nameAr||'';
  field('unit').value=commercialUnitLabel(item.unit||'EA');
  field('account').value=(buy?accounts.expense:accounts.income||accounts.sales)||'';
  field('cat').value=item.cat||'S';
  field('reason').value=item.reason||'';
- field('price').value=customerPrice??item.price??0;
+ field('price').value=productLinePrice(item,buy,form.elements.customerId?.value);
 }
 function wfAddLine(k){document.querySelector('#wfLines').insertAdjacentHTML('beforeend',wfRow({},k));}
 function wfQuotationLines(q){const rows=[];for(const l of q.lines||[]){rows.push({...l,id:''});if(l.mob>0)rows.push({...l,id:'',itemId:'',desc:'MOB / DEMOB - '+l.desc,unit:'LUMP',qty:1,price:Number(l.mob)});}if(q.transport>0)rows.push({desc:'Transportation charges',qty:1,price:q.transport,unit:'LUMP',cat:'S',account:rows[0]?.account||''});return rows;}
