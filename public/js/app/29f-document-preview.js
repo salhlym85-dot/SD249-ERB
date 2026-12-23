@@ -188,11 +188,13 @@ function previewGoodsReceipt(id){
     return '<tr><td dir="auto">'+esc(item?.desc||line.desc||'')+'</td><td>'+esc(item?.unit||line.unit||'')+
       '</td><td>'+esc(line.qty)+'</td></tr>';
   }).join('');
-  dxOpen(receipt.no,'<h1>'+label('Goods receipt')+'</h1>'+dxKV([
-    [{k:label('No.'),v:esc(receipt.no)},{k:label('Date'),v:esc(receipt.date)}],
-    [{k:label('Purchase order'),v:esc(po?.no||receipt.poNo)},{k:label('Supplier'),v:esc(supName(receipt.supplierId))}],
-    [{k:label('Reference'),v:esc(receipt.ref)},{k:label('Delivery note'),v:esc(receipt.dnNo)}],
-    [{k:label('Note'),v:esc(receipt.note),span:3}]
-  ])+'<table class="grid"><thead><tr><th>'+label('Description')+'</th><th>'+label('Unit')+'</th><th>'+
-    label('Received')+'</th></tr></thead><tbody>'+rows+'</tbody></table>',true);
+  // Each label and its value are separate cells (dxKV draws a cell per entry); labels are bilingual like the other
+  // printed documents. Before 23 Dec 2026 the values were missing from this print.
+  dxOpen(receipt.no,'<h1>GOODS RECEIPT | سند استلام بضائع</h1>'+dxKV([
+    [{k:'Receipt no. | رقم السند'},{v:'<b>'+esc(receipt.no)+'</b>'},{k:'Date | التاريخ'},{v:esc(receipt.date)}],
+    [{k:'Purchase order | أمر الشراء'},{v:esc(po?.no||receipt.poNo)},{k:'Supplier | المورد'},{v:esc(supName(receipt.supplierId))}],
+    [{k:'Supplier delivery note | إشعار تسليم المورد'},{v:esc(receipt.ref||'—')},{k:'Delivered to | مكان التسليم'},{v:receipt.direct?'Customer site | موقع العميل':'Our yard | ساحتنا'}],
+    [{k:'Note | ملاحظة'},{v:esc(receipt.note||receipt.dnNo||'—'),span:3}]
+  ])+'<table class="grid"><thead><tr><th>Description | الوصف</th><th>Unit | الوحدة</th><th class="r">Received | المستلم</th></tr></thead><tbody>'+
+    rows.replace(/<td>([^<]*)<\/td><\/tr>/g,'<td class="r">$1</td></tr>')+'</tbody></table>'+dxSig(['Received by | المستلم','Store keeper | أمين المستودع','Approved by | الاعتماد']),true);
 }
