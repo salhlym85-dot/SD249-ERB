@@ -169,23 +169,27 @@ async function main(){
     let form=adminPage.locator('#party-form-cust');
     await form.locator('[name=name]').fill('Unlinked draft customer');
     await form.getByRole('button',{name:'Add',exact:true}).click();
+    // Customers open in the shared record view (commit a62b61c); Edit is in the record's actions.
     let card=customerSection.locator('article').filter({hasText:'Unlinked draft customer'});
-    await card.getByRole('button',{name:'Edit',exact:true}).click();
+    await card.click();
+    await adminPage.locator('#app .record-actions').getByRole('button',{name:'Edit',exact:true}).click();
     form=adminPage.locator('#party-form-cust');
     await form.locator('[name=attention]').fill('Audit billing contact');
     await form.getByRole('button',{name:'Save changes',exact:true}).click();
-    assert.match(await card.innerText(),/Audit billing contact/);
-    await card.getByRole('button',{name:'Deactivate',exact:true}).click();
+    // The saved customer stays open in its record window, with the change and its log.
+    const actions=adminPage.locator('#app .record-actions');
+    assert.match(await adminPage.locator('#app').innerText(),/Audit billing contact/);
+    await actions.getByRole('button',{name:'Deactivate',exact:true}).click();
     await adminPage.evaluate(()=>go('cpo','sales'));
     await adminPage.getByRole('button',{name:'New',exact:true}).click();
     const inactiveOption=adminPage.locator('#wfOrderForm [name=customerId] option').filter({hasText:'Unlinked draft customer'});
     assert.equal(await inactiveOption.count(),1);
     assert.equal(await inactiveOption.evaluate(option=>option.matches(':disabled')),true);
     await adminPage.evaluate(()=>go('parties','sales'));
-    card=customerSection.locator('article').filter({hasText:'Unlinked draft customer'});
-    await card.getByRole('button',{name:'Reactivate',exact:true}).click();
+    if(!(await actions.count())){card=customerSection.locator('article').filter({hasText:'Unlinked draft customer'});await card.click();}
+    await actions.getByRole('button',{name:'Reactivate',exact:true}).click();
     adminPage.once('dialog',dialog=>dialog.accept());
-    await card.getByRole('button',{name:'Delete',exact:true}).click();
+    await actions.getByRole('button',{name:'Delete',exact:true}).click();
     await adminPage.waitForFunction(()=>!ERPCloud.state.pending&&!ERPCloud.state.sending);
     const finalData=(await read(admin)).data;
     assert.equal(finalData.customers.some(c=>c.name==='Unlinked draft customer'),false);

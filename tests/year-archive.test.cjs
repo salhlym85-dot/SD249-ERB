@@ -40,7 +40,7 @@ const Y=new Date().getFullYear()-1;
   // A full sales chain: customer PO, sales order, invoice, receipt.
   const cpo=createCustomerPO({customerId:'c1',custPoNo:'PO-77',date:d('02-01'),validFrom:d('02-01'),acceptTerms:'yes',lines:[{desc:'Steel plate',itemId:'m1',account:'4100',cat:'S',unit:'EA',qty:2,price:1000}]});
   cpo.status='confirmed';const so=createSalesOrder({cpoId:cpo.id,date:d('02-02')});so.status='confirmed';
-  await flush();const SI=createInvoice({soId:so.id,date:d('02-05')});await flush();recordPartnerPayment('in',{partnerId:'c1',date:d('02-25'),amount:SI.total,journal:bank,['al_'+SI.id]:SI.total});
+  await flush();/* Material is delivered before it is invoiced (rule kept by the owner on 23 Dec 2026). */const deliverAll=(so,date)=>{const no=nextDnNo(date);(S.deliveryNotes=S.deliveryNotes||[]).push({id:uid('dn'),no,date,deliveredOn:date,customerId:so.customerId,soId:so.id,invId:'',status:'delivered',rows:so.lines.filter(l=>prodOf(l.itemId)?.type==='material').map(l=>({desc:l.desc,unit:l.unit,qty:l.qty,remarks:'',soLineId:l.id})),project:'',location:'',vehicle:'',driver:'',driverId:'',ref:'',notes:'',preparedBy:'',waybill:'',tripNo:'',receivedBy:'',receivedOn:'',podRef:''});};deliverAll(so,d('02-04'));const SI=createInvoice({soId:so.id,date:d('02-05')});await flush();recordPartnerPayment('in',{partnerId:'c1',date:d('02-25'),amount:SI.total,journal:bank,['al_'+SI.id]:SI.total});
   const E=inv('c1',(Y+1)+'-01-15',800);
   await flush();S.settings={...S.settings,lockDate:Y+'-12-31'};
   await flush();

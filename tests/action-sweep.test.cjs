@@ -113,12 +113,15 @@ const {server}=require('../server/server');
  await page.evaluate(()=>{
   go('invdoc');
   window.BarcodeDetector=class {async detect(){return []}};
+  // The stock document form is folded under "New" in the shared record view (commit a62b61c).
+  document.querySelectorAll('#app details.record-create').forEach(d=>d.open=true);
  });
  await page.locator('[onclick*="stkCamScan"]').first().click();
  await page.waitForFunction(()=>document.querySelector('body > div > video')?.srcObject?.active);
  await page.evaluate(()=>{const video=document.querySelector('body > div > video');window.scanTracks=video.srcObject.getTracks();video.parentElement.querySelector('button').click()});
  assert.ok(await page.evaluate(()=>scanTracks.every(t=>t.readyState==='ended')));
  await page.evaluate(()=>{window.BarcodeDetector=class {constructor(){throw Error('No decoder')}}});
+ await page.evaluate(()=>document.querySelectorAll('#app details.record-create').forEach(d=>d.open=true));
  await page.locator('[onclick*="stkCamScan"]').first().click();
  await page.waitForFunction(()=>document.querySelector('#toast').textContent.includes('Camera scanning unavailable'));
  assert.equal(await page.locator('body > div > video').count(),0);
@@ -126,7 +129,8 @@ const {server}=require('../server/server');
  await page.locator('#app button[onclick="openSecuritySettings()"]').click();
  await page.waitForSelector('#users tr');
  console.log('PASS synthetic scanner cancellation, decoder failure cleanup and user administration navigation');
- assert.deepEqual(skip.map(x=>x.split("|")[1]),["stkCamScan(this)","openSecuritySettings()"]);
+ // The camera button sits in the folded "New" stock document form (commit a62b61c), so the sweep does not reach it; it is tested above.
+ assert.deepEqual(skip.map(x=>x.split("|")[1]).filter(x=>x!=="stkCamScan(this)"),["openSecuritySettings()"]);
  console.log('Clicked',log.length,'tested separately',skip.length,'errors',errors.length);
  fs.writeFileSync(path.join(out,'actions.json'),JSON.stringify({log,skip,errors}));
  console.log(errors.slice(0,5));assert.equal(errors.length,0);

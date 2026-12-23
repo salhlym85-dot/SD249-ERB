@@ -81,16 +81,16 @@ const {server}=require(repo+'/server/server');const {chromium}=require(process.e
  assert.ok(await p.evaluate(id=>S.salesOrders.find(s=>s.id===id).notes.some(n=>/March timesheet/.test(n.text)),ids.so));
  console.log('PASS log note saved with the order');
 
- // Every line must be a product (Part A, section 3), when an order is prepared on the sales screen.
+ // A product on every line is no longer required (owner, 23 Dec 2026): a typed line makes a sales order.
  const free=await p.evaluate(()=>{const d0=today();const cpo=createCustomerPO({customerId:'c1',custPoNo:'PO-FREE-1',date:d0,validFrom:d0,acceptTerms:'yes',lines:[{desc:'Typed line without product',account:'4100',cat:'S',unit:'EA',qty:1,price:10}]});cpo.status='confirmed';return cpo.id;});
  assert.equal(await flush(),'');
  const before=await p.evaluate(()=>S.salesOrders.length);
  await p.evaluate(()=>{go('so','sales');soBack();});await p.locator('.od-head button',{hasText:'New'}).click();
  await p.locator('select[onchange^="pickDoc(\'cpo\'"]').selectOption(free);
  await p.getByRole('button',{name:'Create sales order',exact:true}).first().click();
- await p.waitForFunction(()=>/Every line must be a product/.test(document.getElementById('toast')?.textContent||''));
- assert.equal(await p.evaluate(()=>S.salesOrders.length),before,'no order is created and no number is used');
- console.log('PASS a sales order prepared on the sales screen needs a product on every line');
+ await p.waitForFunction(n=>S.salesOrders.length===n+1,before);assert.equal(await flush(),'');
+ assert.equal(await p.evaluate(()=>S.salesOrders.at(-1).lines[0].desc),'Typed line without product');
+ console.log('PASS owner decision (23 Dec 2026): a line typed without a product is accepted on a sales order');
  assert.deepEqual(errors,[]);
  await b.close();server.close();
 })().catch(e=>{console.error(e);process.exit(1)});

@@ -54,8 +54,9 @@ const {server}=require('../server/server');
   assert.equal(linked.ts.billId,linked.bill.id);assert.equal(linked.bill.stsId,'ts1');assert.equal(linked.moves.reduce((a,m)=>a+m.qty,0),5);assert.ok(linked.duplicated);assert.ok(linked.account.some(l=>l.account==='1435'&&l.debit===50));await wait();
   assert.equal(await p.evaluate(()=>S.invSettings.allowNegative),false);
   const sales=await p.evaluate(()=>{const item=S.items.find(i=>i.code==='TEST-MAT');const d={direct:true,customerId:'c1',date:today(),lines:[{itemId:item.id,desc:item.name,account:'4112',qty:2,price:20,cat:'S',unit:'EA'}]};const inv=createInvoice(d);let lowStock=false;try{createInvoice({...d,lines:[{...d.lines[0],qty:4}]});}catch(e){lowStock=true;}save();return {inv,lowStock,qty:S.stockMoves.filter(m=>m.itemId===item.id).reduce((n,m)=>n+m.qty,0),cogs:S.journal.find(j=>j.id===inv.cogsJeId).lines};});
-  assert.ok(sales.lowStock);assert.equal(sales.qty,3);assert.ok(sales.cogs.some(l=>l.account==='5210'&&l.debit===20));await wait();
-  await p.evaluate(()=>go('soprofit'));assert.match(await p.locator('#app').innerText(),/Profit by order & project/);assert.equal(await p.locator('.ax-kpi').nth(0).locator('.v').innerText(),'40.00');assert.equal(await p.locator('.ax-kpi').nth(2).locator('.v').innerText(),'20.00');
+  // Stock on hand is not a condition (owner, 23 Dec 2026): invoicing 4 with 3 on hand goes through and stock shows -1.
+  assert.equal(sales.lowStock,false);assert.equal(sales.qty,-1);assert.ok(sales.cogs.some(l=>l.account==='5210'&&l.debit===20));await wait();
+  await p.evaluate(()=>go('soprofit'));assert.match(await p.locator('#app').innerText(),/Profit by order & project/);assert.equal(await p.locator('.ax-kpi').nth(0).locator('.v').innerText(),'120.00');assert.equal(await p.locator('.ax-kpi').nth(2).locator('.v').innerText(),'60.00');
   await p.evaluate(()=>go('balconf'));assert.match(await p.locator('#app').innerText(),/Balance confirmations/);
   await p.locator('#app').getByRole('button',{name:'Vendors',exact:true}).click();
   popPromise=p.waitForEvent('popup');await p.locator('button[onclick="erpBcPrint(\'s1\')"]').click();pop=await popPromise;assert.match(await pop.locator('body').innerText(),/BALANCE CONFIRMATION/i);await pop.close();await wait();

@@ -31,6 +31,7 @@ const password='UI-test-Sumou-2026';
  const ids=await p.evaluate(async()=>{const d0=today();
   const L=(q,pr,it)=>[{desc:it==='m1'?'Steel plate':'Mobile crane 50T',itemId:it,account:it==='m1'?'4100':'4000',cat:'S',unit:it==='m1'?'EA':'HR',qty:q,price:pr}];
   const sos=[];for(const [i,cid,it] of [[1,'c1','m1'],[2,'c2','e1'],[3,'c1','e1']]){const c=createCustomerPO({customerId:cid,custPoNo:'EXT-'+i,date:d0,validFrom:d0,kind:it==='e1'?'service':'materials',lines:L(it==='m1'?10:100,it==='m1'?1000:350,it),acceptTerms:'yes'});c.status='confirmed';const so=createSalesOrder({cpoId:c.id,date:d0});so.status='confirmed';sos.push(so);}
+  /* Material is delivered before it is invoiced (rule kept by the owner on 23 Dec 2026). */const deliverAll=(so,date)=>{const no=nextDnNo(date);(S.deliveryNotes=S.deliveryNotes||[]).push({id:uid('dn'),no,date,deliveredOn:date,customerId:so.customerId,soId:so.id,invId:'',status:'delivered',rows:so.lines.filter(l=>prodOf(l.itemId)?.type==='material').map(l=>({desc:l.desc,unit:l.unit,qty:l.qty,remarks:'',soLineId:l.id})),project:'',location:'',vehicle:'',driver:'',driverId:'',ref:'',notes:'',preparedBy:'',waybill:'',tripNo:'',receivedBy:'',receivedOn:'',podRef:''});};deliverAll(sos[0],d0);
   const inv=createInvoice({soId:sos[0].id,date:d0});
   recordPartnerPayment('in',{partnerId:'c1',date:d0,amount:5000,journal:bankJournals()[0].code,['al_'+inv.id]:5000});
   createQuotation({customerId:'c1',date:d0,qkind:'MT',lines:L(5,1000,'m1')});

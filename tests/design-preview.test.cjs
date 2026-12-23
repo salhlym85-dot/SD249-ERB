@@ -19,7 +19,9 @@ const {server}=require('../server/server');
  await page.route('**/*',route=>route.request().url().startsWith(url)?route.continue():route.abort());
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.goto(url);await page.locator('input[name=username]').fill('admin');await page.locator('input[name=password]').fill(password);await page.locator('#submit').click();await page.waitForSelector('#clUser',{timeout:20000});
- assert.equal(await page.evaluate(()=>view),'dash');
+ // Sign-in opens the Sumou workspace with the permitted apps (commit 0fc0b61); the accounting dashboard is one click away.
+ assert.equal(await page.evaluate(()=>view),'home');
+ await page.evaluate(()=>go('dash','accounting'));await page.waitForFunction(()=>view==='dash');
  await page.locator('.ddtop').filter({hasText:'Reports'}).click();
  assert.equal(await page.locator('.dd.is-open').count(),1);
  await page.locator('.dd.is-open .ddpanel button').filter({hasText:'Trial Balance'}).click();

@@ -29,6 +29,7 @@ const {server}=require(repo+'/server/server');const {chromium}=require(process.e
    if(cpo){cpo.status='confirmed';const so=step('so'+i,()=>createSalesOrder({cpoId:cpo.id,date:d0}));if(so)sos.push(so);}
   }
   if(sos[0])sos[0].status='confirmed';if(sos[1])sos[1].status='confirmed';
+  /* Material is delivered before it is invoiced (rule kept by the owner on 23 Dec 2026). */const deliverAll=(so,date)=>{const no=nextDnNo(date);(S.deliveryNotes=S.deliveryNotes||[]).push({id:uid('dn'),no,date,deliveredOn:date,customerId:so.customerId,soId:so.id,invId:'',status:'delivered',rows:so.lines.filter(l=>prodOf(l.itemId)?.type==='material').map(l=>({desc:l.desc,unit:l.unit,qty:l.qty,remarks:'',soLineId:l.id})),project:'',location:'',vehicle:'',driver:'',driverId:'',ref:'',notes:'',preparedBy:'',waybill:'',tripNo:'',receivedBy:'',receivedOn:'',podRef:''});};if(sos[0])deliverAll(sos[0],d0);if(sos[1])deliverAll(sos[1],d0);
   const inv=sos[0]&&step('inv',()=>createInvoice({soId:sos[0].id,date:d0}));
   const inv2=sos[1]&&step('inv2',()=>createInvoice({soId:sos[1].id,date:d0,qtys:{[sos[1].lines[0].id]:4}}));
   const j=bankJournals()[0];

@@ -68,7 +68,7 @@ function planInvoice(d){
     if(!whById(whId)||whById(whId).active===false) throw new Error('Choose an active warehouse to issue the goods from');
     if(!a.inventory||!a.expense) throw new Error(`${p.name}: material products need an inventory account and an expense account`);
     stkCheckDate(p.id,d.date);
-    const plan=stkIssuePlan(p,whId,q4(l.qty*uomFactor(p,l.unit)),{pending:pendingIss});
+    const plan=stkIssuePlan(p,whId,q4(l.qty*uomFactor(p,l.unit)),{pending:pendingIss,allowShort:true});
     pendingIss.push(...stkPendingFrom(plan));
     stockIssues.push({plan,inventory:a.inventory,expense:a.expense});
     if(plan.value>0){const k=a.expense+'|'+a.inventory; cogs[k]=r2((cogs[k]||0)+plan.value);}

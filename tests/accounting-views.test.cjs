@@ -25,6 +25,7 @@ const {server}=require(repo+'/server/server');const {chromium}=require(process.e
  const ids=await p.evaluate(async()=>{
   const d0=today(),L=(q,price)=>[{desc:'Steel plate',itemId:'m1',account:'4100',cat:'S',unit:'EA',qty:q,price}];
   const so=[];for(const [i,c] of [[1,'c1'],[2,'c2']]){const cpo=createCustomerPO({customerId:c,custPoNo:'EXT-'+i,date:d0,validFrom:d0,lines:L(10,1000),acceptTerms:'yes'});cpo.status='confirmed';const s=createSalesOrder({cpoId:cpo.id,date:d0});s.status='confirmed';so.push(s);}
+  /* Material is delivered before it is invoiced (rule kept by the owner on 23 Dec 2026). */const deliverAll=(so,date)=>{const no=nextDnNo(date);(S.deliveryNotes=S.deliveryNotes||[]).push({id:uid('dn'),no,date,deliveredOn:date,customerId:so.customerId,soId:so.id,invId:'',status:'delivered',rows:so.lines.filter(l=>prodOf(l.itemId)?.type==='material').map(l=>({desc:l.desc,unit:l.unit,qty:l.qty,remarks:'',soLineId:l.id})),project:'',location:'',vehicle:'',driver:'',driverId:'',ref:'',notes:'',preparedBy:'',waybill:'',tripNo:'',receivedBy:'',receivedOn:'',podRef:''});};deliverAll(so[0],d0);deliverAll(so[1],d0);
   const inv1=createInvoice({soId:so[0].id,date:d0});
   const inv2=createInvoice({soId:so[1].id,date:d0,qtys:{[so[1].lines[0].id]:4}});
   recordPartnerPayment('in',{partnerId:'c1',date:d0,amount:inv1.total/2,journal:bankJournals()[0].code,['al_'+inv1.id]:inv1.total/2});

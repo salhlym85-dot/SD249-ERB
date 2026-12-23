@@ -95,7 +95,9 @@ function stkIssuePlan(it,whId,baseQty,opts={}){
   const pendSer=new Set();
   pending.forEach(p=>{ if(p.itemId!==it.id||p.whId!==whId) return; whQty-=p.qty; if(p.lotId) lotQ.set(p.lotId,q4((lotQ.get(p.lotId)||0)-p.qty)); (p.serialIds||[]).forEach(s=>pendSer.add(s)); });
   const room0=Math.max(q4(whQty),0);
-  if(need>room0+0.00001&&(!cfg.allowNegative||it.trackSerial))
+  // opts.allowShort: deliveries and sales invoices issue material even without stock on hand (owner, 23 Dec 2026);
+  // the shortfall is issued at the last known cost and shows as negative stock, as with "allow negative stock".
+  if(need>room0+0.00001&&(!(cfg.allowNegative||opts.allowShort)||it.trackSerial))
     throw new Error(`Insufficient stock of ${it.name} in ${whLabel(whId)}: available ${room0} ${it.unit||'EA'}, required ${need}.`+(cfg.allowNegative?'':' Receive stock first, or allow negative stock in Warehouses & settings.'));
   const fifo=cfg.costing==='fifo';
   const unitAvg=stkAvgCost(it.id);
@@ -796,8 +798,8 @@ function materialMove(doc,incoming,form={}){
    const value=r2(qty*line.price);
    moves=[stkApplyReceipt(it,wh,{qty:base,value,date,type,src:'GRN:'+s.id,ref:doc.no,lotNo:form['lot_'+line.id],serials:parseSerials(form['sn_'+line.id])}).move];
   }else{
-   if(base>stkQty(it.id,wh))throw Error('Insufficient stock: '+it.name);
-   const plan=stkIssuePlan(it,wh,base);
+   // Stock on hand is not a condition for delivering (owner, 23 Dec 2026); a shortfall shows as negative stock.
+   const plan=stkIssuePlan(it,wh,base,{allowShort:true});
    moves=stkApplyIssue(plan,{date,type,src:'DN:'+s.id,ref:doc.no});
   }
   const value=r2(Math.abs(moves.reduce((n,m)=>n+m.value,0)));

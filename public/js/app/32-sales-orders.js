@@ -272,11 +272,11 @@ if(typeof VIEWS!=='undefined'&&VIEWS.so){
 // Leaving the screen closes the open order, so the menu always lands on the list.
 if(typeof go==='function'){const soGoBase=go;go=function(v,w){if(v!=='so'||view!=='so')soUi.open='';return soGoBase(v,w);};}
 
-/* ---- every line must be a product (Part A, section 3) ---- */
-function soRequireProducts(lines){
-  const bad=(lines||[]).filter(l=>!wfAux(l)&&!l.itemId);
-  if(bad.length)throw Error(soT('Every line must be a product from the product list. Add the product to: ','يجب أن يكون كل سطر منتجاً من قائمة المنتجات. أضف المنتج إلى: ')+bad.map(l=>l.desc||'—').slice(0,3).join(', '));
-}
+/* ---- product on every line: no longer required ----
+   Part A, section 3 asked for a product on every line. The owner decided on 23 Dec 2026 that a line typed without a
+   product (and stock in the warehouse) is not a condition for a sales order: such lines are accepted as they are,
+   and lines that do name a product keep it. Kept as a hook so the flows below stay unchanged. */
+function soRequireProducts(){}
 // Applies to orders prepared on the sales screens; internal flows such as billing approved equipment
 // logs keep their own checks. Checked before the order is created, so no number is used up.
 let soUiCreating=false;
