@@ -71,7 +71,7 @@ function recordStatus(k,r){
  const active=r.active!==false,stage=k==='crm'?CRM_STAGES.find(x=>x[0]===r.stage)?.[1]:null;
  const status=stage||(k==='fa'?(r.disposal?'Disposed':'Active'):k==='logs'?(r.approved?'Approved':'Draft'):k==='fleet'?(active?onRentUnit(r)?'On hire':r.status||'Available':'Inactive'):r.status||(k==='invwh'||k==='parties'?(active?'Active':'Inactive'):''));
  if(!status)return ['','', ''];
- const label=ERPText.text(String(status));
+ const raw=String(status),label=ERPText.text(raw.charAt(0).toUpperCase()+raw.slice(1));
  return [label,label,/active|approved|available|posted/i.test(status)&&status!=='Inactive'?'ok':'open'];
 }
 function recordFold(root,selector,title){
@@ -138,7 +138,8 @@ function recordDetail(root,k,spec,s,row,ids){
  const section=k==='parties'?(kind==='cust'?'customers':'suppliers'):spec[0];
  const rec=k==='sper'?qtCfg().contacts[Number(id.slice(8))]:(S[section]||[]).find(x=>String(x.id)===id);
  if(!rec)return '';
- const title=rec.no||rec.code||rec.name||rec.employee||rec.reference||rec.period||
+ // Employees show their name with their code (HR, 23 Dec 2026).
+ const title=(k==='emp'||k==='sal')&&rec.name?rec.name+(rec.no?' · '+rec.no:''):rec.no||rec.code||rec.name||rec.employee||rec.reference||rec.period||
   (k==='logs'?[unitById(rec.unitId)?.code,rec.date].filter(Boolean).join(' · '):k==='hrloans'?empName(rec.empId):id)||id;
  const {actions,extra}=recordActionData(root,k,row);
  const fields=[],tabs=recordTabs(k,rec);
