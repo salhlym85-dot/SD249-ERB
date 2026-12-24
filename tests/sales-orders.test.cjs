@@ -32,17 +32,17 @@ const {server}=require(repo+'/server/server');const {chromium}=require(process.e
    {id:'cts-b',no:'CTS-0002',soId:x.so,customerId:'c1',startDate:x.month+'11',endDate:x.month+'15',status:'review',rows:[{soLineId:x.line,day:x.month+'12',qty:50}]});},ids);
  assert.equal(await flush(),'');
 
- // Navigation exactly as the package: Dashboard, Orders (dropdown), Customer POs, Customer invoices ↗, Products, Customers, Leads & opportunities, Profit by order.
+ // Navigation as the profit report update (24 Dec 2026): nine tabs; customer invoices open from the sales order.
  await p.evaluate(()=>go('so','sales'));
  const nav=(await p.locator('#nav .menu').innerText()).replace(/\s+/g,' ').trim();
- assert.match(nav,/^Dashboard 📦 Orders Customer POs Customer invoices ↗ Products Customers Leads & opportunities Profit by order$/,nav);
+ assert.match(nav,/^Dashboard 📦 Orders Customer POs Products & Services Customers Leads & Opportunities Activities & Follow-ups ↗ Profit by Order & Project Sales Reports$/,nav);
  await p.locator('#nav .so-orders-dd .ddtop').click();
  assert.deepEqual(await p.locator('#nav .so-orders-dd .acc-menu-item span:nth-child(2)').allInnerTexts(),['Quotations','Sales Orders','Sales Team','Timesheets','Delivery Notes','To Invoice']);
  await p.keyboard.press('Escape');
  console.log('PASS sales navigation and Orders menu as in the package');
 
  // List: columns and invoice status.
- assert.deepEqual((await p.locator('[data-so-list] thead th').allInnerTexts()).map(x=>x.trim()).filter(Boolean),['Number','Order Date','Customer','Salesperson','Activities','Total','Invoice Status']);
+ assert.deepEqual((await p.locator('[data-so-list] thead th').allInnerTexts()).map(x=>x.trim()).filter(Boolean),['Number','Order Date','Customer','Project','Salesperson','Activities','Total','Invoice Status']);
  assert.match(await p.locator(`tr[data-so="${ids.so}"]`).innerText(),/To Invoice/);
  await p.locator('.od-search input').fill('no-such-order');await p.waitForTimeout(300);
  assert.equal(await p.locator('tr.so-row').count(),0);

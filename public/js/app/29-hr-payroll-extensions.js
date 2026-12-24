@@ -340,7 +340,9 @@ async function saveHr43Expense(ev){
     if(vat&&(!f.reference.trim()||Math.round(amount*100*.15)!==Math.round(vat*100)))throw Error('Enter a receipt reference and standard recoverable VAT only');
     if(f.reference.trim()&&S.employeeExpenses.some(x=>x!==previous&&x.empId===f.empId&&x.status!=='rejected'&&x.reference?.trim().toLowerCase()===f.reference.trim().toLowerCase()))throw Error('Receipt already submitted');
     const rec={id:previous?.id||uid('exp'),empId:f.empId,date:f.date,description:String(f.description).trim(),category:f.category,
-      amount,vat,receipt,paidBy:f.paidBy,cash:f.cash||'',vendor:f.vendor||'',reference:String(f.reference||'').trim(),status:isDraft?'draft':'submitted',jeId:''};
+      amount,vat,receipt,paidBy:f.paidBy,cash:f.cash||'',vendor:f.vendor||'',reference:String(f.reference||'').trim(),status:isDraft?'draft':'submitted',jeId:'',
+      // The sales order or project the expense belongs to and its business, for Profit by Order & Project (24 Dec 2026).
+      ...(typeof soExpenseLink==='function'?soExpenseLink(f):{})};
     if(previous)Object.assign(previous,rec,{reason:""});else S.employeeExpenses.push(rec);auditLog('expense claim',rec.id,`${empName(rec.empId)} ${rec.status} ${rec.description} for SAR ${fmt(amount+vat)}`);
     save();render();toast(isDraft?'Draft saved':'Expense claim submitted');
   }catch(e){toast(e.message,true);}return false;

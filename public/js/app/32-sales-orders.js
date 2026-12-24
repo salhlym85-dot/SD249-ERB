@@ -42,8 +42,9 @@ if(typeof navHtmlCore==='function'){
     const on=items.some(([v])=>v===view);
     const panel=items.map(([v,en,ar,icon])=>`<button class="acc-menu-item ${v===view?'acc-current':''}" onclick="go('${v}','sales')"><span class="acc-item-icon">${icon}</span><span>${esc(soT(en,ar))}</span><em class="so-dd-n">${soCount(v)}</em><span class="acc-item-chevron">›</span></button>`).join('');
     const orders=items.length?`<div class="dd acc-dd so-orders-dd"><button class="ddtop acc-nav-button${on?' on':''}" type="button" aria-haspopup="true" aria-expanded="false"><span>📦 ${esc(soT('Orders','الطلبات'))}</span><svg class="acc-chevron" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg></button><div class="ddpanel acc-menu-panel"><div class="acc-menu-intro"><span class="acc-menu-icon">📦</span><div><b>${esc(soT('Orders','الطلبات'))}</b><small>${esc(soT('Quotations, sales orders, sales team, timesheets, deliveries and invoicing','عروض الأسعار وأوامر البيع وفريق المبيعات وساعات العمل والتسليمات والفوترة'))}</small></div></div><div class="acc-menu-grid"><section class="acc-menu-section">${panel}</section></div></div></div>`:'';
-    const invoices=canView('inv')?`<button onclick="go('inv','accounting')" title="${esc(soT('Opens in Accounting','تُفتح في المحاسبة'))}">${esc(soT('Customer invoices','فواتير العملاء'))} ↗</button>`:'';
-    return `<span class="appname">${esc(ERPText.text(APPS.sales.name))}</span><div class="menu">${btn('sdash','Dashboard')}${orders}${btn('cpo','Customer POs')}${invoices}${btn('items','Products')}${btn('parties','Customers')}${btn('crm','Leads & opportunities')}${btn('soprofit','Profit by order')}</div>`;
+    // Sales menu (24 Dec 2026): customer invoices open from the sales order; follow-ups open in Accounting.
+    const fup=canView('fup')?`<button onclick="go('fup','accounting')" title="${esc(soT('Opens in Accounting','تُفتح في المحاسبة'))}">${esc(soT('Activities & Follow-ups','الأنشطة والمتابعات'))} ↗</button>`:'';
+    return `<span class="appname">${esc(ERPText.text(APPS.sales.name))}</span><div class="menu">${btn('sdash','Dashboard')}${orders}${btn('cpo','Customer POs')}${btn('items','Products & Services')}${btn('parties','Customers')}${btn('crm','Leads & Opportunities')}${fup}${btn('soprofit','Profit by Order & Project')}${btn('srep','Sales Reports')}</div>`;
   };
 }
 // The package's sales screens have no workflow bar on top.
@@ -55,7 +56,8 @@ if(typeof cyCurrent==='function'){
 /* ---- helpers ---- */
 const soQuote=s=>soArr('quotations').find(q=>q.id===(s.quotationId||s.qtId));
 const soCpo=s=>soArr('customerPos').find(c=>c.id===s.cpoId);
-const soPerson=s=>soQuote(s)?.contact?.name||s.salesPerson||'';
+// The sales person chosen on the order comes first (24 Dec 2026); the quotation contact is the fallback.
+const soPerson=s=>s.salesPerson||soQuote(s)?.contact?.name||'';
 const soInitials=n=>String(n||'?').split(/\s+/).filter(Boolean).slice(0,2).map(w=>w[0]).join('').toUpperCase()||'?';
 function soCategory(s){
   const lines=(s.lines||[]).filter(l=>!wfAux(l));
@@ -106,17 +108,17 @@ function vSalesOrdersList(base){
   const body=slice.map(s=>{
     const person=soPerson(s),acts=(s.notes||[]).length;
     return `<tr class="so-row" tabindex="0" data-so="${esc(s.id)}" onclick="soOpen('${esc(s.id)}')" onkeydown="if(event.key==='Enter')soOpen('${esc(s.id)}')">
-      <td class="so-chk" onclick="event.stopPropagation()"><input type="checkbox" aria-label="${esc(s.no)}"></td><td><b>${esc(s.no)}</b></td><td>${esc(s.date||'')}</td><td>${esc(custName(s.customerId))}</td>
+      <td class="so-chk" onclick="event.stopPropagation()"><input type="checkbox" aria-label="${esc(s.no)}"></td><td><b>${esc(s.no)}</b></td><td>${esc(s.date||'')}</td><td>${esc(custName(s.customerId))}</td><td>${esc((typeof soProjectLabel==='function'?soProjectLabel(s):'')||'—')}</td>
       <td>${person?`<span class="so-avatar">${esc(soInitials(person))}</span> ${esc(person)}`:'<span class="muted">—</span>'}</td>
       <td title="${esc(soT('Notes','الملاحظات'))}">🕓${acts?` <small>${acts}</small>`:''}</td><td class="n">${fmt(s.total)} ${soT('SAR','ر.س')}</td><td>${soPill(soInvoiceStatus(s))}</td></tr>`;
-  }).join('')||`<tr><td colspan="8" class="muted">${esc(soT('No sales orders yet','لا توجد أوامر بيع بعد'))}</td></tr>`;
+  }).join('')||`<tr><td colspan="9" class="muted">${esc(soT('No sales orders yet','لا توجد أوامر بيع بعد'))}</td></tr>`;
   return `<div class="od-head">
     ${erpModuleWrite('sales')?`<button type="button" onclick="toggleNew('so')">${esc(showing('so')?soT('Close','إغلاق'):soT('New','جديد'))}</button>`:''}
     <h2>${esc(soT('Sales Orders','أوامر البيع'))}</h2>
     <label class="od-search">🔍<input type="search" value="${esc(soUi.q)}" placeholder="${esc(soT('Search number, customer, customer PO or salesperson','ابحث بالرقم أو العميل أو أمر شراء العميل أو المندوب'))}" oninput="soUi.q=this.value;soUi.page=0;soListRefresh()"></label>
     <span class="od-pager">${from}-${to} / ${rows.length}<button type="button" class="ghost" ${soUi.page<=0?'disabled':''} onclick="soUi.page--;render()" aria-label="${esc(soT('Previous','السابق'))}">‹</button><button type="button" class="ghost" ${soUi.page+1>=pages?'disabled':''} onclick="soUi.page++;render()" aria-label="${esc(soT('Next','التالي'))}">›</button></span></div>
   ${form}
-  <div class="card od-card"><table class="od-table" data-so-list><thead><tr><th class="so-chk"></th><th>${esc(soT('Number','الرقم'))}</th><th>${esc(soT('Order Date','تاريخ الأمر'))}</th><th>${esc(soT('Customer','العميل'))}</th><th>${esc(soT('Salesperson','المندوب'))}</th><th>${esc(soT('Activities','الأنشطة'))}</th><th class="n">${esc(soT('Total','الإجمالي'))}</th><th>${esc(soT('Invoice Status','حالة الفوترة'))}</th></tr></thead><tbody>${body}</tbody></table>
+  <div class="card od-card"><table class="od-table" data-so-list><thead><tr><th class="so-chk"></th><th>${esc(soT('Number','الرقم'))}</th><th>${esc(soT('Order Date','تاريخ الأمر'))}</th><th>${esc(soT('Customer','العميل'))}</th><th>${esc(soT('Project','المشروع'))}</th><th>${esc(soT('Salesperson','المندوب'))}</th><th>${esc(soT('Activities','الأنشطة'))}</th><th class="n">${esc(soT('Total','الإجمالي'))}</th><th>${esc(soT('Invoice Status','حالة الفوترة'))}</th></tr></thead><tbody>${body}</tbody></table>
   <p class="muted" style="margin:8px 2px 0">${esc(soT('Total = ordered materials plus approved rental hours plus mobilisation, with VAT.','الإجمالي = المواد المطلوبة + ساعات التأجير المعتمدة + التحريك، شاملاً الضريبة.'))}</p></div>`;
 }
 let soRefreshTimer=null;
@@ -135,7 +137,7 @@ function soLogNote(id){
   if(save()!==false){toast(soT('Note logged','سُجّلت الملاحظة'));render();}
 }
 function soChatter(s,o={module:'sales',fn:'soLogNote',box:'soNoteText'}){
-  const audit=soArr('audit').filter(a=>a&&(a.ref===s.no||a.ref===s.id)).map(a=>({at:a.at,by:a.by||'',text:[ERPText.text(a.action||''),a.detail||''].filter(Boolean).join(' · ')}));
+  const audit=soArr('audit').filter(a=>a&&(a.ref===s.no||a.ref===s.id)).map(a=>({at:a.at,by:a.by||'',text:typeof soChangeText==='function'&&soChangeText(a)||[ERPText.text(a.action||''),a.detail||''].filter(Boolean).join(' · ')}));
   const notes=(s.notes||[]).map(n=>({...n,note:true}));
   const items=[...audit,...notes].sort((a,b)=>String(b.at).localeCompare(String(a.at)));
   return `<aside class="od-chatter"><div class="od-chatter-tabs"><span class="on">${esc(soT('Log note','تسجيل ملاحظة'))}</span><span>${esc(soT('Activity','النشاط'))}</span></div>
@@ -251,7 +253,8 @@ function vSalesOrderOpen(s){
      <div><label>${esc(soT('Customer PO','أمر شراء العميل'))}</label><b>${esc(c?.custPoNo||s.cpoNo||'—')}</b><small>${esc(c?.date||'')}</small></div>
      <div><label>${esc(soT('Quotation','عرض السعر'))}</label><b>${esc(q?.no||'—')}</b><small>${esc(soT('reference only','للمرجع فقط'))}</small></div>
      <div><label>${esc(soT('Payment Terms','شروط الدفع'))}</label><b>${esc(cu.terms?cu.terms+' '+soT('days','يوماً'):'—')}</b></div>
-     <div><label>${esc(soT('Salesperson','المندوب'))}</label><b>${esc(soPerson(s)||'—')}</b></div>
+     <div><label>${esc(soT('Salesperson','المندوب'))}</label>${typeof soPersonField==='function'?soPersonField(s):`<b>${esc(soPerson(s)||'—')}</b>`}</div>
+     <div><label>${esc(soT('Project','المشروع'))}</label>${typeof soProjectField==='function'?soProjectField(s):'—'}</div>
     </div>
     <div class="od-tabs" role="tablist">${tabs.map(([k,en,ar])=>`<button type="button" role="tab" aria-selected="${soUi.tab===k}" class="${soUi.tab===k?'on':''}" onclick="soUi.tab='${k}';render()">${esc(soT(en,ar))}</button>`).join('')}</div>
     <div class="od-tab-body" data-so-tab="${soUi.tab}">${body()}</div>

@@ -358,3 +358,19 @@
 .erp-workspace #app table.fleet-compact td small{font-size:11.5px}
 .erp-workspace #app table.fleet-compact th{padding:8px 10px}
 }
+
+/* Profit by Order & Project (24 Dec 2026). */
+.erp-workspace #app .pf-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:12px}
+.erp-workspace #app .pf-kpi{margin:0;padding:14px 16px;display:grid;gap:4px}
+.erp-workspace #app .pf-kpi small{color:#526777;font-weight:650}
+.erp-workspace #app .pf-kpi b{font-size:22px}
+.erp-workspace #app .pf-kpi.bad b,.erp-workspace #app .pf-table td.bad,.erp-workspace #app [data-pf-split] td.bad{color:#b42318}
+.erp-workspace #app .pf-controls{display:grid;gap:10px}
+.erp-workspace #app .pf-seg{display:flex;flex-wrap:wrap;gap:6px}
+.erp-workspace #app .pf-filters{grid-template-columns:repeat(5,minmax(0,1fr))}
+.erp-workspace #app .pf-row{cursor:pointer}
+.erp-workspace #app .pf-total td{font-weight:700;border-top:2px solid #cfdbe3}
+.erp-workspace #app .pf-detail>td{background:#f6f9fb}
+.erp-workspace #app .pf-detail-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.erp-workspace #app .pf-card{overflow:auto}
+@media(max-width:900px){.erp-workspace #app .pf-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.erp-workspace #app .pf-filters{grid-template-columns:repeat(2,minmax(0,1fr))}.erp-workspace #app .pf-detail-grid{grid-template-columns:1fr}}

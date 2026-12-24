@@ -195,7 +195,7 @@ function exFormPage(){
         ${fld('Bill Reference','رقم الفاتورة',`<input name="reference" maxlength="100" value="${esc(d.reference||'')}" placeholder="${esc(soT('Required when taxes are included','مطلوب عند وجود ضريبة'))}">`)}
         ${fld('Account','الحساب',esc(accName))}
         ${fld('Payment Method','طريقة الدفع',`<select name="cash" ${d.paidBy==='company'?'':'disabled'}>${journals.map(j=>`<option value="${esc(j.account)}" ${j.account===d.cash?'selected':''}>${esc(j.name)}</option>`).join('')}</select>`)}
-      </div></div></form>`
+      </div></div>${typeof soExpenseFields==='function'?soExpenseFields(d,true):''}</form>`
     :`<label class="muted">${esc(soT('Description','الوصف'))}</label><h1 class="ex-h1">${esc(title)}</h1>
       <div class="ex-cols"><div>
         ${fld('Category','الفئة',esc(exCatName(d.category)))}${fld('Total','الإجمالي',exMoney(total))}${fld('Included taxes','الضريبة المشمولة',exMoney(d.vat||0))}
@@ -203,7 +203,7 @@ function exFormPage(){
       </div><div>
         ${fld('Expense Date','تاريخ المصروف',esc(d.date||''))}${fld('Manager','المدير',esc(d.approvedBy||soT('Administrator','المسؤول')))}${fld('Vendor','المورد',esc(d.vendor||'—'))}${fld('Bill Reference','رقم الفاتورة',esc(d.reference||'—'))}
         ${fld('Account','الحساب',esc(accName))}${fld('Payment Method','طريقة الدفع',esc(method))}${d.reason?fld('Reason','السبب',esc(d.reason)):''}
-      </div></div>`;
+      </div></div>${typeof soExpenseFields==='function'?soExpenseFields(d,false):''}`;
   const log=x?exLog(x).slice().reverse():[];
   const chatter=`<div class="card ex-log"><div class="od-chatter-tabs"><span class="on">${esc(soT('Log','السجل'))}</span></div><ol class="od-log">${log.map(a=>`<li><span class="so-avatar">${esc(soInitials(a.by))}</span><div><b>${esc(a.by||'—')}</b> <small>${esc(String(a.at||'').replace('T',' ').slice(0,16))}</small><div>${esc([ERPText.text(a.action||''),a.detail||''].filter(Boolean).join(' · '))}</div></div></li>`).join('')||`<li class="muted">${esc(soT('No activity yet','لا يوجد نشاط بعد'))}</li>`}</ol></div>`;
   const secTitle=soT(...EX_SECTIONS.find(s=>s[0]===exUi.sec).slice(1));

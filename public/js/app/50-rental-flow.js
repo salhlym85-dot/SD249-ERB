@@ -121,10 +121,11 @@ if(typeof recordTabs==='function'){const rentalTabsBase=recordTabs;recordTabs=fu
 // The route decides which, so the old type filter is gone. Document line pickers keep both: services are stored as
 // the equipment type too, and equipment lines name the machine from the fleet.
 if(typeof prCfg!=='undefined'&&VIEWS.items){
-  Object.defineProperty(prCfg,'title',{configurable:true,get(){return view==='eqtypes'?['Equipment types','أنواع المعدات']:['Products','المنتجات'];}});
+  Object.defineProperty(prCfg,'title',{configurable:true,get(){return view==='eqtypes'?['Equipment types','أنواع المعدات']:ui.app==='sales'?['Products & Services','المنتجات والخدمات']:['Products','المنتجات'];}});
   prCfg.filters=()=>'';
   const rentalItemsBase=VIEWS.items;
-  VIEWS.items=function(){avState('items').ptype=view==='eqtypes'?'rental':'material';return rentalItemsBase.apply(this,arguments);};
+  // Sales shows Products & Services (both types); Inventory shows the materials that enter the store.
+  VIEWS.items=function(){avState('items').ptype=view==='eqtypes'?'rental':ui.app==='sales'?'':'material';return rentalItemsBase.apply(this,arguments);};
   VIEWS.eqtypes=function(){return VIEWS.items.apply(this,arguments);};
 }
 
