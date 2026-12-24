@@ -60,6 +60,7 @@
     "test:record-gaps": "node tests/record-gaps.test.cjs",
     "test:record-gaps-2": "node tests/record-gaps-2.test.cjs",
     "test:all": "node tests/run-all.cjs",
-    "test:rental-flow": "node tests/rental-flow.test.cjs"
+    "test:rental-flow": "node tests/rental-flow.test.cjs",
+    "test:journal-actions": "node tests/journal-actions.test.cjs"
   }
 }
