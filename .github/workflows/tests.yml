@@ -1,0 +1,50 @@
+# Runs every automated test on each push and pull request (all branches), split over four machines.
+# Cloudflare deploys whatever reaches main, so a commit should reach main only after this run has passed on it.
+name: Tests
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  test:
+    name: Tests (${{ matrix.shard }}/4)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # The app itself has no packages. The tests drive Chromium with Playwright and read the generated PDFs.
+      - name: Install test tools
+        run: |
+          npm install --no-save --no-package-lock --no-audit --no-fund playwright@1.63.0 pdf-lib@1.17.1 pdfjs-dist@4.10.38
+          npx playwright install --with-deps chromium
+      # One test reads a Word file with `tar -xOf`, which GNU tar cannot do on a zip; unzip does the same.
+      - name: Let tar read Word files
+        run: |
+          mkdir -p "$RUNNER_TEMP/shim"
+          printf '#!/bin/sh\nif [ "$1" = "-xOf" ]; then exec unzip -p "$2" "$3"; fi\nexec /usr/bin/tar "$@"\n' > "$RUNNER_TEMP/shim/tar"
+          chmod +x "$RUNNER_TEMP/shim/tar"
+          echo "$RUNNER_TEMP/shim" >> "$GITHUB_PATH"
+      - name: Run tests
+        env:
+          TEST_SHARD: ${{ matrix.shard }}/4
+          TEST_JOBS: 2
+        run: node tests/run-all.cjs
+      - name: Keep test logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-logs-${{ matrix.shard }}
+          path: test-logs/
+          retention-days: 14
