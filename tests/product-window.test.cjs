@@ -28,17 +28,19 @@ const password='UI-test-Sumou-2026';
  assert.equal((await p.request.fetch('/api/data',{method:'PUT',data:{baseRev:0,data:seed},headers:{'X-ERP':'1'}})).status(),200);
  assert.ok((await p.request.fetch('/api/users',{method:'POST',data:{username:'reader',name:'Reader',role:'viewer',password},headers:{'X-ERP':'1'}})).ok());
  await p.goto('/');await p.waitForFunction(()=>window.ERPCloud?.state?.user&&typeof VIEWS!=='undefined');
- const open=async id=>{await p.evaluate(id=>{go('items','sales');avOpen('items',id);},id);await p.locator('#app .od-title h1').waitFor();};
+ // Products lists materials; equipment types are under Equipment rental (24 Dec 2026).
+ const open=async id=>{await p.evaluate(id=>{const it=S.items.find(x=>x.id===id);if(it?.type==='rental')go('eqtypes','rental');else go('items','sales');avOpen('items',id);},id);await p.locator('#app .od-title h1').waitFor();};
 
  // List.
  await p.evaluate(()=>go('items','sales'));
  assert.equal((await p.locator('[data-av-list] thead').innerText()).replace(/\s+/g,' ').trim(),'Code Product Type Use Unit Material sale price Status');
  assert.equal(await p.locator('[data-av-list] tbody button').count(),0);
- await p.locator('select.av-filter').nth(1).selectOption('material');
- assert.equal(await p.locator('[data-av-list] tbody tr').count(),1);
+ assert.deepEqual(await p.evaluate(()=>avRows('items').map(r=>r.rec.id)),['i2'],'Products: materials only');
  if(OUT)await p.screenshot({path:path.join(OUT,'pr-list.png')});
- await p.locator('select.av-filter').nth(1).selectOption('');
- console.log('PASS list: columns, no row buttons, type filter');
+ await p.evaluate(()=>go('eqtypes','rental'));
+ assert.deepEqual(await p.evaluate(()=>avRows('items').map(r=>r.rec.id)),['i1'],'Equipment types');
+ await p.evaluate(()=>go('items','sales'));
+ console.log('PASS list: columns, no row buttons, materials and equipment types apart');
 
  // Record: sales orders and machines.
  await open('i1');

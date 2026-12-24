@@ -416,7 +416,9 @@ const supName=id=>S.suppliers.find(s=>s.id===id)?.name||'';
 function cleanLines(lines,type,optional){
   validateLines(lines,type,optional);
   return lines.map(l=>({desc:String(l.desc).trim(),descAr:String(l.descAr||'').trim(),account:String(l.account||''),
-    cat:l.cat,reason:String(l.reason||'').trim(),unit:l.unit||'EA',qty:Number(l.qty),price:Number(l.price),itemId:String(l.itemId||''),brand:String(l.brand||'').trim()}));
+    cat:l.cat,reason:String(l.reason||'').trim(),unit:l.unit||'EA',qty:Number(l.qty),price:Number(l.price),itemId:String(l.itemId||''),brand:String(l.brand||'').trim(),
+    // The machine on an equipment line and its monthly rate travel from the quotation to the customer PO and sales order.
+    ...(l.unitId?{unitId:String(l.unitId)}:{}),...(Number(l.monthRate)>0?{monthRate:r2(Number(l.monthRate))}:{})}));
 }
 const BASIS_LABEL={hour:'hour',day:'day',week:'week',month:'month'};
 function createQuotation(d, existing){
@@ -500,7 +502,8 @@ function makeSalesOrder(po,lines,date,note,gate){
   const no=nextNo('SO');
   const so={id:no,no,date,plannedFrom,status:'draft',kind:po.kind||'materials',projectId:po.projectId||'',site:po.site||'',payTerms:po.payTerms||'',quotationId:po.quotationId||'',customerId:po.customerId,cpoId:po.id,cpoNo:po.custPoNo,note:String(note||''),conditions:po.conditions||'',
     lines:lines.map((l,i)=>({id:`${no}-L${i+1}`,cpoLineId:l.cpoLineId||null,itemId:l.itemId||'',desc:l.desc,descAr:l.descAr||'',
-      account:String(l.account),cat:l.cat,reason:l.reason||'',unit:l.unit||'EA',qty:Number(l.qty),price:Number(l.price),invoicedQty:0}))};
+      account:String(l.account),cat:l.cat,reason:l.reason||'',unit:l.unit||'EA',qty:Number(l.qty),price:Number(l.price),invoicedQty:0,
+      ...(l.unitId?{unitId:l.unitId}:{}),...(Number(l.monthRate)>0?{monthRate:Number(l.monthRate)}:{})}))};
   const c=calcLines(so.lines); so.net=c.net; so.vat=c.vat; so.total=c.total;
   S.salesOrders.push(so); return so;
 }

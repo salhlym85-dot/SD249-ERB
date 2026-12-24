@@ -49,9 +49,11 @@ function ctWatch(){setTimeout(()=>{const f=document.querySelector('form[onsubmit
   f.addEventListener('input',mark,{once:true});f.addEventListener('change',mark,{once:true});},0);}
 if(typeof wfSaveCTS==='function'){const ctSaveBase=wfSaveCTS;wfSaveCTS=function(e){
   const before=new Set((S.customerTimesheets||[]).map(x=>x.id)),editing=draft.ctsEdit;
+  const after=()=>{if(!ui.newOpen.cts){const now=(S.customerTimesheets||[]).find(x=>!before.has(x.id));if(now||editing){avDirty=null;avState('cts').open=now?.id||editing;render();}}};
   const out=ctSaveBase.apply(this,arguments);
-  if(!ui.newOpen.cts){const now=(S.customerTimesheets||[]).find(x=>!before.has(x.id));if(now||editing){avDirty=null;avState('cts').open=now?.id||editing;render();}}
-  return out;};}
+  // Saving reads the attached signed timesheet first, so it may finish later.
+  if(out&&typeof out.then==='function')out.then(after);else after();
+  return false;};}
 /* ---- actions ---- */
 function ctPrint(id){actPost('customerTimesheets',id,'print_requested',{copy:'normal',document:'Customer timesheet'});wfCTSPrint(id);}
 function ctOpenDoc(route,id){if(route==='so'){go('so','sales');soOpen(id);}else if(route==='inv'){go('inv');avOpen('inv',id);}else if(route==='cpo'){go('cpo','sales');avOpen('cpo',id);}}

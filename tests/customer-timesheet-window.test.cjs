@@ -71,19 +71,23 @@ const password='UI-test-Sumou-2026';
  await p.locator('.od-btns button',{hasText:'Discard'}).click();assert.equal(await p.evaluate(()=>ERPCloud.state.rev),rev,'discard writes nothing');
  await p.locator('.od-btns button',{hasText:'Edit'}).click();await form.waitFor();
  await form.locator('[name=ref]').fill('CUST-SIGNED-9');await form.locator('#wfCTSRows [name=qty]').first().fill('10');
+ // Approval also needs the customer's signed copy attached (24 Dec 2026).
+ await form.locator('[name=sourceFile]').setInputFiles({name:'signed.png',mimeType:'image/png',buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==','base64')});
  await form.getByRole('button',{name:'Save draft'}).click();await settle(p);assert.equal(await conflict(p),null);
  await p.locator('#app .od-title h1').waitFor();assert.equal(await p.evaluate(()=>avState('cts').open),ids.review);
+ // Saving reads the attached file first, so wait for the edit to reach the log.
+ await p.waitForFunction(id=>(S.audit||[]).filter(e=>e.section==='customerTimesheets'&&e.docId===id).at(-1)?.changes?.some(c=>c.f==='ref'),ids.review);
  const ev=await p.evaluate(id=>S.audit.filter(e=>e.section==='customerTimesheets'&&e.docId===id).at(-1),ids.review);
  assert.ok(ev.changes.some(c=>c.f==='line_qty'&&c.row==='1'&&c.from==='8'&&c.to==='10'));assert.ok(ev.changes.some(c=>c.f==='ref'&&c.to==='CUST-SIGNED-9'));
  await p.locator('.od-btns button',{hasText:'Submit for review'}).click();await settle(p);
  await p.locator('.od-btns button',{hasText:'Approve'}).click();await settle(p);await p.locator('.act-panel',{hasText:'Approved the timesheet (customer acceptance)'}).waitFor();
- console.log('PASS approval needs the reference; return, edit in the window (Discard, Save logs the row), submit and approve');
+ console.log('PASS approval needs the reference and the signed copy; return, edit in the window (Discard, Save logs the row), submit and approve');
 
  // New timesheet from the list opens after saving.
  await p.locator('.od-crumb button',{hasText:'Customer timesheets'}).click();await p.locator('.av-toolbar button',{hasText:'New'}).click();
  const nf=p.locator('#app select').first();await nf.selectOption(ids.so);const f2=p.locator('form[onsubmit="return wfSaveCTS(event)"]');await f2.waitFor();
  const day=await p.evaluate(()=>{const d=new Date(today()+'T00:00:00Z');d.setUTCDate(d.getUTCDate()-40);return d.toISOString().slice(0,10);});
- await f2.locator('[name=startDate]').fill(day);await f2.locator('[name=endDate]').fill(day);await f2.locator('#wfCTSRows [name=day]').first().fill(day);await f2.locator('#wfCTSRows [name=qty]').first().fill('6');
+ await f2.locator('[name=startDate]').fill(day);await f2.locator('[name=endDate]').fill(day);await f2.locator('#wfCTSRows [name=qty]').first().fill('6');
  await f2.getByRole('button',{name:'Save draft'}).click();await settle(p);assert.equal(await conflict(p),null);
  await p.locator('.act-panel',{hasText:'Created the customer timesheet (1 rows, quantity 6)'}).waitFor();
  await p.locator('.od-btns button',{hasText:'Print / PDF'}).click();await p.locator('.act-panel',{hasText:'Requested printing of the document'}).waitFor();

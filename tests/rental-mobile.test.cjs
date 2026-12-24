@@ -26,25 +26,17 @@ const {server}=require('../server/server');
   addContractUnit(contract.id,{unitId:unit.id,basis:'hour',rate:75,mobFee:4000});
   go('hbill','rental');return contract.id;
  });
- await page.locator('#app [name=cid]').selectOption(cid);
- const text=()=>page.locator('.rentalPreview').innerText();
- assert.match(await text(),/4,600.00/);
- assert.equal(await page.locator('.rentalPreview button:disabled').count(),1);
- await page.locator('[name=includeMob]').uncheck();
- assert.doesNotMatch(await text(),/4,600.00/);
- await page.getByRole('button',{name:'Undo',exact:true}).click();
- assert.match(await text(),/4,600.00/);
+ // Hourly billing was replaced by customer timesheets (24 Dec 2026); the old link explains the new way.
+ assert.match(await page.locator('#app').innerText(),/billed from customer timesheets/);
  for(const width of [320,360,390,430,768,1440]){
   await page.setViewportSize({width,height:844});
-  for(const route of ['fleet','contracts','logs','hbill']){
+  for(const route of ['fleet','eqtypes','contracts','logs','hbill']){
    await page.evaluate(v=>go(v),route);
    await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),route+' overflow '+width);
    if(width===360||width===1440)await page.screenshot({path:path.join(out,route+width+'.png')});
   }
  }
- await page.getByRole('button',{name:'Reset',exact:true}).click();
- assert.equal(await page.locator('#app [name=cid]').inputValue(),'');
  await page.evaluate(()=>go('contracts','rental'));
  await page.locator('#app .record-entry').first().click();
  const editor=page.locator('#app .rateEditor');
@@ -55,12 +47,11 @@ const {server}=require('../server/server');
  await editor.locator('summary').click();
  await editor.locator('[name=mobFee]').fill('3000');
  await editor.locator('button:not([type=reset])').click();
- await page.locator('[data-contract]').click();
- assert.match(await text(),/3,450.00/);
- await page.evaluate(()=>{S.contracts[0].units[0].mobBilled=true;go('contracts','rental')});
+ assert.equal(await page.evaluate(()=>S.contracts[0].units[0].mobFee),3000);
+ await page.evaluate(()=>{S.contracts[0].units[0].mobBilled=true;avState('contracts').open='';go('contracts','rental')});
  await page.locator('#app .record-entry').first().click();
  assert.equal(await editor.count(),0);
  assert.deepEqual(errors,[]);
- console.log('PASS transport toggle, undo, reset and rental layout at six widths');
+ console.log('PASS rate editor, reset, and rental layout at six widths');
  }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1}).finally(()=>server.close());

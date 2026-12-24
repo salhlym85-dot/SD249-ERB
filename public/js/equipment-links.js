@@ -23,7 +23,7 @@
  function contracts(data){
   const out=[];
   for(const c of arr(data?.contracts))if(c&&c.status==='active')for(const u of arr(c.units))if(u&&u.unitId)
-   out.push({unitId:u.unitId,contractId:c.id,customerId:c.customerId,from:c.startDate||'',to:c.endDate||''});
+   out.push({unitId:u.unitId,contractId:c.id,customerId:c.customerId,soId:c.soId||'',from:c.startDate||'',to:c.endDate||''});
   return out;
  }
  // Supplier PO lines tied to a machine: named on the line, or through the sales-order line it serves.
@@ -52,7 +52,8 @@
    if(!units.has(x.unitId)){add('equipment_unknown',x.soId+'|'+x.lineId,'Choose a machine from the fleet');continue;}
    for(let j=i+1;j<b.length;j++){const y=b[j];
     if(y.unitId===x.unitId&&overlap(x,y))add('equipment_double_hire',x.unitId+'|'+[x.soNo,y.soNo].sort().join('|')+'|'+[x.lineId,y.lineId].sort().join('|'),'Machine '+(units.get(x.unitId).code||x.unitId)+' is already on '+(x.soNo===y.soNo?'another line of ':'')+[x.soNo,y.soNo].sort().join(' and ')+' in an overlapping period');}
-   for(const k of c)if(k.unitId===x.unitId&&overlap(x,k))add('equipment_double_hire',x.unitId+'|'+x.soNo+'|'+x.lineId+'|'+k.contractId,'Machine '+(units.get(x.unitId).code||x.unitId)+' is already on rental contract '+k.contractId+' in an overlapping period');
+   // A contract made from this sales order is the same booking, not a second one (24 Dec 2026).
+   for(const k of c)if(k.unitId===x.unitId&&k.soId!==x.soId&&overlap(x,k))add('equipment_double_hire',x.unitId+'|'+x.soNo+'|'+x.lineId+'|'+k.contractId,'Machine '+(units.get(x.unitId).code||x.unitId)+' is already on rental contract '+k.contractId+' in an overlapping period');
   }
   for(const l of poLinks(data)){
    const u=units.get(l.unitId);

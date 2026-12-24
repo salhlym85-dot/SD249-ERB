@@ -128,11 +128,11 @@ const {server}=require('../server/server');
   const refused=await api('data','PATCH',{baseRev:stateBeforeBill.rev,changes:{contracts:overlapping},remove:[]},admin);
   assert.equal(refused.status,422);
   assert.ok(refused.body.issues.some(x=>x.code==='rental_overlapping_contract'));
+  // Hourly billing from usage logs was replaced by customer timesheets (owner, 24 Dec 2026): the old link explains
+  // the new way, and the rental calculation itself still gives the same results.
   await p.evaluate(()=>go('hbill','rental'));
-  await p.locator('select[name=cid]').selectOption(rental.cid);
-  await p.locator('select[name=cpo]').selectOption(rental.po);
-  assert.equal(await p.locator('select[name=poLine]').count(),1);
-  assert.equal(await p.locator('input[name=acceptance]').getAttribute('required'),'');
+  assert.match(await p.locator('#app').innerText(),/billed from customer timesheets/);
+  assert.equal(await p.locator('select[name=cid]').count(),0);
   const months=await p.evaluate(cid=>{
     const c=S.contracts.find(c=>c.id===cid),cu=c.units[0],base=S.logs.length;
     const original=structuredClone(c);
@@ -149,25 +149,7 @@ const {server}=require('../server/server');
     }finally{S.logs.length=base;Object.assign(c,original)}
   },rental.cid);
   assert.deepEqual(months,[73500,68250,78750,0,52500]);
-  await p.locator('input[data-unit]').first().fill('3');
-  await p.locator('input[data-unit]').first().press('Tab');
-  await p.locator('[name=acceptance]').fill('SIGNED-PART');
-  await p.getByRole('button',{name:'Issue invoice from approved logs'}).click();await wait();
-  assert.equal(await p.evaluate(()=>S.invoices.at(-1).net),225);
-  await p.locator('select[name=cid]').selectOption(rental.cid);
-  await p.locator('select[name=cpo]').selectOption(rental.po);
-  assert.equal(await p.locator('input[data-unit]').first().inputValue(),'5');
-  await p.locator('[name=acceptance]').fill('SIGNED-RENT-AUDIT');
-  await p.getByRole('button',{name:'Issue invoice from approved logs'}).click();await wait();
-  const finalRental=(await api('data','GET',undefined,admin)).body.data;
-  const billedLog=finalRental.logs.find(x=>x.id===rental.log);
-  const rentalInvoice=finalRental.invoices.find(i=>i.no===billedLog.billedIn);
-  const acceptance=finalRental.customerTimesheets.find(x=>x.soId===rentalInvoice.soId);
-  assert.equal(rentalInvoice.net,375);assert.deepEqual(billedLog.hourAllocations.map(x=>x.hours),[3,5]);assert.equal(acceptance.ref,'SIGNED-RENT-AUDIT');
-  assert.equal(acceptance.status,'approved');
-  assert.ok(finalRental.journal.some(j=>j.id===rentalInvoice.jeId));
-  assert.equal(await p.getByRole('button',{name:'Issue invoice from approved logs'}).count(),0);
-  console.log('PASS overlapping rentals are rejected, and approved rental hours with customer acceptance post once to a linked invoice and ledger entry');
+  console.log('PASS overlapping rentals are rejected; rental billing points to customer timesheets');
   await p.evaluate(()=>{const so=S.salesOrders[0];erpPrfFromSO(so.id);});await wait();assert.equal(await p.evaluate(()=>S.purchaseRequests.at(-1).soId),await p.evaluate(()=>S.salesOrders[0].id));console.log('PASS linked internal purchase request from sales order');await p.evaluate(()=>go('sdash','sales'));assert.match(await p.locator('#app').innerText(),/Sales dashboard/);await p.evaluate(()=>go('pdash','purchase'));assert.match(await p.locator('#app').innerText(),/Purchase Dashboard/);await p.evaluate(()=>go('cts','sales'));assert.match(await p.locator('#app').innerText(),/Customer Timesheets/);await p.evaluate(()=>go('tobill','purchase'));assert.match(await p.locator('#app').innerText(),/To Bill/);assert.deepEqual(errors,[]);
   // Employee Expenses screen (package A3): New, fill the form, attach the receipt, Submit to Manager.
   await p.evaluate(()=>{S.settings.expenseAccounts={FUL:S.coa.find(a=>a.type==='expense').code};save();go('hrexp','hr');exNew()});await wait();

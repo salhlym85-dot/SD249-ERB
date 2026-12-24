@@ -164,7 +164,8 @@ function recordDetail(root,k,spec,s,row,ids){
  const editForm=editing&&formSel&&root.querySelector(formSel);
  const editBlock=editForm&&(editForm.closest('.card')||editForm);
  if(k==='logs'&&canView('contracts')&&rec.contractId)actions.push('<button class="ghost" data-id="'+esc(rec.contractId)+'" onclick="recordJump(&quot;contracts&quot;,this.dataset.id)">'+esc(avT('Open contract','فتح العقد'))+'</button>');
- if(k==='contracts'&&rec.status==='active'&&erpModuleWrite('rental')){
+ // A contract made from a sales order takes its machines from the order (24 Dec 2026).
+ if(k==='contracts'&&rec.status==='active'&&!rec.auto&&erpModuleWrite('rental')){
   const add=root.querySelector('#ctUnitForm');
   if(add){
    const select=add.querySelector('[name=contractId]');

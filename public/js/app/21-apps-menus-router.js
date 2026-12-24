@@ -8,7 +8,7 @@ const APPS={
   inventory:{name:'Inventory',items:[['items','Products'],['invstk','Stock on hand'],['invdoc','Stock documents'],['invrcv','Receive against bills'],['invlot','Lots & expiry'],['invled','Stock ledger'],['invwh','Warehouses & settings']]},
   hr:{name:'HR',items:[['hrdash','HR Dashboard'],['emp','Employee Master'],['sal','Salary Management'],['leave','Leave Management'],['payroll','Payroll'],['edocs','Employee Documents'],['hrrep','HR Reports']]},
   settings:{name:'Settings',items:[['set','Company & data'],['sctl','Sales & purchase controls'],['imp','Import data']]},
-  rental:{name:'Equipment rental',items:[['fleet','Fleet & rate cards'],['contracts','Rental contracts'],['hbill','Hourly billing']]},
+  rental:{name:'Equipment rental',items:[['fleet','Fleet & rate cards'],['eqtypes','Equipment types'],['contracts','Rental contracts']]},
   calendar:{name:'Calendar',items:[['calendar','Calendar']]}
 };
 if(APPS.accounting){APPS.accounting.items.push(['fincompare','Comparative statements'],['cashforecast','Cash-flow forecast']);}

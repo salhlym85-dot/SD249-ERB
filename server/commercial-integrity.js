@@ -80,6 +80,13 @@ function transitionCommercial(next,old){
    if(file==null||same(file,oldOrders.get(order.id)?.sourceAttachment))continue;
    try{validatePoAttachment(file);}catch{add('commercial_po_attachment',order.id,'Invalid customer PO attachment.');}
  }
+ // The customer's signed timesheet attached to a customer timesheet (24 Dec 2026): PDF or picture, size-limited.
+ const oldSheets=map(old,'customerTimesheets');
+ for(const t of ls(next,'customerTimesheets')){
+   const file=t.attachment;
+   if(file==null||same(file,oldSheets.get(t.id)?.attachment))continue;
+   try{validatePoAttachment(file);}catch{add('commercial_timesheet_attachment',t.id,'Invalid signed timesheet attachment.');}
+ }
  if(!old)return bad;
  const customers=map(next,'customers'),quotes=map(next,'quotations');
  for(const order of ls(next,'customerPos')){

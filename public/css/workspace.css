@@ -301,6 +301,8 @@
 .erp-workspace #app .line-editor .lf-item,.erp-workspace #app .line-editor .lf-desc,.erp-workspace #app .line-editor .lf-ar{grid-column:span 4}
 .erp-workspace #app .line-editor .lf-brand,.erp-workspace #app .line-editor .lf-discount,.erp-workspace #app .line-editor .lf-uom,.erp-workspace #app .line-editor .lf-mob{grid-column:span 3}
 .erp-workspace #app .line-editor .lf-account{grid-column:span 4}
+.erp-workspace #app .line-editor .lf-machine{grid-column:span 6}
+.erp-workspace #app .line-editor .lf-month{grid-column:span 3}
 .erp-workspace #app .line-editor .lf-tax,.erp-workspace #app .line-editor .lf-price,.erp-workspace #app .line-editor .lf-reason{grid-column:span 2}
 .erp-workspace #app .line-editor .lf-qty,.erp-workspace #app .line-editor .line-remove{grid-column:span 1}
 .erp-workspace #app #poL .line-editor .lf-tax,.erp-workspace #app #poL .line-editor .lf-reason{display:none}
@@ -311,12 +313,13 @@
 .erp-workspace #app .row.line-editor,.erp-workspace #app #poL .row.line-editor{grid-template-columns:repeat(6,minmax(0,1fr))}
 .erp-workspace #app .line-editor .lf-item,.erp-workspace #app .line-editor .lf-desc,.erp-workspace #app .line-editor .lf-ar,.erp-workspace #app .line-editor .lf-account{grid-column:span 3}
 .erp-workspace #app .line-editor .lf-qty{grid-column:span 2}
+.erp-workspace #app .line-editor .lf-machine,.erp-workspace #app .line-editor .lf-month{grid-column:span 3}
 .erp-workspace #app #poL .line-editor .lf-uom,.erp-workspace #app #poL .line-editor .lf-mob{grid-column:span 3}
 }
 @media(max-width:760px){
 .erp-workspace #app .row.line-editor,.erp-workspace #app #poL .row.line-editor{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;padding:12px}
 .erp-workspace #app .line-editor .line-field,.erp-workspace #app #poL .line-editor .line-field{grid-column:span 1}
-.erp-workspace #app .line-editor .lf-item,.erp-workspace #app .line-editor .lf-desc,.erp-workspace #app .line-editor .lf-ar,.erp-workspace #app .line-editor .lf-account,.erp-workspace #app .line-editor .lf-reason{grid-column:1/-1}
+.erp-workspace #app .line-editor .lf-item,.erp-workspace #app .line-editor .lf-desc,.erp-workspace #app .line-editor .lf-ar,.erp-workspace #app .line-editor .lf-account,.erp-workspace #app .line-editor .lf-reason,.erp-workspace #app .line-editor .lf-machine{grid-column:1/-1}
 .erp-workspace #app .line-editor .line-remove{grid-column:2}
 }
 }

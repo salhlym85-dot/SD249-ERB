@@ -80,6 +80,7 @@ function fillQuotationForm(id){
     r.querySelector('.la').value=l.account||''; r.querySelector('.lc').value=l.cat||'S';
     r.querySelector('.lq').value=l.qty; r.querySelector('.lp').value=l.listPrice??l.price; if(r.querySelector('.ldisc')) r.querySelector('.ldisc').value=l.disc||''; if(r.querySelector('.lb')) r.querySelector('.lb').value=l.brand||''; if(r.querySelector('.li')) r.querySelector('.li').value=l.itemId||'';
     r.querySelector('.lr').value=l.reason||''; r.querySelector('.lu').value=commercialUnitLabel(l.unit); r.querySelector('.lm').value=l.mob||'';
+    if(typeof rentalFillMachine==='function')rentalFillMachine(r,l);
   });
   if(!box.children.length) addLine('qtL');
   f.scrollIntoView({behavior:'smooth',block:'start'});
