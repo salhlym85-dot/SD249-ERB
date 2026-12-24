@@ -136,7 +136,7 @@ function buildXml(doc,qr){
     x+=`<cac:${lt}><cbc:ID>${i+1}</cbc:ID><cbc:${qt} unitCode="${unit}">${l.qty}</cbc:${qt}><cbc:LineExtensionAmount currencyID="SAR">${amt(l.net)}</cbc:LineExtensionAmount>`
       +`<cac:TaxTotal><cbc:TaxAmount currencyID="SAR">${amt(l.vat)}</cbc:TaxAmount><cbc:RoundingAmount currencyID="SAR">${amt(l.net+l.vat)}</cbc:RoundingAmount></cac:TaxTotal>`
       +`<cac:Item><cbc:Name>${esc(l.descAr||l.desc)}</cbc:Name><cac:ClassifiedTaxCategory><cbc:ID>${l.cat}</cbc:ID><cbc:Percent>${(CATRATE[l.cat]*100).toFixed(2)}</cbc:Percent><cac:TaxScheme><cbc:ID>${ERPText.markupLabel("VAT")}</cbc:ID></cac:TaxScheme></cac:ClassifiedTaxCategory></cac:Item>`
-      +`<cac:Price><cbc:PriceAmount currencyID="SAR">${amt(l.price)}</cbc:PriceAmount></cac:Price></cac:${lt}>`;
+      +`<cac:Price><cbc:PriceAmount currencyID="SAR">${amtP(l.price)}</cbc:PriceAmount></cac:Price></cac:${lt}>`;
   });
   return x+`</${root}>`;
 }

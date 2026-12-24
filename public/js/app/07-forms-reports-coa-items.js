@@ -62,7 +62,7 @@ function addLine(id){
     f('lf-account','Ledger account',`<select class="la"><option value="">Account (optional)</option>${opts}</select>`),
     f('lf-tax','VAT category',`<select class="lc"><option value="S">S · ${Math.round(vatRate()*100)}%</option><option value="Z">Z · 0%</option><option value="E">${ERPText.markupLabel("E · exempt")}</option><option value="O">${ERPText.markupLabel("O · out of scope")}</option></select>`),
     f('lf-qty','Quantity','<input class="lq" type="number" step="any" min="0" value="1">'),
-    f('lf-price','Unit price (excl. VAT)','<input class="lp" type="number" step="0.01" min="0" placeholder="0.00">'),
+    f('lf-price','Unit price (excl. VAT)','<input class="lp" type="number" step="any" min="0" placeholder="0.00">'),
     f('lf-reason','VAT exemption reason','<input class="lr" placeholder="VATEX-… (if not S)">'),
     ("<button type=\"button\" class=\"ghost line-remove\" title=\""+ERPText.markupLabel("Remove line")+"\" aria-label=\""+ERPText.markupLabel("Remove line")+"\" onclick=\"this.parentElement.remove()\">×</button>")
   ].join('');

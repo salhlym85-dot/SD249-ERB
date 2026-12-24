@@ -9,7 +9,8 @@
      month's total hours are entered, and the invoice is hours × hourly rate. The hourly billing screen is gone.
    - Equipment lives in the equipment screens; inventory products are materials. */
 const RENTAL_MONTH_HOURS=260;
-const rentalHourRate=month=>r2((Number(month)||0)/RENTAL_MONTH_HOURS);
+// Four decimals, so a full month of 260 hours comes back to the monthly rate (owner, 24 Dec 2026): 30,000 ÷ 260 = 115.3846.
+const rentalHourRate=month=>r4((Number(month)||0)/RENTAL_MONTH_HOURS);
 const rentalT=(en,ar)=>ERPText.language==='ar'?ar:en;
 const rentalMachineLabel=u=>[u.code,u.plate,u.category].filter(Boolean).join(' · ');
 

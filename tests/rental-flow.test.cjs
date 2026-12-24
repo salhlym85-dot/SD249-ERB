@@ -42,14 +42,14 @@ const PNG=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42
   const row=qf.locator('#qtL .line').first();
   await row.locator('.lmc').selectOption('u1');
   const filled=await row.evaluate(r=>({desc:r.querySelector('.ld').value,unit:r.querySelector('.lu').value,price:r.querySelector('.lp').value,qty:r.querySelector('.lq').value,month:r.querySelector('.lmr').value,account:r.querySelector('.la').value}));
-  assert.match(filled.desc,/Bulldozer CAT D8 · CR-150-70 · ABC 1234/);assert.equal(Number(filled.price),115.38,'30,000 ÷ 260');
+  assert.match(filled.desc,/Bulldozer CAT D8 · CR-150-70 · ABC 1234/);assert.equal(Number(filled.price),115.3846,'30,000 ÷ 260, four decimals for the calculation');
   assert.equal(Number(filled.qty),260);assert.equal(Number(filled.month),30000);assert.equal(filled.account,'4010');assert.match(filled.unit,/HR|Hour/i);
   await row.locator('.lmr').fill('31200');assert.equal(Number(await row.locator('.lp').inputValue()),120,'31,200 ÷ 260 = 120');
   await row.locator('.lmr').fill('30000');
   if(OUT)await p.screenshot({path:path.join(OUT,'rental-quotation-line.png')});
   await qf.locator('button',{hasText:/^Save/}).first().click();await p.waitForTimeout(200);
   const q=await p.evaluate(()=>{const q=S.quotations.at(-1);return {id:q.id,line:q.lines[0]};});
-  assert.equal(q.line.unitId,'u1');assert.equal(q.line.monthRate,30000);assert.equal(q.line.price,115.38);
+  assert.equal(q.line.unitId,'u1');assert.equal(q.line.monthRate,30000);assert.equal(q.line.price,115.3846);
   await p.evaluate(id=>{S.quotations.find(x=>x.id===id).status='approved';save();},q.id);
   assert.equal(await flush(),null,'quotation saved');
 
@@ -79,7 +79,7 @@ const PNG=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42
   assert.ok(ct,'contract created automatically');
   assert.equal(ct.customerId,'c1');assert.equal(ct.soId,so.id);assert.equal(ct.po,'EXT-77');assert.equal(ct.cpoId,cpo.id);
   assert.equal(ct.startDate,d0.slice(0,8)+'01');assert.equal(ct.endDate,end);assert.equal(ct.status,'active');
-  assert.equal(ct.units.length,1);assert.deepEqual([ct.units[0].unitId,ct.units[0].rate,ct.units[0].monthRate,ct.units[0].supplierId,ct.units[0].basis],['u1',115.38,30000,'s1','hour']);
+  assert.equal(ct.units.length,1);assert.deepEqual([ct.units[0].unitId,ct.units[0].rate,ct.units[0].monthRate,ct.units[0].supplierId,ct.units[0].basis],['u1',115.3846,30000,'s1','hour']);
   await p.evaluate(()=>{save();});assert.equal(await p.evaluate(()=>S.contracts.length),1,'saving again does not duplicate it');
   await p.evaluate(id=>{go('contracts','rental');avOpen('contracts',id);},ct.id);
   await p.locator('#app .od-tabs button',{hasText:'Machines and rates'}).click();await p.waitForTimeout(100);
@@ -92,7 +92,7 @@ const PNG=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42
   const tf=p.locator('form[onsubmit="return wfSaveCTS(event)"]');await tf.waitFor();
   const first=tf.locator('#wfCTSRows tr').first();
   await first.locator('[name=qty]').fill('200');
-  assert.equal(await first.locator('[data-amount]').innerText(),'23,076.00','200 × 115.38');
+  assert.equal(await first.locator('[data-amount]').innerText(),'23,076.92','200 × 115.3846');
   await tf.locator('[name=ref]').fill('AR-TS-DEC');
   assert.equal(await tf.locator('[name=startDate]').inputValue(),d0,'period starts with the order');await tf.locator('[name=endDate]').fill(d0);
   if(OUT)await p.screenshot({path:path.join(OUT,'rental-timesheet.png')});
@@ -112,7 +112,10 @@ const PNG=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42
   assert.equal(await p.evaluate(id=>S.customerTimesheets.find(x=>x.id===id).status,cts.id),'approved');
   assert.equal(await flush(),null,'timesheet with the signed copy accepted by the server');
   const inv=await p.evaluate(id=>{const so=S.salesOrders.find(x=>x.id===id);const i=createInvoice({soId:id,date:today(),qtys:{[so.lines[0].id]:200}});save();return {net:i.net,qty:i.lines[0].qty,price:i.lines[0].price};},so.id);
-  assert.deepEqual(inv,{net:23076,qty:200,price:115.38},'invoice = hours × hourly rate');
+  assert.deepEqual(inv,{net:23076.92,qty:200,price:115.3846},'invoice = hours × hourly rate');
+  // Two decimals on the printout, the exact rate in the e-invoice XML, and a full month is the monthly rate.
+  const shown=await p.evaluate(()=>{const i=S.invoices.at(-1),h=taxInvHtml(i);return {print:/115\.38(?!46)/.test(h)&&!/115\.3846/.test(h),xml:/<cbc:PriceAmount currencyID="SAR">115\.3846</.test(i.xml||''),month:calcLines([{qty:260,price:rentalHourRate(30000),cat:'S'}]).net};});
+  assert.deepEqual(shown,{print:true,xml:true,month:30000});
   assert.equal(await flush(),null,'invoice accepted by the server');
 
   /* ---- menus and lists ---- */
