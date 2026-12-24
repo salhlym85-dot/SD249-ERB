@@ -8,7 +8,7 @@
    form inside the window, with Discard and the unsaved-changes guard), Preview, Print, Email (send panel as on the
    invoice) and Word (.docx). The print settings and standard terms card stays under the list. No accounting action. */
 const qtT=(en,ar)=>ERPText.language==='ar'?ar:en;
-const QT_ST={draft:['Draft','مسودة','grey'],review:['Submitted for review','قيد المراجعة','warn'],approved:['Approved','معتمد','ok'],accepted:['Accepted','مقبول','ok'],sent:['Marked as sent','مُعلَّم كمرسل','ok']};
+const QT_ST={draft:['Draft','مسودة','grey'],review:['Submitted for review','قيد المراجعة','warn'],approved:['Approved','معتمد','ok'],accepted:['Accepted','مقبول','ok'],sent:['Marked as sent','مُعلَّم كمرسل','ok'],lost:['Lost','خاسر','bad'],cancelled:['Cancelled','ملغى','bad']};
 const qtSt=q=>QT_ST[docStatus(q)]||[docStatus(q),docStatus(q),'grey'];
 const QT_DONE=['approved','accepted','sent'];
 const QT_SORTS={new:['Newest first','الأحدث أولاً'],old:['Oldest first','الأقدم أولاً'],total:['Total (high to low)','الإجمالي (من الأعلى)'],customer:['Customer','العميل']};
@@ -66,6 +66,31 @@ if(typeof saveQT==='function'){const qtSaveBase=saveQT;saveQT=function(e){
     if(now){avDirty=null;avState('qt').open=now.id;render();}}
   return out;};}
 /* ---- actions ---- */
+/* Close a quotation the customer declined (lost) or that should no longer be used (cancelled), and reopen it.
+   Only quotations with no live customer PO or sales order can be closed. Closing needs the sales cancel permission. */
+const QT_CLOSED=['lost','cancelled'];
+const qtUsed=q=>[...qtCpos(q),...qtSos(q)].some(wfNotCancelled);
+function qtClose(id,to){
+  const q=(S.quotations||[]).find(x=>x.id===id);if(!q)return;
+  if(!erpModuleAction('sales','cancel'))return toast(qtT('Cancellation permission in Sales is required.','يلزم صلاحية الإلغاء في المبيعات.'),true);
+  if(to==='draft'){if(!QT_CLOSED.includes(docStatus(q)))return;}
+  else{
+    if(QT_CLOSED.includes(docStatus(q)))return;
+    if(qtUsed(q))return toast(qtT('This quotation has a customer PO or sales order. Cancel those first.','لهذا العرض أمر شراء عميل أو أمر بيع. ألغِهما أولاً.'),true);
+  }
+  let reason='';
+  if(to!=='draft'){
+    reason=prompt(to==='lost'?qtT('Why was the quotation lost? (price, delivery time, competitor…)','لماذا خسرنا العرض؟ (السعر، مدة التوريد، منافس…)'):qtT('Reason for cancelling this quotation','سبب إلغاء عرض السعر'),'');
+    if(reason===null)return;reason=String(reason).trim();
+    if(!reason)return toast(qtT('A reason is required.','السبب مطلوب.'),true);
+  }
+  try{atomicRun(()=>{
+    q.status=to;
+    if(to==='draft'){delete q.closeReason;delete q.closedOn;delete q.closedBy;}
+    else{q.closeReason=reason;q.closedOn=today();q.closedBy=ERPCloud?.state?.user?.name||ERPCloud?.state?.user?.username||'';}
+    auditLog('document status',q.no,to==='draft'?'Reopened as draft':(to==='lost'?'Lost':'Cancelled')+': '+reason);
+  });save();render();toast(q.no+': '+qtT(QT_ST[to]?.[0]||to,QT_ST[to]?.[1]||to));}catch(e){render();toast(e.message,true);}
+}
 function qtPrint(id){actPost('quotations',id,'print_requested',{copy:'normal',document:'Quotation'});printAny('qt',id);}
 function qtWord(id){actPost('quotations',id,'print_requested',{copy:'word',document:'Quotation (.docx)'});downloadQuoteWord(id);}
 function qtOpenDoc(route,id){
@@ -98,7 +123,7 @@ function qtOpen(r){
   const q=r.rec,id=esc(q.id),st=docStatus(q),write=erpModuleWrite('sales'),editing=draft.qtEdit===q.id&&showing('qt');
   const tr=(label,to,primary)=>docTransitionAllowed('qt',st,to)?avBtn(label,`setDocStatus('qt','${id}','${to}')`,primary):'';
   const actions=editing?[`<button type="button" class="ghost" onclick="qtDiscard()">${esc(qtT('Discard','تجاهل'))}</button>`]:[
-    write?avBtn(qtT('Edit','تعديل'),`qtEdit('${id}')`,st==='draft'):'',
+    write&&!QT_CLOSED.includes(st)?avBtn(qtT('Edit','تعديل'),`qtEdit('${id}')`,st==='draft'):'',
     st==='draft'?tr(qtT('Submit for review','إرسال للمراجعة'),'review'):'',
     st==='review'?tr(qtT('Approve','اعتماد'),'approved',true):'',
     st==='review'?tr(qtT('Back to draft','إعادة إلى مسودة'),'draft'):'',
@@ -108,10 +133,12 @@ function qtOpen(r){
     avBtn(qtT('Print','طباعة'),`qtPrint('${id}')`),
     avBtn(qtT('Email','بريد'),`avSend('qt','${id}')`),
     avBtn(qtT('Word (.docx)','Word (.docx)'),`qtWord('${id}')`),
-    avBtn(qtT('Linked documents','المستندات المرتبطة'),`avState('qt').tab='linked';render()`)];
-  const steps=[['Draft','مسودة'],['Submitted for review','قيد المراجعة'],['Approved','معتمد']];
+    avBtn(qtT('Linked documents','المستندات المرتبطة'),`avState('qt').tab='linked';render()`),
+    ...(erpModuleAction('sales','cancel')?(QT_CLOSED.includes(st)?[avBtn(qtT('Reopen as draft','إعادة فتح كمسودة'),`qtClose('${id}','draft')`)]
+      :qtUsed(q)?[]:[avBtn(qtT('Mark as lost','تسجيل كخاسر'),`qtClose('${id}','lost')`),avBtn(qtT('Cancel quotation','إلغاء العرض'),`qtClose('${id}','cancelled')`)]):[])];
+  const steps=[['Draft','مسودة'],['Submitted for review','قيد المراجعة'],['Approved','معتمد']];if(QT_CLOSED.includes(st))steps.push(QT_ST[st]);
   const contact=q.contact?.name?esc(q.contact.name)+(q.contact.email?` <small><bdi>${esc(q.contact.email)}</bdi></small>`:''):'—';
-  return avSheet('qt',qtCfgAv,r,{title:q.no,steps,current:st==='draft'?0:st==='review'?1:2,actions,
+  return avSheet('qt',qtCfgAv,r,{title:q.no,steps,current:QT_CLOSED.includes(st)?3:st==='draft'?0:st==='review'?1:2,actions,
     fields:[['Customer','العميل',esc(custName(q.customerId)),esc(custById(q.customerId)?.vatNo?qtT('VAT ','الرقم الضريبي ')+custById(q.customerId).vatNo:'')],
       ['Quotation type','نوع العرض',esc(q.kind==='MT'?qtT('Material supply','توريد مواد'):qtT('Equipment rental','تأجير معدات'))],
       ['Quotation date','تاريخ العرض',`<bdi>${esc(q.date||'—')}</bdi>`],['Valid until','صالح حتى',`<bdi>${esc(q.validUntil||'—')}</bdi>`],
@@ -119,6 +146,7 @@ function qtOpen(r){
       ['Attention','عناية',esc(q.attention||'—')],['Subject','الموضوع',esc(q.subject||'—')],['Contact person','مسؤول التواصل',contact],
       ['Payment terms','شروط الدفع',esc(q.payTerms?(typeof commercialPaymentLabel==='function'?commercialPaymentLabel(q.payTerms):q.payTerms):'—')],
       ['Pricing','التسعير',esc(q.useTimesheet?qtT('By timesheet','بالتايم شيت'):qtT('By lines','بالبنود'))],
+      ...(QT_CLOSED.includes(st)?[[st==='lost'?'Reason lost':'Reason cancelled',st==='lost'?'سبب الخسارة':'سبب الإلغاء',esc(q.closeReason||'—'),esc([q.closedOn,q.closedBy].filter(Boolean).join(' · '))]]:[]),
       ['VAT on the print','الضريبة في المطبوع',esc(q.vatShow?qtT('Shown separately','منفصلة'):qtT('Included in the totals','ضمن الإجماليات'))],
       ['Note','الملاحظة',esc(q.note||'—')]],
     tabs:editing?[['form','Edit','تعديل',()=>qtFormHtml()]]:[

@@ -289,16 +289,55 @@ function avCnOpen(r){
 
 /* ---- Customer and vendor payments (sections 16 and 21.3) ---- */
 function avPayCfg(kind){const isIn=kind==='in';return {title:isIn?['Customer payments','مدفوعات العملاء']:['Vendor payments','مدفوعات الموردين'],empty:['No payments yet','لا توجد مدفوعات بعد'],
-  rows:()=>(S.payments||[]).filter(p=>p.kind===kind).slice().sort((a,b)=>String(b.date).localeCompare(String(a.date))).map(p=>({id:p.id,rec:p})),
-  status:r=>pmFree(r.rec)>0.005?['Paid · unallocated','مدفوعة · غير مخصصة','warn']:AV_PAID,text:r=>[r.rec.no,avPartner(kind,r.rec.partnerId).name,r.rec.memo].join(' '),
+  // Drafts (saved, or reset from a posted payment) are list rows too, as in invoices and bills.
+  rows:()=>[...(typeof payDrafts==='function'?payDrafts():[]).filter(d=>d.kind===kind).slice().reverse().map(d=>({id:'d:'+d.id,kind:'draft',rec:d})),
+    ...(S.payments||[]).filter(p=>p.kind===kind).slice().sort((a,b)=>String(b.date).localeCompare(String(a.date))).map(p=>({id:p.id,rec:p}))],
+  status:r=>r.kind==='draft'?AV_DRAFT:pmFree(r.rec)>0.005?['Paid · unallocated','مدفوعة · غير مخصصة','warn']:AV_PAID,text:r=>[r.rec.no||r.rec.number||r.rec.id,avPartner(kind,r.rec.partnerId).name,r.rec.memo].join(' '),
   newBtn:()=>erpModuleWrite('accounting')?`<button type="button" onclick="avState('${isIn?'payin':'payout'}').creating=!avState('${isIn?'payin':'payout'}').creating;render()">${esc(avState(isIn?'payin':'payout').creating?avT('Close','إغلاق'):avT('New payment','دفعة جديدة'))}</button>`:'',
-  cols:[['Date','التاريخ',r=>esc(r.rec.date||'')],['Number','الرقم',r=>`<b>${esc(r.rec.no)}</b>`],['Journal','الدفتر',r=>esc(typeof jrnName==='function'?jrnName(r.rec.journal)||r.rec.journal||'':'')],['Payment method','طريقة الدفع',r=>esc(r.rec.method||avT('Bank','بنك'))],[isIn?'Customer':'Vendor',isIn?'العميل':'المورد',r=>esc(avPartner(kind,r.rec.partnerId).name||'')],['Amount','المبلغ',r=>avMoney(r.rec.amount),'n']]};}
+  cols:[['Date','التاريخ',r=>esc(r.rec.date||'')],['Number','الرقم',r=>`<b>${esc(r.kind==='draft'?avT('Draft','مسودة')+(r.rec.number?' · '+r.rec.number:''):r.rec.no)}</b>`],['Journal','الدفتر',r=>esc(typeof jrnName==='function'?jrnName(r.rec.journal)||r.rec.journal||'':'')],['Payment method','طريقة الدفع',r=>esc(r.rec.method||avT('Bank','بنك'))],[isIn?'Customer':'Vendor',isIn?'العميل':'المورد',r=>esc(avPartner(kind,r.rec.partnerId).name||'')],['Amount','المبلغ',r=>avMoney(r.rec.amount),'n']]};}
+/* Correct, reset or discard a payment from its record window (audit 23 Dec 2026). These reuse the posting rules of the
+   payments screen: savePayEdit reverses the original entry and posts the corrected one; resetPaymentToDraft removes
+   the entry and reopens the documents it paid, keeping the number on a draft that can be posted again or deleted. */
+function avPayEdit(k,kind,id){
+  const p=(S.payments||[]).find(x=>x.id===id);if(!p)return;
+  avPanel('avPayEditDlg',`<form novalidate onsubmit="return avPayEditGo(event,'${k}','${kind}','${esc(id)}')"><h3>${esc(avT('Correct payment','تصحيح الدفعة'))} · ${esc(p.no)}</h3>
+    <div class="grid"><label>${esc(avT('Payment date','تاريخ الدفع'))}<input type="date" name="date" value="${esc(p.date||'')}" required></label>
+    <label>${esc(avT('Amount','المبلغ'))}<input type="number" name="amount" min="0.01" step="0.01" value="${Number(p.amount).toFixed(2)}" required></label>
+    <label>${esc(avT('Journal','الدفتر'))}<select name="journal">${bankJournals().map(j=>`<option value="${esc(j.code)}" ${j.code===p.journal?'selected':''}>${esc(j.name)}</option>`).join('')}</select></label>
+    <label>${esc(avT('Memo','البيان'))}<input name="memo" value="${esc(p.memo||'')}"></label></div>
+    <p class="muted">${esc(avT('The original journal entry is reversed and a corrected one is posted under a new number. If the amount is lower, the allocation is reduced from the last document; any extra amount becomes an advance.','يُعكس القيد الأصلي ويُرحَّل قيد مصحح برقم جديد. إذا قلّ المبلغ يُخفَّض التخصيص بدءاً من آخر مستند، وأي زيادة تصبح دفعة مقدمة.'))}</p><p class="av-err" data-err></p>
+    <div class="actions"><button>${esc(avT('Save correction','حفظ التصحيح'))}</button><button type="button" class="ghost" onclick="this.closest('.av-panel').remove()">${esc(avT('Cancel','إلغاء'))}</button></div></form>`);
+}
+function avPayEditGo(e,k,kind,id){
+  e.preventDefault();const f=e.target,err=f.querySelector('[data-err]'),before=new Set((S.payments||[]).map(x=>x.id));
+  const keep=window.toast;let msg='';window.toast=(m,bad)=>{if(bad)msg=m;else keep(m,bad);};
+  try{payEditId=id;savePayEdit({preventDefault(){},target:f},kind);}finally{window.toast=keep;payEditId='';}
+  if(msg){err.textContent=msg;return false;}
+  // The corrected payment carries the number of its new journal entry.
+  const moved=(S.payments||[]).find(x=>x.kind===kind&&!before.has(x.id));if(moved){avState(k).open=moved.id;avState(k).focus=moved.id;}
+  render();return false;
+}
+function avPayReset(k,id){
+  const had=(S.payments||[]).some(x=>x.id===id);resetPaymentToDraft(id);
+  if(had&&!(S.payments||[]).some(x=>x.id===id)){const d=payDrafts().at(-1);if(d){avState(k).open='d:'+d.id;avState(k).focus='d:'+d.id;render();}}
+}
+function avPayDraftOpen(k,kind,r){
+  const d=r.rec,party=avPartner(kind,d.partnerId),w=erpModuleWrite('accounting');
+  return avSheet(k,AV[k],r,{title:avT('Draft','مسودة')+(d.number?' · '+d.number:''),steps:[['Draft','مسودة'],['Paid','مدفوعة']],current:0,
+    actions:w?[avBtn(avT('Post','ترحيل'),`payDraftPost('${kind}','${esc(d.id)}');if(!payDrafts().some(x=>x.id==='${esc(d.id)}'))avBack('${k}')`,true),
+      avBtn(avT('Edit','تعديل'),`avState('${k}').creating=true;avState('${k}').open='';payDraftEditOpen('${kind}','${esc(d.id)}')`),
+      avBtn(avT('Delete draft','حذف المسودة'),`payDraftDelete('${esc(d.id)}');if(!payDrafts().some(x=>x.id==='${esc(d.id)}'))avBack('${k}')`)]:[],
+    fields:[['Date','التاريخ',esc(d.date||'')],[kind==='in'?'Customer':'Vendor',kind==='in'?'العميل':'المورد',esc(party.name||'')],['Journal','الدفتر',esc(typeof jrnName==='function'?jrnName(d.journal)||d.journal||'':'')],['Amount','المبلغ',avMoney(d.amount)],['Memo','البيان',esc(d.memo||'—')]],
+    tabs:[['alloc',kind==='in'?'Invoices to pay':'Bills to pay',kind==='in'?'الفواتير المطلوب سدادها':'الفواتير المطلوب سدادها',()=>{const docs=kind==='in'?S.invoices:S.bills,e=Object.entries(d.picks||{});return e.length?`<table class="od-table"><tbody>${e.map(([id,a])=>`<tr><td>${esc(docs.find(x=>x.id===id)?.no||id)}</td><td class="n">${avMoney(a)}</td></tr>`).join('')}</tbody></table>`:`<p class="muted">${esc(avT('No documents selected; the full amount is an advance.','لا مستندات محددة؛ المبلغ كله دفعة مقدمة.'))}</p>`;}]]});
+}
 function avPaymentOpen(k,kind,r){
+  if(r.kind==='draft')return avPayDraftOpen(k,kind,r);
   const p=r.rec,isIn=kind==='in',party=avPartner(kind,p.partnerId),docs=isIn?S.invoices:S.bills;
   const alloc=[...(p.allocations||[]).map(a=>({...a,how:avT('Allocated','مخصص')})),...(p.links||[]).map(a=>({...a,how:avT('Linked','مربوط')}))];
   return avSheet(k,AV[k],r,{title:p.no,steps:[['Draft','مسودة'],['In process','قيد التنفيذ'],['Paid','مدفوعة']],current:2,ribbon:'',
     actions:[avBtn(avT(isIn?'Send receipt':'Send remittance advice',isIn?'إرسال السند':'إرسال إشعار الدفع'),`avSend('pay','${esc(p.id)}')`,true),avBtn(avT(isIn?'Print receipt':'Print','طباعة السند'),`vcPrint('${esc(p.id)}')`),erpPreviewButton(`vcPrint('${esc(p.id)}',true)`),
-      pmFree(p)>0.005&&erpModuleWrite('accounting')?avBtn(avT(isIn?'Apply to invoice':'Apply to bill',isIn?'تطبيق على فاتورة':'تطبيق على فاتورة مورد'),`go('vouch','accounting');vcLinkOpen('${esc(p.id)}')`):'',avBtn(avT('Details','التفاصيل'),`avState('${k}').tab='other';render()`)],
+      pmFree(p)>0.005&&erpModuleWrite('accounting')?avBtn(avT(isIn?'Apply to invoice':'Apply to bill',isIn?'تطبيق على فاتورة':'تطبيق على فاتورة مورد'),`go('vouch','accounting');vcLinkOpen('${esc(p.id)}')`):'',
+      erpModuleWrite('accounting')?avBtn(avT('Correct','تصحيح'),`avPayEdit('${k}','${kind}','${esc(p.id)}')`):'',erpModuleWrite('accounting')?avBtn(avT('Reset to draft','إعادة إلى مسودة'),`avPayReset('${k}','${esc(p.id)}')`):'',avBtn(avT('Details','التفاصيل'),`avState('${k}').tab='other';render()`)],
     fields:[['Payment type','نوع الدفعة',esc(avT(isIn?'Receive':'Send',isIn?'قبض':'صرف'))],['Date','التاريخ',esc(p.date||'')],[isIn?'Customer':'Vendor',isIn?'العميل':'المورد',esc(party.name||'')],['Journal','الدفتر',esc(typeof jrnName==='function'?jrnName(p.journal)||p.journal||'':'')],['Amount','المبلغ',avMoney(p.amount)],['Payment method','طريقة الدفع',esc(p.method||avT('Bank','بنك'))],['Memo','البيان',esc(p.memo||'—')]],
     tabs:[['alloc',isIn?'Allocated invoices':'Allocated bills',isIn?'الفواتير المخصصة':'الفواتير المخصصة',()=>alloc.length?`<table class="od-table"><thead><tr><th>${esc(avT('Document','المستند'))}</th><th>${esc(avT('How','الطريقة'))}</th><th class="n">${esc(avT('Amount','المبلغ'))}</th><th></th></tr></thead><tbody>${alloc.map(a=>{const d=docs.find(x=>x.id===a.docId);return `<tr><td>${esc(a.docNo||d?.no||'')}</td><td>${esc(a.how)}</td><td class="n">${fmt(a.amount)}</td><td>${d?`<button type="button" class="ghost" onclick="go('${isIn?'inv':'bill'}','accounting');avOpen('${isIn?'inv':'bill'}','${esc(d.id)}')">${esc(avT(isIn?'Open invoice':'Open bill',isIn?'فتح الفاتورة':'فتح الفاتورة'))}</button>`:''}</td></tr>`;}).join('')}</tbody></table>`:`<p class="muted">${esc(avT('Nothing allocated yet.','لم يُخصص شيء بعد.'))}</p>`],
       ['journal','Journal items','قيود اليومية',()=>avJournalTab([p.jeId].filter(Boolean))],

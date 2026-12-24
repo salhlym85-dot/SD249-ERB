@@ -64,7 +64,9 @@ const password='UI-test-Sumou-2026';
 
  // Actions per status and role.
  const all=['Preview','Print','Email','Word (.docx)','Linked documents'];
- const expect={draft:['Edit','Submit for review',...all],review:['Edit','Approve','Back to draft',...all],approved:['Edit','Register customer PO','Create sales order',...all]};
+ // Mark as lost and Cancel quotation (audit, 24 Dec 2026) need the sales cancel permission.
+ const close=['Mark as lost','Cancel quotation'];
+ const expect={draft:['Edit','Submit for review',...all,...close],review:['Edit','Approve','Back to draft',...all,...close],approved:['Edit','Register customer PO','Create sales order',...all,...close]};
  for(const [k,list] of Object.entries(expect)){await open(p,ids[k]);assert.deepEqual(await btns(p),list,k);}
  const E=await session('editor');await E.login();await open(E.p,ids.review);
  assert.deepEqual(await btns(E.p),['Edit',...all],'editor: no Approve or Back to draft without the rights');
