@@ -175,7 +175,11 @@
       if(!Access.can(me,'accounting')){S.coa=[];S.journals=[];S.journal=[];}
       // Defaults are for rendering only; never upload unseen data collections.
       hr43Init();ensureInventory({addAccounts:false});
-      if(location.search&&new URLSearchParams(location.search).get('workspace')==='settings'&&canView('set')){view='set';ui.app='settings';}
+      if(location.search&&new URLSearchParams(location.search).get('workspace')==='settings'){
+        if(canView('set')){view='set';ui.app='settings';}
+        // The link back from user management opens Settings once; a reload afterwards opens the home screen.
+        try{const u=new URL(location.href);u.searchParams.delete('workspace');history.replaceState(history.state,'',u.pathname+u.search+u.hash);}catch{}
+      }
       if(typeof restoreWorkspaceLanguageRoute==='function')restoreWorkspaceLanguageRoute();
       view=canView(view)?view:(Object.keys(VIEWS).find(v=>canView(v))||'');
       st.remote=JSON.parse(JSON.stringify(S));st.lastLocal=JSON.parse(JSON.stringify(S));

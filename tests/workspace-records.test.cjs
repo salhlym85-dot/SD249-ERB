@@ -54,7 +54,8 @@ const {server}=require('../server/server');
      const root=document.getElementById('app');
      const first=root.querySelector('.record-entry');
      if(!first){bad.push(k+' no rows');continue;}
-     if(root.querySelector('.record-entry button,.record-entry select,.record-entry input'))bad.push(k+' row controls');
+     // A tick box to select machines is allowed in the fleet list (24 Dec 2026); no other control in a row.
+     if(root.querySelector('.record-entry button,.record-entry select,.record-entry input:not([data-fleet-sel])'))bad.push(k+' row controls');
      first.click();
      if(!root.querySelector('.od-sheet .od-chatter')){bad.push(k+' no sheet');continue;}
      if(document.documentElement.scrollWidth>innerWidth+2)bad.push(k+' overflow');

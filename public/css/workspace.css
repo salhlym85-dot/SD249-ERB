@@ -348,3 +348,13 @@
 .tsx-day.official-holiday{border-color:#b04737!important}
 .tsx-day.official-holiday .tsx-day-title{background:#b04737;color:#fff;border-radius:5px;padding:4px 6px}
 .tsx-day.official-holiday .tsx-day-title b,.tsx-day.official-holiday .tsx-day-title span{color:#fff}
+
+/* Fleet list: one short row per machine, chips and filters above it (24 Dec 2026). */
+.erp-workspace #app .fleet-tools{display:grid;gap:8px;margin-bottom:10px}
+.erp-workspace #app .fleet-tools .actions{margin:0;flex-wrap:wrap;align-items:center}
+.erp-workspace #app [data-fleet-chips] button b{margin-inline-start:6px;font-weight:700}
+@media(min-width:761px){
+.erp-workspace #app table.fleet-compact td{padding:7px 10px;vertical-align:middle;white-space:nowrap}
+.erp-workspace #app table.fleet-compact td small{font-size:11.5px}
+.erp-workspace #app table.fleet-compact th{padding:8px 10px}
+}

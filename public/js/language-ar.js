@@ -1161,6 +1161,7 @@ Accounting shortcuts = اختصارات المحاسبة
 Include fully billed orders = إظهار الأوامر المفوترة بالكامل
 Edit advance / loan = تعديل السلفة / القرض
 Equipment types = أنواع المعدات
+Equipment register = سجل المعدات
 Machine = المعدة
 Attach the customer's signed timesheet before approval = أرفق تايم شيت العميل الموقّع قبل الاعتماد
 Repayments exist, so the employee, date and amount are locked. = توجد أقساط مسددة، لذا الموظف والتاريخ والمبلغ مقفلة.

@@ -144,3 +144,60 @@ if(typeof createBill==='function'){const rentalBillBase=createBill;createBill=fu
   const bill=rentalBillBase.apply(this,arguments);
   if(d&&d.direct&&bill){try{rentalReceiveDirectBill(bill);}catch(e){console.warn('direct bill receipt',e);toast(rentalT('Bill posted. Receive its materials under Receive against bills: ','رُحّلت الفاتورة. استلم موادها من الاستلام مقابل الفواتير: ')+e.message,true);}}
   return bill;};}
+
+/* ---- fleet: select several machines or all of them, then delete or deactivate (owner, 24 Dec 2026) ---- */
+// A machine named on any document, contract or usage log keeps its history: it can be deactivated, not deleted.
+function fleetUnitUses(id){
+  const out=[];const lines=(list,label)=>{for(const d of S[list]||[])if((d.lines||[]).some(l=>l&&l.unitId===id))out.push(label+' '+(d.no||d.id));};
+  lines('quotations','quotation');lines('customerPos','customer PO');lines('salesOrders','sales order');lines('purchaseOrders','purchase order');
+  for(const c of S.contracts||[])if((c.units||[]).some(u=>u.unitId===id))out.push('contract '+c.id);
+  if((S.logs||[]).some(l=>l.unitId===id))out.push('usage logs');
+  return out;
+}
+const fleetSelected=()=>{ui.fleetSel=ui.fleetSel||{};const live=new Set((S.fleet||[]).map(u=>u.id));for(const id of Object.keys(ui.fleetSel))if(!live.has(id))delete ui.fleetSel[id];return Object.keys(ui.fleetSel);};
+function fleetSel(id,on){ui.fleetSel=ui.fleetSel||{};if(on)ui.fleetSel[id]=true;else delete ui.fleetSel[id];render();}
+function fleetSelAll(on){
+  ui.fleetSel={};
+  // All machines that match the current filters and search, on every page.
+  if(on)for(const u of (typeof fleetFiltered==='function'?fleetFiltered():S.fleet))ui.fleetSel[u.id]=true;
+  render();
+}
+function deleteFleetUnits(ids){
+  if(!erpModuleWrite('rental'))return toast(rentalT('Edit permission required','يلزم صلاحية التعديل'),true);
+  const units=ids.map(id=>(S.fleet||[]).find(u=>u.id===id)).filter(Boolean);if(!units.length)return;
+  const used=units.filter(u=>fleetUnitUses(u.id).length),free=units.filter(u=>!fleetUnitUses(u.id).length);
+  if(!free.length)return toast(rentalT('These machines are used on documents and keep their history. Deactivate them instead: ','هذه المعدات مستخدمة في مستندات وتحتفظ بتاريخها. أوقفها بدلاً من حذفها: ')+used.map(u=>u.code+' ('+fleetUnitUses(u.id).slice(0,2).join(', ')+')').join('; '),true);
+  const msg=rentalT(`Delete ${free.length} machine(s): ${free.map(u=>u.code).join(', ')}?`,`حذف ${free.length} معدة: ${free.map(u=>u.code).join('، ')}؟`)+
+    (used.length?'\n\n'+rentalT(`${used.length} used machine(s) will be kept: ${used.map(u=>u.code).join(', ')}. Deactivate them instead.`,`ستبقى ${used.length} معدة مستخدمة: ${used.map(u=>u.code).join('، ')}. أوقفها بدلاً من حذفها.`):'');
+  if(!confirm(msg))return;
+  try{atomicRun(()=>{const gone=new Set(free.map(u=>u.id));S.fleet=S.fleet.filter(u=>!gone.has(u.id));for(const u of free)auditLog('delete',u.id,'Equipment '+u.code);});
+    for(const u of free)delete (ui.fleetSel||{})[u.id];
+    if(free.some(u=>u.id===avState('fleet').open))avState('fleet').open='';
+    save();render();toast(rentalT(`${free.length} machine(s) deleted`,`حُذفت ${free.length} معدة`)+(used.length?' · '+rentalT(`${used.length} kept`,`بقيت ${used.length}`):''));}
+  catch(e){toast(e.message,true);}
+}
+function deactivateFleetUnits(ids){
+  if(!erpModuleWrite('rental'))return;
+  const units=ids.map(id=>(S.fleet||[]).find(u=>u.id===id)).filter(u=>u&&u.active!==false&&u.status!=='retired');if(!units.length)return toast(rentalT('Nothing to deactivate','لا شيء لإيقافه'),true);
+  if(!confirm(rentalT(`Deactivate ${units.length} machine(s) for new contracts?`,`إيقاف ${units.length} معدة عن العقود الجديدة؟`)))return;
+  try{atomicRun(()=>{for(const u of units){u.active=false;auditLog('deactivate',u.id,'Equipment '+u.code);}});ui.fleetSel={};render();toast(rentalT(`${units.length} machine(s) deactivated`,`أُوقفت ${units.length} معدة`));}catch(e){toast(e.message,true);}
+}
+// A machine never used can be deleted from its own window too.
+if(typeof fleetRowActions==='function'){const fleetActionsBase=fleetRowActions;fleetRowActions=function(unit){
+  const html=fleetActionsBase.apply(this,arguments);
+  return fleetUnitUses(unit.id).length?html:html+'<button type="button" class="ghost btn-del" data-id="'+esc(unit.id)+'" onclick="deleteFleetUnits([this.dataset.id])">'+esc(rentalT('Delete','حذف'))+'</button>';};}
+// The list gets a tick box per machine, one to tick all, and actions for the ticked ones.
+if(typeof workspaceRecordView==='function'){const fleetViewBase=workspaceRecordView;workspaceRecordView=function(k){
+  const html=fleetViewBase.apply(this,arguments);
+  if(k!=='fleet'||avState('fleet').open||!erpModuleWrite('rental')||!(S.fleet||[]).length)return html;
+  const t=document.createElement('template');t.innerHTML=html;
+  const rows=[...t.content.querySelectorAll('tr[data-record-id]')];if(!rows.length)return html;
+  const sel=new Set(fleetSelected()),table=rows[0].closest('table');
+  const head=table.rows[0],th=document.createElement('th');th.innerHTML=`<input type="checkbox" data-fleet-all aria-label="${esc(rentalT('Select all','تحديد الكل'))}" ${(typeof fleetFiltered==='function'?fleetFiltered():S.fleet).every(u=>sel.has(u.id))?'checked':''} onclick="event.stopPropagation()" onchange="fleetSelAll(this.checked)">`;head.prepend(th);
+  for(const r of rows){const id=r.dataset.recordId,td=document.createElement('td');r.dataset.fleetRow=id;
+    td.setAttribute('onclick','event.stopPropagation()');td.innerHTML=`<input type="checkbox" data-fleet-sel value="${esc(id)}" aria-label="${esc(rentalT('Select','تحديد'))}" ${sel.has(id)?'checked':''} onchange="fleetSel(this.value,this.checked)">`;r.prepend(td);}
+  const bar=document.createElement('div');bar.className='actions';bar.dataset.fleetBar='';
+  bar.innerHTML=sel.size?`<b>${esc(rentalT(`${sel.size} selected`,`${sel.size} محددة`))}</b><button type="button" class="ghost btn-del" onclick="deleteFleetUnits(fleetSelected())">${esc(rentalT('Delete selected','حذف المحدد'))}</button><button type="button" class="ghost" onclick="deactivateFleetUnits(fleetSelected())">${esc(rentalT('Deactivate selected','إيقاف المحدد'))}</button><button type="button" class="ghost" onclick="ui.fleetSel={};render()">${esc(rentalT('Clear selection','إلغاء التحديد'))}</button>`
+    :`<button type="button" class="ghost" data-fleet-select-all onclick="fleetSelAll(true)">${esc(rentalT('Select all','تحديد الكل'))} (${typeof fleetFiltered==='function'?fleetFiltered().length:S.fleet.length})</button><span class="muted">${esc(rentalT('Tick machines to delete or deactivate several at once.','حدّد المعدات لحذف أو إيقاف أكثر من معدة دفعة واحدة.'))}</span>`;
+  table.before(bar);
+  return t.innerHTML;};}
