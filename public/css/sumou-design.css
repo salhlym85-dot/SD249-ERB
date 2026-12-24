@@ -1,0 +1,74 @@
+/* Sumou Finance ERP: order-screen design for every module (update file, 24 Dec 2026).
+   Colours, borders, spacing only: no fields, buttons or behaviour change. Linked after every other stylesheet. */
+
+:root, .erp-workspace {
+  --brand: #5a4fd0; --brand-hover: #4a40b8; --brand-soft: #efedfb;
+  --bg: #f4f5f9; --line: #e3e6ef; --ink: #1c2440;
+  /* A shade darker than the design file's #646d86, so secondary text keeps a 4.5:1 contrast on the grey page. */
+  --mute: #58617b;
+  --radius-sm: 8px; --radius-md: 10px; --radius-lg: 12px;
+  --shadow-sm: 0 1px 3px rgba(25, 32, 70, .06); --shadow-md: 0 4px 14px rgba(25, 32, 70, .07);
+}
+.erp-workspace, .erp-workspace #app { background-color: var(--bg); }
+
+/* top menu */
+.erp-workspace .topbar .menu button.on, .erp-workspace .ddtop.on,
+.erp-workspace .accounting-menu .acc-nav-button.on,
+.erp-workspace .accounting-menu .dd.is-open > .acc-nav-button { color: var(--brand); box-shadow: inset 0 -2px 0 var(--brand); background: var(--brand-soft); }
+
+/* buttons: filled = main action, white with border = the rest */
+.erp-workspace #app button:not([class]), .erp-workspace #app button.pri, .erp-workspace #app button.primary,
+.erp-workspace #app .od-btns button.av-accent { border-radius: 8px; font-weight: 600; }
+.erp-workspace #app button.ghost, .erp-workspace #app .od-btns button.ghost { background: #fff; color: var(--ink); border: 1px solid #d5d9e4; border-radius: 8px; }
+.erp-workspace #app button.ghost:hover { border-color: var(--brand); color: var(--brand); }
+
+/* sheets, cards, KPIs */
+.erp-workspace #app .card, .erp-workspace #app .od-card,
+.erp-workspace #app .db-card, .erp-workspace #app .st-kpi, .erp-workspace #app .kpi {
+  background: #fff; border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow-sm); }
+.erp-workspace #app .od-title h1 { font-size: 30px; letter-spacing: -.01em; color: var(--ink); }
+.erp-workspace #app .od-grid > div { border-radius: 10px; }
+
+/* order screen: full width document, messages and history below it */
+.erp-workspace #app .od-sheet { display: flex; flex-direction: column; gap: 14px; background: transparent; border: 0; box-shadow: none; padding: 0; }
+.erp-workspace #app .od-sheet > .od-form, .erp-workspace #app .od-sheet > .od-chatter { width: 100%; max-width: none; box-sizing: border-box; position: static; }
+.erp-workspace #app .od-sheet > .od-chatter { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
+.erp-workspace #app .od-grid { border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
+
+/* smart buttons */
+.erp-workspace #app .od-smart button { background: #fff; color: var(--ink); border: 1px solid var(--line); border-radius: 10px; }
+.erp-workspace #app .od-smart button:hover { border-color: var(--brand); background: var(--brand-soft); }
+.erp-workspace #app .od-smart button b { color: var(--brand); }
+
+/* status steps */
+.erp-workspace #app .od-steps li.cur { background: var(--brand); color: #fff; }
+.erp-workspace #app .od-steps li.cur::before { content: "\2713\00a0"; }
+.erp-workspace #app .od-steps li.done { background: var(--brand-soft); color: var(--brand); }
+
+/* tabs */
+.erp-workspace #app .od-tabs { border-bottom: 1px solid var(--line); gap: 4px; }
+.erp-workspace #app .od-tabs button, .erp-workspace #app .reg .reg-tabs button {
+  background: transparent; color: var(--mute); border: 0; border-bottom: 2px solid transparent; border-radius: 0; box-shadow: none; }
+.erp-workspace #app .od-tabs button.on, .erp-workspace #app .reg .reg-tabs button[aria-selected="true"] { color: var(--brand); border-bottom-color: var(--brand); font-weight: 700; }
+
+/* tables: every module */
+.erp-workspace #app table th { background: #f8f9fc; color: #27304d; border-bottom: 1px solid var(--line); text-transform: none; }
+.erp-workspace #app table td { border-bottom: 1px solid #eef0f6; }
+.erp-workspace #app table tbody tr:hover td { background: #f7f6fd; }
+
+/* totals box */
+.erp-workspace #app table.od-tot { border: 1px solid var(--line); border-radius: 12px; border-collapse: separate; border-spacing: 0; padding: 6px 4px; background: #fff; }
+.erp-workspace #app .od-tot tr.g td { font-size: 18px; font-weight: 800; color: var(--ink); }
+
+/* inputs */
+.erp-workspace #app input:not([type=checkbox]):not([type=radio]):not([type=file]),
+.erp-workspace #app select, .erp-workspace #app textarea { border: 1px solid #cfd4e2; border-radius: 8px; }
+.erp-workspace #app :is(input, select, textarea):focus { outline: 2px solid var(--brand); outline-offset: 0; border-color: var(--brand); }
+
+/* attachment beside the document */
+.erp-workspace #app .reg-side, .erp-workspace #app .av-vendor-doc .av-doc { border: 1px solid var(--line); border-radius: 12px; background: #fff; }
+
+/* back to the order a document was opened from */
+.erp-workspace #app .back-to-order { margin: 0 0 10px; }
+
+@media print { .erp-workspace, .erp-workspace #app { background: #fff; } }

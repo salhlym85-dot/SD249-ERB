@@ -82,8 +82,9 @@ function vSalesDashboard(){
   const tabs=[['all','All','الكل',()=>true],['pending','Pending invoice','بانتظار الفوترة',o=>soToBill(o)>0],['delivered','Delivered','مسلّمة',dbSalesDelivered],['draft','Draft','مسودة',o=>!wfConfirmed(o)]];
   const q=u.q.trim().toLowerCase(),tab=tabs.find(x=>x[0]===u.tab)||tabs[0];
   const list=(S.salesOrders||[]).slice().reverse().filter(o=>tab[3](o)&&(!q||[o.no,custName(o.customerId),o.cpoNo].join(' ').toLowerCase().includes(q))).slice(0,10);
-  const rows=list.map(o=>{const st=soStatus(o);return `<tr data-so="${esc(o.id)}"><td><b><bdi>${esc(o.no)}</bdi></b></td><td>${esc(custName(o.customerId))}</td><td><bdi>${esc(o.date||'')}</bdi></td><td class="n">${fmt(o.total)}</td><td>${soDeliveryPill(o)}</td><td><span class="pill ${docPill(st)}">${esc(ERPText.text(st))}</span></td>
-    <td class="inline">${write&&soToBill(o)>0?`<button type="button" class="ghost" onclick="invoiceFrom('${esc(o.id)}')">${esc(dbT('Invoice','فاتورة'))}</button>`:''}<button type="button" class="ghost" onclick="go('so','sales');soOpen('${esc(o.id)}')">${esc(dbT('View','عرض'))}</button><button type="button" class="ghost" onclick="printAny('so','${esc(o.id)}')">${esc(dbT('Download','تنزيل'))}</button></td></tr>`;}).join('')||`<tr><td colspan="7" class="muted">${esc(dbT('No sales orders here.','لا توجد أوامر بيع هنا.'))}</td></tr>`;
+  // No row buttons (update file, 24 Dec 2026): clicking the row opens the order.
+  const rows=list.map(o=>{const st=soStatus(o);return `<tr data-so="${esc(o.id)}" class="db-row-link" tabindex="0" onclick="go('so','sales');soOpen('${esc(o.id)}')" onkeydown="if(event.key==='Enter'){go('so','sales');soOpen('${esc(o.id)}')}" style="cursor:pointer"><td><b><bdi>${esc(o.no)}</bdi></b></td><td>${esc(custName(o.customerId))}</td><td><bdi>${esc(o.date||'')}</bdi></td><td class="n">${fmt(o.total)}</td><td>${soDeliveryPill(o)}</td><td><span class="pill ${docPill(st)}">${esc(ERPText.text(st))}</span></td>
+</tr>`;}).join('')||`<tr><td colspan="6" class="muted">${esc(dbT('No sales orders here.','لا توجد أوامر بيع هنا.'))}</td></tr>`;
   return `<div class="db">${dbHead('sales',dbT('Sales dashboard','لوحة المبيعات'),write?`<button type="button" onclick="go('so','sales');toggleNew('so')">${esc(dbT('New sales order','أمر بيع جديد'))}</button>`:'')}
     <div class="db-cards">${cards.join('')}</div>
     <div class="db-grid">
@@ -96,7 +97,7 @@ function vSalesDashboard(){
     <div class="card"><div class="db-sh"><h3>${esc(dbT('Recent sales orders','أحدث أوامر البيع'))}</h3>
       <div class="db-tabs">${tabs.map(x=>`<button type="button" class="${x===tab?'on':''}" onclick="dbUi.sales.tab='${x[0]}';render()">${esc(dbT(x[1],x[2]))} <em>${(S.salesOrders||[]).filter(x[3]).length}</em></button>`).join('')}</div>
       <label class="od-search">🔍<input type="search" value="${esc(u.q)}" placeholder="${esc(dbT('Search','بحث'))}" oninput="dbUi.sales.q=this.value;dbRefresh(this)"></label></div>
-      <table class="od-table" data-db-recent="sales"><thead><tr><th>${esc(dbT('No.','الرقم'))}</th><th>${esc(dbT('Customer','العميل'))}</th><th>${esc(dbT('Date','التاريخ'))}</th><th class="n">${esc(dbT('Total','الإجمالي'))}</th><th>${esc(dbT('Delivery','التسليم'))}</th><th>${esc(dbT('Billing','الفوترة'))}</th><th></th></tr></thead><tbody>${rows}</tbody></table></div></div>`;
+      <table class="od-table" data-db-recent="sales"><thead><tr><th>${esc(dbT('No.','الرقم'))}</th><th>${esc(dbT('Customer','العميل'))}</th><th>${esc(dbT('Date','التاريخ'))}</th><th class="n">${esc(dbT('Total','الإجمالي'))}</th><th>${esc(dbT('Delivery','التسليم'))}</th><th>${esc(dbT('Billing','الفوترة'))}</th></tr></thead><tbody>${rows}</tbody></table></div></div>`;
 }
 
 /* ================= Purchase dashboard ================= */

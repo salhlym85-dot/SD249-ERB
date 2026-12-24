@@ -57,12 +57,13 @@ const password='UI-test-Sumou-2026';
  const salesRows=()=>p.locator('[data-db-recent=sales] tbody tr');
  assert.equal(await salesRows().count(),3);
  await p.locator('.db-tabs button',{hasText:'Pending invoice'}).click();assert.equal(await salesRows().count(),2);
- assert.deepEqual(await salesRows().first().locator('button').allInnerTexts(),['Invoice','View','Download'],'owner kept the three row buttons');
+ assert.equal(await salesRows().first().locator('button').count(),0,'no row buttons (update file, 24 Dec 2026): the row opens the order');
  await p.locator('.db-tabs button',{hasText:'All'}).click();
  await p.locator('#app .db .od-search input').fill('Salmaniya');await p.waitForTimeout(100);assert.equal(await salesRows().count(),1);
  await p.evaluate(()=>{dbUi.sales.q='';render();});
- await p.locator(`[data-db-recent=sales] tr[data-so="${ids.sos[0]}"] button`,{hasText:'View'}).click();await p.waitForFunction(id=>view==='so'&&soUi.open===id,ids.sos[0]);
- await p.evaluate(()=>go('sdash','sales'));await p.locator(`[data-db-recent=sales] tr[data-so="${ids.sos[1]}"] button`,{hasText:'Invoice'}).click();
+ await p.locator(`[data-db-recent=sales] tr[data-so="${ids.sos[0]}"]`).click();await p.waitForFunction(id=>view==='so'&&soUi.open===id,ids.sos[0]);
+ // Invoicing starts from the order itself now (update file, 24 Dec 2026).
+ await p.evaluate(id=>{go('sdash','sales');invoiceFrom(id);},ids.sos[1]);
  assert.deepEqual(await p.evaluate(()=>[view,draft.so]),['inv',ids.sos[1]]);
  await p.evaluate(()=>{go('sdash','sales');});await p.locator('[data-db-period]').selectOption('all');assert.doesNotMatch(await card(p,'pipeline'),/previous period/,'no comparison for all time');
  await p.locator('.db-actions button',{hasText:'New sales order'}).click();await p.waitForFunction(()=>view==='so'&&ui.newOpen.so);

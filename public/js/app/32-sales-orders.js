@@ -8,7 +8,8 @@
    - Open order: status bar, related-document buttons, tabs Order Lines / Rental and billing control /
      Related documents / Margin / Other info, and a message panel with the audit trail. */
 const soT=(en,ar)=>ERPText.language==='ar'?ar:en;
-const SO_ORDERS=[['qt','Quotations','عروض الأسعار','📝'],['so','Sales Orders','أوامر البيع','📦'],['sper','Sales Team','فريق المبيعات','👥'],['cts','Timesheets','ساعات العمل','⏱'],['dnote','Delivery Notes','إشعارات التسليم','🚚'],['toinv','To Invoice','جاهز للفوترة','💳']];
+// Orders menu (24 Dec 2026): delivery notes, timesheets, returns and invoicing open from inside the sales order.
+const SO_ORDERS=[['so','Sales Orders','أوامر البيع','📦'],['sper','Sales Team','فريق المبيعات','👥']];
 let soUi={open:'',tab:'lines',q:'',page:0};
 const SO_PAGE=80;
 const soArr=k=>Array.isArray(S[k])?S[k]:[];
@@ -44,7 +45,7 @@ if(typeof navHtmlCore==='function'){
     const orders=items.length?`<div class="dd acc-dd so-orders-dd"><button class="ddtop acc-nav-button${on?' on':''}" type="button" aria-haspopup="true" aria-expanded="false"><span>📦 ${esc(soT('Orders','الطلبات'))}</span><svg class="acc-chevron" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg></button><div class="ddpanel acc-menu-panel"><div class="acc-menu-intro"><span class="acc-menu-icon">📦</span><div><b>${esc(soT('Orders','الطلبات'))}</b><small>${esc(soT('Quotations, sales orders, sales team, timesheets, deliveries and invoicing','عروض الأسعار وأوامر البيع وفريق المبيعات وساعات العمل والتسليمات والفوترة'))}</small></div></div><div class="acc-menu-grid"><section class="acc-menu-section">${panel}</section></div></div></div>`:'';
     // Sales menu (24 Dec 2026): customer invoices open from the sales order; follow-ups open in Accounting.
     const fup=canView('fup')?`<button onclick="go('fup','accounting')" title="${esc(soT('Opens in Accounting','تُفتح في المحاسبة'))}">${esc(soT('Activities & Follow-ups','الأنشطة والمتابعات'))} ↗</button>`:'';
-    return `<span class="appname">${esc(ERPText.text(APPS.sales.name))}</span><div class="menu">${btn('sdash','Dashboard')}${orders}${btn('cpo','Customer POs')}${btn('items','Products & Services')}${btn('parties','Customers')}${btn('crm','Leads & Opportunities')}${fup}${btn('soprofit','Profit by Order & Project')}${btn('srep','Sales Reports')}</div>`;
+    return `<span class="appname">${esc(ERPText.text(APPS.sales.name))}</span><div class="menu">${btn('sdash','Dashboard')}${orders}${btn('items','Products & Services')}${btn('parties','Customers')}${btn('crm','Leads & Opportunities')}${fup}${btn('soprofit','Profit by Order & Project')}${btn('srep','Sales Reports')}</div>`;
   };
 }
 // The package's sales screens have no workflow bar on top.

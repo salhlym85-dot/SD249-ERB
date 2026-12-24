@@ -68,7 +68,8 @@ async function main(){
     const page=await login('saleseditor'),errors=[];
     page.on('pageerror',error=>errors.push(error.message));
     await page.locator('#rail [data-module=sales]').click();
-    await page.locator('#nav').getByRole('button',{name:'Customer POs',exact:true}).click();
+    // Customer POs left the Sales menu (24 Dec 2026); the screen still opens.
+    await page.evaluate(()=>go('cpo','sales'));
     await page.getByRole('button',{name:'New',exact:true}).click();
     const form=page.locator('#wfOrderForm'),customer=form.locator('[name=customerId]'),quote=form.locator('[name=quotationId]');
     assert.equal(await customer.locator('option:not([value=""])').count(),65);
@@ -116,7 +117,8 @@ async function main(){
     const invalid=await api('data','PATCH',{baseRev:stored.rev,changes:{customerPos:wrongLink},remove:[]},cookie);
     assert.equal(invalid.status,422);
 
-    await page.locator('#nav .so-orders-dd .ddtop').click();await page.locator('#nav .so-orders-dd .acc-menu-item',{hasText:'Quotations'}).click();
+    // Quotations left the Orders menu (24 Dec 2026); the screen still opens.
+    await page.evaluate(()=>go('qt','sales'));
     const quoteRow=page.locator('#app tr').filter({hasText:'QT-ZETA'});
     await quoteRow.first().click();
     await page.locator('#app .od-actions').getByRole('button',{name:'Register customer PO',exact:true}).click();

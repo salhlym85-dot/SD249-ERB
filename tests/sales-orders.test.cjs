@@ -35,9 +35,9 @@ const {server}=require(repo+'/server/server');const {chromium}=require(process.e
  // Navigation as the profit report update (24 Dec 2026): nine tabs; customer invoices open from the sales order.
  await p.evaluate(()=>go('so','sales'));
  const nav=(await p.locator('#nav .menu').innerText()).replace(/\s+/g,' ').trim();
- assert.match(nav,/^Dashboard 📦 Orders Customer POs Products & Services Customers Leads & Opportunities Activities & Follow-ups ↗ Profit by Order & Project Sales Reports$/,nav);
+ assert.match(nav,/^Dashboard 📦 Orders Products & Services Customers Leads & Opportunities Activities & Follow-ups ↗ Profit by Order & Project Sales Reports$/,nav);
  await p.locator('#nav .so-orders-dd .ddtop').click();
- assert.deepEqual(await p.locator('#nav .so-orders-dd .acc-menu-item span:nth-child(2)').allInnerTexts(),['Quotations','Sales Orders','Sales Team','Timesheets','Delivery Notes','To Invoice']);
+ assert.deepEqual(await p.locator('#nav .so-orders-dd .acc-menu-item span:nth-child(2)').allInnerTexts(),['Sales Orders','Sales Team']);
  await p.keyboard.press('Escape');
  console.log('PASS sales navigation and Orders menu as in the package');
 

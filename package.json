@@ -64,6 +64,7 @@
     "test:journal-actions": "node tests/journal-actions.test.cjs",
     "test:fleet-select": "node tests/fleet-select.test.cjs",
     "test:start-screen": "node tests/start-screen.test.cjs",
-    "test:profit-orders": "node tests/profit-orders.test.cjs"
+    "test:profit-orders": "node tests/profit-orders.test.cjs",
+    "test:order-flow-1": "node tests/order-flow-stage1.test.cjs"
   }
 }

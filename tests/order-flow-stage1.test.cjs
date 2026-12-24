@@ -1,0 +1,65 @@
+'use strict';
+/* Sales, purchase and invoice update (24 Dec 2026), stage 1: design file linked last, Orders menu with Sales Orders
+   and Sales Team only, no Customer POs tab, no Vendor bills tab in Purchase, dashboard rows open the order without
+   buttons, "Back to sales order" on a document opened from the order (gone after a menu click), Arabic phone. */
+const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),assert=require('node:assert/strict');
+const repo=path.resolve(__dirname,'..'),OUT=process.env.UI_OUTPUT||'';
+process.env.DATA_DIR=fs.mkdtempSync(path.join(os.tmpdir(),'order-flow-1-'));process.env.NODE_ENV='test';process.env.SECURE_COOKIES='0';
+const {server}=require(repo+'/server/server');const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
+const password='UI-test-Sumou-2026';
+(async()=>{
+ await new Promise(d=>server.listen(0,'127.0.0.1',d));const base='http://127.0.0.1:'+server.address().port;
+ const b=await chromium.launch({headless:true,executablePath:process.env.CHROME_PATH});const errors=[];
+ async function session(viewport={width:1440,height:1000}){const ctx=await b.newContext({baseURL:base,viewport}),p=await ctx.newPage();p.on('pageerror',e=>errors.push(e.message));p.on('dialog',d=>d.accept());return p;}
+ try{
+  const p=await session();
+  await p.request.fetch('/api/setup',{method:'POST',data:{username:'faisal',name:'Faisal',password},headers:{'X-ERP':'1'}});
+  const seed=JSON.parse(fs.readFileSync(repo+'/seed/empty-company.json','utf8'));
+  seed.company={...seed.company,nameEn:'Sumou Sample Co.',vatNo:'300000000000003',crn:'1010000000',street:'King Fahd Rd',city:'Riyadh',postal:'12345'};
+  seed.customers=[{id:'c1',name:'Al-Robaya Company',terms:30,vatNo:'310000000000003'}];
+  seed.settings={...seed.settings,g1:{deliveredOnly:false,receivedOnly:false,allowDirectSO:true,allowDirectInvoice:true}};
+  assert.equal((await p.request.fetch('/api/data',{method:'PUT',data:{baseRev:0,data:seed},headers:{'X-ERP':'1'}})).status(),200);
+  await p.goto('/');await p.waitForFunction(()=>window.ERPCloud?.state?.user&&typeof VIEWS!=='undefined');
+  const so=await p.evaluate(()=>{const d0=today();const c=createCustomerPO({customerId:'c1',custPoNo:'EXT-1',date:d0,validFrom:d0,kind:'service',lines:[{desc:'Consulting',account:'4100',cat:'S',unit:'EA',qty:2,price:500}],acceptTerms:'yes'});c.status='confirmed';
+   const s=createSalesOrder({cpoId:c.id,date:d0});s.status='confirmed';save();return {id:s.id,no:s.no};});
+  // Design file is the last stylesheet.
+  assert.equal(await p.evaluate(()=>[...document.querySelectorAll('link[rel=stylesheet]')].at(-1).getAttribute('href')),'css/sumou-design.css');
+  assert.equal(await p.evaluate(()=>getComputedStyle(document.documentElement).getPropertyValue('--brand').trim()),'#5a4fd0');
+  // Menus.
+  await p.evaluate(()=>go('sdash','sales'));
+  const menu=(await p.locator('#nav .menu > button, #nav .menu .ddtop').allInnerTexts()).map(t=>t.replace(/\s+/g,' ').replace(' ↗','').replace('📦 ','').trim());
+  assert.ok(!menu.includes('Customer POs'),'no Customer POs tab: '+menu.join(', '));
+  assert.deepEqual(await p.evaluate(()=>[...document.querySelectorAll('#nav .so-orders-dd .acc-menu-item span:nth-child(2)')].map(x=>x.textContent.trim())),['Sales Orders','Sales Team']);
+  await p.evaluate(()=>go('pdash','purchase'));
+  assert.doesNotMatch(await p.locator('#nav').innerText(),/Vendor bills/,'no Vendor bills tab in Purchase');
+  // Dashboard: no row buttons; the row opens the order.
+  await p.evaluate(()=>go('sdash','sales'));
+  assert.equal(await p.locator('#app [data-db-recent=sales] tbody button').count(),0);
+  await p.locator(`#app [data-db-recent=sales] tr[data-so="${so.id}"]`).click();
+  assert.deepEqual(await p.evaluate(()=>[view,soUi.open]),['so',so.id]);
+  // A document opened from the order shows the way back.
+  await p.evaluate(()=>{createInvoice({soId:soUi.open,date:today()});save();});
+  await p.evaluate(()=>render());
+  await p.evaluate(()=>{soUi.tab='related';render();});
+  await p.locator('#so-rel-inv button').first().click();await p.waitForTimeout(150);
+  assert.notEqual(await p.evaluate(()=>view),'so');
+  const back=p.locator('#app [data-back-to-order]');assert.equal(await back.count(),1);assert.match(await back.innerText(),new RegExp('Back to sales order '+so.no));
+  if(OUT)await p.screenshot({path:path.join(OUT,'back-to-order.png')});
+  await back.click();assert.deepEqual(await p.evaluate(()=>[view,soUi.open]),['so',so.id]);
+  // A menu click forgets it.
+  await p.evaluate(()=>{soUi.tab='related';render();});await p.locator('#so-rel-inv button').first().click();await p.waitForTimeout(100);
+  assert.equal(await p.locator('#app [data-back-to-order]').count(),1);
+  await p.locator('#nav .menu > button').first().click();await p.waitForTimeout(100);
+  assert.equal(await p.locator('#app [data-back-to-order]').count(),0,'menu navigation forgets the way back');
+  // Arabic phone.
+  const m=await session({width:390,height:800});assert.ok((await m.request.fetch('/api/login',{method:'POST',data:{username:'faisal',password},headers:{'X-ERP':'1'}})).ok());await m.goto('/');await m.waitForFunction(()=>window.ERPCloud?.state?.user&&typeof VIEWS!=='undefined');
+  await m.evaluate(()=>localStorage.setItem('sumou-erp-language','ar'));await m.reload();await m.waitForFunction(()=>window.ERPCloud?.state?.user&&typeof VIEWS!=='undefined');
+  for(const [v,a] of [['sdash','sales'],['so','sales'],['pdash','purchase'],['dash','accounting']]){await m.evaluate(([v,a])=>go(v,a),[v,a]);await m.waitForTimeout(100);
+   assert.ok(await m.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+1),v+' no sideways scroll on an Arabic phone');}
+  await m.evaluate(id=>{go('so','sales');soOpen(id);},so.id);await m.waitForTimeout(100);
+  assert.ok(await m.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+1),'open order on an Arabic phone');
+  if(OUT)await m.screenshot({path:path.join(OUT,'so-phone-ar.png'),fullPage:true});
+  assert.deepEqual(errors,[]);
+  console.log('PASS stage 1: design file, menus, dashboard rows, back to sales order, Arabic phone');
+ }finally{await b.close();server.close();}
+})().catch(e=>{console.error(e);process.exit(1);});

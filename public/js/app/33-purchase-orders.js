@@ -41,8 +41,9 @@ if(typeof navHtmlCore==='function'){
     const on=items.some(([v])=>v===view);
     const panel=items.map(([v,en,ar,icon])=>`<button class="acc-menu-item ${v===view?'acc-current':''}" onclick="go('${v}','purchase')"><span class="acc-item-icon">${icon}</span><span>${esc(soT(en,ar))}</span><em class="so-dd-n">${poCount(v)}</em><span class="acc-item-chevron">›</span></button>`).join('');
     const orders=items.length?`<div class="dd acc-dd so-orders-dd"><button class="ddtop acc-nav-button${on?' on':''}" type="button" aria-haspopup="true" aria-expanded="false"><span>📦 ${esc(soT('Orders','الطلبات'))}</span><svg class="acc-chevron" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg></button><div class="ddpanel acc-menu-panel"><div class="acc-menu-intro"><span class="acc-menu-icon">📦</span><div><b>${esc(soT('Orders','الطلبات'))}</b><small>${esc(soT('Purchase requests, RFQs, purchase orders, receipts, supplier timesheets and billing','طلبات الشراء وطلبات عروض الأسعار وأوامر الشراء والاستلام وساعات الموردين والفوترة'))}</small></div></div><div class="acc-menu-grid"><section class="acc-menu-section">${panel}</section></div></div></div>`:'';
+    // Vendor bills open from the purchase order and To Bill (update file, 24 Dec 2026); the menu tab is gone.
     const bills=canView('bill')?`<button onclick="go('bill','accounting')" title="${esc(soT('Opens in Accounting','تُفتح في المحاسبة'))}">${esc(soT('Vendor bills','فواتير الموردين'))} ↗</button>`:'';
-    return `<span class="appname">${esc(ERPText.text(APPS.purchase.name))}</span><div class="menu">${btn('pdash','Dashboard')}${orders}${bills}${btn('items','Products')}${btn('parties','Vendors')}${btn('apflow','Approvals')}${btn('prep','Reports')}</div>`;
+    return `<span class="appname">${esc(ERPText.text(APPS.purchase.name))}</span><div class="menu">${btn('pdash','Dashboard')}${orders}${btn('items','Products')}${btn('parties','Vendors')}${btn('apflow','Approvals')}${btn('prep','Reports')}</div>`;
   };
 }
 if(typeof cyCurrent==='function'){
