@@ -263,7 +263,7 @@ function avInvoiceOpen(r){
     actions:[avBtn(avT('Send','إرسال'),`avSend('inv','${esc(i.id)}')`,true),avBtn(avT('Print','طباعة'),`printDoc('${esc(i.id)}','inv')`),
       c.out>0.005&&!i.creditedBy&&acct?avBtn(avT('Pay','سداد'),`avPay('inv','${esc(i.id)}')`,'accent'):'',erpPreviewButton(`printDoc('${esc(i.id)}','inv',true)`),
       !i.creditedBy&&acct?avBtn(avT('Credit note','إشعار دائن'),`promptCN('${esc(i.id)}')`):'',avOff(avT('Debit note','إشعار مدين'),avNotYet),
-      avBtn('XML',`downloadXml('${esc(i.id)}','inv')`),avBtn(avT('Details','التفاصيل'),`avState('inv').tab='other';render()`)],
+      avBtn(avT('Details','التفاصيل'),`avState('inv').tab='other';render()`)],
     fields:[['Customer','العميل',esc(cust.name||''),esc([cust.address,cust.vatNo?avT('VAT','الرقم الضريبي')+' '+cust.vatNo:''].filter(Boolean).join(' · '))],['Invoice Date','تاريخ الفاتورة',esc(i.date||'')],['Due Date','تاريخ الاستحقاق',esc(i.due||'—')],['Payment terms','شروط الدفع',esc(cust.terms?cust.terms+' '+avT('days','يوماً'):'—')],['Sales order','أمر البيع',so?`<a href="#" onclick="go('so','sales');soOpen('${esc(so.id)}');return false">${esc(so.no)}</a>`:'—'],['Customer PO','أمر شراء العميل',esc(so?.cpoNo||i.cpoNo||'—')]],
     tabs:[['lines','Invoice lines','أسطر الفاتورة',()=>avLinesTable(lines)+avTotals([['Untaxed Amount','المبلغ قبل الضريبة',net],['VAT','الضريبة',vat],['Total','الإجمالي',i.total,'g'],['Amount Due','المبلغ المستحق',c.out]])],
       ['journal','Journal items','قيود اليومية',()=>avTradeJournal(i,c.out,false)],
@@ -282,7 +282,7 @@ const avCnCfg={title:['Credit notes','الإشعارات الدائنة'],empty:
 function avCnOpen(r){
   const n=r.rec,inv=(S.invoices||[]).find(i=>i.no===n.origIrn),lines=avInvLines(n),net=r2(lines.reduce((s,l)=>s+l.net,0));
   return avSheet('cnl',avCnCfg,r,{title:n.no,steps:[['Draft','مسودة'],['Posted','مرحّل'],['Applied','مطبّق']],current:inv?.creditedBy===n.id?2:1,ribbon:'',
-    actions:[avBtn(avT('Send','إرسال'),`avSend('cn','${esc(n.id)}')`,true),avBtn(avT('Print','طباعة'),`printDoc('${esc(n.id)}','cn')`),erpPreviewButton(`printDoc('${esc(n.id)}','cn',true)`),avBtn('XML',`downloadXml('${esc(n.id)}','cn')`),avBtn(avT('Details','التفاصيل'),`avState('cnl').tab='other';render()`)],
+    actions:[avBtn(avT('Send','إرسال'),`avSend('cn','${esc(n.id)}')`,true),avBtn(avT('Print','طباعة'),`printDoc('${esc(n.id)}','cn')`),erpPreviewButton(`printDoc('${esc(n.id)}','cn',true)`),avBtn(avT('Details','التفاصيل'),`avState('cnl').tab='other';render()`)],
     fields:[['Customer','العميل',esc(custName(n.customerId))],['Date','التاريخ',esc(n.issueDate||n.date||'')],['Original invoice','الفاتورة الأصلية',inv?`<a href="#" onclick="go('inv','accounting');avOpen('inv','${esc(inv.id)}');return false">${esc(inv.no)}</a>`:esc(n.origIrn||'')],['Reason','السبب',esc(n.reason||'')]],
     tabs:[['lines','Credit lines','أسطر الإشعار',()=>avLinesTable(lines)+avTotals([['Untaxed Amount','المبلغ قبل الضريبة',net],['VAT','الضريبة',r2(avNum(n.total)-net)],['Total','الإجمالي',n.total,'g']])],['journal','Journal items','قيود اليومية',()=>avJournalTab([n.jeId].filter(Boolean))],['other','Other info','معلومات أخرى',()=>avKv([['Applied to invoice','مطبّق على الفاتورة',esc(inv?.creditedBy===n.id?inv.no:'—')],['ZATCA counter / UUID','عداد الهيئة / المعرّف',esc([n.icv,n.uuid].filter(Boolean).join(' · ')||'—')]])]]});
 }

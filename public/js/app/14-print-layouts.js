@@ -225,12 +225,11 @@ function vInv(){
       <td class="inline">${c.out>0.005&&!i.creditedBy?payForm(i.id,'inv'):''}
       <button class="ghost" onclick="invOpen=invOpen===${jsAttrString(i.id)}?'':${jsAttrString(i.id)};render()">${ERPText.markupLabel("Details")}</button>
       ${erpPreviewButton(`printDoc(${JSON.stringify(i.id)},'inv',true)`)}<button class="ghost" onclick="printDoc(${jsAttrString(i.id)},'inv')">${ERPText.markupLabel("Print")}</button> <button class="ghost" onclick="openEmailDoc('inv',${jsAttrString(i.id)})">${ERPText.markupLabel("Email")}</button>
-      <button class="ghost" onclick="downloadXml(${jsAttrString(i.id)},'inv')">XML</button>
       ${canCN?`<button class="ghost" onclick="promptCN(${jsAttrString(i.id)})">${ERPText.markupLabel("Credit note")}</button>`:''}${refundDue>0.005?refundForm(i.id):''}</td></tr>${invOpen===i.id?`<tr><td colspan="10">${invDetailHtml(i)}</td></tr>`:''}`;
   }).join('')||'<tr><td colspan="10" class="muted">No invoices yet</td></tr>';
   const cns=S.creditNotes.slice().reverse().map(n=>`<tr><td>${esc(n.no)}</td><td>${n.issueDate}</td><td>${n.origIrn}</td>
       <td>${esc(n.reason)}</td><td class="n">${fmt(n.total)}</td>
-      <td class="inline">${erpPreviewButton(`printDoc(${JSON.stringify(n.id)},'cn',true)`)}<button class="ghost" onclick="printDoc(${jsAttrString(n.id)},'cn')">${ERPText.markupLabel("Print")}</button> <button class="ghost" onclick="openEmailDoc('cn',${jsAttrString(n.id)})">${ERPText.markupLabel("Email")}</button><button class="ghost" onclick="downloadXml(${jsAttrString(n.id)},'cn')">XML</button></td></tr>`).join('')
+      <td class="inline">${erpPreviewButton(`printDoc(${JSON.stringify(n.id)},'cn',true)`)}<button class="ghost" onclick="printDoc(${jsAttrString(n.id)},'cn')">${ERPText.markupLabel("Print")}</button> <button class="ghost" onclick="openEmailDoc('cn',${jsAttrString(n.id)})">${ERPText.markupLabel("Email")}</button></td></tr>`).join('')
       ||'<tr><td colspan="6" class="muted">No credit notes</td></tr>';
   const draftCard=invDraftsCard(); const formI=open?`<div class="card"><h3>${draft.invEdit?'Edit invoice draft':'New invoice from a sales order'}</h3>
     <label>${ERPText.markupLabel("Sales order")}<select onchange="pickDoc('so',this.value)">${soOpts}</select></label>
