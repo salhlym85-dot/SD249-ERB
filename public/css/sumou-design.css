@@ -1,11 +1,10 @@
-/* Sumou Finance ERP: order-screen design for every module (update file, 24 Dec 2026).
-   Colours, borders, spacing only: no fields, buttons or behaviour change. Linked after every other stylesheet. */
+/* Sumou Finance ERP: order-screen design for every module.
+   Colours, borders, spacing only: no fields, buttons or behaviour change.
+   Install: save as /css/sumou-design.css and link it AFTER every other stylesheet. */
 
 :root, .erp-workspace {
   --brand: #5a4fd0; --brand-hover: #4a40b8; --brand-soft: #efedfb;
-  --bg: #f4f5f9; --line: #e3e6ef; --ink: #1c2440;
-  /* A shade darker than the design file's #646d86, so secondary text keeps a 4.5:1 contrast on the grey page. */
-  --mute: #58617b;
+  --bg: #f4f5f9; --line: #e3e6ef; --ink: #1c2440; --mute: #646d86;
   --radius-sm: 8px; --radius-md: 10px; --radius-lg: 12px;
   --shadow-sm: 0 1px 3px rgba(25, 32, 70, .06); --shadow-md: 0 4px 14px rgba(25, 32, 70, .07);
 }
@@ -67,8 +66,5 @@
 
 /* attachment beside the document */
 .erp-workspace #app .reg-side, .erp-workspace #app .av-vendor-doc .av-doc { border: 1px solid var(--line); border-radius: 12px; background: #fff; }
-
-/* back to the order a document was opened from */
-.erp-workspace #app .back-to-order { margin: 0 0 10px; }
 
 @media print { .erp-workspace, .erp-workspace #app { background: #fff; } }

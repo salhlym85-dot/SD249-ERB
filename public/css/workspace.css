@@ -374,3 +374,6 @@
 .erp-workspace #app .pf-detail-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}
 .erp-workspace #app .pf-card{overflow:auto}
 @media(max-width:900px){.erp-workspace #app .pf-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.erp-workspace #app .pf-filters{grid-template-columns:repeat(2,minmax(0,1fr))}.erp-workspace #app .pf-detail-grid{grid-template-columns:1fr}}
+
+/* Back to the order a document was opened from (24 Dec 2026). */
+.erp-workspace #app .back-to-order{margin:0 0 10px}
