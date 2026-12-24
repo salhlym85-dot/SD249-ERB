@@ -109,6 +109,54 @@ function saveHr43Loan(ev){
     save(); render(); toast('Advance / loan recorded');
   }catch(e){toast(e.message,true);} return false;
 }
+/* Edit or delete an advance / loan (audit, 24 Dec 2026). Recording one posts nothing to the ledger, so a loan that
+   nothing has been repaid on (no payroll settlement, no salary receipt deduction) can be corrected in full or deleted.
+   Once repayments exist, only the type, reference and planned monthly deduction can change. */
+const loanTouched=l=>(l.repayments||[]).length>0||(S.salarySlips||[]).some(s=>s.status!=='void'&&(s.deductions||[]).some(d=>d.loanId===l.id));
+function loanEditOpen(id){
+  const l=(S.employeeLoans||[]).find(x=>x.id===id);if(!l||!erpModuleWrite('hr'))return;
+  draft.loanEdit=id;render();document.getElementById('loanEditForm')?.scrollIntoView({block:'center'});
+}
+function loanEditForm(){
+  const l=draft.loanEdit&&(S.employeeLoans||[]).find(x=>x.id===draft.loanEdit);if(!l||!erpModuleWrite('hr'))return '';
+  const locked=loanTouched(l),kinds=['Salary advance','Employee loan','Other receivable'];
+  const dis=locked?' disabled':'';
+  return `<div class="card" id="loanEditForm"><h3>${ERPText.markupLabel("Edit advance / loan")} · ${esc(empName(l.empId))}</h3>
+    ${locked?`<p class="muted">${ERPText.markupLabel("Repayments exist, so the employee, date and amount are locked.")}</p>`:''}
+    <form onsubmit="return saveLoanEdit(event)"><div class="grid">
+    <label>${ERPText.markupLabel("Employee")}<select name="empId" required${dis}>${hr43EmployeeOptions(l.empId)}${S.employees.some(e=>e.id===l.empId&&e.status==='active')?'':`<option value="${esc(l.empId)}" selected>${esc(empName(l.empId))}</option>`}</select></label>
+    <label>${ERPText.markupLabel("Type")}<select name="kind">${kinds.map(k=>`<option ${k===l.kind?'selected':''}>${k}</option>`).join('')}</select></label>
+    <label>${ERPText.markupLabel("Date")}<input type="date" name="date" value="${esc(l.date)}" required${dis}></label>
+    <label>${ERPText.markupLabel("Amount (SAR)")}<input type="number" name="amount" min="0.01" step="0.01" value="${esc(l.amount)}" required${dis}></label>
+    <label>${ERPText.markupLabel("Planned monthly deduction (SAR)")}<input type="number" name="monthly" min="0.01" step="0.01" value="${esc(l.monthly)}" required></label>
+    <label>${ERPText.markupLabel("Reference")}<input name="reference" maxlength="80" value="${esc(l.reference||'')}"></label></div>
+    <div class="actions"><button>${ERPText.markupLabel("Save changes")}</button><button type="button" class="ghost" onclick="draft.loanEdit='';render()">${ERPText.markupLabel("Cancel")}</button></div></form></div>`;
+}
+function editLoan(id,f){
+  const l=(S.employeeLoans||[]).find(x=>x.id===id);if(!l)throw Error('Advance / loan not found');
+  const locked=loanTouched(l),monthly=r2(Number(f.monthly));
+  const amount=locked?l.amount:r2(Number(f.amount)),date=locked?l.date:String(f.date||''),empId=locked?l.empId:String(f.empId||'');
+  if(!empId||!S.employees.some(e=>e.id===empId)||!validDate(date)||!(amount>0)||!(monthly>0)||monthly>amount)
+    throw Error('Enter an employee, date, positive amount and monthly deduction not exceeding the amount.');
+  const before=`${l.kind} ${fmt(l.amount)} / ${fmt(l.monthly)}`;
+  Object.assign(l,{kind:String(f.kind||l.kind),reference:String(f.reference||'').trim(),monthly});
+  if(!locked)Object.assign(l,{empId,date,amount,balance:amount});
+  auditLog('employee loan',l.id,`Edited: ${before} → ${l.kind} ${fmt(l.amount)} / ${fmt(l.monthly)}`);
+  return l;
+}
+function saveLoanEdit(e){
+  e.preventDefault();
+  try{atomicRun(()=>editLoan(draft.loanEdit,Object.fromEntries(new FormData(e.target))));draft.loanEdit='';save();render();toast('Advance / loan updated');}
+  catch(x){toast(x.message,true);}
+  return false;
+}
+function deleteLoan(id){
+  const l=(S.employeeLoans||[]).find(x=>x.id===id);if(!l||!erpModuleWrite('hr'))return;
+  if(loanTouched(l))return toast('Repayments exist on this advance / loan, so it cannot be deleted.',true);
+  if(!confirm(`Delete the ${l.kind.toLowerCase()} of ${fmt(l.amount)} for ${empName(l.empId)}?`))return;
+  try{atomicRun(()=>{S.employeeLoans=S.employeeLoans.filter(x=>x!==l);auditLog('employee loan',l.id,`Deleted ${l.kind} of SAR ${fmt(l.amount)} for ${empName(l.empId)}`);});
+    if(draft.loanEdit===id)draft.loanEdit='';save();render();toast('Advance / loan deleted');}catch(x){toast(x.message,true);}
+}
 function payrollLoanSettlements(payrollId,employeeId){
   return (S.employeeLoans||[]).filter(l=>l.empId===employeeId)
     .flatMap(l=>(l.repayments||[]).filter(r=>r.payrollId===payrollId).map(r=>({...r,loanId:l.id})));
@@ -175,7 +223,7 @@ function loanSettlementForm(){
     <div class="actions"><button>${ERPText.markupLabel("Post settlement")}</button><button type="button" class="ghost" onclick="openLoanSettlement('')">${ERPText.markupLabel("Cancel")}</button></div></form></div>`;
 }
 function vHr43Loans(){
-  const rows=S.employeeLoans.slice().reverse().map(l=>`<tr data-record-id="${esc(l.id)}"><td>${esc(l.date)}</td><td>${esc(empName(l.empId))}</td><td>${esc(l.kind)}</td><td>${esc(l.reference||'')}</td><td class="n">${fmt(l.amount)}</td><td class="n">${fmt(l.balance)}</td><td class="n">${fmt(l.monthly)}</td><td>${esc(l.status)}${(l.repayments||[]).map(r=>`<small style="display:block">${esc(r.period)} · ${fmt(r.amount)} · ${esc(r.jeId)}</small>`).join('')}</td><td>${loanCanSettle()&&l.status==='active'?`<button type="button" class="ghost" data-id="${esc(l.id)}" onclick="openLoanSettlement(this.dataset.id)">${ERPText.markupLabel("Settle from posted payroll")}</button>`:''}</td></tr>`).join('')
+  const rows=S.employeeLoans.slice().reverse().map(l=>`<tr data-record-id="${esc(l.id)}"><td>${esc(l.date)}</td><td>${esc(empName(l.empId))}</td><td>${esc(l.kind)}</td><td>${esc(l.reference||'')}</td><td class="n">${fmt(l.amount)}</td><td class="n">${fmt(l.balance)}</td><td class="n">${fmt(l.monthly)}</td><td>${esc(l.status)}${(l.repayments||[]).map(r=>`<small style="display:block">${esc(r.period)} · ${fmt(r.amount)} · ${esc(r.jeId)}</small>`).join('')}</td><td>${loanCanSettle()&&l.status==='active'?`<button type="button" class="ghost" data-id="${esc(l.id)}" onclick="openLoanSettlement(this.dataset.id)">${ERPText.markupLabel("Settle from posted payroll")}</button>`:''}${erpModuleWrite('hr')?`<button type="button" class="ghost" data-id="${esc(l.id)}" onclick="loanEditOpen(this.dataset.id)">${ERPText.markupLabel("Edit")}</button>`:''}${erpModuleWrite('hr')&&!loanTouched(l)?`<button type="button" class="ghost btn-del" data-id="${esc(l.id)}" onclick="deleteLoan(this.dataset.id)">${ERPText.markupLabel("Delete")}</button>`:''}</td></tr>`).join('')
     ||'<tr><td colspan="9" class="muted">No employee advances or loans recorded.</td></tr>';
   return `<h2>${ERPText.markupLabel("Employee advances & loans")}</h2><div class="hr43-note">${ERPText.markupLabel('Record approved deductions in payroll, then allocate them here to settle the corresponding advance.')}</div>
     <div class="card"><h3>${ERPText.markupLabel("Record advance / loan")}</h3><form onsubmit="return saveHr43Loan(event)"><div class="grid">
@@ -185,7 +233,7 @@ function vHr43Loans(){
       <label>${ERPText.markupLabel("Amount (SAR)")}<input type="number" name="amount" min="0.01" step="0.01" required></label>
       <label>Planned monthly deduction (SAR)<input type="number" name="monthly" min="0.01" step="0.01" required></label>
       <label>${ERPText.markupLabel("Reference")}<input name="reference" maxlength="80"></label></div><div class="actions"><button>${ERPText.markupLabel("Save advance / loan")}</button></div></form></div>
-    ${loanSettlementForm()}<div class="card"><div class="pagehead"><h3>${ERPText.markupLabel("Outstanding balances")}</h3><button class="ghost" onclick="exportHr43Loans()">${ERPText.markupLabel("Export Excel")}</button></div>
+    ${loanEditForm()}${loanSettlementForm()}<div class="card"><div class="pagehead"><h3>${ERPText.markupLabel("Outstanding balances")}</h3><button class="ghost" onclick="exportHr43Loans()">${ERPText.markupLabel("Export Excel")}</button></div>
       <table class="data"><tr><th>${ERPText.markupLabel("Date")}</th><th>${ERPText.markupLabel("Employee")}</th><th>${ERPText.markupLabel("Type")}</th><th>${ERPText.markupLabel("Reference")}</th><th class="n">${ERPText.markupLabel("Original")}</th><th class="n">${ERPText.markupLabel("Balance")}</th><th class="n">${ERPText.markupLabel("Monthly plan")}</th><th>${ERPText.markupLabel("Status")}</th><th>${ERPText.markupLabel("Actions")}</th></tr>${rows}</table></div>`;
 }
 function exportHr43Loans(){

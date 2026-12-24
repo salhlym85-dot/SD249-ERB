@@ -166,18 +166,18 @@ function g1RfqAddRow(){ g1RfqSync(); ui.rfq.rows.push({desc:'',unit:'EA',qty:''}
 function g1SaveRfq(e){ e.preventDefault(); g1RfqSync(); const f=Object.fromEntries(new FormData(e.target));
   try{ const rows=ui.rfq.rows.map(r=>{ const it=S.items.find(i=>i.name===String(r.desc).trim()); return {...r,itemId:it?it.id:'',cat:it?it.cat:'S'}; });
     const r=g1CreateRfq({...f,lines:rows}); ui.rfq={open:r.id,rows:[{desc:'',unit:'EA',qty:''}]}; ui.newOpen.rfq=false; save(); render(); toast(`${r.no} saved`); }catch(err){ toast(err.message,true); } return false; }
-function g1RfqAddSupplier(id,sid){ const r=(S.rfqs||[]).find(x=>x.id===id); if(!r||!sid) return; if(r.status==='closed'){ toast('This request is already closed',true); return; }
+function g1RfqAddSupplier(id,sid){ const r=(S.rfqs||[]).find(x=>x.id===id); if(!r||!sid) return; if(['closed','cancelled'].includes(r.status)){ toast('This request is already closed',true); return; }
   if(r.quotes.some(q=>q.supplierId===sid)){ toast('Supplier already added',true); return; }
   r.quotes.push({supplierId:sid,prices:{},lead:'',note:'',date:''}); if(r.status==='request') r.status='sent'; save(); render(); }
-function g1RfqRemoveSupplier(id,sid){ const r=(S.rfqs||[]).find(x=>x.id===id); if(!r||r.status==='closed') return; r.quotes=r.quotes.filter(q=>q.supplierId!==sid); save(); render(); }
+function g1RfqRemoveSupplier(id,sid){ const r=(S.rfqs||[]).find(x=>x.id===id); if(!r||['closed','cancelled'].includes(r.status)) return; r.quotes=r.quotes.filter(q=>q.supplierId!==sid); save(); render(); }
 function g1SaveRfqPrices(e,id){ e.preventDefault(); const r=(S.rfqs||[]).find(x=>x.id===id); if(!r) return false; const f=Object.fromEntries(new FormData(e.target));
-  try{ if(r.status==='closed') throw new Error('This request is already closed');
+  try{ if(['closed','cancelled'].includes(r.status)) throw new Error('This request is already closed');
     r.quotes.forEach(q=>{ r.lines.forEach(l=>{ const v=f[`p_${q.supplierId}_${l.id}`]; if(v===''||v==null) delete q.prices[l.id]; else { const n=Number(v); if(!(n>=0)) throw new Error('Prices must be zero or more'); q.prices[l.id]=r2(n); } });
       q.lead=String(f[`lead_${q.supplierId}`]||''); q.note=String(f[`note_${q.supplierId}`]||''); q.date=today(); });
     auditLog('supplier quotes',r.no,'Prices updated'); save(); render(); toast('Supplier prices saved'); }catch(err){ toast(err.message,true); } return false; }
 function g1RfqBest(r){ const best={}; r.lines.forEach(l=>{ let b=null; r.quotes.forEach(q=>{ const p=q.prices[l.id]; if(p!=null&&p>0&&(!b||p<b.p)) b={sid:q.supplierId,p}; }); best[l.id]=b; }); return best; }
 function g1RfqOrder(id,mode){
-  try{ const r=(S.rfqs||[]).find(x=>x.id===id); if(!r) throw new Error('Request not found'); if(r.status==='closed') throw new Error(`${r.no} has already been ordered`);
+  try{ const r=(S.rfqs||[]).find(x=>x.id===id); if(!r) throw new Error('Request not found'); if(r.status==='closed') throw new Error(`${r.no} has already been ordered`); if(r.status==='cancelled') throw new Error(`${r.no} is cancelled`);
     if(!erpModuleWrite('purchase')||r.prfId&&!erpModuleAction('purchase','approve'))throw Error('Purchase approval permission is required for linked requests');
     const best=g1RfqBest(r), groups={}, left=l=>Math.max(0,q4(l.qty-(S.purchaseOrders||[]).filter(p=>p.rfqId===r.id&&wfNotCancelled(p)).flatMap(p=>p.lines||[]).filter(x=>x.rfqLineId===l.id).reduce((n,x)=>n+wfNum(x.qty),0)));
     r.lines.forEach(l=>{ const qty=left(l);if(!(qty>0))return;let sid,p; if(mode==='best'){ if(!best[l.id]) return; sid=best[l.id].sid; p=best[l.id].p; } else { sid=mode; p=(r.quotes.find(q=>q.supplierId===sid)||{prices:{}}).prices[l.id]; if(!(p>0)) return; }
@@ -218,7 +218,7 @@ function vRFQ(){
   const r=(S.rfqs||[]).find(x=>x.id===ui.rfq.open);
   let cmp='';
   if(r){
-    const best=g1RfqBest(r), closed=r.status==='closed';
+    const best=g1RfqBest(r), closed=['closed','cancelled'].includes(r.status);
     const head=r.quotes.map(q=>`<th class="n">${esc((S.suppliers.find(s=>s.id===q.supplierId)||{}).name||'?')}<br>${closed?'':`${erpPreviewButton(`g1RfqPrint('${r.id}','${q.supplierId}',true)`)}<button type="button" class="ghost" onclick="g1RfqPrint('${r.id}','${q.supplierId}')">${ERPText.markupLabel("Print RFQ")}</button> <button type="button" class="ghost" onclick="g1RfqRemoveSupplier('${r.id}','${q.supplierId}')">✕</button>`}</th>`).join('');
     const body=r.lines.map(l=>`<tr><td>${esc(l.desc)}</td><td>${esc(l.unit)}</td><td class="n">${l.qty}</td>${r.quotes.map(q=>{ const p=q.prices[l.id]; const isB=best[l.id]&&best[l.id].sid===q.supplierId;
       return `<td class="n" style="${isB?'background:#E7F6EC;font-weight:bold':''}">${closed?(p!=null?fmt(p):'—'):`<input type="number" min="0" step="0.01" name="p_${q.supplierId}_${l.id}" value="${p??''}" style="width:95px">`}</td>`; }).join('')}</tr>`).join('');

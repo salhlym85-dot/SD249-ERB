@@ -490,12 +490,43 @@ function addWarehouse(e){
   }catch(err){toast(err.message,true);}
   return false;
 }
+/* Edit a warehouse's code and name. Stock movements and documents refer to the warehouse by its ID, so their
+   history follows the new name. */
+function whEditOpen(id){
+  const w=whById(id);if(!w||!erpModuleWrite('inventory'))return;
+  const ar=ERPText.language==='ar',t=(en,a)=>ar?a:en;
+  const html=`<form onsubmit="return whEditSave(event,'${esc(id)}')"><h3>${esc(t('Edit warehouse','تعديل المستودع'))} · ${esc(w.code)}</h3>
+    <div class="grid"><label>${esc(t('Code','الرمز'))}<input name="code" required value="${esc(w.code)}"></label><label>${esc(t('Name','الاسم'))}<input name="name" required value="${esc(w.name)}"></label></div>
+    <p class="av-err" data-err></p><div class="actions"><button>${esc(t('Save','حفظ'))}</button><button type="button" class="ghost" onclick="this.closest('.wh-edit').remove()">${esc(t('Cancel','إلغاء'))}</button></div></form>`;
+  for(const old of document.querySelectorAll('#app .wh-edit'))old.remove();
+  const el=document.createElement('section');el.className='card wh-edit';el.id='whEdit';el.innerHTML=html;
+  const anchor=document.querySelector('#app .od-actions')||document.querySelector('#app .card');
+  if(anchor)anchor.after(el);else document.querySelector('#app')?.prepend(el);
+  el.querySelector('input[name=name]')?.focus();
+}
+function editWarehouse(id,f){
+  const w=whById(id);if(!w)throw Error('Warehouse not found');
+  const code=String(f.code||'').trim().toUpperCase(),name=String(f.name||'').trim();
+  if(!code||!name)throw Error('Warehouse code and name are required');
+  if(S.warehouses.some(x=>x.id!==id&&x.code===code))throw Error(`Warehouse code ${code} already exists`);
+  const before=w.code+' · '+w.name;w.code=code;w.name=name;
+  auditLog('warehouse',code,`Edited: ${before} → ${code} · ${name}`);
+  return w;
+}
+function whEditSave(e,id){
+  e.preventDefault();const err=e.target.querySelector('[data-err]');
+  try{editWarehouse(id,Object.fromEntries(new FormData(e.target)));save();render();toast('Warehouse updated');}
+  catch(x){if(err)err.textContent=x.message;else toast(x.message,true);}
+  return false;
+}
 function setDefaultWh(id){ const w=whById(id); if(!w||w.active===false) return toast('Only an active warehouse can be the default',true); S.invSettings.defaultWh=id; save(); render(); toast(`${w.name} is now the default warehouse`); }
 function toggleWh(id){
   const w=whById(id); if(!w) return;
   if(w.active!==false){
     if(id===invCfg().defaultWh) return toast('Make another warehouse the default first',true);
-    if(S.stockMoves.some(m=>m.whId===id&&Math.abs(m.qty)>0.00001)) return toast('This warehouse still holds or has held stock. Move or count it out first.',true);
+    // Only stock on hand now blocks it (audit, 24 Dec 2026): an emptied warehouse keeps its history and can be closed.
+    const held=[...new Set(S.stockMoves.filter(m=>m.whId===id).map(m=>m.itemId))].filter(it=>Math.abs(stkQty(it,id))>0.00001);
+    if(held.length) return toast(`This warehouse still holds stock of ${held.length} product(s). Transfer or count it out first.`,true);
   }
   w.active=w.active===false; save(); render();
 }
@@ -718,7 +749,7 @@ function vWarehouses(){
   const cfg=invCfg();
   const rows=S.warehouses.map(w=>{
     const isDef=w.id===cfg.defaultWh, act=w.active!==false;
-    const acts=[act&&!isDef?`<button class="ghost" onclick="setDefaultWh('${w.id}')">${ERPText.markupLabel("Make default")}</button>`:'', act&&!isDef?`<button class="ghost" onclick="toggleWh('${w.id}')">${ERPText.markupLabel("Deactivate")}</button>`:'', !act?`<button class="ghost" onclick="toggleWh('${w.id}')">${ERPText.markupLabel("Activate")}</button>`:''].join(' ');
+    const acts=[erpModuleWrite('inventory')?`<button class="ghost" onclick="whEditOpen('${w.id}')">${ERPText.markupLabel("Edit")}</button>`:'',act&&!isDef?`<button class="ghost" onclick="setDefaultWh('${w.id}')">${ERPText.markupLabel("Make default")}</button>`:'', act&&!isDef?`<button class="ghost" onclick="toggleWh('${w.id}')">${ERPText.markupLabel("Deactivate")}</button>`:'', !act?`<button class="ghost" onclick="toggleWh('${w.id}')">${ERPText.markupLabel("Activate")}</button>`:''].join(' ');
     return `<tr data-record-id="${esc(w.id)}"><td>${esc(w.code)}</td><td>${esc(w.name)}</td><td>${isDef?("<span class=\"pill paid\">"+ERPText.markupLabel("Default")+"</span>"):''}</td><td>${act?ERPText.text("Active"):ERPText.text("Inactive")}</td><td class="n">${fmt(r2(S.stockMoves.filter(m=>m.whId===w.id).reduce((s,m)=>s+m.value,0)))}</td><td class="inline">${acts}</td></tr>`;
   }).join('');
   return `${pageHead('Warehouses & stock settings','')}${directoryTransferBar('warehouses')}

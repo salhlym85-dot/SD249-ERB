@@ -57,6 +57,7 @@
     "test:dashboards": "node tests/dashboards.test.cjs",
     "test:no-stock-condition": "node tests/no-stock-condition.test.cjs",
     "test:hr-workspace": "node tests/hr-workspace.test.cjs",
-    "test:record-gaps": "node tests/record-gaps.test.cjs"
+    "test:record-gaps": "node tests/record-gaps.test.cjs",
+    "test:record-gaps-2": "node tests/record-gaps-2.test.cjs"
   }
 }

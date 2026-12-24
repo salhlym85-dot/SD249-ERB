@@ -19,7 +19,7 @@ const rgLinkedTable=rows=>rows.length?`<table class="od-table"><thead><tr><th>${
 const rgLinkRow=(type,route,x)=>`<tr><td>${esc(type)}</td><td>${rgLinkBtn('rgOpenDoc',route,x)}</td><td><bdi>${esc(x.date||'')}</bdi></td><td>${esc(x.status?ERPText.text(x.status):'')}</td></tr>`;
 
 /* ================= RFQs ================= */
-const RFQ_ST={request:['Request','طلب','grey'],sent:['Waiting for prices','بانتظار الأسعار','warn'],partial:['Partially ordered','طُلب جزئياً','warn'],closed:['Ordered','تم الطلب','ok']};
+const RFQ_ST={request:['Request','طلب','grey'],sent:['Waiting for prices','بانتظار الأسعار','warn'],partial:['Partially ordered','طُلب جزئياً','warn'],closed:['Ordered','تم الطلب','ok'],cancelled:['Cancelled','ملغى','bad']};
 const rfqPos=r=>(r.poIds||[]).map(id=>(S.purchaseOrders||[]).find(p=>p.id===id)).filter(Boolean);
 const rfqCfg={
   title:['RFQs & supplier quotes','طلبات عروض الموردين'],empty:['No requests for quotes match.','لا توجد طلبات عروض مطابقة.'],section:'rfqs',
@@ -51,16 +51,41 @@ function rfqPrint(id){actPost('rfqs',id,'print_requested',{copy:'normal',documen
 function rfqItems(r){
   return `<table class="od-table od-lines"><thead><tr><th>${esc(rgT('Description','الوصف'))}</th><th>${esc(rgT('Unit','الوحدة'))}</th><th class="n">${esc(rgT('Quantity','الكمية'))}</th></tr></thead><tbody>${(r.lines||[]).map((l,i)=>`<tr><td><span class="muted">${i+1}.</span> ${esc(l.desc||'')}</td><td><bdi data-no-translate>${esc(l.unit||'')}</bdi></td><td class="n">${fmt(l.qty)}</td></tr>`).join('')}</tbody></table>`;
 }
+/* Cancel a request no purchase order was raised from, or close the rest of a partly ordered one (audit, 24 Dec 2026).
+   A reason is required. A purchase request (PRF) sent for these quotes goes back to Approved when the request is
+   cancelled, so it can be sent again or ordered directly; when the rest is closed it counts as ordered. */
+const rfqLivePos=r=>rfqPos(r).filter(wfNotCancelled);
+function rfqClose(id,to){
+  const r=(S.rfqs||[]).find(x=>x.id===id);if(!r)return;
+  if(!erpModuleWrite('purchase')||r.prfId&&!erpModuleAction('purchase','approve'))return toast(rgT('Purchase approval permission is required for requests linked to a purchase request.','يلزم صلاحية اعتماد المشتريات للطلبات المرتبطة بطلب شراء.'),true);
+  if(['closed','cancelled'].includes(r.status))return;
+  if(to==='cancelled'&&rfqLivePos(r).length)return toast(rgT('Purchase orders were raised from this request. Close the rest instead, or cancel those orders first.','صدرت أوامر شراء من هذا الطلب. أغلق المتبقي بدلاً من ذلك، أو ألغِ تلك الأوامر أولاً.'),true);
+  if(to==='closed'&&!rfqLivePos(r).length)return;
+  const reason=prompt(to==='cancelled'?rgT('Reason for cancelling this request','سبب إلغاء الطلب'):rgT('Why are the remaining lines not ordered?','لماذا لن تُطلب البنود المتبقية؟'),'');
+  if(reason===null)return;const why=String(reason).trim();if(!why)return toast(rgT('A reason is required.','السبب مطلوب.'),true);
+  try{atomicRun(()=>{
+    r.status=to;r.closeReason=why;r.closedOn=today();r.closedBy=ERPCloud?.state?.user?.name||ERPCloud?.state?.user?.username||'';
+    const req=r.prfId&&(S.purchaseRequests||[]).find(x=>x.id===r.prfId);
+    if(req&&req.status==='rfq'&&req.rfqId===r.id){
+      if(to==='cancelled'){req.status='approved';delete req.rfqId;delete req.rfqNo;}
+      else req.status='ordered';
+    }
+    auditLog('purchase request',r.no,(to==='cancelled'?'Cancelled: ':'Rest closed: ')+why);
+  });save();render();toast(r.no+': '+rgT(...RFQ_ST[to].slice(0,2)));}catch(e){render();toast(e.message,true);}
+}
 function rfqOpen(rr){
   const r=rr.rec,id=esc(r.id),best=g1RfqBest(r),bestTot=r2((r.lines||[]).reduce((a,l)=>a+(best[l.id]?best[l.id].p*l.qty:0),0));
   const so=(S.salesOrders||[]).find(s=>s.id===r.soId),prf=(S.purchaseRequests||[]).find(x=>x.id===r.prfId);
-  const steps=[['Request','طلب'],['Waiting for prices','بانتظار الأسعار'],['Ordered','تم الطلب']];
-  return avSheet('rfq',rfqCfg,rr,{title:r.no,steps,current:{request:0,sent:1,partial:1,closed:2}[r.status]??0,
+  const steps=[['Request','طلب'],['Waiting for prices','بانتظار الأسعار'],['Ordered','تم الطلب']];if(r.status==='cancelled')steps.push(['Cancelled','ملغى']);
+  return avSheet('rfq',rfqCfg,rr,{title:r.no,steps,current:{request:0,sent:1,partial:1,closed:2,cancelled:3}[r.status]??0,
     actions:[`<button type="button" class="ghost" data-doc-preview data-id="${id}" onclick="g1RfqPrint(this.dataset.id,null,true)">${esc(rgT('Preview','معاينة'))}</button>`,
-      avBtn(rgT('Print','طباعة'),`rfqPrint('${id}')`),avBtn(rgT('Linked documents','المستندات المرتبطة'),`avState('rfq').tab='linked';render()`)],
+      avBtn(rgT('Print','طباعة'),`rfqPrint('${id}')`),avBtn(rgT('Linked documents','المستندات المرتبطة'),`avState('rfq').tab='linked';render()`),
+      ...(erpModuleWrite('purchase')&&(!r.prfId||erpModuleAction('purchase','approve'))&&!['closed','cancelled'].includes(r.status)?
+        (rfqLivePos(r).length?[avBtn(rgT('Close the rest','إغلاق المتبقي'),`rfqClose('${id}','closed')`)]:[avBtn(rgT('Cancel request','إلغاء الطلب'),`rfqClose('${id}','cancelled')`)]):[])],
     fields:[['Request date','تاريخ الطلب',`<bdi>${esc(r.date||'—')}</bdi>`],['Needed by','مطلوب بتاريخ',`<bdi>${esc(r.needBy||'—')}</bdi>`],['Requested by','مقدم الطلب',esc(r.requestedBy||'—')],
       ['Sales order','أمر البيع',so?rgLinkBtn('rgOpenDoc','so',so):'—'],['Purchase request','طلب الشراء',prf?rgLinkBtn('rgOpenDoc','prf',prf):'—'],
-      ['Suppliers invited','الموردون المدعوون',String((r.quotes||[]).length)],['Best-price total','إجمالي أفضل الأسعار',fmt(bestTot)+' '+rgT('SAR','ر.س')],['Note','الملاحظة',esc(r.note||'—')]],
+      ['Suppliers invited','الموردون المدعوون',String((r.quotes||[]).length)],['Best-price total','إجمالي أفضل الأسعار',fmt(bestTot)+' '+rgT('SAR','ر.س')],['Note','الملاحظة',esc(r.note||'—')],
+      ...(r.closeReason?[[r.status==='cancelled'?'Reason cancelled':'Reason closed',r.status==='cancelled'?'سبب الإلغاء':'سبب الإغلاق',esc(r.closeReason),esc([r.closedOn,r.closedBy].filter(Boolean).join(' · '))]]:[])],
     tabs:[['compare','Price comparison','مقارنة الأسعار',()=>rfqCompareHtml(r)],['items','Items requested','المواد المطلوبة',()=>rfqItems(r)],
       ['linked','Linked documents','المستندات المرتبطة',()=>rgLinkedTable([...(prf?[rgLinkRow(rgT('Purchase request','طلب شراء'),'prf',prf)]:[]),...(so?[rgLinkRow(rgT('Sales order','أمر بيع'),'so',so)]:[]),...rfqPos(r).map(p=>rgLinkRow(rgT('Purchase order','أمر شراء'),'po',p))])],
       ['mail','Correspondence','المراسلات',()=>actCorrespondence('rfqs',r.id,r)]]});

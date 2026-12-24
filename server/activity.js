@@ -299,6 +299,7 @@ function rfqEvents(old,next,emit){
    const pa=new Set(arr(a.poIds)),added=arr(b.poIds).filter(x=>!pa.has(x));
    if(added.length){const nos=added.map(x=>safeValue(arr(next.purchaseOrders).find(p=>p.id===x)?.no||x));changes.push({f:'po_raised',to:nos.join(', ')});facts.po=nos.join(', ');}
    if((a.status||'')!==(b.status||''))changes.push({f:'status',from:safeValue(a.status),to:safeValue(b.status)});
+   if(!same(a.closeReason??'',b.closeReason??''))changes.push({f:'closeReason',from:safeValue(a.closeReason),to:safeValue(b.closeReason)});
    facts.act=added.length?'ordered':changes.some(c=>c.f==='quote_price'||c.f==='quote_lead')?'prices':changes.some(c=>c.f==='supplier_added')?'supplier_added':changes.some(c=>c.f==='supplier_removed')?'supplier_removed':changes.length?'edited':'updated';
   }
   emit('rfqs',b||a,a,b,facts,changes);

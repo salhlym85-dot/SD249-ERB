@@ -52,7 +52,8 @@ const password='UI-test-Sumou-2026';
  await p.evaluate(()=>{avState('rfq').page=0;});
  console.log('PASS RFQ list: no row buttons, late page, Enter, back with state');
 
- await open(p,'rfq',ids.rfq);assert.deepEqual(await btns(p),['Preview','Print','Linked documents']);
+ // Cancel request (audit, 24 Dec 2026) is offered until a purchase order is raised from the request.
+ await open(p,'rfq',ids.rfq);assert.deepEqual(await btns(p),['Preview','Print','Linked documents','Cancel request']);
  const tab=p.locator('.od-tab-body');
  await tab.locator('select').selectOption('s1');await settle(p);await p.locator('.act-panel',{hasText:'Supplier invited: Al Rajhi Steel'}).waitFor();
  await tab.locator('select').selectOption('s2');await settle(p);

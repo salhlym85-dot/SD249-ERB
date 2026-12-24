@@ -29,6 +29,7 @@ function workspaceRecordExit(k){
 function recordResetEdit(k){
  const key={fleet:'fleetEdit',logs:'logEdit',emp:'empEdit',fa:'assetDisposal',hrloans:'loanSettlement',crm:'crmEdit'}[k];
  if(key)draft[key]='';
+ if(k==='hrloans')draft.loanEdit='';
  if(k==='parties'){delete draft.partyEdit_cust;delete draft.partyEdit_sup;}
  if(k==='vouch')ui.vc.link='';
  if(k==='leave')ui.visaLeave='';
@@ -158,8 +159,8 @@ function recordDetail(root,k,spec,s,row,ids){
    field(label,td.innerHTML);
   });
  }
- const formSel={fleet:'#fleetUnitForm',emp:'#empForm',parties:'#party-form-'+kind,logs:'#logForm',fa:'form[onsubmit*="submitAssetDisposal"]',hrloans:'form[onsubmit*="saveLoanSettlement"]',crm:'form[onsubmit*="saveLead"]'}[k];
- const editing={fleet:draft.fleetEdit,emp:draft.empEdit,parties:draft['partyEdit_'+kind],logs:draft.logEdit,fa:draft.assetDisposal,hrloans:draft.loanSettlement,crm:draft.crmEdit}[k]===id;
+ const formSel={fleet:'#fleetUnitForm',emp:'#empForm',parties:'#party-form-'+kind,logs:'#logForm',fa:'form[onsubmit*="submitAssetDisposal"]',hrloans:draft.loanEdit===id?'form[onsubmit*="saveLoanEdit"]':'form[onsubmit*="saveLoanSettlement"]',crm:'form[onsubmit*="saveLead"]'}[k];
+ const editing={fleet:draft.fleetEdit,emp:draft.empEdit,parties:draft['partyEdit_'+kind],logs:draft.logEdit,fa:draft.assetDisposal,hrloans:draft.loanEdit===id?id:draft.loanSettlement,crm:draft.crmEdit}[k]===id;
  const editForm=editing&&formSel&&root.querySelector(formSel);
  const editBlock=editForm&&(editForm.closest('.card')||editForm);
  if(k==='logs'&&canView('contracts')&&rec.contractId)actions.push('<button class="ghost" data-id="'+esc(rec.contractId)+'" onclick="recordJump(&quot;contracts&quot;,this.dataset.id)">'+esc(avT('Open contract','فتح العقد'))+'</button>');
