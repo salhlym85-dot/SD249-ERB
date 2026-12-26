@@ -77,6 +77,9 @@
         if(row.cells.length===labels.length)Array.from(row.cells).forEach((cell,i)=>cell.dataset.mobileLabel=labels[i]);
       }
     }
+    wrapTable(table);
+  }
+  function wrapTable(table){
     if(table.classList.contains('stg')||table.closest('.stwrap,.table-scroll,.st-table-wrap')||table.parentElement?.closest('table'))return;
     const wrap=create('div','table-scroll');table.parentNode.insertBefore(wrap,table);wrap.append(table);
     table.querySelectorAll('td[colspan].muted').forEach(td=>{if(td.parentElement?.cells.length===1&&!td.querySelector('button,input,select,table,form'))td.classList.add('empty-table-cell')});
@@ -125,7 +128,10 @@
     app.querySelectorAll('tr[onclick],.st-clickable[onclick]').forEach(el=>{if(!el.hasAttribute('tabindex'))el.tabIndex=0;});
   }
   function schedule(){if(!scheduled){scheduled=true;requestAnimationFrame(enhanceWorkspace);}}
-  if(app){new MutationObserver(schedule).observe(app,{childList:true,subtree:true});disabledObserver.observe(app,{attributes:true,subtree:true,attributeFilter:['disabled']});schedule();}
+  if(app){
+    // Moving a table takes the cursor out of its fields, so it happens together with the redraw, before anyone can type;
+    // one frame later a number being typed was lost without notice.
+    new MutationObserver(()=>{app.querySelectorAll('table').forEach(wrapTable);schedule();}).observe(app,{childList:true,subtree:true});disabledObserver.observe(app,{attributes:true,subtree:true,attributeFilter:['disabled']});schedule();}
   // Click/tap menus instead of hover-only dropdowns; clamp to viewport.
   function closeMenus(except=null){document.querySelectorAll('.dd.is-open').forEach(d=>{if(d!==except){d.classList.remove('is-open');d.querySelector('.ddtop')?.setAttribute('aria-expanded','false')}})}
   function openMenu(d){
