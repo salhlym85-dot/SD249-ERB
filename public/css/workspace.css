@@ -402,3 +402,11 @@
 .erp-workspace #app .od-sheet:has(> .av-vendor-doc) > .od-form{flex:1 1 56%;min-width:0}
 .erp-workspace #app .od-sheet:has(> .av-vendor-doc) > .av-vendor-doc{flex:0 0 42%;width:42%;position:sticky;top:12px}
 }
+
+/* Attachments near the top of a document (update file, section 6). */
+.erp-workspace #app .df-bar{border:1px solid var(--line,#e3e6ef);border-radius:10px;padding:8px 12px;margin:6px 0 12px;background:#fff}
+.erp-workspace #app .df-head{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.erp-workspace #app .df-add{margin-inline-start:auto;cursor:pointer;font-weight:600;color:var(--brand,#5a4fd0)}
+.erp-workspace #app .df-add input{position:absolute;width:1px;height:1px;opacity:0}
+.erp-workspace #app .df-list{list-style:none;margin:6px 0 0;padding:0;display:grid;gap:4px}
+.erp-workspace #app .df-dl{padding:2px 8px}

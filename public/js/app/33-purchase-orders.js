@@ -137,7 +137,7 @@ function vPurchaseOrderOpen(p){
   <div class="od-actions"><div class="od-btns">${actions}</div>
     <ol class="od-steps">${steps.map(([en,ar],i)=>`<li class="${i<stage?'done':''} ${i===stage&&wfNotCancelled(p)?'cur':''}">${esc(soT(en,ar))}</li>`).join('')}</ol></div>
   <div class="od-sheet"><div class="card od-form">
-    <div class="od-title"><h1>${esc(p.no)}</h1><div>${soPill(poBillingStatus(p))}</div></div>
+    <div class="od-title"><h1>${esc(p.no)}</h1><div>${soPill(poBillingStatus(p))}</div></div>${typeof dfBar==='function'?dfBar('po',p):''}
     <div class="od-grid">
      <div><label>${esc(soT('Vendor','المورد'))}</label><b>${esc(sup.name||'')}</b><small>${esc([sup.address,sup.vatNo?soT('VAT','الرقم الضريبي')+' '+sup.vatNo:''].filter(Boolean).join(' · '))}</small></div>
      <div><label>${esc(soT('Order Deadline','موعد الأمر'))}</label><b>${esc(p.deliveryDate||p.deadline||p.date||'')}</b></div>

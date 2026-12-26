@@ -250,7 +250,7 @@ function vSalesOrderOpen(s){
   <div class="od-smart">${smart.map(([k,en,ar,n])=>`<button type="button" class="ghost" onclick="soUi.tab='related';render();setTimeout(()=>document.getElementById('so-rel-${k}')?.scrollIntoView({block:'start'}),30)"><b>${n}</b> ${esc(soT(en,ar))}</button>`).join('')}</div>
   <div class="od-sheet">
    <div class="card od-form">
-    <div class="od-title"><small>${esc(soT('Sales Order','أمر البيع'))}</small><h1>${esc(s.no)}</h1><div>${soPill([...soCategory(s),'grey'])} ${soPill(status)}</div></div>
+    <div class="od-title"><small>${esc(soT('Sales Order','أمر البيع'))}</small><h1>${esc(s.no)}</h1><div>${soPill([...soCategory(s),'grey'])} ${soPill(status)}</div></div>${typeof dfBar==='function'?dfBar('so',s):''}
     <div class="od-grid">
      <div><label>${esc(soT('Customer','العميل'))}</label><b>${esc(cu.name||'')}</b><small>${esc([cu.address,cu.vatNo?soT('VAT','الرقم الضريبي')+' '+cu.vatNo:''].filter(Boolean).join(' · '))}</small></div>
      <div><label>${esc(soT('Order Date','تاريخ الأمر'))}</label><b>${esc(s.date||'')}</b></div>

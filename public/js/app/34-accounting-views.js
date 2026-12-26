@@ -87,7 +87,7 @@ function avSheet(k,cfg,r,{title,steps,current,actions,fields,tabs,ribbon='',side
   <div class="av-mtabs" role="tablist"><button type="button" role="tab" aria-selected="true" onclick="this.closest('#app').querySelector('.od-sheet').classList.remove('show-log');this.nextElementSibling.setAttribute('aria-selected','false');this.setAttribute('aria-selected','true')">${esc(avT('Details','التفاصيل'))}</button><button type="button" role="tab" aria-selected="false" onclick="this.closest('#app').querySelector('.od-sheet').classList.add('show-log');this.previousElementSibling.setAttribute('aria-selected','false');this.setAttribute('aria-selected','true')">${esc(avT('Log','السجل'))} <span class="so-dd-n" data-act-count>…</span></button></div>
   <div class="od-sheet"><div class="card od-form av-form">${ribbon?`<div class="av-ribbon">${esc(ribbon)}</div>`:''}
     <div class="od-title"><h1>${esc(title)}</h1><div>${avPill(cfg.status(r))}</div></div>
-    ${r.kind==='draft'?'':avRelated(k,r.rec)}
+    ${r.kind==='draft'?'':avRelated(k,r.rec)}${r.kind!=='draft'&&k==='sts'&&typeof dfBar==='function'?dfBar('sts',r.rec):''}
     <div class="od-grid">${fields.map(([en,ar,v,sub])=>`<div><label>${esc(avT(en,ar))}</label><b>${v}</b>${sub?`<small>${sub}</small>`:''}</div>`).join('')}</div>
     <div class="od-tabs" role="tablist">${tabs.map(t=>`<button type="button" role="tab" aria-selected="${t===tab}" class="${t===tab?'on':''}" onclick="avState('${k}').tab='${t[0]}';render()">${esc(avT(t[1],t[2]))}</button>`).join('')}</div>
     <div class="od-tab-body" data-av-tab="${tab[0]}">${tab[3]()}</div>

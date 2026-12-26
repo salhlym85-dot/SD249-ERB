@@ -6,6 +6,10 @@ const {validate}=require('../public/js/order-attachment.js');
 
 const collections={
  invAttachments:['invoices','invId'],
+ // Sales order, purchase order and supplier timesheet files (update file, 24 Dec 2026).
+ soAttachments:['salesOrders','soId'],
+ poAttachments:['purchaseOrders','poId'],
+ stsAttachments:['supplierTimesheets','stsId'],
  billAttachments:['bills','billId','billDrafts'],
  employeeDocs:['employees','empId']
 };
@@ -48,7 +52,7 @@ function attachmentIssues(next,old){
  return issues;
 }
 
-// Visit only the four existing attachments fields. Other uses of base64 in the
+// Visit only the attachment collections above and the customer PO source file. Other uses of base64 in the
 // company data remain ordinary fields and never become storage references.
 function mapFiles(data,transform){
  const output={...data};
