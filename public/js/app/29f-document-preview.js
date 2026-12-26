@@ -22,14 +22,50 @@ function openErpDocumentDialog(title){
   dialog.showModal();
   return {dialog,tools};
 }
+// A sandboxed srcdoc document has an opaque origin: it cannot send the
+// workspace's SameSite=Strict session or load its same-origin protected assets.
+// Read this one approved invoice logo in the authenticated parent, then embed it.
+// Do not relax the iframe's isolation, cookies, CORP or private asset routing.
+let invoicePreviewLogoPromise;
+function invoicePreviewLogo(url){
+  if(!invoicePreviewLogoPromise){
+    invoicePreviewLogoPromise=fetch(url,{credentials:'same-origin'}).then(response=>{
+      if(!response.ok||!/^image\/png(?:;|$)/i.test(response.headers.get('Content-Type')||''))throw Error('Invoice logo unavailable');
+      return response.blob();
+    }).then(blob=>new Promise((resolve,reject)=>{
+      const reader=new FileReader();
+      reader.onload=()=>resolve(String(reader.result));
+      reader.onerror=()=>reject(reader.error||Error('Invoice logo unavailable'));
+      reader.readAsDataURL(blob);
+    })).catch(error=>{invoicePreviewLogoPromise=null;throw error;});
+  }
+  return invoicePreviewLogoPromise;
+}
 function showErpDocument(html){
   const {dialog}=openErpDocumentDialog(ERPText.text('Document preview'));
   const frame=document.createElement('iframe');
   frame.className='erp-doc-preview-frame';
   frame.title=ERPText.text('Document preview');
   frame.setAttribute('sandbox','allow-scripts allow-modals');
-  frame.srcdoc=html;
-  dialog.append(frame);
+  const url=new URL('login-assets/sumou-invoice.png',document.baseURI);
+  const source='src="'+esc(url.href)+'"';
+  const mount=content=>{
+    if(!dialog.open)return;
+    frame.srcdoc=content;
+    dialog.append(frame);
+  };
+  if(/^https?:$/.test(url.protocol)&&html.includes(source)){
+    const status=document.createElement('p');
+    status.setAttribute('role','status');
+    status.textContent=ERPText.text('Loading invoice logo…');
+    dialog.append(status);
+    invoicePreviewLogo(url.href).then(data=>{
+      status.remove();
+      mount(html.split(source).join('src="'+esc(data)+'"'));
+    }).catch(()=>{
+      if(dialog.open)status.textContent=ERPText.text('Could not load the invoice logo. Close and reopen the preview to retry.');
+    });
+  }else mount(html);
   return dialog;
 }
 function erpPreviewButton(handler,id=''){
