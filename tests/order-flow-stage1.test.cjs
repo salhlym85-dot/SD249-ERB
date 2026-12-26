@@ -24,7 +24,7 @@ const password='UI-test-Sumou-2026';
    const s=createSalesOrder({cpoId:c.id,date:d0});s.status='confirmed';save();return {id:s.id,no:s.no};});
   // Design file is the last stylesheet.
   assert.equal(await p.evaluate(()=>[...document.querySelectorAll('link[rel=stylesheet]')].at(-1).getAttribute('href')),'css/sumou-design.css');
-  assert.equal(await p.evaluate(()=>getComputedStyle(document.documentElement).getPropertyValue('--brand').trim()),'#5a4fd0');
+  assert.equal(await p.evaluate(()=>getComputedStyle(document.documentElement).getPropertyValue('--brand').trim()),'#0b2342');
   // Menus.
   await p.evaluate(()=>go('sdash','sales'));
   const menu=(await p.locator('#nav .menu > button, #nav .menu .ddtop').allInnerTexts()).map(t=>t.replace(/\s+/g,' ').replace(' ↗','').replace('📦 ','').trim());

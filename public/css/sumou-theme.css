@@ -1,6 +1,6 @@
 /* Sumou visual design (Developer Handover, Part D): navy #0b2342 and orange #f47a20,
    one font family per language (Inter, IBM Plex Sans Arabic), flat white cards, tabular numbers,
-   flat module tabs with one orange underline for the current place, and an orange marker on the
+   white module options with solid navy for the current place, and an orange marker on the
    current app in the rail. Styling only: no logic or data depends on this file. */
 @font-face{font-family:Inter;font-style:normal;font-weight:400;font-display:swap;src:url(../fonts/inter-latin-400-normal.woff2) format('woff2')}
 @font-face{font-family:Inter;font-style:normal;font-weight:600;font-display:swap;src:url(../fonts/inter-latin-600-normal.woff2) format('woff2')}
@@ -30,10 +30,7 @@ td.n,th.n,.n,.kpi b,.st-kpi .v,.num,.amount,td.num{font-variant-numeric:tabular-
 .erp-workspace #rail button.rail-module:focus-visible{outline:2px solid var(--sumou-orange)!important;outline-offset:2px}
 html[dir=rtl] .erp-workspace #rail button.rail-module.on,html[dir=rtl] .erp-workspace #rail button.rail-module[aria-current=page]{box-shadow:inset -3px 0 0 var(--sumou-orange)!important}
 
-/* Module bar: flat tabs, one orange underline for the current place. */
-.erp-workspace .topbar .menu button,.erp-workspace .accounting-menu .acc-nav-button{background:none!important;border-color:transparent!important;border-radius:0!important;box-shadow:none!important;color:#44546a}
-.erp-workspace .topbar .menu button:hover,.erp-workspace .accounting-menu .acc-nav-button:hover{color:var(--sumou-navy)!important}
-.erp-workspace .topbar .menu button.on,.erp-workspace .ddtop.on,.erp-workspace .accounting-menu .acc-nav-button.on,.erp-workspace .accounting-menu .dd.is-open>.acc-nav-button{background:none!important;color:var(--sumou-navy)!important;font-weight:650;box-shadow:inset 0 -3px 0 var(--sumou-orange)!important;border-color:transparent!important}
+/* Module bar: see sumou-design.css. */
 .erp-workspace .topbar .appname{color:var(--sumou-navy)}
 
 /* Buttons follow --brand (navy); secondary buttons stay light. */

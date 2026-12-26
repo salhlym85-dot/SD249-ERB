@@ -224,7 +224,7 @@ html[dir=rtl] .od-steps li{clip-path:polygon(9px 0,100% 0,calc(100% - 9px) 50%,1
 #app .db-head h2{margin:0}
 #app .db-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 #app .db-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(205px,1fr));gap:12px;margin-bottom:14px}
-#app .db-card{position:relative;background:#fff;border:1px solid var(--line,#dfe7ee);border-radius:12px;padding:12px 14px;min-height:112px;border-top:3px solid #1f5a96}
+#app .db-card{position:relative;background:#fff;border:1px solid var(--line,#dfe7ee);border-radius:12px;padding:12px 14px;min-height:112px;border-top:3px solid var(--sumou-navy,#0b2342)}
 #app .db-card.good{border-top-color:#18794e}#app .db-card.warn{border-top-color:#e5a13a}#app .db-card.bad{border-top-color:#b42318}
 #app .db-l{font-size:12.5px;color:var(--mute,#5b6b7f);font-weight:600}
 #app .db-v{font-size:21px;font-weight:700;margin:4px 0 2px;color:#0b2342}
