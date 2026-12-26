@@ -29,7 +29,7 @@ const password='UI-test-Sumou-2026';
   await p.evaluate(()=>go('sdash','sales'));
   const menu=(await p.locator('#nav .menu > button, #nav .menu .ddtop').allInnerTexts()).map(t=>t.replace(/\s+/g,' ').replace(' ↗','').replace('📦 ','').trim());
   assert.ok(!menu.includes('Customer POs'),'no Customer POs tab: '+menu.join(', '));
-  assert.deepEqual(await p.evaluate(()=>[...document.querySelectorAll('#nav .so-orders-dd .acc-menu-item span:nth-child(2)')].map(x=>x.textContent.trim())),['Quotations','Sales Orders','Deliveries','Timesheets','To Invoice','Sales Team']);
+  assert.deepEqual(await p.evaluate(()=>[...document.querySelectorAll('#nav .so-orders-dd .acc-menu-item span:nth-child(2)')].map(x=>x.textContent.trim())),['Quotations','Sales Orders','Deliveries','Timesheets','To Invoice','Credit Notes']);
   await p.evaluate(()=>go('pdash','purchase'));
   assert.doesNotMatch(await p.locator('#nav').innerText(),/Vendor bills/,'no Vendor bills tab in Purchase');
   // Dashboard: no row buttons; the row opens the order.

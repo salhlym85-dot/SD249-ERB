@@ -1,6 +1,6 @@
 /* ================= Calendar: Month / Week / Day / Agenda (Google / Outlook style) ================= */
 const CAL_COLORS={blue:'#1a73e8',green:'#188038',orange:'#e8710a',red:'#d93025',purple:'#8e24aa',teal:'#12a4af',pink:'#d81b60',gray:'#5f6368'};
-const CAL_KINDS={event:{label:'My events',color:'#1a73e8'},receivable:{label:'Customer due dates',color:'#0b7ab5'},payable:{label:'Vendor due dates',color:'#e8710a'},leave:{label:'Employee leave',color:'#188038'},hr:{label:'Iqama / visa expiry',color:'#d93025'}};
+const CAL_KINDS={event:{label:'My events',color:'#1a73e8'},receivable:{label:'Customer due dates',color:'#0b7ab5'},payable:{label:'Vendor due dates',color:'#e8710a'},sales:{label:'Sales follow-ups',color:'#0b2342'},leave:{label:'Employee leave',color:'#188038'},hr:{label:'Iqama / visa expiry',color:'#d93025'}};
 const CAL_HOUR=48;
 const cal={view:'month',date:today(),mini:today(),q:'',modal:null,settings:false,scroll:null,cache:{},drag:null};
 const calPreferenceKey=()=> 'sumou-calendar-preferences-'+(window.ERPCloud?.state.user?.username||'offline');
@@ -74,6 +74,7 @@ function calSystem(from,to){
   (S.bills||[]).forEach(b=>{const due=b.due||b.dueDate; if(!due||!inR(due)) return; const o=r2((Number(b.total)||0)-(Number(b.paid)||0)); if(o>0.005) out.push({key:'bill:'+b.id,kind:'payable',date:due,end:due,allDay:true,title:`Vendor due · ${b.no||b.id}`,detail:(S.suppliers||[]).find(c=>c.id===b.supplierId)?.name||'Vendor',amount:o,nav:'bill'});});
   (S.leaves||[]).filter(l=>l.status!=='rejected'&&l.from).forEach(l=>{ if(!inR(l.from,l.to||l.from)) return; const e=(S.employees||[]).find(x=>x.id===l.empId); out.push({key:'leave:'+l.id,kind:'leave',date:l.from,end:l.to||l.from,allDay:true,title:`Leave · ${e?.nameEn||e?.name||'Employee'}`,detail:`${l.type||'Leave'} · ${l.status||'requested'}`,nav:'leave'}); });
   (S.employees||[]).filter(e=>e.status==='active'&&(!e.leftDate||e.leftDate>=from)).forEach(e=>[['iqamaExpiry','Iqama expiry'],['exitReentryExpiry','Exit/re-entry expiry']].forEach(([k,lbl])=>{ const d=e[k]; if(cValid(d)&&inR(d)) out.push({key:'hr:'+e.id+k,kind:'hr',date:d,end:d,allDay:true,title:`${lbl} · ${e.name||e.nameEn||'Employee'}`,detail:e.no||'',nav:'emp'}); }));
+  if(typeof saCalendar==='function')out.push(...saCalendar(from,to));
   return out;
 }
 function calItems(from,to){

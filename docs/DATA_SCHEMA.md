@@ -50,6 +50,8 @@ The same file is used everywhere: an **Export** from the offline ERP, the PC-fol
 |---|---|---|
 | `customers` | Customers | `id`, `name`, `nameAr`, `vatNo`, `city`, `terms`, `address`, `attention`, `creditLimit` |
 | `leads` | CRM leads and opportunities (with activity log) | *created when first used* |
+| `salesActivities` | Sales activities and follow-ups | `id`, `no` (ACT-00001), `type`, `customerId`, `quotationId`, `soId`, `assignedUser`, `assignedTo`, `subject`, `description`, `date`, `followUp`, `priority`, `status`, `outcome`, `completedOn`, `prevId`, `history` |
+| `activityAttachments` | Files of sales activities | `id`, `activityId`, `name`, `mime`, `size`, `data` |
 | `quotations` | Quotations (equipment rental and material supply) | array |
 | `customerPos` | Customer purchase orders | `id`, `no`, `custPoNo`, `date`, `validFrom`, `validTo`, `customerId`, `quotationId`, `lines`, `net`, `vat`, `total`, `terms`, `termsRef`, `termsAccepted`, `termsAcceptedOn`, `note`, `conditions` |
 | `salesOrders` | Sales orders | `id`, `no`, `date`, `customerId`, `cpoId`, `cpoNo`, `note`, `lines`, `net`, `vat`, `total` |

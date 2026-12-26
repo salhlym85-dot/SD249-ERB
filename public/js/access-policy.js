@@ -3,7 +3,7 @@
 'use strict';
 const modules={
  accounting:{label:'Accounting & ledger',ar:'المحاسبة والقيود',keys:'coa journals journal jeDrafts jeDraft recurringJournals periodCloses accountReviews lineTags costCenters projects budgets retiredAccounts bankRecons partyRecons partyTxRecons balConfirmations balConfSettings cashForecastAssumptions assets payments paymentDrafts advanceApplications advanceRefunds taxable vat fyStart fyEnd'},
- sales:{label:'Sales & CRM',ar:'المبيعات والعملاء',keys:'customers leads quotations customerPos salesOrders customerTimesheets invoices invoiceDrafts directInvoiceDrafts creditNotes deliveryNotes custPrices g1Drivers g1Vehicles invAttachments soAttachments icv lastHash'},
+ sales:{label:'Sales & CRM',ar:'المبيعات والعملاء',keys:'customers leads salesActivities activityAttachments quotations customerPos salesOrders customerTimesheets invoices invoiceDrafts directInvoiceDrafts creditNotes deliveryNotes custPrices g1Drivers g1Vehicles invAttachments soAttachments icv lastHash'},
  purchase:{label:'Purchasing & suppliers',ar:'المشتريات والموردون',keys:'suppliers purchaseOrders rfqs poReceipts bills billDrafts billAttachments poAttachments stsAttachments supplierTimesheets purchaseRequests payRequests'},
  inventory:{label:'Inventory & products',ar:'المخزون والمنتجات',keys:'items warehouses invSettings stockMoves stockLots stockSerials stockDocs stockSeq'},
  rental:{label:'Equipment rental',ar:'تأجير المعدات',keys:'fleet contracts logs'},
@@ -34,7 +34,7 @@ function can(user,m,action='read'){const l=level(user,m);return action==='write'
 function all(user,action='read'){return Object.keys(modules).every(m=>can(user,m,action));}
 function seqModule(k){
  if(/^(EMP|LV|PR)$/.test(k))return 'hr';
- if(/^(SO|CPO|CN|IDR|CTS|RN)$|^QTM-/.test(k))return 'sales';
+ if(/^(SO|CPO|CN|IDR|CTS|RN|ACT)$|^QTM-/.test(k))return 'sales';
  if(/^(BDR|PRQ|RFQ|GRN)$|^POM-|^STSM-/.test(k))return 'purchase';
  if(/^(SR|SI|ST|SC|GR|itemCode|itemCodeMT)$/.test(k))return 'inventory';
  if(k==='CT')return 'rental';
@@ -283,7 +283,7 @@ function referencedPartyIds(data,ids){
 }
 const routes={
  accounting:'dash tflow cnl financeops je vouch payin payout gll glr stm tbw pl bsh arg apg vatr utl jrn vrev fup coa rep fa fincompare cashforecast balconf',
- sales:'sdash sflow srep qt cpo so toinv inv dnote cts crm sper soprofit',
+ sales:'sdash sact sflow srep qt cpo so toinv inv dnote cts crm sper soprofit',
  purchase:'pdash pflow prep po bill payreq sts rfq grn prf tobill',
  inventory:'items invstk invdoc invrcv invlot invled invwh',
  rental:'fleet equip eqtypes contracts logs hbill',

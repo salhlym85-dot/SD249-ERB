@@ -267,6 +267,7 @@ function issuedDocumentChanges(next,old,strict,archived=null){
  return bad;
 }
 const ExpensePolicy=require('../public/js/expense-policy.js');
+const SalesActivities=require('../public/js/sales-activity-policy.js');
 function expenseIssues(next,old,user){
  const issues=[],previous=new Map(list(old,'employeeExpenses').map(x=>[x.id,x]));
  const entries=new Map(list(next,'journal').map(j=>[j.id,j]));
@@ -386,6 +387,7 @@ function guard(next,old,{strict=false,locks=true,user,onSalesApprovals,archived=
  }
  if(old&&!strict&&!eq(next.payRequests||[],old.payRequests||[]))bad.push({code:'legacy_request',ref:'PRQ',detail:'Use Requests & approvals'});
  bad.push(...expenseIssues(next,strict?null:old,user),...attachmentIssues(next,old));
+ if(!strict)bad.push(...SalesActivities.issues(next,old));
  bad.push(...timesheetSignatureIssues(next,strict?null:old,user));
  // A product used by a sales order is archived, not deleted, so the orders keep their product.
  if(old&&!strict){const kept=new Set(list(next,'items').map(i=>i?.id)),used=new Set(list(next,'salesOrders').flatMap(so=>list(so,'lines').map(l=>l?.itemId)).filter(Boolean));

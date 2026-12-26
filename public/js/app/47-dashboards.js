@@ -86,7 +86,7 @@ function vSalesDashboard(){
   const rows=list.map(o=>{const st=soStatus(o);return `<tr data-so="${esc(o.id)}" class="db-row-link" tabindex="0" onclick="go('so','sales');soOpen('${esc(o.id)}')" onkeydown="if(event.key==='Enter'){go('so','sales');soOpen('${esc(o.id)}')}" style="cursor:pointer"><td><b><bdi>${esc(o.no)}</bdi></b></td><td>${esc(custName(o.customerId))}</td><td><bdi>${esc(o.date||'')}</bdi></td><td class="n">${fmt(o.total)}</td><td>${soDeliveryPill(o)}</td><td><span class="pill ${docPill(st)}">${esc(ERPText.text(st))}</span></td>
 </tr>`;}).join('')||`<tr><td colspan="6" class="muted">${esc(dbT('No sales orders here.','لا توجد أوامر بيع هنا.'))}</td></tr>`;
   return `<div class="db">${dbHead('sales',dbT('Sales dashboard','لوحة المبيعات'),write?`<button type="button" onclick="go('so','sales');toggleNew('so')">${esc(dbT('New sales order','أمر بيع جديد'))}</button>`:'')}
-    <div class="db-cards">${cards.join('')}</div>
+    <div class="db-cards">${cards.join('')}</div>${typeof saDashCard==='function'?saDashCard():''}
     <div class="db-grid">
       <div class="card"><div class="db-sh"><h3>${esc(dbT('Sales funnel & conversion','مسار المبيعات والتحويل'))}</h3><span class="muted">${esc(dbT('Total','الإجمالي'))} ${dbMoney(fTot)}</span></div>
         ${stages.map(x=>dbBar(esc(x.label),x.value,fMax,`${fmt(x.value)} · ${x.n} · ${fTot>0?Math.round(x.value/fTot*100):0}%`,"go('crm','sales')")).join('')}

@@ -8,6 +8,7 @@ const collections={
  invAttachments:['invoices','invId'],
  // Sales order, purchase order and supplier timesheet files (update file, 24 Dec 2026).
  soAttachments:['salesOrders','soId'],
+ activityAttachments:['salesActivities','activityId'],
  poAttachments:['purchaseOrders','poId'],
  stsAttachments:['supplierTimesheets','stsId'],
  billAttachments:['bills','billId','billDrafts'],

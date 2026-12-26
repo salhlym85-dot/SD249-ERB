@@ -279,3 +279,12 @@ html[dir=rtl] .od-steps li{clip-path:polygon(9px 0,100% 0,calc(100% - 9px) 50%,1
 #app .trade-notice.invalid{color:#85291d;background:#fff1ee;border-color:#ab3927}
 #app .trade-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(126px,1fr));gap:12px;margin:16px 0;color:#526578}
 #app .trade-summary strong{display:block;color:#0c2542;margin-top:4px}
+/* Sales activities and follow-ups */
+.sa-badge{display:inline-block;min-width:18px;padding:0 5px;border-radius:9px;background:#b42318;color:#fff;font-style:normal;font-size:11px;line-height:18px;text-align:center}
+#app .sa-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:0 0 12px}
+#app button.ghost.sa-tile{display:flex;align-items:center;gap:10px;min-height:52px;padding:8px 14px;text-align:start;border-inline-start:4px solid var(--sumou-navy,#0b2342)!important}
+#app .sa-tile b{font-size:21px;font-variant-numeric:tabular-nums}#app button.ghost.sa-t-overdue{border-inline-start-color:#b42318!important}#app .sa-t-overdue b{color:#b42318}#app button.ghost.sa-t-today{border-inline-start-color:#e5a13a!important}#app button.ghost.sa-t-done{border-inline-start-color:#18794e!important}
+#app button.ghost.sa-tile.on{background:var(--brand-soft,#eaf0f6);border-color:var(--sumou-navy,#0b2342)}
+#app .sa-late{color:#b42318;font-weight:700}#app .sa-sub{display:inline-block;max-width:340px;overflow-wrap:anywhere}
+#app .sa-pri{font-weight:600}#app .sa-high{color:#b42318}#app .sa-medium{color:#8a5300}#app .sa-low{color:#44546a}
+#app .sa-form .sa-wide,#app #saPanel .sa-wide{grid-column:1/-1}#app .sa-text{white-space:pre-wrap;overflow-wrap:anywhere;margin-bottom:12px}

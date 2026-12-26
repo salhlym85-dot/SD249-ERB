@@ -65,6 +65,7 @@ function recordTabs(k,r){
  if(k==='contracts'&&canView('logs'))add('work','Usage logs','سجلات التشغيل',[date,['Unit','المعدة'],['Hours','الساعات'],status],S.logs.filter(x=>x.contractId===r.id).map(x=>[x.date,unitById(x.unitId)?.code,fmt(x.hours),x.billedIn||ERPText.text(x.approved?'Approved':'Draft')]));
  if(k==='invdoc')add('lines','Lines','البنود',[['Item','الصنف'],['Unit','الوحدة'],['Quantity','الكمية']],(r.lines||[]).map(x=>[x.itemName,x.unit,x.qty]));
  if(k==='payroll')add('lines','Employees','الموظفون',[['Employee','الموظف'],['Gross','الإجمالي'],['Net','الصافي']],(r.lines||[]).map(x=>[x.name||empName(x.empId),fmt(x.gross),fmt(x.net)]));
+ if(k==='parties'&&canView('sact')&&(S.customers||[]).includes(r))tabs.push(['activities','Activities','الأنشطة',()=>saRelated({customerId:r.id})]);
  if(k==='crm')tabs.push(['activity','Activities','الأنشطة',()=>leadActivityPanel(r)]);
  return tabs;
 }
