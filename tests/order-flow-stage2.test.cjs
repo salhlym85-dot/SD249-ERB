@@ -43,7 +43,7 @@ const password='UI-test-Sumou-2026';
   assert.equal(await flush(),null,'order saved on the server');
   await p.evaluate(id=>soOpen(id),so.id);
   const steps=await p.locator('#app .od-steps').innerText();assert.doesNotMatch(steps,/Quotation|Customer PO/);
-  assert.doesNotMatch(await p.locator('#app .od-smart').innerText(),/Customer PO|Quotation|Journal/);
+  assert.doesNotMatch(await p.locator('#app .od-smart').innerText(),/Customer PO|Quotation|Journal|Purchase|Vendor bills/,'sales documents only');
   assert.doesNotMatch(await p.locator('#app .od-tabs').innerText(),/Rental and billing/);
   assert.deepEqual((await p.locator('#app .od-lines thead th').allInnerTexts()).slice(1,4).map(x=>x.trim()),['Quantity','Invoiced','To invoice']);
 

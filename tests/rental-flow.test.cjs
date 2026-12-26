@@ -111,6 +111,8 @@ const PNG=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42
   await p.evaluate(id=>{wfCTSStatus(id,'review');wfCTSStatus(id,'approved');},cts.id);
   assert.equal(await p.evaluate(id=>S.customerTimesheets.find(x=>x.id===id).status,cts.id),'approved');
   assert.equal(await flush(),null,'timesheet with the signed copy accepted by the server');
+  // The machine's mobilization date is needed before its first invoice (update file, 24 Dec 2026).
+  await p.evaluate(id=>{const so=S.salesOrders.find(x=>x.id===id);ofSetMob(id,so.lines[0].id,so.date);},so.id);
   const inv=await p.evaluate(id=>{const so=S.salesOrders.find(x=>x.id===id);const i=createInvoice({soId:id,date:today(),qtys:{[so.lines[0].id]:200}});save();return {net:i.net,qty:i.lines[0].qty,price:i.lines[0].price};},so.id);
   assert.deepEqual(inv,{net:23076.92,qty:200,price:115.3846},'invoice = hours × hourly rate');
   // Two decimals on the printout, the exact rate in the e-invoice XML, and a full month is the monthly rate.

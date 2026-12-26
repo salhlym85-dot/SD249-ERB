@@ -377,3 +377,8 @@
 
 /* Back to the order a document was opened from (24 Dec 2026). */
 .erp-workspace #app .back-to-order{margin:0 0 10px}
+
+/* Equipment mobilization and demobilization on the order line (24 Dec 2026). */
+.erp-workspace #app .of-mob{display:flex;flex-wrap:wrap;gap:8px;align-items:end;margin-top:6px}
+.erp-workspace #app .of-mob label{display:grid;gap:2px}
+.erp-workspace #app .of-mob input[type=date]{width:150px}

@@ -34,7 +34,7 @@ function can(user,m,action='read'){const l=level(user,m);return action==='write'
 function all(user,action='read'){return Object.keys(modules).every(m=>can(user,m,action));}
 function seqModule(k){
  if(/^(EMP|LV|PR)$/.test(k))return 'hr';
- if(/^(SO|CPO|CN|IDR|CTS)$|^QTM-/.test(k))return 'sales';
+ if(/^(SO|CPO|CN|IDR|CTS|RN)$|^QTM-/.test(k))return 'sales';
  if(/^(BDR|PRQ|RFQ|GRN)$|^POM-|^STSM-/.test(k))return 'purchase';
  if(/^(SR|SI|ST|SC|GR|itemCode|itemCodeMT)$/.test(k))return 'inventory';
  if(k==='CT')return 'rental';

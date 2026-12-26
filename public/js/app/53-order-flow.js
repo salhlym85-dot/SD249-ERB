@@ -108,3 +108,74 @@ if(typeof wfSaveOrder==='function'){const ofSaveBase=wfSaveOrder;wfSaveOrder=asy
   const so=(S.salesOrders||[]).find(x=>x.id===editId)||(S.salesOrders||[]).find(x=>!before.has(x.id));
   if(so&&(so.quotationId||'')!==qid)try{atomicRun(()=>{so.quotationId=qid;});}catch(x){toast(x.message,true);}
   return out;};}
+
+/* ---- stage 3: equipment mobilization and demobilization on the order line ---- */
+// An equipment line (a line naming a machine) records its mobilization date; there is no end date while it is on
+// site. Entering the demobilization date and Close creates the return note; final hours up to that date can still be
+// invoiced. Reopen removes a wrong date, and both are recorded. The mobilization date is needed before the first
+// invoice of the line (owner's answer), and customer hours cannot fall before the mobilization month or after the
+// demobilization month.
+const ofEquipLine=(s,l)=>!!l?.unitId&&!wfAux(l);
+const ofMonth=d=>String(d||'').slice(0,7);
+function ofMobField(s,l){
+  if(!ofEquipLine(s,l))return '';
+  const w=erpModuleWrite('sales')&&wfNotCancelled(s),id=esc(s.id),lid=esc(l.id);
+  if(l.demobDate)return `<small class="of-mob" data-mob="${lid}">${esc(ofT('Mobilized','التحريك'))} <bdi>${esc(l.mobDate||'—')}</bdi> · ${esc(ofT('Demobilized','الإرجاع'))} <bdi>${esc(l.demobDate)}</bdi> · <button type="button" class="reg-link" onclick="ofReturnPrint('${id}','${lid}')">${esc(l.returnNo||'')}</button>${w?` · <button type="button" class="ghost" data-mob-reopen onclick="ofReopen('${id}','${lid}')">${esc(ofT('Reopen','إعادة فتح'))}</button>`:''}</small>`;
+  if(!w)return `<small class="of-mob" data-mob="${lid}">${esc(ofT('Mobilized','التحريك'))} <bdi>${esc(l.mobDate||'—')}</bdi></small>`;
+  return `<span class="of-mob" data-mob="${lid}"><label><small>${esc(ofT('Mobilization date','تاريخ التحريك'))}</small><input type="date" data-mob-date value="${esc(l.mobDate||'')}" onchange="ofSetMob('${id}','${lid}',this.value)"></label>${l.mobDate?`<label><small>${esc(ofT('Demobilization date','تاريخ الإرجاع'))}</small><input type="date" data-demob-date min="${esc(l.mobDate)}"></label><button type="button" class="ghost" data-mob-close onclick="ofCloseLine('${id}','${lid}',this.previousElementSibling.querySelector('input').value)">${esc(ofT('Close','إغلاق'))}</button>`:''}</span>`;
+}
+// Close and reopen are written into the order's own history, so they stay after a reload.
+function ofHistory(s,text){(s.notes||(s.notes=[])).push({at:new Date().toISOString(),by:window.ERPCloud?.state?.user?.name||window.ERPCloud?.state?.user?.username||'',text});}
+const ofLine=(soId,lid)=>{const s=(S.salesOrders||[]).find(x=>x.id===soId);return [s,s?.lines.find(x=>x.id===lid)];};
+function ofSetMob(soId,lid,date){
+  const [s,l]=ofLine(soId,lid);if(!s||!l||l.demobDate)return;
+  if(date&&!validDate(date)){toast(ofT('Enter a valid date','أدخل تاريخاً صحيحاً'),true);render();return;}
+  const first=(S.customerTimesheets||[]).filter(t=>t.soId===s.id&&wfNotCancelled(t)).flatMap(t=>t.rows||[]).filter(r=>r.soLineId===l.id).map(r=>r.day).sort()[0];
+  if(date&&first&&ofMonth(first)<ofMonth(date)){toast(ofT(`Hours are already recorded in ${ofMonth(first)}, before this mobilization date.`,`توجد ساعات مسجلة في ${ofMonth(first)} قبل تاريخ التحريك هذا.`),true);render();return;}
+  try{atomicRun(()=>{const before=l.mobDate||'';l.mobDate=date||'';auditLog('sales order',s.no,`${l.desc}: mobilization ${before||'—'} → ${date||'—'}`);});render();}catch(e){toast(e.message,true);render();}
+}
+function ofCloseLine(soId,lid,date){
+  const [s,l]=ofLine(soId,lid);if(!s||!l||l.demobDate)return;
+  if(!l.mobDate)return toast(ofT('Enter the mobilization date first','أدخل تاريخ التحريك أولاً'),true);
+  if(!validDate(date))return toast(ofT('Enter the demobilization date','أدخل تاريخ الإرجاع'),true);
+  if(date<l.mobDate)return toast(ofT('The demobilization date cannot be before the mobilization date','لا يمكن أن يسبق تاريخ الإرجاع تاريخ التحريك'),true);
+  const late=(S.customerTimesheets||[]).filter(t=>t.soId===s.id&&wfNotCancelled(t)).flatMap(t=>t.rows||[]).filter(r=>r.soLineId===l.id&&ofMonth(r.day)>ofMonth(date));
+  if(late.length)return toast(ofT('Hours are recorded after the demobilization month','توجد ساعات مسجلة بعد شهر الإرجاع'),true);
+  try{atomicRun(()=>{l.demobDate=date;l.returnNo=l.returnNo||nextNo('RN');l.returnOn=today();auditLog('sales order',s.no,`${l.desc}: demobilized ${date} · return note ${l.returnNo}`);ofHistory(s,`${l.desc}: demobilized ${date} · return note ${l.returnNo}`);});render();toast(ofT('Return note ','إشعار الإرجاع ')+l.returnNo);}
+  catch(e){toast(e.message,true);render();}
+}
+function ofReopen(soId,lid){
+  const [s,l]=ofLine(soId,lid);if(!s||!l||!l.demobDate)return;
+  if(!confirm(ofT(`Remove the demobilization date ${l.demobDate} of ${l.desc}?`,`إزالة تاريخ الإرجاع ${l.demobDate} من ${l.desc}؟`)))return;
+  try{atomicRun(()=>{const was=l.demobDate,no=l.returnNo;delete l.demobDate;delete l.returnOn;auditLog('sales order',s.no,`${l.desc}: reopened (demobilization ${was} removed, return note ${no} withdrawn)`);ofHistory(s,`${l.desc}: reopened (demobilization ${was} removed, return note ${no} withdrawn)`);});render();}catch(e){toast(e.message,true);render();}
+}
+function ofReturnPrint(soId,lid){
+  const [s,l]=ofLine(soId,lid);if(!s||!l||!l.demobDate)return;
+  const u=(S.fleet||[]).find(x=>x.id===l.unitId)||{},cu=custById(s.customerId)||{};
+  dxOpen(l.returnNo,`<h1>EQUIPMENT RETURN NOTE | إشعار إرجاع معدة</h1>${dxKV([
+    [{k:'Return note no. | رقم الإشعار'},{v:'<b>'+esc(l.returnNo||'')+'</b>'},{k:'Date | التاريخ'},{v:esc(l.returnOn||l.demobDate)}],
+    [{k:'Customer | العميل'},{v:esc(cu.name||'')},{k:'Sales order | أمر البيع'},{v:esc(s.no)}],
+    [{k:'Equipment | المعدة'},{v:esc(l.desc||'')},{k:'Plate | اللوحة'},{v:esc(u.plate||'—')}],
+    [{k:'Mobilization | التحريك'},{v:esc(l.mobDate||'—')},{k:'Demobilization | الإرجاع'},{v:esc(l.demobDate)}]])}${dxSig(['Released by | سلّمه','Received by | استلمه','Approved by | الاعتماد'])}`,true);
+}
+// The mobilization date is needed before the first invoice of an equipment line.
+if(typeof planInvoice==='function'){const ofPlanBase=planInvoice;planInvoice=function(d){
+  const so=!d?.direct&&(S.salesOrders||[]).find(x=>x.id===d.soId);
+  if(so)for(const l of so.lines){const want=d.qtys?Number(d.qtys[l.id]||0):q4(l.qty-(l.invoicedQty||0));
+    if(want>0&&ofEquipLine(so,l)&&!l.mobDate)throw Error(ofT(`${l.desc}: enter the mobilization date before invoicing`,`${l.desc}: أدخل تاريخ التحريك قبل الفوترة`));}
+  return ofPlanBase.apply(this,arguments);};}
+// Customer hours stay within the months the machine was on site.
+if(typeof wfValidateCTS==='function'){const ofCtsValBase=wfValidateCTS;wfValidateCTS=function(t){
+  const out=ofCtsValBase.apply(this,arguments),so=(S.salesOrders||[]).find(x=>x.id===t.soId);
+  for(const r of t.rows||[]){const l=so?.lines.find(x=>x.id===r.soLineId);if(!l||!ofEquipLine(so,l))continue;
+    if(l.mobDate&&ofMonth(r.day)<ofMonth(l.mobDate))throw Error(ofT(`${l.desc}: hours before the mobilization month (${ofMonth(l.mobDate)})`,`${l.desc}: ساعات قبل شهر التحريك (${ofMonth(l.mobDate)})`));
+    if(l.demobDate&&ofMonth(r.day)>ofMonth(l.demobDate))throw Error(ofT(`${l.desc}: hours after the demobilization month (${ofMonth(l.demobDate)})`,`${l.desc}: ساعات بعد شهر الإرجاع (${ofMonth(l.demobDate)})`));}
+  return out;};}
+// The automatic rental contract follows the line: the return date ends the machine's hire.
+if(typeof rentalSyncContracts==='function'){const ofSyncBase=rentalSyncContracts;rentalSyncContracts=function(){
+  let n=ofSyncBase.apply(this,arguments)||0;
+  for(const c of S.contracts||[]){if(!c.auto||!c.soId)continue;const so=(S.salesOrders||[]).find(x=>x.id===c.soId);if(!so)continue;
+    for(const cu of c.units||[]){const l=so.lines.find(x=>x.id===cu.soLineId);if(!l)continue;
+      const off=l.demobDate||'',ref=l.demobDate?l.returnNo||'':'';
+      if((cu.offHireDate||'')!==off){if(off){cu.offHireDate=off;cu.returnRef=ref;}else{delete cu.offHireDate;delete cu.returnRef;}n++;}}}
+  return n;};}

@@ -9,7 +9,8 @@
      Related documents / Margin / Other info, and a message panel with the audit trail. */
 const soT=(en,ar)=>ERPText.language==='ar'?ar:en;
 // Orders menu (24 Dec 2026): delivery notes, timesheets, returns and invoicing open from inside the sales order.
-const SO_ORDERS=[['so','Sales Orders','أوامر البيع','📦'],['sper','Sales Team','فريق المبيعات','👥']];
+// Same order as the purchase menu (owner, 26 Dec 2026): Quotation, Sales order, Delivery, Timesheet, To invoice.
+const SO_ORDERS=[['qt','Quotations','عروض الأسعار','📝'],['so','Sales Orders','أوامر البيع','📦'],['dnote','Deliveries','التسليم','🚚'],['cts','Timesheets','ساعات العمل','⏱'],['toinv','To Invoice','جاهز للفوترة','🧾'],['sper','Sales Team','فريق المبيعات','👥']];
 let soUi={open:'',tab:'lines',q:'',page:0};
 const SO_PAGE=80;
 const soArr=k=>Array.isArray(S[k])?S[k]:[];
@@ -150,7 +151,7 @@ function soLinesTab(s){
   const rows=(s.lines||[]).map(l=>{
     const aux=wfAux(l),it=prodOf?.(l.itemId),unit=(S.fleet||[]).find(u=>u.id===it?.unitId||u.code===it?.code);
     const amt=r2(soNum(l.qty)*soNum(l.price)),mob=aux&&/MOB/i.test(l.desc||'')?amt:0;
-    return `<tr><td>${it?`<b>[${esc(it.code||'')}]</b> `:''}${esc(l.desc||it?.name||'')}${unit?.plate?`<small>${esc(soT('Plate','اللوحة'))} ${esc(unit.plate)}</small>`:''}${!l.itemId&&!aux?`<small class="so-warn">${esc(soT('No product on this line','لا يوجد منتج في هذا السطر'))}</small>`:''}${!aux&&wfService(s,l)&&typeof eqSoLineCell==='function'?eqSoLineCell(s,l):''}</td>
+    return `<tr><td>${it?`<b>[${esc(it.code||'')}]</b> `:''}${esc(l.desc||it?.name||'')}${unit?.plate?`<small>${esc(soT('Plate','اللوحة'))} ${esc(unit.plate)}</small>`:''}${!l.itemId&&!aux?`<small class="so-warn">${esc(soT('No product on this line','لا يوجد منتج في هذا السطر'))}</small>`:''}${!aux&&wfService(s,l)&&typeof eqSoLineCell==='function'?eqSoLineCell(s,l):''}${typeof ofMobField==='function'?ofMobField(s,l):''}</td>
       <td class="n">${typeof ofQtyField==='function'?ofQtyField(s,l):fmt(l.qty)}</td><td class="n">${fmt(l.invoicedQty||0)}</td><td class="n" data-to-invoice>${fmt(Math.max(0,soNum(l.qty)-soNum(l.invoicedQty)))}</td><td><bdi data-no-translate>${esc(l.unit||'')}</bdi></td><td class="n">${fmt(l.price)}</td><td class="n">${mob?fmt(mob):'0.00'}</td><td class="n">0.00</td><td>${vat(l).toFixed(0)}%</td><td class="n">${fmt(amt)}</td></tr>`;
   }).join('');
   const net=soNet(s),total=soNum(s.total),tax=r2(total-net);
@@ -235,7 +236,8 @@ function vSalesOrderOpen(s){
   const confirmed=wfConfirmed(s),status=soInvoiceStatus(s);
   // Update file (24 Dec 2026): no quotation or customer PO step; the customer PO is entered on the invoice.
   const steps=[['Draft','مسودة',true],['Sales Order','أمر البيع',confirmed]];
-  const smart=[['dn','Delivery','التسليم',rel.dn.length],['cts','Timesheets','ساعات العمل',rel.cts.length],['po','Purchase','المشتريات',rel.po.length],['bills','Vendor bills','فواتير الموردين',rel.bills.length],['inv','Invoices','الفواتير',rel.invoices.length],['pay','Payments','المدفوعات',rel.payments.length]];
+  // Sales documents only (owner, 26 Dec 2026): purchase orders and vendor bills stay in Purchase.
+  const smart=[['dn','Delivery','التسليم',rel.dn.length],['cts','Timesheets','ساعات العمل',rel.cts.length],['inv','Invoices','الفواتير',rel.invoices.length],['pay','Payments','المدفوعات',rel.payments.length]];
   const write=erpModuleWrite('sales');
   const ready=s.lines.some(l=>wfReadySales(s,l)>0);
   const tabs=[['lines','Order Lines','أسطر الأمر'],['related','Related documents','المستندات المرتبطة'],['margin','Margin','الهامش'],['other','Other Info','معلومات أخرى']];
