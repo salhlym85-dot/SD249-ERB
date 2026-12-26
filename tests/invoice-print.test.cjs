@@ -23,6 +23,8 @@ const {PDFDocument}=require('pdf-lib');
    assert.doesNotMatch(html,/PRIVATE-PROJECT|PRIVATE-NAME/);
    await output.setContent(html);
    assert.equal(await output.locator('.inv-page').count(),expected);
+   const logos=await output.locator('.inv-company img').evaluateAll(images=>images.map(i=>[i.naturalWidth,i.naturalHeight,getComputedStyle(i).transform,getComputedStyle(i).clipPath]));
+   assert.deepEqual(logos,Array.from({length:expected},()=>[1921,819,'none','none']));
    assert.equal(await output.locator('.inv-page:last-child .inv-qr svg').count(),1);
    assert.equal(await output.locator('.inv-sign').count(),1);
    assert.equal(await output.locator('.inv-party').count(),1);
