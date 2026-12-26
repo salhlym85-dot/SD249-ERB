@@ -1,16 +1,15 @@
 /* Sales module per the Developer Handover, Part A and A2 (Odoo-style list and open order).
    Data, numbering, printing, sending and posting use the existing ERP functions; this file only
    adds the agreed navigation and screens, and the product-on-every-line rule.
-   - Sales nav: Dashboard, Orders (Quotations, Sales Orders, Sales Team, Timesheets, Delivery Notes,
-     To Invoice), Customer POs, Customer invoices (opens Accounting), Products, Customers,
-     Leads & opportunities, Profit by order.
+   - Sales nav: Dashboard, Orders (Quotations, Sales Orders, Deliveries, Timesheets, To Invoice, Credit Notes),
+     Products, Customers, Leads & opportunities, Activities & Follow-ups, Sales Team, Profit by order, Reports.
    - Sales Orders list: Number, Order Date, Customer, Salesperson, Activities, Total, Invoice Status.
    - Open order: status bar, related-document buttons, tabs Order Lines / Rental and billing control /
      Related documents / Margin / Other info, and a message panel with the audit trail. */
 const soT=(en,ar)=>ERPText.language==='ar'?ar:en;
 // Orders menu (24 Dec 2026): delivery notes, timesheets, returns and invoicing open from inside the sales order.
 // Same order as the purchase menu (owner, 26 Dec 2026): Quotation, Sales order, Delivery, Timesheet, To invoice.
-const SO_ORDERS=[['qt','Quotations','عروض الأسعار','📝'],['so','Sales Orders','أوامر البيع','📦'],['dnote','Deliveries','التسليم','🚚'],['cts','Timesheets','ساعات العمل','⏱'],['toinv','To Invoice','جاهز للفوترة','🧾'],['sper','Sales Team','فريق المبيعات','👥']];
+const SO_ORDERS=[['qt','Quotations','عروض الأسعار','📝'],['so','Sales Orders','أوامر البيع','📦'],['dnote','Deliveries','التسليم','🚚'],['cts','Timesheets','ساعات العمل','⏱'],['toinv','To Invoice','جاهز للفوترة','🧾'],['cnl','Credit Notes','إشعارات دائنة','↩️']];
 let soUi={open:'',tab:'lines',q:'',page:0};
 const SO_PAGE=80;
 const soArr=k=>Array.isArray(S[k])?S[k]:[];
@@ -20,7 +19,7 @@ function soCount(v){
     switch(v){
       case 'qt':return soArr('quotations').length;
       case 'so':return soArr('salesOrders').length;
-      case 'sper':return (qtCfg().contacts||[]).length;
+      case 'cnl':return soArr('creditNotes').length;
       case 'cts':return soArr('customerTimesheets').length;
       case 'dnote':return soArr('deliveryNotes').length;
       case 'toinv':return soArr('salesOrders').filter(soHasOpen).filter(s=>s.lines.some(l=>wfReadySales(s,l)>0)).length;
@@ -31,7 +30,7 @@ function soCount(v){
 
 /* ---- navigation ---- */
 if(typeof APPS!=='undefined'&&APPS.sales){
-  APPS.sales.items=[['sdash','Dashboard'],['qt','Quotations'],['so','Sales Orders'],['sper','Sales Team'],['cts','Timesheets'],['dnote','Delivery Notes'],['toinv','To Invoice'],['cpo','Customer POs'],['items','Products'],['parties','Customers'],['crm','Leads & opportunities'],['soprofit','Profit by order'],['srep','Reports'],['sflow','Sales Workflow'],['apflow','Approvals']];
+  APPS.sales.items=[['sdash','Dashboard'],['qt','Quotations'],['so','Sales Orders'],['sper','Sales Team'],['cts','Timesheets'],['dnote','Delivery Notes'],['toinv','To Invoice'],['cnl','Credit Notes'],['sact','Activities & Follow-ups'],['cpo','Customer POs'],['items','Products'],['parties','Customers'],['crm','Leads & opportunities'],['soprofit','Profit by order'],['srep','Reports'],['sflow','Sales Workflow'],['apflow','Approvals']];
 }
 if(typeof navHtmlCore==='function'){
   const soNavBase=navHtmlCore;
@@ -44,9 +43,10 @@ if(typeof navHtmlCore==='function'){
     const on=items.some(([v])=>v===view);
     const panel=items.map(([v,en,ar,icon])=>`<button class="acc-menu-item ${v===view?'acc-current':''}" onclick="go('${v}','sales')"><span class="acc-item-icon">${icon}</span><span>${esc(soT(en,ar))}</span><em class="so-dd-n">${soCount(v)}</em><span class="acc-item-chevron">›</span></button>`).join('');
     const orders=items.length?`<div class="dd acc-dd so-orders-dd"><button class="ddtop acc-nav-button${on?' on':''}" type="button" aria-haspopup="true" aria-expanded="false"><span>📦 ${esc(soT('Orders','الطلبات'))}</span><svg class="acc-chevron" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg></button><div class="ddpanel acc-menu-panel"><div class="acc-menu-intro"><span class="acc-menu-icon">📦</span><div><b>${esc(soT('Orders','الطلبات'))}</b><small>${esc(soT('Quotations, sales orders, sales team, timesheets, deliveries and invoicing','عروض الأسعار وأوامر البيع وفريق المبيعات وساعات العمل والتسليمات والفوترة'))}</small></div></div><div class="acc-menu-grid"><section class="acc-menu-section">${panel}</section></div></div></div>`:'';
-    // Sales menu (24 Dec 2026): customer invoices open from the sales order; follow-ups open in Accounting.
-    const fup=canView('fup')?`<button onclick="go('fup','accounting')" title="${esc(soT('Opens in Accounting','تُفتح في المحاسبة'))}">${esc(soT('Activities & Follow-ups','الأنشطة والمتابعات'))} ↗</button>`:'';
-    return `<span class="appname">${esc(ERPText.text(APPS.sales.name))}</span><div class="menu">${btn('sdash','Dashboard')}${orders}${btn('items','Products & Services')}${btn('parties','Customers')}${btn('crm','Leads & Opportunities')}${fup}${btn('soprofit','Profit by Order & Project')}${btn('srep','Sales Reports')}</div>`;
+    // Sales menu (27 Dec 2026): activities and follow-ups have their own page in Sales; the number is what is overdue or due today.
+    const due=canView('sact')&&typeof saWaiting==='function'?saWaiting().length:0;
+    const sact=canView('sact')?`<button class="${view==='sact'?'on':''}" onclick="go('sact','sales')">${esc(soT('Activities & Follow-ups','الأنشطة والمتابعات'))}${due?` <em class="sa-badge" aria-label="${esc(soT('overdue or due today','متأخرة أو مستحقة اليوم'))}">${due}</em>`:''}</button>`:'';
+    return `<span class="appname">${esc(ERPText.text(APPS.sales.name))}</span><div class="menu">${btn('sdash','Dashboard')}${orders}${btn('items','Products & Services')}${btn('parties','Customers')}${btn('crm','Leads & Opportunities')}${sact}${btn('sper','Sales Team')}${btn('soprofit','Profit by Order & Project')}${btn('srep','Sales Reports')}</div>`;
   };
 }
 // The package's sales screens have no workflow bar on top.
@@ -108,11 +108,11 @@ function vSalesOrdersList(base){
   if(showing('so')&&!draft.wfEdit&&!ui.wfDirect)form=base();
   if(form)return `<div class="od-head"><button onclick="ui.newOpen.so=false;ui.wfDirect=false;ui.g1po=null;draft.wfEdit='';draft.wfRelated=null;render()">← ${soT('Sales Orders','أوامر البيع')}</button>${showing('so')&&!ui.wfDirect&&!draft.wfEdit&&g1Cfg().allowDirectSO&&erpModuleWrite('sales')?'<button class="ghost" onclick="wfDirectSO()">'+ERPText.text('New direct sales order')+'</button>':''}</div>${form}`;
   const body=slice.map(s=>{
-    const person=soPerson(s),acts=(s.notes||[]).length;
+    const person=soPerson(s),acts=typeof saCount==='function'?saCount('soId',s.id):0;
     return `<tr class="so-row" tabindex="0" data-so="${esc(s.id)}" onclick="soOpen('${esc(s.id)}')" onkeydown="if(event.key==='Enter')soOpen('${esc(s.id)}')">
       <td class="so-chk" onclick="event.stopPropagation()"><input type="checkbox" aria-label="${esc(s.no)}"></td><td><b>${esc(s.no)}</b></td><td>${esc(s.date||'')}</td><td>${esc(custName(s.customerId))}</td><td>${esc((typeof soProjectLabel==='function'?soProjectLabel(s):'')||'—')}</td>
       <td>${person?`<span class="so-avatar">${esc(soInitials(person))}</span> ${esc(person)}`:'<span class="muted">—</span>'}</td>
-      <td title="${esc(soT('Notes','الملاحظات'))}">🕓${acts?` <small>${acts}</small>`:''}</td><td class="n">${fmt(s.total)} ${soT('SAR','ر.س')}</td><td>${soPill(soInvoiceStatus(s))}</td></tr>`;
+      <td title="${esc(soT('Open activities','الأنشطة المفتوحة'))}">🕓${acts?` <small>${acts}</small>`:''}</td><td class="n">${fmt(s.total)} ${soT('SAR','ر.س')}</td><td>${soPill(soInvoiceStatus(s))}</td></tr>`;
   }).join('')||`<tr><td colspan="9" class="muted">${esc(soT('No sales orders yet','لا توجد أوامر بيع بعد'))}</td></tr>`;
   return `<div class="od-head">
     ${erpModuleWrite('sales')?`<button type="button" data-so-new onclick="ui.wfDirect=!ui.wfDirect;draft.wfEdit='';ui.newOpen.so=false;render()">${esc(ui.wfDirect?soT('Close','إغلاق'):soT('New','جديد'))}</button>`:''}
@@ -240,8 +240,8 @@ function vSalesOrderOpen(s){
   const smart=[['dn','Delivery','التسليم',rel.dn.length],['cts','Timesheets','ساعات العمل',rel.cts.length],['inv','Invoices','الفواتير',rel.invoices.length],['pay','Payments','المدفوعات',rel.payments.length]];
   const write=erpModuleWrite('sales');
   const ready=s.lines.some(l=>wfReadySales(s,l)>0);
-  const tabs=[['lines','Order Lines','أسطر الأمر'],['related','Related documents','المستندات المرتبطة'],['margin','Margin','الهامش'],['other','Other Info','معلومات أخرى']];
-  const body={lines:()=>soLinesTab(s),rental:()=>soRentalTab(s),related:()=>soRelatedTab(s,rel),margin:()=>soMarginTab(s,rel),other:()=>soOtherTab(s)}[soUi.tab]||(()=>soLinesTab(s));
+  const tabs=[['lines','Order Lines','أسطر الأمر'],['related','Related documents','المستندات المرتبطة'],['margin','Margin','الهامش'],...(canView('sact')?[['activities','Activities','الأنشطة']]:[]),['other','Other Info','معلومات أخرى']];
+  const body={lines:()=>soLinesTab(s),rental:()=>soRentalTab(s),related:()=>soRelatedTab(s,rel),margin:()=>soMarginTab(s,rel),activities:()=>saRelated({customerId:s.customerId,soId:s.id}),other:()=>soOtherTab(s)}[soUi.tab]||(()=>soLinesTab(s));
   return `<div class="od-head od-crumb"><button type="button" class="ghost" onclick="soBack()">${esc(soT('Sales Orders','أوامر البيع'))}</button><span>/</span><b>${esc(s.no)}</b>
     <span class="od-pager">${pos} / ${ids.length}<button type="button" class="ghost" onclick="soStep(-1)" aria-label="${esc(soT('Previous','السابق'))}">‹</button><button type="button" class="ghost" onclick="soStep(1)" aria-label="${esc(soT('Next','التالي'))}">›</button></span></div>
   <div class="od-actions">

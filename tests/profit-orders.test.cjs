@@ -46,7 +46,7 @@ const PNG=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42
   /* ---- Sales menu ---- */
   await p.evaluate(()=>go('so','sales'));
   const menu=(await p.locator('#nav .menu > button, #nav .menu .ddtop').allInnerTexts()).map(t=>t.replace(/\s+/g,' ').replace(' ↗','').replace('📦 ','').trim());
-  assert.deepEqual(menu,['Dashboard','Orders','Products & Services','Customers','Leads & Opportunities','Activities & Follow-ups','Profit by Order & Project','Sales Reports'],'Sales menu without Customer invoices and Customer POs');
+  assert.deepEqual(menu,['Dashboard','Orders','Products & Services','Customers','Leads & Opportunities','Activities & Follow-ups','Sales Team','Profit by Order & Project','Sales Reports'],'Sales menu without Customer invoices and Customer POs');
 
   /* ---- sales person and project on the order ---- */
   await p.evaluate(id=>soOpen(id),ids.so);

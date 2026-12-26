@@ -24,6 +24,7 @@ const ACT_FIELDS={
  netTotal:['Net','الصافي'],netPaid:['Paid','المدفوع'],gosiPaid:['GOSI paid','التأمينات المدفوعة'],
  from:['From','من'],to:['To','إلى'],days:['Days','الأيام'],stage:['Stage','المرحلة'],followUp:['Follow-up','المتابعة'],
  value:['Value','القيمة'],cost:['Cost','التكلفة'],accum:['Accumulated depreciation','مجمع الإهلاك'],life:['Useful life','العمر الإنتاجي'],
+ assignedTo:['Salesperson','المندوب'],completedOn:['Completed on','اكتمل في'],
  creditLimit:['Credit limit','حد الائتمان'],
   status:['Status','الحالة'],po:['Purchase order','أمر الشراء'],supplierId:['Supplier','المورد'],month:['Month','الشهر'],startDate:['Start date','تاريخ البداية'],endDate:['End date','تاريخ النهاية'],type:['Type','النوع'],
   holidays:['Holidays','العطلات'],day_states:['Day states (breakdown, standby, release)','حالات الأيام (تعطل، استعداد، إرجاع)'],row_sub:['Plate','اللوحة'],row_driverName:['Driver','السائق'],row_iqama:['Driver ID changed','تغيّرت هوية السائق'],row_name:['Name','الاسم'],row_equipment:['Equipment','المعدة'],row_releaseDate:['Release date','تاريخ الإرجاع'],
@@ -66,7 +67,7 @@ function actTitle(e){
   if(e.act==='mail_prepared')return actT(`Prepared an email in the mail app to ${(e.meta?.to||[]).join(', ')||'—'} — sending is not confirmed`,`جهّز بريداً في تطبيق البريد إلى ${(e.meta?.to||[]).join('، ')||'—'} — الإرسال غير مؤكد`);
   if(e.v!==2)return null;
   const s=e.section;
-  if(typeof recordSpecs!=='undefined'&&s&&(['customers','suppliers'].includes(s)||Object.values(recordSpecs).some(spec=>spec[0]===s))){
+  if(typeof recordSpecs!=='undefined'&&s&&(['customers','suppliers','salesActivities'].includes(s)||Object.values(recordSpecs).some(spec=>spec[0]===s))){
     const change=(e.changes||[]).find(c=>['approved','status','stage','active'].includes(c.f));
     if(change)return actChange(change,s);
     if(e.action==='Created')return actT('Created the record','أنشأ السجل');

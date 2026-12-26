@@ -153,6 +153,7 @@ function qtOpen(r){
       ['lines',q.useTimesheet?'Timesheet':'Quotation lines',q.useTimesheet?'التايم شيت':'بنود العرض',()=>qtLines(q)],
       ['terms','Terms','الشروط',()=>qtTerms(q)],
       ['linked','Linked documents','المستندات المرتبطة',()=>qtLinked(q)],
+      ...(canView('sact')?[['activities','Activities','الأنشطة',()=>saRelated({customerId:q.customerId,quotationId:q.id})]]:[]),
       ['mail','Correspondence','المراسلات',()=>actCorrespondence('quotations',q.id,q)]]});
 }
 /* ---- wiring ---- */

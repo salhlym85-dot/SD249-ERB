@@ -19,7 +19,7 @@ const password='UI-test-Sumou-2026';
  await p.request.fetch('/api/setup',{method:'POST',data:{username:'faisal',name:'Faisal',password},headers:{'X-ERP':'1'}});
  const seed=JSON.parse(fs.readFileSync(repo+'/seed/empty-company.json','utf8'));
  seed.company={...seed.company,nameEn:'Sumou Sample Co.',nameAr:'شركة سمو',vatNo:'300000000000003',crn:'1010000000',street:'King Fahd Rd',city:'Riyadh',postal:'12345',phone:'0110000000'};
- const d0=new Date().toISOString().slice(0,10),add=n=>{const d=new Date(d0+'T00:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10);};
+ const d0=new Date().toLocaleDateString('en-CA',{timeZone:'Asia/Riyadh'}),add=n=>{const d=new Date(d0+'T00:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10);};
  const month=d0.slice(0,7)+'-01';
  seed.employees=[
   {id:'e1',no:'EMP-1',name:'Ahmed Saleh',status:'active',hireDate:'2023-03-01',nationality:'Saudi',department:'Operations',basic:9000,housing:2250,transport:900,other:0,gosiEmpPct:9.75,gosiErPct:11.75,leaveDays:21,identityNo:'1010101010'},
