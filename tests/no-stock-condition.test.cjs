@@ -26,18 +26,18 @@ const password='UI-test-Sumou-2026';
   const cpo=createCustomerPO({customerId:'c1',custPoNo:'PO-1',date:d0,validFrom:d0,acceptTerms:'yes',lines:[{desc:'Industrial plug 32A',itemId:'m1',account:'4100',cat:'S',unit:'EA',qty:5,price:31}]});cpo.status='confirmed';
   const so=createSalesOrder({cpoId:cpo.id,date:d0});so.status='confirmed';
   const wh=invCfg().defaultWh,onHand=stkQty('m1',wh);
-  let blocked='';try{createInvoice({soId:so.id,date:d0});}catch(e){blocked=e.message;}
+  // Material can be invoiced before the delivery note (update file, 24 Dec 2026).
+  let blocked='',inv=null;try{inv=createInvoice({soId:so.id,date:d0});}catch(e){blocked=e.message;}
   const no=nextDnNo(d0),dn={id:uid('dn'),no,date:d0,deliveredOn:d0,stockWh:wh,customerId:'c1',soId:so.id,invId:'',status:'delivered',rows:[{desc:'Industrial plug 32A',unit:'EA',qty:5,remarks:'',soLineId:so.lines[0].id}],project:'',location:'',vehicle:'',driver:'',driverId:'',ref:'',notes:'',preparedBy:'',waybill:'',tripNo:'',receivedBy:'',receivedOn:'',podRef:''};
   materialMove(dn,false);S.deliveryNotes=S.deliveryNotes||[];S.deliveryNotes.push(dn);
-  const inv=createInvoice({soId:so.id,date:d0,dnIds:[dn.id]});
-  return {onHand,blocked,after:stkQty('m1',wh),inv:inv.no,physical:!!dn.physicalId};
+  return {onHand,blocked,after:stkQty('m1',wh),inv:inv?.no,physical:!!dn.physicalId};
  });
  assert.equal(r.onHand,0,'the warehouse is empty');
- assert.match(r.blocked,/Deliver material before invoicing|only 0 is delivered/,'delivery is still needed before the invoice');
+ assert.equal(r.blocked,'','the invoice no longer waits for the delivery');
  assert.equal(r.physical,true,'the delivery moved the material out of the warehouse');
  assert.equal(r.after,-5,'the shortfall shows as negative stock');
  assert.ok(r.inv);assert.equal(await flush(),'','the server accepts the delivery and the invoice');
- console.log('PASS material delivered and invoiced with an empty warehouse; delivery still required before the invoice');
+ console.log('PASS material invoiced before delivery with an empty warehouse; the delivery moves it once');
  // A sales order from a quotation with typed lines (no product).
  const so2=await p.evaluate(()=>{const d0=today();const q=createQuotation({customerId:'c1',date:d0,qkind:'MT',lines:[{desc:'32A 5PIN INDUSTRIAL PLUG (MALE) 415V',account:'4100',cat:'S',unit:'EA',qty:5,price:31}]});q.status='approved';
   ui.newOpen.so=true;go('so','sales');return q.id;});

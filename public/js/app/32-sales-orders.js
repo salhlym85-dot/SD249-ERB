@@ -114,7 +114,7 @@ function vSalesOrdersList(base){
       <td title="${esc(soT('Notes','الملاحظات'))}">🕓${acts?` <small>${acts}</small>`:''}</td><td class="n">${fmt(s.total)} ${soT('SAR','ر.س')}</td><td>${soPill(soInvoiceStatus(s))}</td></tr>`;
   }).join('')||`<tr><td colspan="9" class="muted">${esc(soT('No sales orders yet','لا توجد أوامر بيع بعد'))}</td></tr>`;
   return `<div class="od-head">
-    ${erpModuleWrite('sales')?`<button type="button" onclick="toggleNew('so')">${esc(showing('so')?soT('Close','إغلاق'):soT('New','جديد'))}</button>`:''}
+    ${erpModuleWrite('sales')?`<button type="button" data-so-new onclick="ui.wfDirect=!ui.wfDirect;draft.wfEdit='';ui.newOpen.so=false;render()">${esc(ui.wfDirect?soT('Close','إغلاق'):soT('New','جديد'))}</button>`:''}
     <h2>${esc(soT('Sales Orders','أوامر البيع'))}</h2>
     <label class="od-search">🔍<input type="search" value="${esc(soUi.q)}" placeholder="${esc(soT('Search number, customer, customer PO or salesperson','ابحث بالرقم أو العميل أو أمر شراء العميل أو المندوب'))}" oninput="soUi.q=this.value;soUi.page=0;soListRefresh()"></label>
     <span class="od-pager">${from}-${to} / ${rows.length}<button type="button" class="ghost" ${soUi.page<=0?'disabled':''} onclick="soUi.page--;render()" aria-label="${esc(soT('Previous','السابق'))}">‹</button><button type="button" class="ghost" ${soUi.page+1>=pages?'disabled':''} onclick="soUi.page++;render()" aria-label="${esc(soT('Next','التالي'))}">›</button></span></div>
@@ -151,11 +151,11 @@ function soLinesTab(s){
     const aux=wfAux(l),it=prodOf?.(l.itemId),unit=(S.fleet||[]).find(u=>u.id===it?.unitId||u.code===it?.code);
     const amt=r2(soNum(l.qty)*soNum(l.price)),mob=aux&&/MOB/i.test(l.desc||'')?amt:0;
     return `<tr><td>${it?`<b>[${esc(it.code||'')}]</b> `:''}${esc(l.desc||it?.name||'')}${unit?.plate?`<small>${esc(soT('Plate','اللوحة'))} ${esc(unit.plate)}</small>`:''}${!l.itemId&&!aux?`<small class="so-warn">${esc(soT('No product on this line','لا يوجد منتج في هذا السطر'))}</small>`:''}${!aux&&wfService(s,l)&&typeof eqSoLineCell==='function'?eqSoLineCell(s,l):''}</td>
-      <td class="n">${fmt(l.qty)}</td><td class="n">${fmt(soDelivered(s,l))}</td><td class="n">${fmt(l.invoicedQty||0)}</td><td><bdi data-no-translate>${esc(l.unit||'')}</bdi></td><td class="n">${fmt(l.price)}</td><td class="n">${mob?fmt(mob):'0.00'}</td><td class="n">0.00</td><td>${vat(l).toFixed(0)}%</td><td class="n">${fmt(amt)}</td></tr>`;
+      <td class="n">${typeof ofQtyField==='function'?ofQtyField(s,l):fmt(l.qty)}</td><td class="n">${fmt(l.invoicedQty||0)}</td><td class="n" data-to-invoice>${fmt(Math.max(0,soNum(l.qty)-soNum(l.invoicedQty)))}</td><td><bdi data-no-translate>${esc(l.unit||'')}</bdi></td><td class="n">${fmt(l.price)}</td><td class="n">${mob?fmt(mob):'0.00'}</td><td class="n">0.00</td><td>${vat(l).toFixed(0)}%</td><td class="n">${fmt(amt)}</td></tr>`;
   }).join('');
   const net=soNet(s),total=soNum(s.total),tax=r2(total-net);
-  return `<table class="od-table od-lines"><thead><tr><th>${esc(soT('Product','المنتج'))}</th><th class="n">${esc(soT('Quantity','الكمية'))}</th><th class="n">${esc(soT('Delivered','المسلّم'))}</th><th class="n">${esc(soT('Invoiced','المفوتر'))}</th><th>${esc(soT('Unit','الوحدة'))}</th><th class="n">${esc(soT('Unit Price','سعر الوحدة'))}</th><th class="n">${esc(soT('Mobilization','التحريك'))}</th><th class="n">${esc(soT('Demobilization','الإرجاع'))}</th><th>${esc(soT('Taxes','الضرائب'))}</th><th class="n">${esc(soT('Amount','المبلغ'))}</th></tr></thead><tbody>${rows}</tbody></table>
-  <div class="od-foot"><div class="muted">${esc(soT('Rental lines count the customer-approved hours for the month. Delivered = approved, Invoiced = billed.','أسطر التأجير تحسب الساعات المعتمدة من العميل للشهر. المسلّم = المعتمد، والمفوتر = ما صدرت فاتورته.'))}</div>
+  return `<table class="od-table od-lines"><thead><tr><th>${esc(soT('Product','المنتج'))}</th><th class="n">${esc(soT('Quantity','الكمية'))}</th><th class="n">${esc(soT('Invoiced','المفوتر'))}</th><th class="n">${esc(soT('To invoice','للفوترة'))}</th><th>${esc(soT('Unit','الوحدة'))}</th><th class="n">${esc(soT('Unit Price','سعر الوحدة'))}</th><th class="n">${esc(soT('Mobilization','التحريك'))}</th><th class="n">${esc(soT('Demobilization','الإرجاع'))}</th><th>${esc(soT('Taxes','الضرائب'))}</th><th class="n">${esc(soT('Amount','المبلغ'))}</th></tr></thead><tbody>${rows}</tbody></table>
+  <div class="od-foot"><div class="muted">${esc(soT('Quantity is the total so far: raise it to invoice the next month. To invoice = Quantity − Invoiced. Customer-approved timesheet hours are added to the quantity.','الكمية هي الإجمالي حتى الآن: ارفعها لفوترة الشهر التالي. للفوترة = الكمية − المفوتر. ساعات التايم شيت المعتمدة من العميل تُضاف إلى الكمية.'))}</div>
     <table class="od-tot"><tr><td>${esc(soT('Untaxed Amount','المبلغ قبل الضريبة'))}:</td><td class="n">${fmt(net)} ${soT('SAR','ر.س')}</td></tr><tr><td>${esc(soT('VAT Taxes','ضريبة القيمة المضافة'))}:</td><td class="n">${fmt(tax)} ${soT('SAR','ر.س')}</td></tr><tr class="g"><td>${esc(soT('Total','الإجمالي'))}:</td><td class="n">${fmt(total)} ${soT('SAR','ر.س')}</td></tr></table></div>`;
 }
 /* Rental and billing control: actual customer-approved hours per month (MBR-016 to MBR-023). */
@@ -233,11 +233,12 @@ const safeDn=s=>{try{return typeof dnAvailableLines==='function'&&dnAvailableLin
 function vSalesOrderOpen(s){
   const rel=soRelated(s),ids=soRows().map(x=>x.id),pos=ids.indexOf(s.id)+1,cu=custById(s.customerId)||{},c=soCpo(s),q=soQuote(s);
   const confirmed=wfConfirmed(s),status=soInvoiceStatus(s);
-  const steps=[['Quotation','عرض السعر',!!q],['Customer PO','أمر شراء العميل',!!c],['Sales Order','أمر البيع',confirmed]];
-  const smart=[['cpo','Customer PO','أمر شراء العميل',rel.cpo.length],['quote','Quotation','عرض السعر',rel.quote.length],['dn','Delivery','التسليم',rel.dn.length],['cts','Timesheets','ساعات العمل',rel.cts.length],['po','Purchase','المشتريات',rel.po.length],['bills','Vendor bills','فواتير الموردين',rel.bills.length],['inv','Invoices','الفواتير',rel.invoices.length],['pay','Payments','المدفوعات',rel.payments.length],['je','Journal','القيود',rel.journal.length]];
+  // Update file (24 Dec 2026): no quotation or customer PO step; the customer PO is entered on the invoice.
+  const steps=[['Draft','مسودة',true],['Sales Order','أمر البيع',confirmed]];
+  const smart=[['dn','Delivery','التسليم',rel.dn.length],['cts','Timesheets','ساعات العمل',rel.cts.length],['po','Purchase','المشتريات',rel.po.length],['bills','Vendor bills','فواتير الموردين',rel.bills.length],['inv','Invoices','الفواتير',rel.invoices.length],['pay','Payments','المدفوعات',rel.payments.length]];
   const write=erpModuleWrite('sales');
   const ready=s.lines.some(l=>wfReadySales(s,l)>0);
-  const tabs=[['lines','Order Lines','أسطر الأمر'],['rental','Rental and billing','التأجير والفوترة'],['related','Related documents','المستندات المرتبطة'],['margin','Margin','الهامش'],['other','Other Info','معلومات أخرى']];
+  const tabs=[['lines','Order Lines','أسطر الأمر'],['related','Related documents','المستندات المرتبطة'],['margin','Margin','الهامش'],['other','Other Info','معلومات أخرى']];
   const body={lines:()=>soLinesTab(s),rental:()=>soRentalTab(s),related:()=>soRelatedTab(s,rel),margin:()=>soMarginTab(s,rel),other:()=>soOtherTab(s)}[soUi.tab]||(()=>soLinesTab(s));
   return `<div class="od-head od-crumb"><button type="button" class="ghost" onclick="soBack()">${esc(soT('Sales Orders','أوامر البيع'))}</button><span>/</span><b>${esc(s.no)}</b>
     <span class="od-pager">${pos} / ${ids.length}<button type="button" class="ghost" onclick="soStep(-1)" aria-label="${esc(soT('Previous','السابق'))}">‹</button><button type="button" class="ghost" onclick="soStep(1)" aria-label="${esc(soT('Next','التالي'))}">›</button></span></div>
@@ -251,8 +252,8 @@ function vSalesOrderOpen(s){
     <div class="od-grid">
      <div><label>${esc(soT('Customer','العميل'))}</label><b>${esc(cu.name||'')}</b><small>${esc([cu.address,cu.vatNo?soT('VAT','الرقم الضريبي')+' '+cu.vatNo:''].filter(Boolean).join(' · '))}</small></div>
      <div><label>${esc(soT('Order Date','تاريخ الأمر'))}</label><b>${esc(s.date||'')}</b></div>
-     <div><label>${esc(soT('Customer PO','أمر شراء العميل'))}</label><b>${esc(c?.custPoNo||s.cpoNo||'—')}</b><small>${esc(c?.date||'')}</small></div>
-     <div><label>${esc(soT('Quotation','عرض السعر'))}</label><b>${esc(q?.no||'—')}</b><small>${esc(soT('reference only','للمرجع فقط'))}</small></div>
+     ${c||s.cpoNo?`<div><label>${esc(soT('Customer PO','أمر شراء العميل'))}</label><b>${esc(c?.custPoNo||s.cpoNo||'—')}</b><small>${esc(c?.date||'')}</small></div>`:''}
+     <div><label>${esc(soT('Linked quotation','عرض السعر المرتبط'))}</label>${typeof ofQuoteField==='function'?ofQuoteField(s):`<b>${esc(q?.no||'—')}</b>`}<small>${esc(soT('reference only','للمرجع فقط'))}</small></div>
      <div><label>${esc(soT('Payment Terms','شروط الدفع'))}</label><b>${esc(cu.terms?cu.terms+' '+soT('days','يوماً'):'—')}</b></div>
      <div><label>${esc(soT('Salesperson','المندوب'))}</label>${typeof soPersonField==='function'?soPersonField(s):`<b>${esc(soPerson(s)||'—')}</b>`}</div>
      <div><label>${esc(soT('Project','المشروع'))}</label>${typeof soProjectField==='function'?soProjectField(s):'—'}</div>

@@ -83,7 +83,7 @@ const {server}=require('../server/server');
     const date=today(),it=addItem({code:'COMP',name:'Compressor',type:'material',unit:'EA',cat:'S'});
     const line={itemId:it.id,desc:it.name,qty:3,unit:'EA',cat:'S',price:500};
     const po={id:'PO-C',no:'PO-C',supplierId:'s1',status:'confirmed',date,lines:[{...line,id:'pl'}]};
-    const so={id:'SO-C',no:'SO-C',customerId:'c1',status:'confirmed',date,lines:[{...line,qty:2,id:'sl',price:800,account:'4112'}]};
+    const so={id:'SO-C',no:'SO-C',cpoNo:'PO-C',customerId:'c1',status:'confirmed',date,lines:[{...line,qty:2,id:'sl',price:800,account:'4112'}]};
     S.purchaseOrders.push(po);S.salesOrders.push(so);
     const g={id:'g',no:'GR-C',date,poId:po.id,lines:[{poLineId:'pl',qty:3}]};
     const d={id:'d',no:'DN-C',date,soId:so.id,status:'delivered',rows:[{soLineId:'sl',qty:2}]};

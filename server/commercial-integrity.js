@@ -116,13 +116,13 @@ function transitionCommercial(next,old){
    }
  }
  // Direct exceptions controlled by company policy.
- for(const r of ls(next,'salesOrders'))if(!map(old,'salesOrders').has(r.id)&&!r.cpoId&&!r.quotationId&&cfg.allowDirectSO===false)add('commercial_direct_disabled',r.id,'Direct sales orders disabled');
+ // A sales order needs no customer PO or quotation (update file, 24 Dec 2026): the PO is entered on the invoice.
  for(const r of ls(next,'invoices'))if(!prevInv.has(r.id)&&!r.soId&&cfg.allowDirectInvoice===false)add('commercial_direct_disabled',r.id,'Direct customer invoicing disabled');
  for(const r of ls(next,'bills'))if(!prevBill.has(r.id)&&!r.poId&&cfg.allowDirectBill===false)add('commercial_direct_disabled',r.id,'Direct supplier billing disabled');
  // Every new linked invoice/bill must pass evidence gate; legacy invoices are not rewritten.
  for(const i of ls(next,'invoices'))if(!prevInv.has(i.id)&&i.soId){
    const s=so.get(i.soId);for(const l of arr(i.lines)){const x=arr(s?.lines).find(z=>z.id===l.soLineId);if(!x||num(l.price)!==num(x.price))add('commercial_invoice_price',i.id,'Invoice price must match sales order');}if(!approved(s)||s.customerId!==i.customerId)add('commercial_invoice_order',i.id,'Invoice must reference a confirmed order for the same customer');
-   if(next.settings?.g1?.deliveredOnly!==false&&(!Array.isArray(i.fulfillment)||i.billingBasis!=='evidence'))add('commercial_no_evidence',i.id,'New linked invoice requires fulfillment allocations');
+   if(next.settings?.g1?.deliveredOnly===true&&(!Array.isArray(i.fulfillment)||i.billingBasis!=='evidence'))add('commercial_no_evidence',i.id,'New linked invoice requires fulfillment allocations');
  }
  for(const b of ls(next,'bills'))if(!prevBill.has(b.id)&&b.poId){
    const p=po.get(b.poId);if(!approved(p)||p.supplierId!==b.supplierId){add('commercial_bill_order',b.id,'Bill must reference approved order for same vendor');continue;}

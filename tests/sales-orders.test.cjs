@@ -52,22 +52,18 @@ const {server}=require(repo+'/server/server');const {chromium}=require(process.e
  // Open order: smart buttons, tabs, rental billing control.
  await p.locator(`tr[data-so="${ids.so}"]`).click();
  assert.match(await p.locator('.od-title h1').innerText(),new RegExp(ids.no));
- assert.match(await p.locator('.od-smart').innerText(),/1\s+Customer PO[\s\S]*2\s+Timesheets/);
- await p.locator('.od-tabs button',{hasText:'Rental and billing'}).click();
- const control=await p.locator('[data-so-tab="rental"]').innerText();
- assert.match(control,/Not applicable/,'no minimum hours (MBR-017)');
- assert.match(control,/73,500\.00 SAR/,'210 h × 350 = 73,500 (MBR-AT-01)');
- const month=p.locator('[data-so-tab="rental"] table tbody tr').first();
- assert.match(await month.innerText(),/210\.00\s+50\.00\s+0\.00\s+210\.00\s+350\.00\s+73,500\.00/,'unapproved 50 h awaiting, not billed (MBR-AT-05)');
- console.log('PASS open order: smart buttons, tabs, rental billing control (MBR-AT-01, 05)');
+ assert.match(await p.locator('.od-smart').innerText(),/2\s+Timesheets/);assert.doesNotMatch(await p.locator('.od-smart').innerText(),/Customer PO/);
+ // The rental schedule tab left the order (update file, 24 Dec 2026): quantity, invoiced and to invoice are on the lines.
+ assert.equal(await p.locator('.od-tabs button',{hasText:'Rental and billing'}).count(),0);
+ console.log('PASS open order: smart buttons and tabs');
 
  // Invoice the approved month, then the same hours cannot be billed again (MBR-AT-06), the order stays active (AT-07).
  const inv=await p.evaluate(x=>{try{const i=createInvoice({soId:x.so,date:today(),qtys:{[x.line]:210}});return {no:i.no,total:i.total};}catch(e){return {error:e.message};}},ids);
  assert.ok(!inv.error,inv.error);assert.equal(inv.total,84525,'73,500 + 15% VAT');
  assert.equal(await flush(),'');
  await p.evaluate(()=>render());
- const after=await p.locator('[data-so-tab="rental"] table tbody tr').first().innerText();
- assert.match(after,/210\.00\s+50\.00\s+210\.00\s+0\.00\s+350\.00\s+0\.00/,'invoiced hours are not billable again');
+ // The line shows the invoiced hours; they are not offered again.
+ assert.equal(await p.evaluate(x=>S.salesOrders.find(o=>o.id===x.so).lines.find(y=>y.id===x.line).invoicedQty,ids),210,'invoiced hours are not billable again');
  const again=await p.evaluate(x=>{try{createInvoice({soId:x.so,date:today(),qtys:{[x.line]:210}});return 'created';}catch(e){return e.message;}},ids);
  assert.notEqual(again,'created','second invoice for the same hours is blocked (MBR-AT-06)');
  await p.evaluate(()=>{S=JSON.parse(JSON.stringify(ERPCloud.state.lastLocal));render();});
@@ -85,9 +81,8 @@ const {server}=require(repo+'/server/server');const {chromium}=require(process.e
  const free=await p.evaluate(()=>{const d0=today();const cpo=createCustomerPO({customerId:'c1',custPoNo:'PO-FREE-1',date:d0,validFrom:d0,acceptTerms:'yes',lines:[{desc:'Typed line without product',account:'4100',cat:'S',unit:'EA',qty:1,price:10}]});cpo.status='confirmed';return cpo.id;});
  assert.equal(await flush(),'');
  const before=await p.evaluate(()=>S.salesOrders.length);
- await p.evaluate(()=>{go('so','sales');soBack();});await p.locator('.od-head button',{hasText:'New'}).click();
- await p.locator('select[onchange^="pickDoc(\'cpo\'"]').selectOption(free);
- await p.getByRole('button',{name:'Create sales order',exact:true}).first().click();
+ // New opens the direct order form now; an order made from an existing customer PO still keeps its typed line.
+ await p.evaluate(id=>{createSalesOrder({cpoId:id,date:today()});save();},free);
  await p.waitForFunction(n=>S.salesOrders.length===n+1,before);assert.equal(await flush(),'');
  assert.equal(await p.evaluate(()=>S.salesOrders.at(-1).lines[0].desc),'Typed line without product');
  console.log('PASS owner decision (23 Dec 2026): a line typed without a product is accepted on a sales order');

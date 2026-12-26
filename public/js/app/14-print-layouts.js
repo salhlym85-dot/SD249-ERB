@@ -206,6 +206,8 @@ function vInv(){
         <label>${ERPText.markupLabel("Invoice date")}<input type="date" name="date" value="${t}" required></label>
         <label>${ERPText.markupLabel("Retention % withheld by client")}<input type="number" name="retPct" value="0" min="0" max="100" step="0.5"></label>
         <label>${ERPText.markupLabel("Note")}<input name="note"></label>
+        <label>${esc(ERPText.text('Customer PO number'))}<input name="custPoNo" required data-inv-po value="${esc((typeof invLastPo==='function'&&invLastPo(so))||(S.customerPos||[]).find(c=>c.id===so.cpoId)?.custPoNo||so.cpoNo||'')}"></label>
+        <label>${esc(ERPText.text('Customer PO date (optional)'))}<input type="date" name="custPoDate" value="${esc((S.invoices||[]).filter(x=>x.soId===so.id&&x.cpoDate).at(-1)?.cpoDate||'')}"></label>
       </div>
       <div class="grid"><label>${ERPText.markupLabel("Ship from warehouse")}<select name="whId">${whOptions(invCfg().defaultWh)}</select></label></div>
       <h3>${ERPText.markupLabel("Lines from")} ${so.no} (quantity to invoice now, excl. VAT)</h3>${draft.dnInv&&draft.so===so.id?`<p class="muted">Quantities taken from delivery note ${esc(((S.deliveryNotes||[]).find(x=>x.id===draft.dnInv)||{}).no||'')}. It will be marked as invoiced.</p>`:''}

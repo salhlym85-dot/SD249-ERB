@@ -8,7 +8,8 @@
    Delivered, received and ordered quantities are always worked out from the documents,
    so nothing is counted twice.
    ===================================================================== */
-const G1_DEF={minMargin:10,maxDisc:10,creditMode:'warn',deliveredOnly:true,receivedOnly:true,allowDirectSO:true,allowDirectInvoice:true,allowDirectBill:true};
+// Invoicing needs no delivery note or approved timesheet unless the company turns the control on (owner, 24 Dec 2026).
+const G1_DEF={minMargin:10,maxDisc:10,creditMode:'warn',deliveredOnly:false,receivedOnly:true,allowDirectSO:true,allowDirectInvoice:true,allowDirectBill:true};
 const g1Cfg=()=>({...G1_DEF,...((S.settings||{}).g1||{})});
 const g1NonStock=()=>!S.invSettings||S.invSettings.nonStock!==false;
 let g1Silent=false;

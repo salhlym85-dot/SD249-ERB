@@ -61,7 +61,7 @@ function soSetProject(id,value){
 // The order's log says it in words: "Project changed from A to B".
 const SO_CHANGE={salesPerson:['Sales person','المندوب'],projectName:['Project','المشروع']};
 function soChangeText(a){
-  const c=(a.changes||[]).filter(x=>SO_CHANGE[x.f]);if(!c.length)return '';
+  const c=(a.changes||[]).filter(x=>SO_CHANGE[x.f]&&(x.from||'')!==(x.to||''));if(!c.length)return '';
   return c.map(x=>pfT(`${SO_CHANGE[x.f][0]} changed from ${x.from||'—'} to ${x.to||'—'}`,`تغيّر ${SO_CHANGE[x.f][1]} من ${x.from||'—'} إلى ${x.to||'—'}`)).join(' · ');
 }
 // New sales order form: project as you type and the sales person.
@@ -76,7 +76,10 @@ if(typeof wfSaveOrder==='function'){const pfSaveBase=wfSaveOrder;wfSaveOrder=asy
   const editId=f.elements.editId?.value||'',before=new Set((S.salesOrders||[]).map(x=>x.id));
   const out=await pfSaveBase.apply(this,arguments);
   const so=(S.salesOrders||[]).find(x=>x.id===editId)||(S.salesOrders||[]).find(x=>!before.has(x.id));
-  if(so)try{atomicRun(()=>{const r=soResolveProject(name);so.projectId=r.projectId;so.projectName=r.projectName;so.salesPersonUser=user;so.salesPerson=pname;});render();}catch(x){toast(x.message,true);}
+  // Only what changed is written, so an empty field does not add a line to the order's log.
+  if(so&&(String(name).trim()!==soProjectLabel(so)||(so.salesPersonUser||'')!==user))try{atomicRun(()=>{
+    if(String(name).trim()!==soProjectLabel(so)){const r=soResolveProject(name);so.projectId=r.projectId;so.projectName=r.projectName;}
+    if((so.salesPersonUser||'')!==user){so.salesPersonUser=user;so.salesPerson=pname;}});render();}catch(x){toast(x.message,true);}
   return out;};}
 
 /* ---- employee expense: the order or project it belongs to, and its business ---- */

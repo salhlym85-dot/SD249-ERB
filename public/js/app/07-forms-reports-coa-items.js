@@ -151,10 +151,10 @@ function invDraftPlan(d){
 function saveInvDraft(d,status,existingId){
   const {so,qtys}=invDraftPlan(d);
   const retPct=Math.min(100,Math.max(0,Number(d.retPct)||0));
-  if(status==='review') planInvoice({soId:so.id,date:d.date,retPct,note:d.note,qtys,whId:d.whId,dnIds:d.dnIds});
+  if(status==='review') planInvoice({soId:so.id,date:d.date,retPct,note:d.note,qtys,whId:d.whId,dnIds:d.dnIds,custPoNo:d.custPoNo});
   const prev=existingId?invDrafts().find(x=>x.id===existingId):null;
   const rec={id:prev?prev.id:uid('idr'), no:prev?prev.no:nextNo('IDR'), soId:so.id, soNo:so.no, date:d.date, retPct,
-    note:String(d.note||''), qtys, dnIds:d.dnIds||[], status, updatedOn:today(), whId:d.whId||''};
+    note:String(d.note||''), qtys, dnIds:d.dnIds||[], status, updatedOn:today(), whId:d.whId||'',custPoNo:String(d.custPoNo||'').trim(),custPoDate:d.custPoDate||''};
   const list=invDrafts(), i=prev?list.indexOf(prev):-1;
   if(i>=0) list[i]=rec; else list.push(rec);
   return rec;
@@ -168,7 +168,7 @@ function setInvDraftStatus(id,s){
 }
 function finalizeInvDraft(id){
   try{const r=invDrafts().find(x=>x.id===id);if(!r)throw new Error('Invoice draft not found');
-    const inv=atomicRun(()=>{const posted=createInvoice({soId:r.soId,date:r.date,retPct:r.retPct,note:r.note,qtys:r.qtys,whId:r.whId,dnIds:r.dnIds});
+    const inv=atomicRun(()=>{const posted=createInvoice({soId:r.soId,date:r.date,retPct:r.retPct,note:r.note,qtys:r.qtys,whId:r.whId,dnIds:r.dnIds,custPoNo:r.custPoNo,custPoDate:r.custPoDate});
     S.invoiceDrafts=invDrafts().filter(x=>x.id!==id);if(draft.invEdit===id)draft.invEdit='';return posted;});save();render();toast(`Invoice ${inv.no} finalized and posted`);
   }catch(err){toast(err.message,true);}
 }
@@ -176,7 +176,7 @@ function approveInvDraft(id){
   try{
     const r=invDrafts().find(x=>x.id===id); if(!r) return;
     if(r.status!=='review') throw new Error('Submit the draft for review before approving it');
-    const inv=atomicRun(()=>{const posted=createInvoice({soId:r.soId,date:r.date,retPct:r.retPct,note:r.note,qtys:r.qtys,whId:r.whId,dnIds:r.dnIds});
+    const inv=atomicRun(()=>{const posted=createInvoice({soId:r.soId,date:r.date,retPct:r.retPct,note:r.note,qtys:r.qtys,whId:r.whId,dnIds:r.dnIds,custPoNo:r.custPoNo,custPoDate:r.custPoDate});
     S.invoiceDrafts=invDrafts().filter(x=>x.id!==id);
     if(draft.invEdit===id) draft.invEdit='';
     return posted;});save(); render(); toast(`Invoice ${inv.no} issued from ${r.no}`);
@@ -213,8 +213,8 @@ function invDraftsCard(){
     <table class="data"><tr><th>${ERPText.markupLabel("No.")}</th><th>${ERPText.markupLabel("Sales order")}</th><th>${ERPText.markupLabel("Date")}</th><th class="n">${ERPText.markupLabel("Qty")}</th><th>${ERPText.markupLabel("Status")}</th><th>${ERPText.markupLabel("Actions")}</th></tr>${rows}</table></div>`;
 }
 function saveInv(e){e.preventDefault();const f=Object.fromEntries(new FormData(e.target));
-  try{const action=e.submitter?.value||'draft';if(action==='printdraft'||action==='proforma'){dpOpen(dpHtml('so',{soId:f.soId,date:f.date,retPct:f.retPct,note:f.note,qtys:qtysFrom(f)},action==='proforma'?'proforma':'draft'));}else if(action==='finalize'){const inv=atomicRun(()=>{const posted=createInvoice({soId:f.soId,date:f.date,retPct:f.retPct,note:f.note,qtys:qtysFrom(f),whId:f.whId,dnIds:(draft.dnInv&&draft.so===f.soId)?[draft.dnInv]:(invDrafts().find(x=>x.id===draft.invEdit)?.dnIds||[])});draft.dnInv='';draft.dnQ=null;if(draft.invEdit)S.invoiceDrafts=invDrafts().filter(x=>x.id!==draft.invEdit);draft.so='';draft.invEdit='';ui.newOpen.inv=false;return posted;});save();render();toast(`Invoice ${inv.no} finalized and posted`);}
-    else{const st=action==='review'?'review':'draft';const rec=saveInvDraft({soId:f.soId,date:f.date,retPct:f.retPct,note:f.note,qtys:qtysFrom(f),whId:f.whId,dnIds:draft.dnInv?[draft.dnInv]:(invDrafts().find(x=>x.id===draft.invEdit)?.dnIds||[])},st,draft.invEdit||'');draft.so='';draft.invEdit='';ui.newOpen.inv=false;save();render();toast(st==='review'?`${rec.no} submitted for review`:`${rec.no} saved as draft`);}
+  try{const action=e.submitter?.value||'draft';if(action==='printdraft'||action==='proforma'){dpOpen(dpHtml('so',{soId:f.soId,date:f.date,retPct:f.retPct,note:f.note,qtys:qtysFrom(f),custPoNo:f.custPoNo},action==='proforma'?'proforma':'draft'));}else if(action==='finalize'){const inv=atomicRun(()=>{const posted=createInvoice({soId:f.soId,date:f.date,retPct:f.retPct,note:f.note,qtys:qtysFrom(f),whId:f.whId,custPoNo:f.custPoNo,custPoDate:f.custPoDate,dnIds:(draft.dnInv&&draft.so===f.soId)?[draft.dnInv]:(invDrafts().find(x=>x.id===draft.invEdit)?.dnIds||[])});draft.dnInv='';draft.dnQ=null;if(draft.invEdit)S.invoiceDrafts=invDrafts().filter(x=>x.id!==draft.invEdit);draft.so='';draft.invEdit='';ui.newOpen.inv=false;return posted;});save();render();toast(`Invoice ${inv.no} finalized and posted`);}
+    else{const st=action==='review'?'review':'draft';const rec=saveInvDraft({soId:f.soId,date:f.date,retPct:f.retPct,note:f.note,qtys:qtysFrom(f),whId:f.whId,custPoNo:f.custPoNo,custPoDate:f.custPoDate,dnIds:draft.dnInv?[draft.dnInv]:(invDrafts().find(x=>x.id===draft.invEdit)?.dnIds||[])},st,draft.invEdit||'');draft.so='';draft.invEdit='';ui.newOpen.inv=false;save();render();toast(st==='review'?`${rec.no} submitted for review`:`${rec.no} saved as draft`);}
   }catch(err){toast(err.message,true);}return false;}
 function billDrafts(){return S.billDrafts||(S.billDrafts=[]);}
 let billDraftFileId='';

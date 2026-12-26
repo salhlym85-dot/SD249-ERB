@@ -13,6 +13,8 @@ function directSO(customerId,lines){
     lines:lines.map((l,i)=>({id:`D-L${i+1}`,itemId:l.itemId||'',desc:l.desc,descAr:l.descAr||'',account:String(l.account||''),
       cat:l.cat,reason:l.reason||'',unit:l.unit||'EA',qty:Number(l.qty),price:Number(l.price),invoicedQty:0}))};
 }
+// The customer PO number of the order's last invoice, to fill the next one.
+function invLastPo(so){const i=(S.invoices||[]).filter(x=>x.soId===so.id&&x.cpoNo).at(-1);return i?.cpoNo||'';}
 function planInvoice(d){
   requireCompany();
   if(d.direct&&!g1Cfg().allowDirectInvoice)throw Error('Direct customer invoicing is disabled in company controls');
@@ -23,6 +25,9 @@ function planInvoice(d){
   if(!d.direct&&!wfConfirmed(so))throw Error('Confirm the sales order first');
   const po=d.direct?null:S.customerPos.find(p=>p.id===so.cpoId);
   if(!d.direct&&so.cpoId&&!po) throw new Error(`${so.no} is linked to a customer purchase order that no longer exists`);
+  // The customer PO number is entered on the invoice (update file, 24 Dec 2026), filled from the order's last invoice.
+  const custPoNo=d.direct?'':String(d.custPoNo||'').trim()||po?.custPoNo||so.cpoNo||invLastPo(so);
+  if(!d.direct&&!custPoNo)throw Error('Enter the customer PO number');
   (d.dnIds||[]).forEach(id=>{ const dn=(S.deliveryNotes||[]).find(x=>x.id===id); if(!dn||dn.soId!==so.id) throw new Error('Delivery note does not belong to this sales order'); if(dn.invId||!['delivered','pod'].includes(g1DnSt(dn))) throw new Error(`${dn.no} is not available for invoicing`); });
   const buyer=custById(so.customerId);
   if(!buyer) throw new Error('The customer on the sales order was not found');
@@ -53,22 +58,27 @@ function planInvoice(d){
   picked.forEach(l=>{
     const p=prodOf(l.itemId); if(!p) return;
     const a=itemAccounts(p); if(a.type!=='material') return;
+    let issueQty=l.qty;
     if(!d.direct){
       const value=materialDeliveryValue(l,fulfillment,d.date);
+      const delivered=q4(fulfillment.filter(x=>x.lineId===l.soLineId).reduce((n,x)=>n+x.qty,0));
       if(value!=null){
         stkCheckAccount(a.inventory,['asset'],'Inventory');
         stkCheckAccount(a.expense,['expense'],'Cost of sale');
         const key=a.expense+'|'+a.inventory;
         if(value>0)cogs[key]=r2((cogs[key]||0)+value);
-        return;
+        if(delivered>=l.qty-1e-9)return;
       }
-      if(!fulfillment.some(x=>x.lineId===l.soLineId))throw Error('Deliver material before invoicing: '+p.name);
+      // Material invoiced without a delivery note (owner, 24 Dec 2026): the part not delivered leaves stock with the
+      // invoice and its cost of sale posts once, with it. The order line remembers it so no later delivery moves it again.
+      issueQty=q4(l.qty-delivered);
     }
     if(g1NonStock())return;
+    if(!d.direct)(d._issued=d._issued||{})[l.soLineId]=q4((d._issued[l.soLineId]||0)+issueQty);
     if(!whById(whId)||whById(whId).active===false) throw new Error('Choose an active warehouse to issue the goods from');
     if(!a.inventory||!a.expense) throw new Error(`${p.name}: material products need an inventory account and an expense account`);
     stkCheckDate(p.id,d.date);
-    const plan=stkIssuePlan(p,whId,q4(l.qty*uomFactor(p,l.unit)),{pending:pendingIss,allowShort:true});
+    const plan=stkIssuePlan(p,whId,q4(issueQty*uomFactor(p,l.unit)),{pending:pendingIss,allowShort:true});
     pendingIss.push(...stkPendingFrom(plan));
     stockIssues.push({plan,inventory:a.inventory,expense:a.expense});
     if(plan.value>0){const k=a.expense+'|'+a.inventory; cogs[k]=r2((cogs[k]||0)+plan.value);}
@@ -81,7 +91,7 @@ function planInvoice(d){
   const retPct=Math.min(100,Math.max(0,Number(d.retPct)||0));
   const ret=r2(c.total*retPct/100);
 
-  return {so,po,buyer,c,subtype,retPct,ret,cogsLines,stockIssues,whId:stockIssues.length?whId:'',fulfillment};
+  return {so,po,buyer,c,subtype,retPct,ret,cogsLines,stockIssues,whId:stockIssues.length?whId:'',fulfillment,custPoNo};
 }
 function creditOutstanding(custId){ return r2(S.invoices.filter(i=>i.customerId===custId).reduce((s,i)=>s+invCalc(i).out,0)); }
 // blocks a new invoice when it would take the customer above their credit limit (0 = no limit)
@@ -93,7 +103,7 @@ function checkCredit(custId,newTotal){
 }
 function createInvoice(d){ const inv=createInvoiceCore(d); try{ notifyReconcile('in',inv.customerId); }catch(e){} return inv; }
 function createInvoiceCore(d){
-  const {so,po,buyer,c,subtype,retPct,ret,cogsLines,stockIssues,whId,fulfillment}=planInvoice(d);
+  const {so,po,buyer,c,subtype,retPct,ret,cogsLines,stockIssues,whId,fulfillment,custPoNo}=planInvoice(d);
   const byAcc={}; c.rows.forEach(l=>{byAcc[l.account]=r2((byAcc[l.account]||0)+l.net);});
   const jl=[{account:'1200',debit:r2(c.total-ret),partner:buyer.id},{account:'1210',debit:ret,partner:buyer.id}];
   Object.entries(byAcc).forEach(([a,v])=>jl.push({account:a,credit:v}));
@@ -109,7 +119,7 @@ function createInvoiceCore(d){
     lines:c.rows,net:c.net,vat:c.vat,total:c.total,byCat:c.byCat,ret,retPct});
   const inv={...doc,id:irn,no:irn,date:d.date,due:wfDue(d.date,so.payTerms,buyer.terms),customerId:buyer.id,
     paidTrade:0,paidRet:0,payments:[],jeId:je.id,cogsJeId:cj?cj.id:null,note:String(d.note||''),creditedBy:null,
-    projectId:so.projectId||'',soId:so.id,soNo:so.no,cpoNo:po?po.custPoNo:(so.cpoNo||''),whId,stockMoveIds,billingBasis:d.direct?'direct':g1Cfg().deliveredOnly?'evidence':'order',fulfillment,dnIds:[...new Set(fulfillment.filter(x=>x.kind==='dn').map(x=>x.id))],timesheetIds:[...new Set(fulfillment.filter(x=>x.kind==='cts').map(x=>x.id))]};
+    projectId:so.projectId||'',soId:so.id,soNo:so.no,cpoNo:custPoNo||(po?po.custPoNo:(so.cpoNo||'')),...(d.custPoDate?{cpoDate:d.custPoDate}:{}),whId,stockMoveIds,billingBasis:d.direct?'direct':g1Cfg().deliveredOnly?'evidence':'order',fulfillment,dnIds:[...new Set(fulfillment.filter(x=>x.kind==='dn').map(x=>x.id))],timesheetIds:[...new Set(fulfillment.filter(x=>x.kind==='cts').map(x=>x.id))]};
   // Evidence is allocated per line and quantity; preserve legacy single-invoice links.
   so.lines.forEach(l=>{const p=c.rows.find(x=>x.soLineId===l.id); if(p) l.invoicedQty=q4((l.invoicedQty||0)+p.qty);});
   S.icv=doc.icv; S.lastHash=doc.hash;
