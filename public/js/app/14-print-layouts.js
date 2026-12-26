@@ -164,6 +164,9 @@ function dpHtml(kind,r,mode){
 }
 // Tax invoice (posted), with its ZATCA QR, UUID, ICV and hash
 function taxInvHtml(d){
+  const model=window.SumouInvoicePrint?.adapt(d);
+  if(model)return window.SumouInvoicePrint.html(model);
+  // Mixed orders and non-equipment services retain the existing unit-aware layout.
   const simplified=d.subtype!=='standard', b=d.buyer||{};
   const meta=[
     ['INVOICE NO. | رقم الفاتورة', `<b>${esc(d.irn)}</b>`],
