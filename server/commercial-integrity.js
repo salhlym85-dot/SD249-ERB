@@ -75,6 +75,13 @@ function inspectCommercial(d){
 }
 function transitionCommercial(next,old){
  const bad=[],add=(code,ref,detail)=>bad.push({code,ref:String(ref),detail});
+ const previousExpenses=map(old,'employeeExpenses');
+ for(const x of ls(next,'employeeExpenses')){
+   const before=previousExpenses.get(x.id);
+   if(!['submitted','approved','posted'].includes(x.status)||!(x.soId||x.projectId||String(x.projectName||'').trim()))continue;
+   if(before&&['submitted','approved','posted'].includes(before.status)&&['business','soId','projectId','projectName'].every(k=>before[k]===x[k]))continue;
+   if(!['material','rental'].includes(x.business))add('expense_business',x.id,'Choose the business for the linked expense.');
+ }
  const oldOrders=map(old,'customerPos');
  for(const order of ls(next,'customerPos')){
    const file=order.sourceAttachment;

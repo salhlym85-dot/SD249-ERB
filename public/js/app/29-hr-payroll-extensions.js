@@ -333,6 +333,8 @@ async function saveHr43Expense(ev){
     const previous=S.employeeExpenses.find(x=>x.id===ev.target.dataset.edit);
     if(ev.target.dataset.edit&&(!previous||previous.status!=='draft'))throw Error('Reopen the current claim before editing.');
     const isDraft=ev.submitter?.value==='draft';
+    if(!isDraft&&(f.soId||String(f.projectName||'').trim())&&!['material','rental'].includes(f.business))
+      throw Error(soT('Choose the business for this expense.','اختر نشاط المصروف المرتبط بالأمر أو المشروع.'));
     const receipt=f.receipt?.size?await ERPPoAttachment.fromFile(f.receipt):previous?.receipt;
     if(!receipt&&!isDraft)throw Error('Attach receipt before submission');
     if(f.paidBy==='company'&&!bankJournals().some(j=>j.account===f.cash))throw Error('Select the paying company journal');
