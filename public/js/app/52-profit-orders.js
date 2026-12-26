@@ -121,8 +121,8 @@ function pfCompute(){
   for(const inv of S.invoices||[]){
     if(!posted(inv))continue;
     const so=orders.find(o=>o.id===inv.soId)||(!inv.soId&&lineSo.get(inv.lines?.[0]?.soLineId));
-    if(!so)continue;
-    const r=soRow(so);
+    if(!so&&(!PF.direct||inv.soId))continue;
+    const r=so?soRow(so):row('inv:'+inv.id,{direct:true,no:inv.no,date:inv.date,customerId:inv.customerId,project:soProjectLabel(inv),person:''});
     if(pfIn(inv.date)){for(const l of inv.lines||[])add(r,'inv',pfBiz(soLine.get(l.soLineId)||l),Number(l.net??(l.qty*l.price))||0,{doc:'inv',docId:inv.id,docNo:inv.no,date:inv.date,desc:l.desc});
       const c=cogsOf(inv.cogsJeId);if(c)add(r,'cogs','material',c,{type:pfT('Cost of sales','تكلفة المبيعات'),doc:'inv',docId:inv.id,docNo:inv.no,party:'',desc:pfT('Stock cost of material invoiced','تكلفة المخزون للمواد المفوترة'),date:inv.date});}
     // A credit note reduces what was invoiced, and returns the cost of the material, on its own date.
@@ -212,6 +212,7 @@ function vProfitOrders(){
     <p class="muted">${esc(pfT('All amounts are net of VAT. Posted documents only; credit notes reduce what was invoiced.','كل المبالغ قبل الضريبة. المستندات المرحّلة فقط؛ والإشعارات الدائنة تخصم من المفوتر.'))}</p>
     <div class="pf-kpis">${kpi('inv','Invoiced','المفوتر',fmt(I))}${kpi('cost','Total cost','إجمالي التكلفة',fmt(C))}${kpi('profit','Profit','الربح',fmt(P),P<0?'bad':'')}${kpi('margin','Margin','الهامش',pfMargin(I,C))}</div>
     <div class="card pf-controls">${seg('biz',[['rental','Equipment rental','تأجير المعدات'],['material','Material supply','توريد المواد'],['both','Both','الاثنان']])}${seg('by',[['so','Sales order','أمر البيع'],['project','Project','المشروع'],['person','Sales person','المندوب']])}
+      <label><input type="checkbox" data-pf-direct ${PF.direct?'checked':''} onchange="pfSet('direct',this.checked)"> ${esc(pfT('Include direct invoices','تضمين الفواتير المباشرة'))}</label>
       <div class="grid pf-filters">${sel('proj',pfT('Project','المشروع'),projects.map(p=>[p,p]))}${sel('person',pfT('Sales person','المندوب'),people.map(p=>[p,p]))}${sel('cust',pfT('Customer','العميل'),custs)}
       <label>${esc(pfT('From','من'))}<input type="date" data-pf-from value="${esc(PF.from)}" onchange="pfSet('from',this.value)"></label><label>${esc(pfT('To','إلى'))}<input type="date" data-pf-to value="${esc(PF.to)}" onchange="pfSet('to',this.value)"></label></div></div>
     ${split}<div class="card pf-card" data-st-tools>${table}</div>`;

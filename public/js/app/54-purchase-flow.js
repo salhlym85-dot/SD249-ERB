@@ -86,12 +86,12 @@ function puQtyCell(p,l){
   const price=draftPo&&w?`<small class="pf-price"><label>${esc(puT('Supplier price','سعر المورد'))} <input type="number" min="0" step="0.0001" data-po-price="${esc(l.id)}" value="${esc(String(l.price??''))}" onchange="puSetPrice('${esc(p.id)}','${esc(l.id)}',this.value)"></label></small>`:'';
   if(!w||!wfConfirmed(p))return fmt(l.qty)+price;
   const monthly=puIsEquipment(p)&&wfHourly(l);
-  const month=l.lastManualMonth||today().slice(0,7);
+  const month=today().slice(0,7);
   const picker=monthly?`<label class="pu-monthly"><small>${esc(puT('Month of change','شهر التعديل'))}</small><input type="month" value="${esc(month)}" onchange="this.closest('td').querySelector('[data-po-qty]').focus()"></label>`:'';
   return picker+`<input type="number" class="so-qty" min="0" step="any" data-po-qty="${esc(l.id)}" value="${esc(String(q4(soNum(l.qty))))}" onchange="puSetQty('${esc(p.id)}','${esc(l.id)}',this.value,this.closest('td').querySelector('input[type=month]')?.value)">`;
 }
 function puSetQty(poId,lineId,v,month){
-  const p=(S.purchaseOrders||[]).find(x=>x.id===poId),l=p?.lines.find(x=>x.id===lineId);if(!p||!l)return;
+  const p=(S.purchaseOrders||[]).find(x=>x.id===poId),l=p?.lines.find(x=>x.id===lineId);if(!p||!l||!wfConfirmed(p)||!erpModuleWrite('purchase'))return;
   const n=q4(Number(v)),floor=puFloor(p,l);
   if(!(n>0)){toast(puT('Enter a quantity','أدخل الكمية'),true);render();return;}
   if(n<floor-1e-9){toast(puT(`The quantity cannot go below ${fmt(floor)} (billed, received or on timesheets)`,`لا يمكن أن تقل الكمية عن ${fmt(floor)} (مفوتر أو مستلم أو في ساعات العمل)`),true);render();return;}
@@ -169,7 +169,7 @@ function puBillsTab(p){
   const period=b=>{const t=b.stsId&&(S.supplierTimesheets||[]).find(x=>x.id===b.stsId);return t?`${t.startDate||t.month||''} → ${t.endDate||''}`:String(b.date||'').slice(0,7);};
   const qty=b=>(b.lines||[]).reduce((n,l)=>n+soNum(l.qty),0);
   const rows=bills.map(b=>{const files=puFiles(b.id),paid=soNum(b.paid)>=soNum(b.total)-0.005;
-    return `<tr data-po-bill-row><td><a href="#" onclick="go('bill','accounting');return false">${esc(b.no)}</a></td><td><bdi>${esc(b.supplierInvNo||'—')}</bdi></td><td>${esc(period(b))}</td><td class="n">${fmt(qty(b))}</td><td class="n">${fmt(b.net)}</td><td class="n">${fmt(b.vat)}</td><td class="n">${fmt(b.total)}</td>
+    return `<tr data-po-bill-row><td><a href="#" onclick="go('bill','accounting');avOpen('bill','${esc(b.id)}');return false">${esc(b.no)}</a></td><td><bdi>${esc(b.supplierInvNo||'—')}</bdi></td><td>${esc(period(b))}</td><td class="n">${fmt(qty(b))}</td><td class="n">${fmt(b.net)}</td><td class="n">${fmt(b.vat)}</td><td class="n">${fmt(b.total)}</td>
       <td>${files.length?files.map(f=>`<button type="button" class="reg-link" onclick="previewBillAttachment('${esc(f.id)}')">📎 ${esc(f.name)}</button>`).join(' '):`<span class="so-warn">${esc(puT('No file','لا يوجد ملف'))}</span>`}</td>
       <td>${soPill(paid?['Paid','مدفوعة','ok']:['Posted','مرحّلة','info'])}</td></tr>`;}).join('');
   const sum=k=>r2(bills.reduce((n,b)=>n+soNum(b[k]),0));

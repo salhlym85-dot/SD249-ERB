@@ -421,7 +421,7 @@
 .erp-workspace #app .reg .reg-tabs button[aria-selected="true"] {
   color:var(--brand)!important; border-bottom-color:var(--brand)!important; font-weight:700!important;
 }
-.erp-workspace #app table:not(.stg) th {background:#f8f9fc;color:#27304d;border-bottom:1px solid var(--line);text-transform:none}
+.erp-workspace #app table:not(.stg) th {background:#f8f9fc!important;color:#27304d!important;border-bottom:1px solid var(--line);text-transform:none}
 .erp-workspace #app table:not(.stg) td {border-bottom:1px solid #eef0f6}
 .erp-workspace #app table:not(.stg) tbody tr:hover td {background:#f7f6fd}
 .pu-monthly,.pu-existing {display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-block:6px;white-space:normal}

@@ -56,7 +56,10 @@ const {server}=require('../server/server');
   const sales=await p.evaluate(()=>{const item=S.items.find(i=>i.code==='TEST-MAT');const d={direct:true,customerId:'c1',date:today(),lines:[{itemId:item.id,desc:item.name,account:'4112',qty:2,price:20,cat:'S',unit:'EA'}]};const inv=createInvoice(d);let lowStock=false;try{createInvoice({...d,lines:[{...d.lines[0],qty:4}]});}catch(e){lowStock=true;}save();return {inv,lowStock,qty:S.stockMoves.filter(m=>m.itemId===item.id).reduce((n,m)=>n+m.qty,0),cogs:S.journal.find(j=>j.id===inv.cogsJeId).lines};});
   // Stock on hand is not a condition (owner, 23 Dec 2026): invoicing 4 with 3 on hand goes through and stock shows -1.
   assert.equal(sales.lowStock,false);assert.equal(sales.qty,-1);assert.ok(sales.cogs.some(l=>l.account==='5210'&&l.debit===20));await wait();
-  await p.evaluate(()=>go('soprofit'));assert.match(await p.locator('#app').innerText(),/Profit by Order & Project/);assert.equal(await p.locator('[data-pf-kpi=inv] b').innerText(),'120.00');assert.equal(await p.locator('[data-pf-kpi=profit] b').innerText(),'60.00');
+  await p.evaluate(()=>go('soprofit'));assert.match(await p.locator('#app').innerText(),/Profit by Order & Project/);
+  assert.equal(await p.locator('[data-pf-kpi=inv] b').innerText(),'0.00','orders only by default');
+  await p.locator('[data-pf-direct]').check();
+  assert.equal(await p.locator('[data-pf-kpi=inv] b').innerText(),'120.00');assert.equal(await p.locator('[data-pf-kpi=profit] b').innerText(),'60.00');
   await p.evaluate(()=>go('balconf'));assert.match(await p.locator('#app').innerText(),/Balance confirmations/);
   await p.locator('#app').getByRole('button',{name:'Vendors',exact:true}).click();
   popPromise=p.waitForEvent('popup');await p.locator('button[onclick="erpBcPrint(\'s1\')"]').click();pop=await popPromise;assert.match(await pop.locator('body').innerText(),/BALANCE CONFIRMATION/i);await pop.close();await wait();

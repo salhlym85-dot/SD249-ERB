@@ -13,7 +13,7 @@ function ivfHistory(inv,text){
   const so=inv.soId&&(S.salesOrders||[]).find(x=>x.id===inv.soId);
   if(so&&erpModuleWrite('sales'))(so.notes||(so.notes=[])).push({at:new Date().toISOString(),by:ivfUser(),text:`${inv.no}: ${text}`});
 }
-const ivfSlotLabel=slot=>{const s=IVF_SLOTS.find(x=>x[0]===slot);return s?ivfT(s[1],s[2]):ivfT('Other','أخرى');};
+const ivfSlotLabel=slot=>{if(slot==='invoicePdf')return ivfT('Saved invoice PDF','نسخة الفاتورة PDF');const s=IVF_SLOTS.find(x=>x[0]===slot);return s?ivfT(s[1],s[2]):ivfT('Other','أخرى');};
 
 /* ---- the slots beside the posted invoice ---- */
 function ivfSlotsHtml(inv){
@@ -25,7 +25,8 @@ function ivfSlotsHtml(inv){
 }
 async function ivfAttach(invId,slot,input){
   const inv=(S.invoices||[]).find(x=>x.id===invId),file=input?.files?.[0];if(!inv||!file)return;
-  try{await saveWorkspaceFile('invAttachments',invId,file,{slot,by:ivfUser()});
+  try{if(slot==='invoicePdf'&&file.type!=='application/pdf')throw Error(ivfT('Choose the saved PDF','اختر ملف الفاتورة بصيغة PDF'));
+    await saveWorkspaceFile('invAttachments',invId,file,{slot,by:ivfUser()});
     atomicRun(()=>ivfHistory(inv,`${ivfSlotLabel(slot)} ${ivfT('file attached','أُرفق ملف')}: ${file.name}`));
     render();toast(ivfT('File attached','أُرفق الملف'));}
   catch(e){toast(e.message,true);render();}
@@ -48,6 +49,7 @@ function invDocAside(inv){
   const html=ivfDocHtml(inv).replace('</head>','<style>@media screen{html{zoom:.62}}</style></head>');
   return `<aside class="od-chatter av-vendor-doc ivf-doc" data-inv-doc><div class="od-chatter-tabs"><span class="on">${esc(ivfT('Invoice','الفاتورة'))}</span></div>
     ${ivfSlotsHtml(inv)}
+    ${ivfArchive(inv)}
     ${html?`<iframe class="av-doc" sandbox="allow-same-origin" title="${esc(inv.no)}" srcdoc="${esc(html)}"></iframe>`:`<p class="muted">${esc(ivfT('The invoice document could not be shown. Use Print / Save as PDF.','تعذّر عرض مستند الفاتورة. استخدم طباعة / حفظ PDF.'))}</p>`}</aside>`;
 }
 
@@ -76,3 +78,37 @@ if(typeof saveInv==='function'){const ivfSaveBase=saveInv;saveInv=function(e){
     render();
   })();
   return out;};}
+
+/* Display a saved PDF separately from the system print preview; never replace the invoice source. */
+function ivfArchive(inv){
+  const files=ivfFiles(inv.id,'invoicePdf').filter(a=>a.mime==='application/pdf');
+  const w=erpModuleWrite('sales');
+  if(!files.length&&!w)return '';
+  const last=files.at(-1);
+  if(last)queueMicrotask(()=>ivfRenderOriginal(last));
+  return `<div class="ivf-slot"><b>${esc(ivfSlotLabel('invoicePdf'))}</b>
+    ${files.map(a=>`<div><button type="button" class="reg-link" onclick="previewInvAttachment('${esc(a.id)}')">${esc(a.name)}</button>
+      <button type="button" class="ghost" onclick="downloadInvAttachment('${esc(a.id)}')">${esc(ivfT('Download','تنزيل'))}</button>
+      ${w?`<button type="button" class="ghost" onclick="ivfRemove('${esc(a.id)}')">${esc(ivfT('Remove','إزالة'))}</button>`:''}</div>`).join('')}
+    ${w?`<label class="ivf-add">${esc(ivfT('Attach saved PDF','إرفاق نسخة PDF المحفوظة'))}<input type="file" accept="application/pdf" onchange="ivfAttach('${esc(inv.id)}','invoicePdf',this)"></label>`:''}
+    ${last?`<div id="ivf-pdf-${esc(last.id)}" style="max-height:65vh;overflow:auto"></div><small>${esc(ivfT('System print preview','معاينة طباعة النظام'))}</small>`:''}
+  </div>`;
+}
+async function ivfRenderOriginal(file){
+  const box=document.getElementById('ivf-pdf-'+file.id);
+  if(!box||box.childElementCount||location.protocol==='file:')return;
+  let task;
+  try{
+    task=await loadCustomerPoPdf(ERPPoAttachment.bytes(file).slice());
+    const pdf=await task.promise;
+    for(let i=1;i<=Math.min(3,pdf.numPages)&&box.isConnected;i++){
+      const page=await pdf.getPage(i),base=page.getViewport({scale:1});
+      const viewport=page.getViewport({scale:Math.min(1200/base.width,1800/base.height)});
+      const canvas=document.createElement('canvas');canvas.width=viewport.width;canvas.height=viewport.height;
+      canvas.style.width='100%';box.append(canvas);
+      await page.render({canvasContext:canvas.getContext('2d'),viewport}).promise;
+    }
+    if(pdf.numPages>3)box.append(ivfT('Open the file to see all pages.','افتح الملف لعرض جميع الصفحات.'));
+  }catch{box.textContent=ivfT('Open the file to view the saved PDF.','افتح الملف لعرض النسخة المحفوظة.');}
+  finally{closeCustomerPoPdf(task);}
+}

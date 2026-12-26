@@ -107,7 +107,10 @@ function exMissing(f,x){
 }
 async function exSave(ev){
   ev.preventDefault();const f=ev.target,submit=ev.submitter?.value!=='draft',x=exList().find(r=>r.id===f.dataset.edit);
-  const m=exMissing(f,x);if(submit&&!x?.receipt&&!f.receipt.files?.length)m.push(soT('the receipt (petty cash bill)','الإيصال (فاتورة العهدة)'));
+  const m=exMissing(f,x);
+  if(submit&&(f.elements.soId?.value||f.elements.projectName?.value.trim())&&!f.elements.business?.value)
+    m.push(soT('the business (equipment rental or material supply)','النشاط (تأجير المعدات أو توريد المواد)'));
+  if(submit&&!x?.receipt&&!f.receipt.files?.length)m.push(soT('the receipt (petty cash bill)','الإيصال (فاتورة العهدة)'));
   if(m.length){exShow('bad',(submit?soT('Cannot submit yet. It needs ','لا يمكن الإرسال بعد. يلزم '):soT('Cannot save yet. It needs ','لا يمكن الحفظ بعد. يلزم '))+m.join(soT(', ','، '))+'.');return false;}
   const total=r2(Number(f.total.value)),taxes=r2(Number(f.taxes.value||0));
   f.amount.value=r2(total-taxes).toFixed(2);f.vat.value=taxes.toFixed(2);
