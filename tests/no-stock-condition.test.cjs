@@ -19,7 +19,7 @@ const password='UI-test-Sumou-2026';
  seed.customers=[{id:'c1',name:'Zamil Operations',terms:30}];
  seed.items=[{id:'m1',code:'SA-MT-1',name:'Industrial plug 32A',type:'material',salesAccount:'4100',expenseAccount:'5200',inventoryAccount:'1435',unit:'EA',price:31,cat:'S'}];
  assert.equal((await p.request.fetch('/api/data',{method:'PUT',data:{baseRev:0,data:seed},headers:{'X-ERP':'1'}})).status(),200);
- await p.goto('/');await p.waitForFunction(()=>window.ERPCloud?.state?.user&&typeof VIEWS!=='undefined');
+ await p.goto('/');await p.waitForFunction(()=>window.ERPCloud?.state?.lastLocal&&typeof VIEWS!=='undefined');
  const flush=()=>p.evaluate(async()=>{save();await new Promise(r=>{const t=setInterval(()=>{if(!ERPCloud.state.pending&&!ERPCloud.state.sending){clearInterval(t);r();}},100);});return ERPCloud.state.conflict?.error||'';});
  // Delivery and invoice of material with an empty warehouse.
  const r=await p.evaluate(()=>{const d0=today();

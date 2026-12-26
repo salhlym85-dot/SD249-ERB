@@ -14,7 +14,7 @@ const {server}=require(repo+'/server/server');const {chromium}=require(process.e
  const errors=[];p.on('pageerror',e=>errors.push(e.message));p.on('dialog',d=>d.accept());
  const settle=()=>p.waitForFunction(()=>!ERPCloud.state.pending&&!ERPCloud.state.sending);
  const conflict=()=>p.evaluate(()=>ERPCloud.state.conflict?.error||null);
- const reload=async()=>{await p.reload();await p.waitForFunction(()=>window.ERPCloud?.state?.user&&typeof VIEWS!=='undefined');};
+ const reload=async()=>{await p.reload();await p.waitForFunction(()=>window.ERPCloud?.state?.lastLocal&&typeof VIEWS!=='undefined');};
  try{
  await p.request.fetch('/api/setup',{method:'POST',data:{username:'admin',name:'Finance Admin',password:'UI-test-Sumou-2026'},headers:{'X-ERP':'1'}});
  const seed=JSON.parse(fs.readFileSync(repo+'/seed/empty-company.json','utf8'));
@@ -25,7 +25,7 @@ const {server}=require(repo+'/server/server');const {chromium}=require(process.e
  seed.fleet=[{id:'u1',code:'CR-1',category:'Mobile crane',plate:'ABC 1234',status:'available'},{id:'u2',code:'CR-2',category:'Mobile crane',plate:'XYZ 9876',status:'available',ownership:'subhire'},{id:'u3',code:'CR-3',category:'Mobile crane',plate:'KLM 5555',status:'available',ownership:'subhire',supplierId:'s2'}];
  seed.settings={...seed.settings,g1:{deliveredOnly:false,receivedOnly:false,allowDirectBill:true}};
  assert.equal((await p.request.fetch('/api/data',{method:'PUT',data:{baseRev:0,data:seed},headers:{'X-ERP':'1'}})).status(),200);
- await p.goto('/');await p.waitForFunction(()=>window.ERPCloud?.state?.user&&typeof VIEWS!=='undefined');
+ await p.goto('/');await p.waitForFunction(()=>window.ERPCloud?.state?.lastLocal&&typeof VIEWS!=='undefined');
  const ids=await p.evaluate(async()=>{
   const L=[{desc:'Mobile crane 50T with operator',itemId:'crane',account:'4000',cat:'S',unit:'HR',qty:200,price:350}];
   const make=(c,no,from,to)=>{const cpo=createCustomerPO({customerId:c,custPoNo:no,date:from,validFrom:from,validTo:to,lines:L.map(l=>({...l})),acceptTerms:'yes'});cpo.status='confirmed';const so=createSalesOrder({cpoId:cpo.id,date:from});so.status='confirmed';return so;};

@@ -17,7 +17,7 @@ const password='UI-test-Sumou-2026';
  let promptAnswer='Price too high';
  async function session(username){const ctx=await b.newContext({baseURL:base,viewport:{width:1440,height:1000}}),p=await ctx.newPage();
   p.on('pageerror',e=>errors.push(username+': '+e.message));p.on('dialog',d=>d.type()==='prompt'?d.accept(promptAnswer):d.accept());
-  return {ctx,p,login:async()=>{assert.ok((await p.request.fetch('/api/login',{method:'POST',data:{username,password},headers:{'X-ERP':'1'}})).ok());await p.goto('/');await p.waitForFunction(()=>window.ERPCloud?.state?.user&&typeof VIEWS!=='undefined');}};}
+  return {ctx,p,login:async()=>{assert.ok((await p.request.fetch('/api/login',{method:'POST',data:{username,password},headers:{'X-ERP':'1'}})).ok());await p.goto('/');await p.waitForFunction(()=>window.ERPCloud?.state?.lastLocal&&typeof VIEWS!=='undefined');}};}
  const flush=p=>p.evaluate(async()=>{await new Promise(r=>{const t=setInterval(()=>{if(!ERPCloud.state.pending&&!ERPCloud.state.sending){clearInterval(t);r();}},50);});return ERPCloud.state.conflict?.error||null;});
  const buttons=async p=>(await p.locator('#app .od-btns button').allInnerTexts()).map(t=>t.trim());
  const click=async(p,label)=>{await p.locator('#app .od-btns button',{hasText:label}).first().click();await p.waitForTimeout(120);};
@@ -30,7 +30,7 @@ const password='UI-test-Sumou-2026';
   seed.suppliers=[{id:'s1',name:'Gulf Hire',terms:15,vatNo:'310000000000003'}];
   assert.equal((await p.request.fetch('/api/data',{method:'PUT',data:{baseRev:0,data:seed},headers:{'X-ERP':'1'}})).status(),200);
   assert.ok((await p.request.fetch('/api/users',{method:'POST',data:{username:'reader',name:'Reader',role:'viewer',password},headers:{'X-ERP':'1'}})).ok());
-  await p.goto('/');await p.waitForFunction(()=>window.ERPCloud?.state?.user&&typeof VIEWS!=='undefined');
+  await p.goto('/');await p.waitForFunction(()=>window.ERPCloud?.state?.lastLocal&&typeof VIEWS!=='undefined');
   const ids=await p.evaluate(()=>{const d0=today(),j=bankJournals()[0];
    const inv=createInvoice({direct:true,customerId:'c1',date:d0,lines:[{desc:'Consulting',account:'4100',cat:'S',unit:'EA',qty:1,price:1000}]});
    const rc=recordPartnerPayment('in',{partnerId:'c1',date:d0,amount:1150,journal:j.code,['al_'+inv.id]:1150});
@@ -131,7 +131,7 @@ const password='UI-test-Sumou-2026';
   await R.ctx.close();
 
   /* ---- Arabic ---- */
-  await p.evaluate(()=>{localStorage.setItem('sumou-erp-language','ar');});await p.reload();await p.waitForFunction(()=>window.ERPCloud?.state?.user&&typeof VIEWS!=='undefined');
+  await p.evaluate(()=>{localStorage.setItem('sumou-erp-language','ar');});await p.reload();await p.waitForFunction(()=>window.ERPCloud?.state?.lastLocal&&typeof VIEWS!=='undefined');
   await p.evaluate(id=>{go('qt','sales');avOpen('qt',id);},ids.q1);
   const ar=await p.locator('#app .od-sheet').innerText();assert.match(ar,/ملغى/);assert.match(ar,/سبب الإلغاء/);
   assert.ok((await buttons(p)).includes('إعادة فتح كمسودة'));

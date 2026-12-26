@@ -17,7 +17,7 @@ const PDF=Buffer.from('%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj 2 0 
  const p=await (await b.newContext({baseURL:base,viewport:{width:1440,height:1000}})).newPage();p.on('pageerror',e=>errors.push(e.message));p.on('dialog',d=>d.accept());
  const flush=()=>p.evaluate(async()=>{await new Promise(r=>{const t=setInterval(()=>{if(!ERPCloud.state.pending&&!ERPCloud.state.sending){clearInterval(t);r();}},50);});return ERPCloud.state.conflict?.error||null;});
  const toast=()=>p.evaluate(()=>document.getElementById('toast')?.textContent||'');
- const ready=()=>p.waitForFunction(()=>window.ERPCloud?.state?.user&&typeof VIEWS!=='undefined');
+ const ready=()=>p.waitForFunction(()=>window.ERPCloud?.state?.lastLocal&&typeof VIEWS!=='undefined');
  const openInv=async id=>{await p.evaluate(id=>{go('inv','accounting');avOpen('inv',id);},id);await p.locator('#app .od-title h1').waitFor();};
  const files=id=>p.evaluate(id=>(S.invAttachments||[]).filter(a=>a.invId===id).map(a=>a.slot+':'+a.name).sort(),id);
  try{

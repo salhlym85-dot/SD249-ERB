@@ -16,7 +16,7 @@ const {server}=require(repo+'/server/server');const {chromium}=require(process.e
   seed.company={...seed.company,nameEn:'Sumou Al Awael General Contracting Company Ltd.',vatNo:'314858206100003',crn:'7007623759',street:'7681 Prince Fahd Street',city:'Al Khobar',postal:'34425'};
   seed.customers=[{id:'c1',name:'Sample Customer Company',terms:30,vatNo:'310000000000003'}];
   assert.equal((await p.request.fetch('/api/data',{method:'PUT',data:{baseRev:0,data:seed},headers:{'X-ERP':'1'}})).status(),200);
-  await p.goto('/');await p.waitForFunction(()=>window.ERPCloud?.state?.user&&typeof VIEWS!=='undefined');
+  await p.goto('/');await p.waitForFunction(()=>window.ERPCloud?.state?.lastLocal&&typeof VIEWS!=='undefined');
   const order=async(kind,desc,unit,qty,price,rejectedKind)=>{
    await p.evaluate(()=>{go('so','sales');soUi.open=null;ui.wfDirect=true;render();});
    const f=p.locator('#wfOrderForm');await f.waitFor();

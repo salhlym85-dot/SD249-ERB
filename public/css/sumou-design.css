@@ -3,23 +3,33 @@
    Install: save as /css/sumou-design.css and link it AFTER every other stylesheet. */
 
 :root, .erp-workspace {
-  --brand: #5a4fd0; --brand-hover: #4a40b8; --brand-soft: #efedfb;
+  --brand: #0b2342; --brand-hover: #16335a; --brand-soft: #eaf0f6;
   --bg: #f4f5f9; --line: #e3e6ef; --ink: #1c2440; --mute: #646d86;
   --radius-sm: 8px; --radius-md: 10px; --radius-lg: 12px;
   --shadow-sm: 0 1px 3px rgba(25, 32, 70, .06); --shadow-md: 0 4px 14px rgba(25, 32, 70, .07);
 }
 .erp-workspace, .erp-workspace #app { background-color: var(--bg); }
 
-/* top menu */
-.erp-workspace .topbar .menu button.on, .erp-workspace .ddtop.on,
-.erp-workspace .accounting-menu .acc-nav-button.on,
-.erp-workspace .accounting-menu .dd.is-open > .acc-nav-button { color: var(--brand); box-shadow: inset 0 -2px 0 var(--brand); background: var(--brand-soft); }
+/* top menu: white boxes, solid navy for the current place. Items inside an open list are not boxes. */
+.erp-workspace .topbar .menu { gap: 7px; }
+.erp-workspace .topbar .menu > button, .erp-workspace .topbar .menu .ddtop, .erp-workspace .topbar .acc-nav-button {
+  background: #fff; border: 1px solid #d5dce5; border-radius: 7px; box-shadow: none; color: var(--ink); font-weight: 600; padding: 8px 12px; }
+.erp-workspace .topbar .menu > button:hover, .erp-workspace .topbar .menu .ddtop:hover,
+.erp-workspace .topbar .menu .dd.is-open > .ddtop, .erp-workspace .topbar .acc-nav-button:hover { background: var(--brand-soft); border-color: var(--brand); color: var(--brand); }
+.erp-workspace .topbar .menu > button.on, .erp-workspace .topbar .menu .ddtop.on, .erp-workspace .topbar .acc-nav-button.on,
+.erp-workspace .topbar .menu .dd.is-open > .ddtop.on { background: var(--brand); border-color: var(--brand); color: #fff; }
+.erp-workspace .topbar .menu :is(button, .ddtop).on :is(.erp-icon, .acc-chevron) { color: #fff; }
+.erp-workspace .topbar .menu .ddpanel button.on, .erp-workspace .topbar .menu .ddpanel .acc-menu-item.acc-current { background: var(--brand-soft); color: var(--brand); box-shadow: none; }
 
 /* buttons: filled = main action, white with border = the rest */
 .erp-workspace #app button:not([class]), .erp-workspace #app button.pri, .erp-workspace #app button.primary,
 .erp-workspace #app .od-btns button.av-accent { border-radius: 8px; font-weight: 600; }
 .erp-workspace #app button.ghost, .erp-workspace #app .od-btns button.ghost { background: #fff; color: var(--ink); border: 1px solid #d5d9e4; border-radius: 8px; }
 .erp-workspace #app button.ghost:hover { border-color: var(--brand); color: var(--brand); }
+/* exports: white with a navy border, so the one filled button is the main action */
+.erp-workspace #app :is(button[value=print], button[value=excel], button[data-soa-pdf], button[data-soa-excel]):not(:disabled) { border-color: var(--brand); color: var(--brand); }
+.erp-workspace #app .st-kpi::before { background: var(--brand); left: auto; inset-inline-start: 0; }
+.erp-workspace #app .st-bar.rev, .erp-workspace #app .st-dot.rev, .erp-workspace #app .st-trend-foot span:first-child::before { background: var(--brand); }
 
 /* sheets, cards, KPIs */
 .erp-workspace #app .card, .erp-workspace #app .od-card,
@@ -53,7 +63,7 @@
 /* tables: every module */
 .erp-workspace #app table th { background: #f8f9fc; color: #27304d; border-bottom: 1px solid var(--line); text-transform: none; }
 .erp-workspace #app table td { border-bottom: 1px solid #eef0f6; }
-.erp-workspace #app table tbody tr:hover td { background: #f7f6fd; }
+.erp-workspace #app table tbody tr:hover td { background: #f3f6fa; }
 
 /* totals box */
 .erp-workspace #app table.od-tot { border: 1px solid var(--line); border-radius: 12px; border-collapse: separate; border-spacing: 0; padding: 6px 4px; background: #fff; }

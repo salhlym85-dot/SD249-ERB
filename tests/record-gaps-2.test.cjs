@@ -17,7 +17,7 @@ const password='UI-test-Sumou-2026';
  let promptAnswer='Supplier prices too high';
  async function session(username){const ctx=await b.newContext({baseURL:base,viewport:{width:1440,height:1000}}),p=await ctx.newPage();
   p.on('pageerror',e=>errors.push(username+': '+e.message));p.on('dialog',d=>d.type()==='prompt'?d.accept(promptAnswer):d.accept());
-  return {ctx,p,login:async()=>{assert.ok((await p.request.fetch('/api/login',{method:'POST',data:{username,password},headers:{'X-ERP':'1'}})).ok());await p.goto('/');await p.waitForFunction(()=>window.ERPCloud?.state?.user&&typeof VIEWS!=='undefined');}};}
+  return {ctx,p,login:async()=>{assert.ok((await p.request.fetch('/api/login',{method:'POST',data:{username,password},headers:{'X-ERP':'1'}})).ok());await p.goto('/');await p.waitForFunction(()=>window.ERPCloud?.state?.lastLocal&&typeof VIEWS!=='undefined');}};}
  const flush=p=>p.evaluate(async()=>{await new Promise(r=>{const t=setInterval(()=>{if(!ERPCloud.state.pending&&!ERPCloud.state.sending){clearInterval(t);r();}},50);});return ERPCloud.state.conflict?.error||null;});
  const toast=p=>p.evaluate(()=>document.getElementById('toast')?.textContent||'');
  const sheetButtons=async p=>(await p.locator('#app .od-btns button, #app .record-actions button').allInnerTexts()).map(t=>t.trim());
@@ -32,7 +32,7 @@ const password='UI-test-Sumou-2026';
   seed.employees=[{id:'e1',no:'EMP-1',name:'Omar Ali',status:'active',hireDate:'2024-01-01',nationality:'Pakistan',basic:4000,housing:1000,transport:400,other:0,gosiEmpPct:0,gosiErPct:2,leaveDays:21}];
   assert.equal((await p.request.fetch('/api/data',{method:'PUT',data:{baseRev:0,data:seed},headers:{'X-ERP':'1'}})).status(),200);
   assert.ok((await p.request.fetch('/api/users',{method:'POST',data:{username:'reader',name:'Reader',role:'viewer',password},headers:{'X-ERP':'1'}})).ok());
-  await p.goto('/');await p.waitForFunction(()=>window.ERPCloud?.state?.user&&typeof VIEWS!=='undefined');
+  await p.goto('/');await p.waitForFunction(()=>window.ERPCloud?.state?.lastLocal&&typeof VIEWS!=='undefined');
   const ids=await p.evaluate(()=>{const d0=today();
    (S.purchaseRequests=S.purchaseRequests||[]).push({id:'prf1',no:'PRF-2026/12-0001',date:d0,requestedBy:'Site',department:'Ops',purpose:'Cement',priority:'Normal',lines:[{desc:'Cement',qty:100,estPrice:18,unit:'BAG'}],status:'approved',approvedBy:'Faisal',approvedOn:d0});
    erpPrfRfq('prf1');
@@ -128,7 +128,7 @@ const password='UI-test-Sumou-2026';
   await R.ctx.close();
 
   /* ---- Arabic ---- */
-  await p.evaluate(()=>localStorage.setItem('sumou-erp-language','ar'));await p.reload();await p.waitForFunction(()=>window.ERPCloud?.state?.user&&typeof VIEWS!=='undefined');
+  await p.evaluate(()=>localStorage.setItem('sumou-erp-language','ar'));await p.reload();await p.waitForFunction(()=>window.ERPCloud?.state?.lastLocal&&typeof VIEWS!=='undefined');
   await p.evaluate(id=>{go('rfq','purchase');avOpen('rfq',id);},ids.r1);
   const ar=await p.locator('#app .od-sheet').innerText();assert.match(ar,/ملغى/);assert.match(ar,/سبب الإلغاء/);
 

@@ -33,7 +33,7 @@ const PNG=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42
   seed.fleet=[{id:'u1',code:'CR-150-70',category:'Bulldozer',make:'CAT',model:'D8',plate:'ABC 1234',status:'available',monthRate:30000,hourRate:0,dayRate:0,account:'4010',ownership:'subhire',supplierId:'s1'},
    {id:'u2',code:'EX-20',category:'Excavator',plate:'XYZ 9',status:'available',monthRate:26000,account:'4010',ownership:'company'}];
   assert.equal((await p.request.fetch('/api/data',{method:'PUT',data:{baseRev:0,data:seed},headers:{'X-ERP':'1'}})).status(),200);
-  await p.goto('/');await p.waitForFunction(()=>window.ERPCloud?.state?.user&&typeof VIEWS!=='undefined');
+  await p.goto('/');await p.waitForFunction(()=>window.ERPCloud?.state?.lastLocal&&typeof VIEWS!=='undefined');
 
   /* ---- quotation: machine and monthly rate ---- */
   await p.evaluate(()=>{go('qt','sales');qtNew();});
@@ -151,7 +151,7 @@ const PNG=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42
   assert.deepEqual(own,{o:'subhire',dis:false});
 
   /* ---- Arabic ---- */
-  await p.evaluate(()=>localStorage.setItem('sumou-erp-language','ar'));await p.reload();await p.waitForFunction(()=>window.ERPCloud?.state?.user&&typeof VIEWS!=='undefined');
+  await p.evaluate(()=>localStorage.setItem('sumou-erp-language','ar'));await p.reload();await p.waitForFunction(()=>window.ERPCloud?.state?.lastLocal&&typeof VIEWS!=='undefined');
   await p.evaluate(id=>{go('contracts','rental');avOpen('contracts',id);},ct.id);
   await p.locator('#app .od-tabs button',{hasText:'المعدات والأسعار'}).click();await p.waitForTimeout(100);
   const ar=await p.locator('#app .od-sheet').innerText();assert.match(ar,/سعر الساعة/);assert.match(ar,/ABC 1234/);

@@ -70,7 +70,7 @@ const ACC_MENU=[
    {h:'Transactions'},{l:'Journal Entries',js:"ddGo('je')"},{l:'Receipt / Payment Vouchers',js:"ddGo('vouch')"},{l:'Analytic Items',off:1},
    {h:'Journals'},{l:'Sales',js:"openJournal('INV')"},{l:'Purchases',js:"openJournal('BILL')"},
    {l:'Bank and Cash',js:"openJournal('BANK')"},{l:'Miscellaneous',js:"openJournal('MISC')"},
-   {h:'Ledgers'},{l:'General Ledger',js:"ddGo('gll')"},{l:'Partner Ledger',js:"ddGo('stm')"},
+   
    {h:'Generate Entries'},{l:'Generate Assets Entries',js:"ddGo('fa')"},
    {h:'Bank and Cash'},{l:'Bank Statements',off:1},{l:'Cash Registers',js:"openJournal('CASH')"},
    ]},
@@ -78,7 +78,7 @@ const ACC_MENU=[
  {k:'fup',l:'Follow-Ups',v:'fup'},
  {k:'rep',l:'Reporting',items:[
    {h:'Financial'},{l:'Trial Balance',js:"ddGo('tbw')"},{l:'Profit and Loss',js:"ddGo('pl')"},{l:'Balance Sheet',js:"ddGo('bsh')"},
-   {h:'Ledgers and aging'},{l:'General Ledger',js:"ddGo('glr')"},{l:'Receivables Aging',js:"ddGo('arg')"},{l:'Payables Aging',js:"ddGo('apg')"},
+   {h:'Ledgers and aging'},{l:'General Ledger',js:"ddGo('glr')"},{l:'Receivables Aging',js:"ddGo('arg')"},{l:'Payables Aging',js:"ddGo('apg')"},{l:'Statement of Accounts',js:"soaOpen(soaState().kind)"},
    {h:'Tax and operations'},{l:'VAT Return',js:"ddGo('vatr')"},{l:'Equipment Utilisation',js:"ddGo('utl')"},{l:'Comparative Statements',js:"ddGo('fincompare')"},{l:'Cash-flow Forecast',js:"ddGo('cashforecast')"}]},
  {k:'cfg',l:'Configuration',items:[
    {h:'Financial Reports'},{l:'Account Reports',js:"ddGo('rep')"},
@@ -110,7 +110,7 @@ function navHtmlCore(){
   if(view==='home')return '<span class="appname">'+ERPText.markupLabel("Apps")+'</span>';
   const app=appOfView(view);ui.app=app;
   if(app==='accounting'){
-    const grp=({gll:'acc',fincompare:'rep',cashforecast:'rep'}[view]||ACC_GROUP[view]||view);
+    const grp=({gll:'rep',fincompare:'rep',cashforecast:'rep'}[view]||ACC_GROUP[view]||view);
     const top=ACC_MENU.filter(m=>m.items?m.items.some(it=>!it.h&&!it.off&&allowedMenu(it)):canView(m.v)).map(m=>m.items?ddHtml(m,grp):`<button class="acc-nav-button ${grp===m.k?'on':''}" onclick="go('${m.v}')">${accIcon((ACC_MENU_META[m.k]||['info'])[0])}<span>${esc(ERPText.text(m.l))}</span></button>`).join('');
     return `<span class="appname acc-appname">${ERPText.markupLabel("Accounting")}</span><div class="menu accounting-menu">${top}</div>`;
   }

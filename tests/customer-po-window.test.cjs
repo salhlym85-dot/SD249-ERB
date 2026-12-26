@@ -15,7 +15,7 @@ const password='UI-test-Sumou-2026';
  const b=await chromium.launch({headless:true,executablePath:process.env.CHROME_PATH});const errors=[];
  async function session(username,viewport={width:1440,height:1000}){const ctx=await b.newContext({baseURL:base,viewport,acceptDownloads:true}),p=await ctx.newPage();p.on('pageerror',e=>errors.push(username+': '+e.message));p.on('dialog',d=>d.accept());
   await p.addInitScript(()=>{window.print=()=>{};window.open=()=>({document:{write(){},close(){}},focus(){},print(){},close(){}});});
-  return {ctx,p,login:async()=>{assert.ok((await p.request.fetch('/api/login',{method:'POST',data:{username,password},headers:{'X-ERP':'1'}})).ok());await p.goto('/');await p.waitForFunction(()=>window.ERPCloud?.state?.user&&typeof VIEWS!=='undefined');}};}
+  return {ctx,p,login:async()=>{assert.ok((await p.request.fetch('/api/login',{method:'POST',data:{username,password},headers:{'X-ERP':'1'}})).ok());await p.goto('/');await p.waitForFunction(()=>window.ERPCloud?.state?.lastLocal&&typeof VIEWS!=='undefined');}};}
  const settle=p=>p.waitForFunction(()=>!ERPCloud.state.pending&&!ERPCloud.state.sending);
  const conflict=p=>p.evaluate(()=>ERPCloud.state.conflict?.error||null);
  const btns=async p=>(await p.locator('#app .od-btns button').allInnerTexts()).map(x=>x.trim());
@@ -29,7 +29,7 @@ const password='UI-test-Sumou-2026';
  assert.equal((await p.request.fetch('/api/data',{method:'PUT',data:{baseRev:0,data:seed},headers:{'X-ERP':'1'}})).status(),200);
  for(const [username,name,role,permissions] of [['shafeeq','Shafeeq','admin'],['editor','Sales editor','custom',{sales:'write'}],['reader','Reader','viewer']])
   assert.ok((await p.request.fetch('/api/users',{method:'POST',data:{username,name,role,permissions,password},headers:{'X-ERP':'1'}})).ok());
- await p.goto('/');await p.waitForFunction(()=>window.ERPCloud?.state?.user&&typeof VIEWS!=='undefined');
+ await p.goto('/');await p.waitForFunction(()=>window.ERPCloud?.state?.lastLocal&&typeof VIEWS!=='undefined');
  // 1000 orders: draft, under review, confirmed and cancelled in turn, for two customers; then four named cases.
  const ids=await p.evaluate(async()=>{
   const d0=today(),L=q=>[{desc:'Steel plate',account:'4100',cat:'S',unit:'EA',qty:q,price:1000}];
@@ -85,10 +85,10 @@ const password='UI-test-Sumou-2026';
  await p.locator('.act-panel',{hasText:'Submitted the order for review'}).waitFor();
  assert.match(await p.locator('.act-panel').innerText(),/Submitted for review · saved/);
  await p.evaluate(()=>{ERPText.setLanguage?ERPText.setLanguage('ar'):localStorage.setItem('sumou-erp-language','ar');});
- if(!(await p.evaluate(()=>ERPText.language==='ar'))){await p.reload();await p.waitForFunction(()=>window.ERPCloud?.state?.user&&typeof VIEWS!=='undefined');await open(p,ids.draft);}else await p.evaluate(()=>render());
+ if(!(await p.evaluate(()=>ERPText.language==='ar'))){await p.reload();await p.waitForFunction(()=>window.ERPCloud?.state?.lastLocal&&typeof VIEWS!=='undefined');await open(p,ids.draft);}else await p.evaluate(()=>render());
  assert.ok((await btns(p)).includes('تأكيد'),'Confirm is تأكيد in Arabic');
  await p.locator('.od-btns button',{hasText:'تأكيد'}).click();await settle(p);await p.locator('.act-panel',{hasText:'أكّد الأمر'}).waitFor();
- await p.evaluate(()=>localStorage.setItem('sumou-erp-language','en'));await p.reload();await p.waitForFunction(()=>window.ERPCloud?.state?.user&&typeof VIEWS!=='undefined');
+ await p.evaluate(()=>localStorage.setItem('sumou-erp-language','en'));await p.reload();await p.waitForFunction(()=>window.ERPCloud?.state?.lastLocal&&typeof VIEWS!=='undefined');
  console.log('PASS submit for review and confirm (تأكيد), each logged');
 
  // Edit inside the window: Discard writes nothing; Stay keeps the edit; Save logs the line change.
@@ -129,7 +129,7 @@ const password='UI-test-Sumou-2026';
  assert.match(await p.evaluate(id=>{try{createSalesOrder({cpoId:id,date:today()});return 'created';}catch(e){return e.message;}},ids.part),/Enter a quantity|more than/);
  await p.evaluate(id=>{const o=S.customerPos.find(x=>x.id===id),s=S.salesOrders.find(x=>x.cpoId===id);S.salesOrders.push({...JSON.parse(JSON.stringify(s)),id:'SO-DUP',no:'SO-DUP',lines:s.lines.map(l=>({...l,id:'SO-DUP-'+l.id}))});save();},ids.part);await settle(p);
  assert.ok(await conflict(p),'the server refuses a second order for the same balance');
- await p.reload();await p.waitForFunction(()=>window.ERPCloud?.state?.user&&typeof VIEWS!=='undefined');
+ await p.reload();await p.waitForFunction(()=>window.ERPCloud?.state?.lastLocal&&typeof VIEWS!=='undefined');
  assert.equal(await p.evaluate(()=>S.salesOrders.some(s=>s.id==='SO-DUP')),false);
  console.log('PASS sales order from the balance, way back, second order for the same balance refused (client and server)');
 
@@ -138,7 +138,7 @@ const password='UI-test-Sumou-2026';
  const before=await p.evaluate(id=>S.audit.filter(e=>e.docId===id).length,ids.used);
  await p.evaluate(id=>{const o=S.customerPos.find(x=>x.id===id);o.lines[0].qty=1;save();},ids.used);await settle(p);
  assert.ok(await conflict(p),'reducing below the ordered quantity is refused');
- await p.reload();await p.waitForFunction(()=>window.ERPCloud?.state?.user&&typeof VIEWS!=='undefined');
+ await p.reload();await p.waitForFunction(()=>window.ERPCloud?.state?.lastLocal&&typeof VIEWS!=='undefined');
  await p.waitForFunction(()=>Array.isArray(S.audit)&&S.audit.length>0);
  assert.equal(await p.evaluate(id=>S.audit.filter(e=>e.docId===id).length,ids.used),before,'no event for a refused save');
  const T=await session('shafeeq');await T.login();await open(T.p,ids.full);await open(p,ids.full);
@@ -149,7 +149,7 @@ const password='UI-test-Sumou-2026';
  console.log('PASS refused save leaves no event; stale save of a second user refused');
 
  // Rapid navigation: the log always belongs to the order on screen.
- await p.reload();await p.waitForFunction(()=>window.ERPCloud?.state?.user&&typeof VIEWS!=='undefined');await open(p,ids.full);
+ await p.reload();await p.waitForFunction(()=>window.ERPCloud?.state?.lastLocal&&typeof VIEWS!=='undefined');await open(p,ids.full);
  for(let i=0;i<6;i++)await p.locator('.od-crumb .od-pager button').nth(1).click();
  await p.waitForTimeout(400);
  const shown=await p.evaluate(()=>[avState('cpo').open,document.querySelector('.act-panel')?.dataset.act,document.querySelector('#app .od-title h1').textContent]);
@@ -168,7 +168,7 @@ const password='UI-test-Sumou-2026';
 
  // Arabic phone 360 / 390: the log in the same window, no sideways scroll.
  for(const width of [360,390]){const M=await session('faisal',{width,height:800});await M.login();
-  await M.p.evaluate(()=>localStorage.setItem('sumou-erp-language','ar'));await M.p.reload();await M.p.waitForFunction(()=>window.ERPCloud?.state?.user&&typeof VIEWS!=='undefined');
+  await M.p.evaluate(()=>localStorage.setItem('sumou-erp-language','ar'));await M.p.reload();await M.p.waitForFunction(()=>window.ERPCloud?.state?.lastLocal&&typeof VIEWS!=='undefined');
   await open(M.p,ids.full);await M.p.waitForTimeout(300);
   assert.ok(await M.p.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+1),'no sideways scroll at '+width);
   await M.p.locator('.av-mtabs button').nth(1).click();assert.ok(await M.p.locator('.act-panel').isVisible());

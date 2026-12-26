@@ -14,7 +14,7 @@ const password='UI-test-Sumou-2026';
  async function session(username,viewport={width:1440,height:1000}){const ctx=await b.newContext({baseURL:base,viewport,acceptDownloads:true}),p=await ctx.newPage();p.on('pageerror',e=>errors.push(username+': '+e.message));
   p.on('dialog',d=>d.type()==='prompt'?d.accept(/received by/i.test(d.message())?'Site keeper':/Received on/i.test(d.message())?d.defaultValue():'POD-77'):d.accept());
   await p.addInitScript(()=>{window.print=()=>{};window.open=()=>({document:{write(){},close(){}},focus(){},print(){},close(){}});});
-  return {ctx,p,login:async()=>{assert.ok((await p.request.fetch('/api/login',{method:'POST',data:{username,password},headers:{'X-ERP':'1'}})).ok());await p.goto('/');await p.waitForFunction(()=>window.ERPCloud?.state?.user&&typeof VIEWS!=='undefined');}};}
+  return {ctx,p,login:async()=>{assert.ok((await p.request.fetch('/api/login',{method:'POST',data:{username,password},headers:{'X-ERP':'1'}})).ok());await p.goto('/');await p.waitForFunction(()=>window.ERPCloud?.state?.lastLocal&&typeof VIEWS!=='undefined');}};}
  const settle=p=>p.waitForFunction(()=>!ERPCloud.state.pending&&!ERPCloud.state.sending);
  const conflict=p=>p.evaluate(()=>ERPCloud.state.conflict?.error||null);
  const btns=async p=>(await p.locator('#app .od-btns button').allInnerTexts()).map(x=>x.trim());
@@ -29,7 +29,7 @@ const password='UI-test-Sumou-2026';
  assert.equal((await p.request.fetch('/api/data',{method:'PUT',data:{baseRev:0,data:seed},headers:{'X-ERP':'1'}})).status(),200);
  for(const [username,name,role,permissions] of [['editor','Sales editor','custom',{sales:'write'}],['reader','Reader','viewer']])
   assert.ok((await p.request.fetch('/api/users',{method:'POST',data:{username,name,role,permissions,password},headers:{'X-ERP':'1'}})).ok());
- await p.goto('/');await p.waitForFunction(()=>window.ERPCloud?.state?.user&&typeof VIEWS!=='undefined');
+ await p.goto('/');await p.waitForFunction(()=>window.ERPCloud?.state?.lastLocal&&typeof VIEWS!=='undefined');
  const ids=await p.evaluate(async()=>{
   const d0=today(),L=[{desc:'Steel plate',itemId:'m1',account:'4100',cat:'S',unit:'EA',qty:500,price:1000}];
   ensureInventory();stkApplyReceipt(itemById('m1'),invCfg().defaultWh,{qty:10,unitCost:500,date:d0,ref:'Opening'});
@@ -108,7 +108,7 @@ const password='UI-test-Sumou-2026';
  await p.locator('.od-btns button',{hasText:'Print'}).click();await p.locator('.act-panel',{hasText:'Requested printing of the document'}).waitFor();
  if(OUT)await p.screenshot({path:path.join(OUT,'dn-open.png'),fullPage:true});
  const M=await session('faisal',{width:390,height:800});await M.login();
- await M.p.evaluate(()=>localStorage.setItem('sumou-erp-language','ar'));await M.p.reload();await M.p.waitForFunction(()=>window.ERPCloud?.state?.user&&typeof VIEWS!=='undefined');
+ await M.p.evaluate(()=>localStorage.setItem('sumou-erp-language','ar'));await M.p.reload();await M.p.waitForFunction(()=>window.ERPCloud?.state?.lastLocal&&typeof VIEWS!=='undefined');
  await open(M.p,ids.delivered);await M.p.waitForTimeout(300);
  assert.ok(await M.p.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+1),'no sideways scroll');
  if(OUT)await M.p.screenshot({path:path.join(OUT,'dn-mobile-ar.png'),fullPage:true});

@@ -17,7 +17,7 @@ if(typeof APPS!=='undefined'){
   const keep=(a,list)=>{if(!APPS[a])return;const have=new Map(APPS[a].items);APPS[a].items=list.filter(([v])=>have.has(v)||['srep','prep','apflow','sflow','pflow','crm'].includes(v));};
   keep('sales',[['sdash','Sales Dashboard'],['sflow','Sales Workflow'],['crm','CRM'],['parties','Customers'],['items','Products'],['sper','Salespersons'],['apflow','Approvals'],['srep','Reports']]);
   keep('purchase',[['pdash','Purchase Dashboard'],['pflow','Purchase Workflow'],['parties','Suppliers'],['apflow','Approvals'],['prep','Reports']]);
-  if(APPS.accounting)APPS.accounting.items=[['dash','Dashboard'],['tflow','Transactions'],['parties','Customers'],['bill','Vendors'],['je','General Ledger'],['vrev','Approvals & Review'],['fup','Collections & Follow-Ups'],['tbw','Reports'],['coa','Settings']];
+  if(APPS.accounting)APPS.accounting.items=[['dash','Dashboard'],['tflow','Transactions'],['parties','Customers'],['bill','Vendors'],['je','Journals & Accounts'],['vrev','Approvals & Review'],['fup','Collections & Follow-Ups'],['tbw','Reports'],['coa','Settings']];
   if(APPS.hr)APPS.hr.items=APPS.hr.items.map(([v,l])=>[v,v==='xflow'?'Employee Expenses':l]);
 }
 
@@ -27,15 +27,14 @@ if(typeof ACC_MENU!=='undefined'){
   const next=[
     {k:'dash',l:'Dashboard',v:'dash'},
     {k:'trx',l:'Transactions',items:[
-      {h:'Customers'},{l:'Customer statements',js:"stm.kind='cust';ddGo('stm')"},{l:'Customer Invoices',js:"ddGo('inv')"},{l:'Customer Receipts',js:"ddGo('payin')"},{l:'Customer Credit Notes',js:"ddGo('inv','sec-cn')"},{l:'Customer Debit Notes',off:1},{l:'Customer Refunds',off:1},
+      {h:'Customers'},{l:'Customer Invoices',js:"ddGo('inv')"},{l:'Customer Receipts',js:"ddGo('payin')"},{l:'Customer Credit Notes',js:"ddGo('inv','sec-cn')"},{l:'Customer Debit Notes',off:1},{l:'Customer Refunds',off:1},
       {h:'Suppliers'},{l:'Supplier Invoices',js:"ddGo('bill')"},{l:'Supplier Payments',js:"ddGo('payout')"},{l:'Supplier Credit Notes',off:1},{l:'Supplier Debit Notes',off:1},{l:'Supplier Refunds',off:1},
       {h:'Employees and requests'},{l:'Employee Expenses',js:"cyGo('xflow','expenses')"},{l:'Employee Advances',js:"go('hrloans','hr')"},{l:'Payment Requests',js:"ddGo('payreq')"},
       {h:'Workflow'},{l:'Payments & Receipts',js:"ddGo('tflow')"}]},
     old.cust,old.vend,
-    {k:'acc',l:'General Ledger',items:[
+    {k:'acc',l:'Journals & Accounts',items:[
       {h:'Chart of accounts and entries'},{l:'Chart of Accounts',js:"ddGo('coa')"},{l:'Journal Entries',js:"ddGo('je')"},{l:'Receipt / Payment Vouchers',js:"ddGo('vouch')"},
       {h:'Journals'},{l:'Sales',js:"openJournal('INV')"},{l:'Purchases',js:"openJournal('BILL')"},{l:'Bank and Cash',js:"openJournal('BANK')"},{l:'Miscellaneous',js:"openJournal('MISC')"},{l:'Cash Registers',js:"openJournal('CASH')"},
-      {h:'Ledger inquiry'},{l:'General Ledger',js:"ddGo('gll')"},{l:'Partner Ledger',js:"ddGo('stm')"},
       {h:'Financial statements'},{l:'Trial Balance',js:"ddGo('tbw')"},{l:'Profit and Loss',js:"ddGo('pl')"},{l:'Balance Sheet',js:"ddGo('bsh')"},
       {h:'Fixed assets'},{l:'Assets and depreciation',js:"ddGo('fa')"}]},
     {k:'rev',l:'Approvals & Review',items:[
@@ -46,8 +45,8 @@ if(typeof ACC_MENU!=='undefined'){
     {...old.cfg,l:'Settings'}
   ].filter(Boolean);
   ACC_MENU.splice(0,ACC_MENU.length,...next);
-  if(typeof ACC_MENU_META!=='undefined')Object.assign(ACC_MENU_META,{trx:['file','Customer, supplier and employee transactions'],acc:['file','Chart of accounts, journal entries, ledgers and financial statements'],rev:['check','Approval queue, accounting review, reconciliation and period close'],fup:['users','Collections and customer follow-ups'],rep:['file','Financial, ageing, tax and operational reports'],cfg:['info','Accounting configuration']});
-  if(typeof ACC_GROUP!=='undefined')Object.assign(ACC_GROUP,{tflow:'trx',inv:'trx',payin:'trx',bill:'trx',payout:'trx',payreq:'trx',xflow:'trx',vrev:'rev',financeops:'rev',apflow:'rev',coa:'acc',je:'acc',vouch:'acc',gll:'acc',stm:'acc',tbw:'acc',pl:'acc',bsh:'acc',fa:'acc'});
+  if(typeof ACC_MENU_META!=='undefined')Object.assign(ACC_MENU_META,{trx:['file','Customer, supplier and employee transactions'],acc:['file','Chart of accounts, journal entries and financial statements'],rev:['check','Approval queue, accounting review, reconciliation and period close'],fup:['users','Collections and customer follow-ups'],rep:['file','Financial, ageing, tax and operational reports'],cfg:['info','Accounting configuration']});
+  if(typeof ACC_GROUP!=='undefined')Object.assign(ACC_GROUP,{tflow:'trx',inv:'trx',payin:'trx',bill:'trx',payout:'trx',payreq:'trx',xflow:'trx',vrev:'rev',financeops:'rev',apflow:'rev',coa:'acc',je:'acc',vouch:'acc',gll:'rep',glr:'rep',stm:'rep',tbw:'acc',pl:'acc',bsh:'acc',fa:'acc'});
 }
 
 /* ---- Purchase Dashboard (2.2) ----
@@ -127,6 +126,6 @@ function vReportsHub(kind){
     <table data-report-hub="${kind}"><thead><tr><th>${ERPText.markupLabel(groups.find(g=>g[0]===o.by)?.[1]||'')}</th><th class="n">${ERPText.markupLabel("Documents")}</th><th class="n">${ERPText.markupLabel("Net (SAR)")}</th><th class="n">%</th></tr></thead>
     <tbody>${rows.map(r=>`<tr><td>${esc(r.label)}</td><td class="n">${r.count}</td><td class="n">${fmt(r.net)}</td><td class="n">${total?(r.net/total*100).toFixed(1):'0.0'}</td></tr>`).join('')||`<tr><td colspan="4" class="muted">${ERPText.markupLabel("No documents in this period")}</td></tr>`}</tbody>
     <tfoot><tr class="tot"><td>${ERPText.markupLabel("Total")}</td><td class="n">${rows.reduce((s,r)=>s+r.count,0)}</td><td class="n">${fmt(total)}</td><td></td></tr></tfoot></table></div>
-  <div class="card"><h3>${ERPText.markupLabel("Related reports")}</h3><div class="actions">${links.filter(([v])=>canView(v)).map(([v,l])=>`<button class="ghost" onclick="go('${v}')">${ERPText.markupLabel(l)}</button>`).join('')}</div></div>`;
+  <div class="card"><h3>${ERPText.markupLabel("Related reports")}</h3><div class="actions">${links.filter(([v])=>canView(v)).map(([v,l])=>`<button class="ghost" onclick="${v==='stm'?`stm={...stm,kind:'${kind==='sales'?'cust':'sup'}',id:'',letters:false};`:''}go('${v}')">${ERPText.markupLabel(l)}</button>`).join('')}</div></div>`;
 }
 if(typeof VIEWS!=='undefined'){VIEWS.srep=()=>vReportsHub('sales');VIEWS.prep=()=>vReportsHub('purchase');}

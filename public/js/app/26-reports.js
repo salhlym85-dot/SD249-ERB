@@ -167,7 +167,6 @@ function rptTable(H,rows,nums){
   }).join('');
   return `<table>${head}${body}</table>`;
 }
-function rptDrill(code){rptOpt={...rptOpt,kind:'gl',accs:[String(code)],partners:[],show:true,display:'movements'};glQuery='';glDigitSel='';glPage=0;go('glr');}
 function rptPickFilter(inp){
   const q=inp.value.trim().toLowerCase(), wrap=inp.closest('.tbrow');
   wrap.querySelectorAll('.pickrow').forEach(r=>{r.style.display=!q||r.dataset.text.includes(q)?'':'none';});
@@ -248,77 +247,6 @@ function rptView(kind){
 function vTB(){ return rptView('tb'); }
 function vIS(){ return rptView('is'); }
 function vBS(){ return rptView('bs'); }
-/* ---------- General Ledger list (Accounting): one group per account, click a group to see its lines ---------- */
-let glOpenAcc={}, glDigitSel='', glPage=0, glQuery='', glFrom='', glTo='';
-const GL_PAGE=80;
-// Account-level ledger lines within the selected period. Opening balances are calculated from all earlier posted entries.
-function glLines(){
-  const q=glQuery.trim().toLowerCase(), out=[];
-  S.journal.forEach(e=>{
-    if((glFrom&&e.date<glFrom)||(glTo&&e.date>glTo)) return;
-    const pE=jePartnerName(e);
-    e.lines.forEach((l,i)=>{
-      const code=String(l.account), partner=l.partner||pE, a=acc(code);
-      if(glDigitSel&&!code.startsWith(glDigitSel)) return;
-      if(!Number(l.debit)&&!Number(l.credit)) return;
-      if(q&&![e.id,e.memo,partner,l.desc,code,a?a.name:''].join(' ').toLowerCase().includes(q)) return;
-      out.push({acc:code,date:e.date,id:e.id,partner,label:l.desc||e.memo||'',dr:Number(l.debit)||0,cr:Number(l.credit)||0,ord:i});
-    });
-  });
-  return out.sort((x,y)=>x.acc.localeCompare(y.acc,'en',{numeric:true})||(x.date<y.date?-1:x.date>y.date?1:x.id<y.id?-1:x.id>y.id?1:x.ord-y.ord));
-}
-function glOpening(code){
-  if(!glFrom)return 0;
-  let n=0;
-  S.journal.forEach(e=>{if(e.date>=glFrom)return;e.lines.forEach(l=>{if(String(l.account)===String(code))n+=Number(l.debit||0)-Number(l.credit||0);});});
-  return r2(n);
-}
-function glToggle(code){ glOpenAcc[code]=!glOpenAcc[code]; render(); }
-function glDigit(d){ glDigitSel=d; glPage=0; render(); }
-function glSetPeriod(from,to){glFrom=from||'';glTo=to||'';glPage=0;render();}
-function vGLList(){
-  const lines=glLines(), groups=new Map();
-  lines.forEach(x=>{ if(!groups.has(x.acc)) groups.set(x.acc,[]); groups.get(x.acc).push(x); });
-  const codes=[...groups.keys()];
-  const pages=Math.max(1,Math.ceil(codes.length/GL_PAGE)); glPage=Math.min(Math.max(0,glPage),pages-1);
-  const shown=codes.slice(glPage*GL_PAGE,(glPage+1)*GL_PAGE);
-  const from=codes.length?glPage*GL_PAGE+1:0, to=glPage*GL_PAGE+shown.length;
-  const digits=[...new Set(S.journal.flatMap(e=>e.lines.map(l=>String(l.account)[0])))].filter(Boolean).sort();
-  const body=shown.map(code=>{
-    const ls=groups.get(code), open=!!glOpenAcc[code], a=acc(code), opening=glOpening(code);
-    const dr=r2(ls.reduce((s,x)=>s+x.dr,0)), cr=r2(ls.reduce((s,x)=>s+x.cr,0)), closing=r2(opening+dr-cr);
-    let html=`<tr style="cursor:pointer" onclick="glToggle('${esc(code)}')"><td colspan="3"><b>${open?'▾':'▸'} ${esc(code)} ${esc(a?a.name:'')}</b> <span class="muted">(${ls.length})</span></td>
-      <td class="n">${fmt(opening)}</td><td class="n">${fmt(dr)}</td><td class="n">${fmt(cr)}</td><td class="n"><b>${fmt(closing)}</b></td></tr>`;
-    if(open){
-      let run=opening;
-      html+=`<tr class="muted"><td colspan="3">${ERPText.markupLabel("Opening balance")} ${glFrom?`before ${glFrom}`:'before selected period'}</td><td class="n">${fmt(opening)}</td><td></td><td></td><td class="n">${fmt(opening)}</td></tr>`;
-      ls.forEach(x=>{ run=r2(run+x.dr-x.cr);
-        html+=`<tr><td>${x.date}</td><td>${esc(x.id)}</td><td>${esc(x.partner)}</td><td class="n">${x.dr?fmt(x.dr):''}</td><td class="n">${x.cr?fmt(x.cr):''}</td><td class="n">${fmt(run)}</td><td>${esc(x.label)}</td></tr>`; });
-    }
-    return html;
-  }).join('');
-  const dBtn=(d,l)=>`<button class="${glDigitSel===d?'':'ghost'}" onclick="glDigit('${d}')">${l}</button>`;
-  return `<div class="bar"><h2 style="margin:0">${ERPText.markupLabel("General Ledger")}</h2><span style="flex:1"></span>
-      <label>${ERPText.markupLabel("From")} <input type="date" value="${glFrom}" onchange="glSetPeriod(this.value,glTo)"></label>
-      <label>${ERPText.markupLabel("To")} <input type="date" value="${glTo}" onchange="glSetPeriod(glFrom,this.value)"></label>
-      <input type="search" placeholder="Search number, partner, label, account" value="${esc(glQuery)}" onchange="glQuery=this.value;glPage=0;render()" style="min-width:240px">
-      <span class="pill">${ERPText.markupLabel("Posted")}</span><span class="muted">${from}-${to} / ${codes.length} ${ERPText.markupLabel("accounts")}</span>
-      <button class="ghost" ${glPage<=0?'disabled':''} onclick="glPage--;render()">‹</button>
-      <button class="ghost" ${glPage+1>=pages?'disabled':''} onclick="glPage++;render()">›</button>
-      <button class="ghost" onclick="glExport()">${ERPText.markupLabel("Excel")}</button>
-    </div>
-    <div class="bar">${dBtn('','All')}${digits.map(d=>dBtn(d,d)).join('')}</div>
-    <div class="card"><table class="data"><tr><th>Date / account</th><th>${ERPText.markupLabel("Journal Entry")}</th><th>${ERPText.markupLabel("Partner")}</th><th class="n">Debit / opening</th><th class="n">Credit / period</th><th class="n">Running / closing</th><th>${ERPText.markupLabel("Description")}</tr>
-      ${body||'<tr><td colspan="7" class="muted">No journal lines in this period.</td></tr>'}</table></div>`;
-}
-function glExport(){
-  const H=['Account','Account name','Period from','Period to','Opening balance','Date','Journal Entry','Partner','Label','Debit','Credit','Running balance'];
-  const rows=[];
-  const grouped=new Map();glLines().forEach(x=>{if(!grouped.has(x.acc))grouped.set(x.acc,[]);grouped.get(x.acc).push(x);});
-  grouped.forEach((ls,code)=>{let run=glOpening(code);const a=acc(code);rows.push([code,a?a.name:'',glFrom,glTo,run,'','','','Opening balance',0,0,run]);ls.forEach(x=>{run=r2(run+x.dr-x.cr);rows.push([code,a?a.name:'',glFrom,glTo,glOpening(code),x.date,x.id,x.partner,x.label,x.dr,x.cr,run]);});});
-  xlsDownload(`general-ledger-${today()}.xlsx`,'General ledger',H,rows,[4,9,10,11],{title:'General Ledger',subtitle:[S.company.nameEn,'Posted entries only'].join(' · ')});
-}
-function vGL(){ return rptView('gl'); }
 function vAR(){ return rptView('ar'); }
 function vAP(){ return rptView('ap'); }
 function vVAT(){ return rptView('vat'); }

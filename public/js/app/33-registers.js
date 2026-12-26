@@ -165,49 +165,32 @@ function reportCenter(){
  return `<button class="${rep.type===id?'':'ghost'}" onclick="${route?"go('"+id+"','accounting')":"rep.type='"+id+"';render()"}">${ERPText.text(title)}</button>`;
  }).join('')+'</div>').join('')+'</div></section>';
 }
-function statementModel({id,from,to,only}){
+function statementModel({kind='cust',id,from,to,only}){
  if(!validDate(to)||from&&(!validDate(from)||from>to))throw Error('Check statement dates');
  const result=[];
- for(const p of S.customers.filter(c=>!id||id===c.id)){
-  const data=soaData('cust',p.id,from,to);
+ for(const p of soaParties(kind).filter(c=>!id||id===c.id)){
+  const data=soaData(kind,p.id,from,to,partyStatementEvents(kind,p.id));
   if(!id&&only&&Math.abs(data.close)<0.005)continue;
-  const open=openItems('cust',p.id,to),buckets=[0,0,0,0,0,0];
+  const open=openItems(kind,p.id,to),buckets=[0,0,0,0,0,0];
   for(const i of open){const days=Math.floor((Date.parse(to)-Date.parse(i.due))/86400000);buckets[days<=0?0:Math.min(5,Math.ceil(days/30))]+=i.out}
-  const diff=r2(buckets.reduce((a,b)=>a+b,0)-data.close);
+  // Ageing columns plus this column make the balance: money not yet matched to an invoice is negative.
+  const diff=r2(data.close-buckets.reduce((a,b)=>a+b,0));
   result.push({p,data,open,age:[p.name,...buckets.map(x=>r2(x)),diff,data.close]});
  }
  return result;
 }
-const ageCols=['Customer','Not yet due','1–30','31–60','61–90','91–120','121+','Credits / difference','Balance'];
+const AGE_COLS=['Customer','Not yet due','1–30','31–60','61–90','91–120','121+','Credits / difference','Balance'];
 function regTable(headers,rows){
  const row=(a,k)=>'<tr>'+a.map(x=>'<'+k+(typeof x==='number'?' class="n">'+fmt(x):'>'+esc(String(x??'')))+'</'+k+'>').join('')+'</tr>';
  return '<div class="regscroll"><table class="od-table"><thead>'+row(headers,'th')+'</thead><tbody>'+rows.map(a=>row(a,'td')).join('')+'</tbody></table></div>';
 }
-function statementContent(list,f){
- const totals=ageCols.map((h,i)=>i?r2(list.reduce((n,x)=>n+x.age[i],0)):'Total');
- const heading='<p>'+esc(f.from||'')+' — '+esc(f.to)+' · SAR</p>';
- return (!f.id?'<section class="card"><h2>'+soT('Receivables ageing','أعمار الذمم المدينة')+'</h2>'+heading+regTable(ageCols,[...list.map(x=>x.age),totals])+'</section>':'')+list.map(({p,data,open,age})=>
- '<section class="card statement"><h2>'+esc(p.name)+'</h2>'+heading+
- regTable(['Date','Type','Reference','Debit','Credit','Balance'],[['','Opening','','','',data.open],...data.rows.map(x=>[x.date,x.type,x.ref,x.debit,x.credit,x.run]),['','Closing','','','',data.close]])+
- '<h3>Ageing</h3>'+regTable(ageCols,[age])+'<h3>Open invoices</h3>'+regTable(['Invoice','Due','Outstanding'],open.map(i=>[i.label,i.due,i.out]))+
- '<div class="confirmation"><h3>Balance confirmation · '+fmt(data.close)+' SAR</h3><p>□ Agree　 □ Disagree</p><p>Name __________________　 Date _____________</p><p>Signature &amp; stamp __________________________</p></div></section>').join('');
+function statementXlsx(list,kind='cust'){
+ const party=kind==='sup'?'Supplier':'Customer',doc=kind==='sup'?'Bill':'Invoice',ageCols=[party,...AGE_COLS.slice(1)];
+ const sheets=[['Ageing',[ageCols,...list.map(x=>x.age)]],['Statement',[[party,'Date','Type','Reference','Debit','Credit','Balance'],...list.flatMap(({p,data})=>[[p.name,'','Opening','','','',data.open],...data.rows.map(x=>[p.name,x.date,x.type,x.ref,x.debit,x.credit,x.run]),[p.name,'','Closing','','','',data.close]])]],['Open '+doc.toLowerCase()+'s',[[party,doc,'Due','Outstanding'],...list.flatMap(x=>x.open.map(i=>[x.p.name,i.label,i.due,i.out]))]]];
+ sheetsXlsx(party+'-statements.xlsx',sheets,i=>i||!list.length?'':'<row><c t="inlineStr"><is><t>Total</t></is></c>'+ageCols.slice(1).map((_,j)=>{const c=String.fromCharCode(66+j);return '<c><f>SUM('+c+'2:'+c+sheets[0][1].length+')</f><v>'+r2(list.reduce((n,x)=>n+x.age[j+1],0))+'</v></c>'}).join('')+'</row>');
 }
-function statementHub(){
- const values={...stm,to:stm.to||today()};
- return '<div class="card"><h2>'+soT('Customer statements','كشوف حساب العملاء')+'</h2><button onclick="stm.letters=true;render()">'+soT('Letters','الخطابات')+'</button><form class="regbar" onsubmit="statementRun(event);return false"><label>'+ERPText.text('Customer')+'<select name="id" onchange="this.form.querySelector(\'.onlyBalance\').hidden=!!this.value"><option value="">'+ERPText.text('All')+'</option>'+S.customers.map(p=>`<option value="${esc(p.id)}" ${stm.id===p.id?'selected':''}>${esc(p.name)}</option>`).join('')+'</select></label>'+
- `<label>${ERPText.text('From')}<input type="date" name="from" value="${esc(stm.from||'')}"></label><label>${ERPText.text('To')}<input type="date" name="to" required value="${esc(values.to)}"></label><label class="onlyBalance" ${stm.id?'hidden':''}><input type="checkbox" name="only" ${stm.only?'checked':''}>${soT('Non-zero balances','الأرصدة غير الصفرية')}</label>`+
- ['View','Preview','Print','Excel'].map(a=>'<button value="'+a+'">'+ERPText.text(a)+'</button>').join('')+'<button type="button" class="ghost" onclick="stm.kind=\'sup\';stm.id=\'\';render()">'+ERPText.text('Suppliers')+'</button></form></div>'+(stm.id||stm.loaded?statementContent(statementModel(values),values):'');
-}
-function statementRun(e){
- e.preventDefault();try{
- const f=Object.fromEntries(new FormData(e.target)),list=statementModel(f),a=e.submitter?.value||'View';
- if(a==='View'){stm={kind:'cust',loaded:true,...f};render();return}
- if(a==='Excel')return statementXlsx(list);
- dxOpen('Statement of account','<style>section+section{break-before:page}tr,.confirmation{break-inside:avoid}td,th{border:1px solid #d1dce7;padding:5px;overflow-wrap:anywhere}th{background:#edf3f8}.n{text-align:right}table{font-size:10px;table-layout:fixed}h2{color:#0b2342}</style>'+statementContent(list,f),a==='Preview');
- }catch(err){toast(err.message,true)}
-}
-function statementXlsx(list){
- const sheets=[['Ageing',[ageCols,...list.map(x=>x.age)]],['Statement',[['Customer','Date','Type','Reference','Debit','Credit','Balance'],...list.flatMap(({p,data})=>[[p.name,'','Opening','','','',data.open],...data.rows.map(x=>[p.name,x.date,x.type,x.ref,x.debit,x.credit,x.run]),[p.name,'','Closing','','','',data.close]])]],['Open invoices',[['Customer','Invoice','Due','Outstanding'],...list.flatMap(x=>x.open.map(i=>[x.p.name,i.label,i.due,i.out]))]]];
+// sheets: [[name, rows]]; total(i) may return an extra row for sheet i.
+function sheetsXlsx(filename,sheets,total=()=>''){
  const files=[],put=(name,xml)=>files.push({name,data:new TextEncoder().encode(xml)}),ns='http://schemas.openxmlformats.org/',rels=ns+'officeDocument/2006/relationships',main=ns+'spreadsheetml/2006/main',mime='application/vnd.openxmlformats-officedocument.spreadsheetml.';
  const link=(i,k,t)=>`<Relationship Id="r${i}" Type="${rels}/${k}" Target="${t}"/>`;
  const links=body=>'<Relationships xmlns="'+ns+'package/2006/relationships">'+body+'</Relationships>';
@@ -216,10 +199,9 @@ function statementXlsx(list){
  put('[Content_Types].xml','<Types xmlns="'+ns+'package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Override PartName="/xl/workbook.xml" ContentType="'+mime+'sheet.main+xml"/>'+sheets.map((_,i)=>'<Override PartName="/xl/worksheets/sheet'+(i+1)+'.xml" ContentType="'+mime+'worksheet+xml"/>').join('')+'</Types>');
  put('xl/workbook.xml','<workbook xmlns="'+main+'" xmlns:r="'+rels+'"><sheets>'+sheets.map(([name],i)=>`<sheet name="${name}" sheetId="${i+1}" r:id="r${i+1}"/>`).join('')+'</sheets></workbook>');
  sheets.forEach(([,rows],i)=>{
- const total=i||!list.length?'':'<row><c t="inlineStr"><is><t>Total</t></is></c>'+ageCols.slice(1).map((_,j)=>{const c=String.fromCharCode(66+j);return '<c><f>SUM('+c+'2:'+c+rows.length+')</f><v>'+r2(list.reduce((n,x)=>n+x.age[j+1],0))+'</v></c>'}).join('')+'</row>';
- put('xl/worksheets/sheet'+(i+1)+'.xml','<worksheet xmlns="'+main+'"><cols><col min="1" max="1" width="42" customWidth="1"/><col min="2" max="9" width="22" customWidth="1"/></cols><sheetData>'+rows.map(r=>'<row>'+r.map(v=>typeof v==='number'?'<c><v>'+v+'</v></c>':'<c t="inlineStr"><is><t>'+esc(String(v??''))+'</t></is></c>').join('')+'</row>').join('')+total+'</sheetData></worksheet>');
+ put('xl/worksheets/sheet'+(i+1)+'.xml','<worksheet xmlns="'+main+'"><cols><col min="1" max="1" width="42" customWidth="1"/><col min="2" max="9" width="22" customWidth="1"/></cols><sheetData>'+rows.map(r=>'<row>'+r.map(v=>typeof v==='number'?'<c><v>'+v+'</v></c>':'<c t="inlineStr"><is><t>'+esc(String(v??''))+'</t></is></c>').join('')+'</row>').join('')+total(i)+'</sheetData></worksheet>');
  });
- saveFile('Customer-statements.xlsx',zipStore(files,mime+'sheet'));
+ saveFile(filename,zipStore(files,mime+'sheet'));
 }
 const exFilter={q:'',page:0,status:'',group:'',from:'',to:''};
 function expensePageRows(){

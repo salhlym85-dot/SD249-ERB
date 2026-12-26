@@ -12,7 +12,7 @@ const password='UI-test-Sumou-2026';
  const b=await chromium.launch({headless:true,executablePath:process.env.CHROME_PATH});const errors=[];
  async function session(username,viewport={width:1440,height:1000}){const ctx=await b.newContext({baseURL:base,viewport}),p=await ctx.newPage();
   p.on('pageerror',e=>errors.push(username+': '+e.message));p.on('dialog',d=>d.accept());
-  return {ctx,p,login:async()=>{assert.ok((await p.request.fetch('/api/login',{method:'POST',data:{username,password},headers:{'X-ERP':'1'}})).ok());await p.goto('/');await p.waitForFunction(()=>window.ERPCloud?.state?.user&&typeof VIEWS!=='undefined');}};}
+  return {ctx,p,login:async()=>{assert.ok((await p.request.fetch('/api/login',{method:'POST',data:{username,password},headers:{'X-ERP':'1'}})).ok());await p.goto('/');await p.waitForFunction(()=>window.ERPCloud?.state?.lastLocal&&typeof VIEWS!=='undefined');}};}
  const flush=p=>p.evaluate(async()=>{await new Promise(r=>{const t=setInterval(()=>{if(!ERPCloud.state.pending&&!ERPCloud.state.sending){clearInterval(t);r();}},50);});return ERPCloud.state.conflict?.error||null;});
  const codes=p=>p.evaluate(()=>S.fleet.map(u=>u.code).sort());
  try{
@@ -24,7 +24,7 @@ const password='UI-test-Sumou-2026';
   seed.quotations=[{id:'QT-1',no:'QT-EQ-2026/12-0001',kind:'EQ',date:'2026-12-01',customerId:'c1',status:'draft',lines:[{id:'QT-1-L1',desc:'Crane',unitId:'u1',unit:'HR',qty:260,price:100,cat:'S',account:'4000'}],net:26000,vat:3900,total:29900}];
   assert.equal((await p.request.fetch('/api/data',{method:'PUT',data:{baseRev:0,data:seed},headers:{'X-ERP':'1'}})).status(),200);
   assert.ok((await p.request.fetch('/api/users',{method:'POST',data:{username:'reader',name:'Reader',role:'viewer',password},headers:{'X-ERP':'1'}})).ok());
-  await p.goto('/');await p.waitForFunction(()=>window.ERPCloud?.state?.user&&typeof VIEWS!=='undefined');
+  await p.goto('/');await p.waitForFunction(()=>window.ERPCloud?.state?.lastLocal&&typeof VIEWS!=='undefined');
   await p.evaluate(()=>go('fleet','rental'));
   assert.equal(await p.locator('#app [data-fleet-sel]').count(),4,'a tick box per machine');
   // Ticking a box does not open the machine.
@@ -86,7 +86,7 @@ const password='UI-test-Sumou-2026';
   await R.ctx.close();
   // Arabic phone.
   const M=await session('faisal',{width:390,height:800});await M.login();
-  await M.p.evaluate(()=>localStorage.setItem('sumou-erp-language','ar'));await M.p.reload();await M.p.waitForFunction(()=>window.ERPCloud?.state?.user&&typeof VIEWS!=='undefined');
+  await M.p.evaluate(()=>localStorage.setItem('sumou-erp-language','ar'));await M.p.reload();await M.p.waitForFunction(()=>window.ERPCloud?.state?.lastLocal&&typeof VIEWS!=='undefined');
   await M.p.evaluate(()=>{addUnit({code:'EX-10',category:'Excavator',ownership:'company'});go('fleet','rental');});
   // The table head is hidden on a phone, so Select all is also a button in the bar.
   await M.p.locator('#app [data-fleet-select-all]').click();await M.p.waitForTimeout(100);

@@ -15,7 +15,7 @@ const password='UI-test-Sumou-2026';
  const b=await chromium.launch({headless:true,executablePath:process.env.CHROME_PATH});const errors=[];
  async function session(username){const ctx=await b.newContext({baseURL:base,viewport:{width:1440,height:1000}}),p=await ctx.newPage();
   p.on('pageerror',e=>errors.push(username+': '+e.message));p.on('dialog',d=>d.accept());
-  return {ctx,p,login:async()=>{assert.ok((await p.request.fetch('/api/login',{method:'POST',data:{username,password},headers:{'X-ERP':'1'}})).ok());await p.goto('/');await p.waitForFunction(()=>window.ERPCloud?.state?.user&&typeof VIEWS!=='undefined');}};}
+  return {ctx,p,login:async()=>{assert.ok((await p.request.fetch('/api/login',{method:'POST',data:{username,password},headers:{'X-ERP':'1'}})).ok());await p.goto('/');await p.waitForFunction(()=>window.ERPCloud?.state?.lastLocal&&typeof VIEWS!=='undefined');}};}
  const flush=p=>p.evaluate(async()=>{await new Promise(r=>{const t=setInterval(()=>{if(!ERPCloud.state.pending&&!ERPCloud.state.sending){clearInterval(t);r();}},50);});return ERPCloud.state.conflict?.error||null;});
  const btns=async p=>(await p.locator('#app .od-btns button').allInnerTexts()).map(t=>t.trim());
  const click=async(p,label)=>{await p.locator('#app .od-btns button',{hasText:label}).first().click();await p.waitForTimeout(150);};
@@ -29,7 +29,7 @@ const password='UI-test-Sumou-2026';
   seed.settings={...seed.settings,g1:{allowDirectBill:true,allowDirectInvoice:true}};
   assert.equal((await p.request.fetch('/api/data',{method:'PUT',data:{baseRev:0,data:seed},headers:{'X-ERP':'1'}})).status(),200);
   assert.ok((await p.request.fetch('/api/users',{method:'POST',data:{username:'reader',name:'Reader',role:'viewer',password},headers:{'X-ERP':'1'}})).ok());
-  await p.goto('/');await p.waitForFunction(()=>window.ERPCloud?.state?.user&&typeof VIEWS!=='undefined');
+  await p.goto('/');await p.waitForFunction(()=>window.ERPCloud?.state?.lastLocal&&typeof VIEWS!=='undefined');
   const ids=await p.evaluate(()=>{const d0=today(),j=bankJournals()[0],exp=S.coa.find(a=>a.type==='expense').code;
    const je=post(d0,'Office rent',[{account:exp,debit:500,credit:0},{account:j.account,debit:0,credit:500}],'JE');
    const bill=createBill({direct:true,supplierId:'s1',date:d0,supplierInvNo:'GH-1',lines:[{desc:'Crane hire',account:exp,cat:'S',qty:1,price:1000}]});
@@ -92,7 +92,7 @@ const password='UI-test-Sumou-2026';
   await R.ctx.close();
 
   /* ---- Arabic ---- */
-  await p.evaluate(()=>localStorage.setItem('sumou-erp-language','ar'));await p.reload();await p.waitForFunction(()=>window.ERPCloud?.state?.user&&typeof VIEWS!=='undefined');
+  await p.evaluate(()=>localStorage.setItem('sumou-erp-language','ar'));await p.reload();await p.waitForFunction(()=>window.ERPCloud?.state?.lastLocal&&typeof VIEWS!=='undefined');
   await open(ids.invJe);assert.match(await p.locator('[data-je-how]').innerText(),/إشعار دائن/);
 
   assert.deepEqual(errors,[]);
