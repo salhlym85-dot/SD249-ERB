@@ -1,5 +1,15 @@
 /* ---------- statements of account (customer & supplier) ---------- */
 let stm={kind:'cust',id:'',from:S.fyStart,to:today()};
+/* Advances and their refunds that are kept on the payment or the partner, not on an invoice or bill. An advance counts
+   once, on the day the money moves; applying it to a document later changes nothing in the partner's balance. */
+function partnerAdvanceEvents(kind,id,docs){
+  const dir=kind==='cust'?'in':'out',side=(money,back)=>kind==='cust'?{debit:back,credit:money}:{debit:money,credit:back};
+  const onDocs=new Set(docs.flatMap(d=>(d.payments||[]).filter(p=>Number(p.advance||0)>0).flatMap(p=>[p.jeId,p.paymentNo])).filter(Boolean));
+  return [...(S.payments||[]).filter(p=>p.kind===dir&&p.partnerId===id&&Number(p.advance||0)>0&&!onDocs.has(p.jeId)&&!onDocs.has(p.id))
+      .map(p=>({date:p.date,type:kind==='cust'?'Customer advance':'Supplier advance',ref:p.no,desc:kind==='cust'?'Unallocated receipt':'Unallocated payment',...side(p.advance,0)})),
+    ...(S.advanceRefunds||[]).filter(r=>r.kind===dir&&r.partnerId===id)
+      .map(r=>({date:r.date,type:'Advance refund',ref:r.jeId,desc:kind==='cust'?'Advance refunded to customer':'Advance refunded by supplier',...side(0,r.amount)}))];
+}
 function partyEvents(kind,id){
   const ev=[];
   if(kind==='cust'){
@@ -7,8 +17,8 @@ function partyEvents(kind,id){
       const extra=i.lines.length>1?` (+${i.lines.length-1} more)`:'';
       ev.push({date:i.date,type:i.subtype==='standard'?'Tax invoice':'Simplified invoice',ref:i.no,
         desc:(i.lines[0]?.desc||'')+extra,debit:i.total,credit:0});
-      (i.payments||[]).forEach(p=>ev.push({date:p.date,type:'Receipt',ref:i.no,
-        desc:p.advanceApplication?'Advance applied':(p.kind==='ret'?'Retention release':'Payment received'),debit:0,credit:(p.applied??p.amount)}));
+      (i.payments||[]).filter(p=>!p.advanceApplication).forEach(p=>ev.push({date:p.date,type:'Receipt',ref:i.no,
+        desc:(p.kind==='ret'?'Retention release':'Payment received'),debit:0,credit:(p.applied??p.amount)}));
       (i.payments||[]).filter(p=>Number(p.advance||0)>0).forEach(p=>ev.push({date:p.date,type:'Customer advance',ref:i.no,desc:'Unallocated excess receipt',debit:0,credit:p.advance}));
     });
     S.creditNotes.filter(n=>n.customerId===id).forEach(n=>ev.push({date:n.issueDate,type:'Credit note',ref:n.no,desc:n.reason,debit:0,credit:n.total}));
@@ -16,14 +26,15 @@ function partyEvents(kind,id){
   }else{
     S.bills.filter(b=>b.supplierId===id).forEach(b=>{
       ev.push({date:b.date,type:'Bill',ref:b.supplierInvNo,desc:`Our ref ${b.no}`,debit:0,credit:b.total});
-      b.payments.forEach(p=>ev.push({date:p.date,type:'Payment',ref:b.supplierInvNo,desc:p.advanceApplication?'Advance applied':'Payment made',debit:(p.applied??p.amount),credit:0}));
+      (b.payments||[]).filter(p=>!p.advanceApplication).forEach(p=>ev.push({date:p.date,type:'Payment',ref:b.supplierInvNo,desc:'Payment made',debit:(p.applied??p.amount),credit:0}));
       (b.payments||[]).filter(p=>Number(p.advance||0)>0).forEach(p=>ev.push({date:p.date,type:'Supplier advance',ref:b.no,desc:'Unallocated excess payment',debit:p.advance,credit:0}));
     });
   }
+  ev.push(...partnerAdvanceEvents(kind,id,(kind==='cust'?S.invoices:S.bills).filter(d=>d[kind==='cust'?'customerId':'supplierId']===id)));
   return ev.sort((a,b)=>a.date.localeCompare(b.date));
 }
-function soaData(kind,id,from,to){
-  const sg=kind==='cust'?1:-1, ev=partyEvents(kind,id);
+function soaData(kind,id,from,to,ev=partyEvents(kind,id)){
+  const sg=kind==='cust'?1:-1;
   const open=r2(ev.filter(e=>from&&e.date<from).reduce((s,e)=>s+e.debit-e.credit,0));
   let run=open; const rows=[];
   ev.filter(e=>inRange(e.date,from,to)).forEach(e=>{run=r2(run+e.debit-e.credit);rows.push({...e,run:r2(sg*run)});});
@@ -66,6 +77,7 @@ function soaHtmlFor(kind,id,from,to){
   return {p,html:p?soaTable(kind,id,from,to):'<p class="muted">Choose a customer or supplier.</p>'};
 }
 function printSoa(){
+  if(stm.kind==='cust')return soaPrint();
   const {kind,id,from,to}=stm;
   const {p}=soaHtmlFor(kind,id,from,to); if(!p){toast('Choose a party first',true);return;}
   const w=window.open('','_blank'); if(!w){toast('Pop-up blocked – allow pop-ups to print',true);return;}
@@ -86,7 +98,7 @@ function printSoa(){
   w.document.close();
 }
 function vStm(){
-  if(stm.kind==="cust"&&!stm.letters)return statementHub();
+  if(stm.kind==="cust"&&!stm.letters)return pageHead(soaMsg("Statement of accounts","كشف حساب"))+soaScreen();
 
   const list=stm.kind==='cust'?S.customers:S.suppliers;
   const opts=list.map(p=>`<option value="${p.id}" ${p.id===stm.id?'selected':''}>${esc(p.name)}</option>`).join('');

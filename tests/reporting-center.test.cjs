@@ -1,5 +1,5 @@
 'use strict';
-/* Reporting center per the Developer Handover (Part B section 13): menu of 10 reports in three groups and quick report
+/* Reporting center per the Developer Handover (Part B section 13): menu of 11 reports in three groups and quick report
    buttons; one filter card that shows only the filters each report uses; quick dates; start after end refused; journal,
    partner and account filters; drafts with "All entries"; display accounts; View, Export to Excel (CSV), Print. */
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),assert=require('node:assert/strict');
@@ -34,11 +34,11 @@ const {server}=require(repo+'/server/server');const {chromium}=require(process.e
  assert.equal(await p.evaluate(()=>ERPCloud.state.conflict?.error||null),null,'seed saved');
  const text=async sel=>(await p.locator(sel).innerText()).replace(/\s+/g,' ');
 
- // Menu of 10 reports in three groups, and the quick report buttons.
+ // Menu of 11 reports in three groups, and the quick report buttons.
  await p.evaluate(()=>{rep.type='is';go('rep','accounting');});
- assert.equal(await p.locator('.rc-chip').count(),10);
+ assert.equal(await p.locator('.rc-chip').count(),11);
  await p.locator('.rc-menu-btn').click();
- assert.match(await text('.rc-menu'),/Financial Trial balance Profit and loss Balance sheet Ledgers and ageing General ledger Receivables ageing Payables ageing Tax and operations VAT return Equipment utilisation Comparative statements Cash-flow forecast/);
+ assert.match(await text('.rc-menu'),/Financial Trial balance Profit and loss Balance sheet Ledgers and ageing General ledger Receivables ageing Payables ageing Statement of accounts Tax and operations VAT return Equipment utilisation Comparative statements Cash-flow forecast/);
  await p.locator('.rc-menu button',{hasText:'Trial balance'}).click();
  assert.equal(await p.evaluate(()=>rep.type),'tb');
  console.log('PASS reporting center menu and quick report buttons');

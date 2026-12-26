@@ -730,7 +730,7 @@ function openEmailDoc(kind,id,mode){
 }
 function openEmailSoa(){
   try{
-    const {kind,id,from,to}=stm;
+    const {kind,id}=stm,{from,to}=kind==='cust'?soaState():stm;
     const p=(kind==='cust'?S.customers:S.suppliers).find(x=>x.id===id);
     if(!p) throw new Error('Choose a party first');
     emailCtx=emailCompose({label:'Statement of account',no:`${from} to ${to}`,party:p,print:printSoa,

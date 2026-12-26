@@ -169,11 +169,12 @@ function statementModel({id,from,to,only}){
  if(!validDate(to)||from&&(!validDate(from)||from>to))throw Error('Check statement dates');
  const result=[];
  for(const p of S.customers.filter(c=>!id||id===c.id)){
-  const data=soaData('cust',p.id,from,to);
+  const data=soaData('cust',p.id,from,to,customerStatementEvents(p.id));
   if(!id&&only&&Math.abs(data.close)<0.005)continue;
   const open=openItems('cust',p.id,to),buckets=[0,0,0,0,0,0];
   for(const i of open){const days=Math.floor((Date.parse(to)-Date.parse(i.due))/86400000);buckets[days<=0?0:Math.min(5,Math.ceil(days/30))]+=i.out}
-  const diff=r2(buckets.reduce((a,b)=>a+b,0)-data.close);
+  // Ageing columns plus this column make the balance: money not yet matched to an invoice is negative.
+  const diff=r2(data.close-buckets.reduce((a,b)=>a+b,0));
   result.push({p,data,open,age:[p.name,...buckets.map(x=>r2(x)),diff,data.close]});
  }
  return result;
@@ -182,29 +183,6 @@ const ageCols=['Customer','Not yet due','1–30','31–60','61–90','91–120',
 function regTable(headers,rows){
  const row=(a,k)=>'<tr>'+a.map(x=>'<'+k+(typeof x==='number'?' class="n">'+fmt(x):'>'+esc(String(x??'')))+'</'+k+'>').join('')+'</tr>';
  return '<div class="regscroll"><table class="od-table"><thead>'+row(headers,'th')+'</thead><tbody>'+rows.map(a=>row(a,'td')).join('')+'</tbody></table></div>';
-}
-function statementContent(list,f){
- const totals=ageCols.map((h,i)=>i?r2(list.reduce((n,x)=>n+x.age[i],0)):'Total');
- const heading='<p>'+esc(f.from||'')+' — '+esc(f.to)+' · SAR</p>';
- return (!f.id?'<section class="card"><h2>'+soT('Receivables ageing','أعمار الذمم المدينة')+'</h2>'+heading+regTable(ageCols,[...list.map(x=>x.age),totals])+'</section>':'')+list.map(({p,data,open,age})=>
- '<section class="card statement"><h2>'+esc(p.name)+'</h2>'+heading+
- regTable(['Date','Type','Reference','Debit','Credit','Balance'],[['','Opening','','','',data.open],...data.rows.map(x=>[x.date,x.type,x.ref,x.debit,x.credit,x.run]),['','Closing','','','',data.close]])+
- '<h3>Ageing</h3>'+regTable(ageCols,[age])+'<h3>Open invoices</h3>'+regTable(['Invoice','Due','Outstanding'],open.map(i=>[i.label,i.due,i.out]))+
- '<div class="confirmation"><h3>Balance confirmation · '+fmt(data.close)+' SAR</h3><p>□ Agree　 □ Disagree</p><p>Name __________________　 Date _____________</p><p>Signature &amp; stamp __________________________</p></div></section>').join('');
-}
-function statementHub(){
- const values={...stm,to:stm.to||today()};
- return '<div class="card"><h2>'+soT('Customer statements','كشوف حساب العملاء')+'</h2><button onclick="stm.letters=true;render()">'+soT('Letters','الخطابات')+'</button><form class="regbar" onsubmit="statementRun(event);return false"><label>'+ERPText.text('Customer')+'<select name="id" onchange="this.form.querySelector(\'.onlyBalance\').hidden=!!this.value"><option value="">'+ERPText.text('All')+'</option>'+S.customers.map(p=>`<option value="${esc(p.id)}" ${stm.id===p.id?'selected':''}>${esc(p.name)}</option>`).join('')+'</select></label>'+
- `<label>${ERPText.text('From')}<input type="date" name="from" value="${esc(stm.from||'')}"></label><label>${ERPText.text('To')}<input type="date" name="to" required value="${esc(values.to)}"></label><label class="onlyBalance" ${stm.id?'hidden':''}><input type="checkbox" name="only" ${stm.only?'checked':''}>${soT('Non-zero balances','الأرصدة غير الصفرية')}</label>`+
- ['View','Preview','Print','Excel'].map(a=>'<button value="'+a+'">'+ERPText.text(a)+'</button>').join('')+'<button type="button" class="ghost" onclick="stm.kind=\'sup\';stm.id=\'\';render()">'+ERPText.text('Suppliers')+'</button></form></div>'+(stm.id||stm.loaded?statementContent(statementModel(values),values):'');
-}
-function statementRun(e){
- e.preventDefault();try{
- const f=Object.fromEntries(new FormData(e.target)),list=statementModel(f),a=e.submitter?.value||'View';
- if(a==='View'){stm={kind:'cust',loaded:true,...f};render();return}
- if(a==='Excel')return statementXlsx(list);
- dxOpen('Statement of account','<style>section+section{break-before:page}tr,.confirmation{break-inside:avoid}td,th{border:1px solid #d1dce7;padding:5px;overflow-wrap:anywhere}th{background:#edf3f8}.n{text-align:right}table{font-size:10px;table-layout:fixed}h2{color:#0b2342}</style>'+statementContent(list,f),a==='Preview');
- }catch(err){toast(err.message,true)}
 }
 function statementXlsx(list){
  const sheets=[['Ageing',[ageCols,...list.map(x=>x.age)]],['Statement',[['Customer','Date','Type','Reference','Debit','Credit','Balance'],...list.flatMap(({p,data})=>[[p.name,'','Opening','','','',data.open],...data.rows.map(x=>[p.name,x.date,x.type,x.ref,x.debit,x.credit,x.run]),[p.name,'','Closing','','','',data.close]])]],['Open invoices',[['Customer','Invoice','Due','Outstanding'],...list.flatMap(x=>x.open.map(i=>[x.p.name,i.label,i.due,i.out]))]]];

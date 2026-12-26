@@ -1,17 +1,17 @@
 'use strict';
-/* Reporting center per the Developer Handover (Part B section 13): a "Reporting center" menu of the 10 reports in three
+/* Reporting center per the Developer Handover (Part B section 13): a "Reporting center" menu of the 11 reports in three
    groups, a row of quick report buttons, and one filter card shared by all reports that shows only the filters each
    report uses (target moves, display accounts, dates, initial balances, journals, accounts, partners), quick dates,
    searchable multi-selects with Select all and Clear, and Cancel, Print, Export to Excel (CSV), View and Reset filters.
-   The figures come from the existing report functions; the filters narrow the ledger those functions read. */
+   The statement of accounts has its own card (09b-statement-of-accounts.js). The figures come from the existing report functions; the filters narrow the ledger those functions read. */
 const RC_GROUPS=[
   ['Financial','القوائم المالية',[['tb','Trial balance','ميزان المراجعة'],['is','Profit and loss','الأرباح والخسائر'],['bs','Balance sheet','الميزانية العمومية']]],
-  ['Ledgers and ageing','الدفاتر والأعمار',[['gl','General ledger','دفتر الأستاذ العام'],['ar','Receivables ageing','أعمار الذمم المدينة'],['ap','Payables ageing','أعمار الذمم الدائنة']]],
+  ['Ledgers and ageing','الدفاتر والأعمار',[['gl','General ledger','دفتر الأستاذ العام'],['ar','Receivables ageing','أعمار الذمم المدينة'],['ap','Payables ageing','أعمار الذمم الدائنة'],['soa','Statement of accounts','كشف حساب']]],
   ['Tax and operations','الضريبة والعمليات',[['vat','VAT return','إقرار ضريبة القيمة المضافة'],['util','Equipment utilisation','استخدام المعدات'],['fincompare','Comparative statements','القوائم المقارنة'],['cashforecast','Cash-flow forecast','توقع التدفق النقدي']]]];
 const RC_LIST=RC_GROUPS.flatMap(g=>g[2]);
 // Package table: target moves, display accounts, dates, initial balances, journals, accounts, partners.
 const RC_CFG={tb:[1,1,'range',0,1,0,0],is:[1,1,'range',0,1,0,0],bs:[1,1,'asof',0,1,0,0],gl:[1,1,'range',1,1,1,1],ar:[1,0,'asof',0,1,0,1],ap:[1,0,'asof',0,1,0,1],
-  vat:[1,0,'range',0,1,0,0],util:[0,0,'range',0,0,0,0],fincompare:[1,1,'range',0,0,0,0],cashforecast:[1,0,'range',0,1,0,0]};
+  vat:[1,0,'range',0,1,0,0],util:[0,0,'range',0,0,0,0],fincompare:[1,1,'range',0,0,0,0],cashforecast:[1,0,'range',0,1,0,0],soa:[0,0,'range',0,0,0,0]};
 const rcUi={menu:false,shown:true,per:{},error:''};
 const rcT=(en,ar)=>ERPText.language==='ar'?ar:en;
 const rcName=k=>{const r=RC_LIST.find(x=>x[0]===k);return r?rcT(r[1],r[2]):k;};
@@ -40,7 +40,9 @@ function rcView(ev){
   if(act==='csv')setTimeout(rcCsv,50);
   return false;
 }
-function rcReset(){rcUi.per[rep.type]=rcDefaults(rep.type);rcUi.error='';render();}
+function rcReset(){
+  if(rep.type==='soa')stm={kind:'cust',id:'',show:'all',from:S.fyStart,to:today()};
+  rcUi.per[rep.type]=rcDefaults(rep.type);rcUi.error='';render();}
 function rcMsFilter(input){const q=input.value.trim().toLowerCase();for(const l of input.closest('.rc-ms').querySelectorAll('label[data-name]'))l.hidden=!!q&&!l.dataset.name.includes(q);}
 function rcMsAll(btn,on){for(const x of btn.closest('.rc-ms').querySelectorAll('label:not([hidden]) input[type=checkbox]'))x.checked=on;rcMsCount(btn.closest('.rc-ms'));}
 function rcMsCount(box){const n=box.querySelectorAll('input[type=checkbox]:checked').length;box.querySelector('summary b').textContent=n?`${n} ${rcT('selected','محدد')}`:box.dataset.none;}
@@ -160,7 +162,7 @@ function vReportingCenter(){
   // The VAT return keeps the existing 16-box form with its own period below the shared card.
   const vat=k==='vat'&&typeof VIEWS.vatr==='function'?VIEWS.vatr():'';
   return `<div class="rc"><div class="rc-head"><h2>${esc(rcName(k))}</h2><button type="button" class="ghost" onclick="rcReset()">${esc(rcT('Reset filters','إعادة ضبط الفلاتر'))}</button></div>
-    <div class="rc-chips noprint">${menu}${chips}</div>${rcCard()}${vat||rcResult()}</div>`;
+    <div class="rc-chips noprint">${menu}${chips}</div>${k==='soa'?soaScreen():rcCard()+(vat||rcResult())}</div>`;
 }
 if(typeof VIEWS!=='undefined')VIEWS.rep=vReportingCenter;
 // The report card has its own quick dates and export buttons; the general table tools stay off this screen.

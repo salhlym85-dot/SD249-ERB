@@ -11,6 +11,7 @@ The app is plain HTML, CSS and JavaScript — no framework and no build step. Op
 | `public/js/cloud.js` | Cloud connector (sign-in, server load/save, conflicts, roles) — does nothing when no server is present |
 | `js/app/00-letterhead-constants.js` | Letterhead image, constants, default chart of accounts and journals |
 | `js/app/00c-invoice-letterhead.js` | Full A4 letterhead sheet, customer invoices only |
+| `js/app/00d-statement-assets.js` | Fonts and logo of the statement of accounts |
 | `js/app/01-helpers-sha256.js` | Formatting helpers, dates, SHA-256 for the ZATCA hash chain |
 | `js/app/02-storage-company.js` | Offline storage (browser database, PC folder), company profile |
 | `js/app/03-ledger-vat-zatca.js` | General ledger core, VAT maths, ZATCA XML / hash / QR |
@@ -20,6 +21,7 @@ The app is plain HTML, CSS and JavaScript — no framework and no build step. Op
 | `js/app/07-forms-reports-coa-items.js` | Form plumbing, reports, chart of accounts, products |
 | `js/app/08-import.js` | CSV / Excel imports |
 | `js/app/09-statements.js` | Customer and supplier statements |
+| `js/app/09b-statement-of-accounts.js` | Customer statement of accounts (A4 landscape): calculation, pages, report screen |
 | `js/app/10-rental-fleet.js` | Equipment fleet, contracts, usage logs, hourly billing |
 | `js/app/11-finance-operations-bank.js` | Finance operations, bank reconciliation, SNB statement import |
 | `js/app/12-views.js` | Main screens |
