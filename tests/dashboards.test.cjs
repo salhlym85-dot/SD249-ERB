@@ -13,7 +13,7 @@ const password='UI-test-Sumou-2026';
  const b=await chromium.launch({headless:true,executablePath:process.env.CHROME_PATH});const errors=[];
  async function session(username,viewport={width:1440,height:1000}){const ctx=await b.newContext({baseURL:base,viewport}),p=await ctx.newPage();p.on('pageerror',e=>errors.push(username+': '+e.message));p.on('dialog',d=>d.accept());
   await p.addInitScript(()=>{window.print=()=>{};window.open=()=>({document:{write(){},close(){}},focus(){},print(){},close(){}});});
-  return {ctx,p,login:async()=>{assert.ok((await p.request.fetch('/api/login',{method:'POST',data:{username,password},headers:{'X-ERP':'1'}})).ok());await p.goto('/');await p.waitForFunction(()=>window.ERPCloud?.state?.user&&typeof VIEWS!=='undefined');}};}
+  return {ctx,p,login:async()=>{assert.ok((await p.request.fetch('/api/login',{method:'POST',data:{username,password},headers:{'X-ERP':'1'}})).ok());await p.goto('/');await p.waitForFunction(()=>window.ERPCloud?.state?.lastLocal&&typeof VIEWS!=='undefined');}};}
  const card=async(p,k)=>(await p.locator(`[data-db="${k}"]`).innerText()).replace(/\s+/g,' ');
  try{
  const A=await session('faisal'),p=A.p;
@@ -27,7 +27,7 @@ const password='UI-test-Sumou-2026';
  seed.leads=[{id:'l1',name:'Site A',stage:'quoted',value:120000,created:ago(5)},{id:'l2',name:'Site B',stage:'won',value:90000,created:ago(40),updated:ago(3)},{id:'l3',name:'Site C',stage:'new',value:45000,created:ago(2)},{id:'l4',name:'Site D',stage:'lost',value:30000,created:ago(45),updated:ago(35)},{id:'l5',name:'Site E',stage:'new',value:80000,created:ago(40)}];
  seed.settings={...seed.settings,g1:{deliveredOnly:false,receivedOnly:false,allowDirectBill:true}};
  assert.equal((await p.request.fetch('/api/data',{method:'PUT',data:{baseRev:0,data:seed},headers:{'X-ERP':'1'}})).status(),200);
- await p.goto('/');await p.waitForFunction(()=>window.ERPCloud?.state?.user&&typeof VIEWS!=='undefined');
+ await p.goto('/');await p.waitForFunction(()=>window.ERPCloud?.state?.lastLocal&&typeof VIEWS!=='undefined');
  const ids=await p.evaluate(async()=>{const d0=today();
   const L=(q,pr,it)=>[{desc:it==='m1'?'Steel plate':'Mobile crane 50T',itemId:it,account:it==='m1'?'4100':'4000',cat:'S',unit:it==='m1'?'EA':'HR',qty:q,price:pr}];
   const sos=[];for(const [i,cid,it] of [[1,'c1','m1'],[2,'c2','e1'],[3,'c1','e1']]){const c=createCustomerPO({customerId:cid,custPoNo:'EXT-'+i,date:d0,validFrom:d0,kind:it==='e1'?'service':'materials',lines:L(it==='m1'?10:100,it==='m1'?1000:350,it),acceptTerms:'yes'});c.status='confirmed';const so=createSalesOrder({cpoId:c.id,date:d0});so.status='confirmed';sos.push(so);}
@@ -109,7 +109,7 @@ const password='UI-test-Sumou-2026';
  console.log('PASS finance dashboard: working capital (IAS 1), receivables bar, new queue rows, by activity with tooltip');
 
  const M=await session('faisal',{width:390,height:800});await M.login();
- await M.p.evaluate(()=>localStorage.setItem('sumou-erp-language','ar'));await M.p.reload();await M.p.waitForFunction(()=>window.ERPCloud?.state?.user&&typeof VIEWS!=='undefined');
+ await M.p.evaluate(()=>localStorage.setItem('sumou-erp-language','ar'));await M.p.reload();await M.p.waitForFunction(()=>window.ERPCloud?.state?.lastLocal&&typeof VIEWS!=='undefined');
  for(const [v,a] of [['sdash','sales'],['pdash','purchase'],['dash','accounting']]){await M.p.evaluate(([v,a])=>go(v,a),[v,a]);await M.p.waitForTimeout(300);
   assert.ok(await M.p.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+1),'no sideways scroll on '+v);
   if(OUT)await M.p.screenshot({path:path.join(OUT,`${v}-mobile-ar.png`),fullPage:true});}

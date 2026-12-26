@@ -13,7 +13,7 @@ const {server}=require(repo+'/server/server');const {chromium}=require(process.e
   await p.request.fetch('/api/setup',{method:'POST',data:{username:'faisal',name:'Faisal',password:'UI-test-Sumou-2026'},headers:{'X-ERP':'1'}});
   const seed=JSON.parse(fs.readFileSync(repo+'/seed/empty-company.json','utf8'));
   assert.equal((await p.request.fetch('/api/data',{method:'PUT',data:{baseRev:0,data:seed},headers:{'X-ERP':'1'}})).status(),200);
-  const state=async()=>{await p.waitForFunction(()=>window.ERPCloud?.state?.user&&typeof VIEWS!=='undefined');await p.waitForTimeout(300);return p.evaluate(()=>({view,url:location.pathname+location.search}));};
+  const state=async()=>{await p.waitForFunction(()=>window.ERPCloud?.state?.lastLocal&&typeof VIEWS!=='undefined');await p.waitForTimeout(300);return p.evaluate(()=>({view,url:location.pathname+location.search}));};
   await p.goto('/');assert.deepEqual(await state(),{view:'home',url:'/'},'sign-in opens home');
   await p.reload();assert.deepEqual(await state(),{view:'home',url:'/'},'reload opens home');
   await p.goto('/?workspace=settings');assert.deepEqual(await state(),{view:'set',url:'/'},'the settings link opens Settings and is cleaned from the address');

@@ -12,7 +12,7 @@ const password='UI-test-Sumou-2026';
  await new Promise(d=>server.listen(0,'127.0.0.1',d));const base='http://127.0.0.1:'+server.address().port;
  const b=await chromium.launch({headless:true,executablePath:process.env.CHROME_PATH});const errors=[];
  async function session(username,viewport={width:1440,height:1000}){const ctx=await b.newContext({baseURL:base,viewport}),p=await ctx.newPage();p.on('pageerror',e=>errors.push(username+': '+e.message));p.on('dialog',d=>d.accept());
-  return {ctx,p,login:async()=>{assert.ok((await p.request.fetch('/api/login',{method:'POST',data:{username,password},headers:{'X-ERP':'1'}})).ok());await p.goto('/');await p.waitForFunction(()=>window.ERPCloud?.state?.user&&typeof VIEWS!=='undefined');}};}
+  return {ctx,p,login:async()=>{assert.ok((await p.request.fetch('/api/login',{method:'POST',data:{username,password},headers:{'X-ERP':'1'}})).ok());await p.goto('/');await p.waitForFunction(()=>window.ERPCloud?.state?.lastLocal&&typeof VIEWS!=='undefined');}};}
  const card=async(p,k)=>(await p.locator(`[data-db="${k}"]`).innerText()).replace(/\s+/g,' ');
  try{
  const A=await session('faisal'),p=A.p;
@@ -30,7 +30,7 @@ const password='UI-test-Sumou-2026';
  seed.attendance=[{id:'a1',empId:'e3',date:d0,checkIn:'07:00',checkOut:'17:00',hours:10,note:'Site A'}];
  assert.equal((await p.request.fetch('/api/data',{method:'PUT',data:{baseRev:0,data:seed},headers:{'X-ERP':'1'}})).status(),200);
  assert.ok((await p.request.fetch('/api/users',{method:'POST',data:{username:'reader',name:'Reader',role:'viewer',password},headers:{'X-ERP':'1'}})).ok());
- await p.goto('/');await p.waitForFunction(()=>window.ERPCloud?.state?.user&&typeof VIEWS!=='undefined');
+ await p.goto('/');await p.waitForFunction(()=>window.ERPCloud?.state?.lastLocal&&typeof VIEWS!=='undefined');
  const r=await p.evaluate(async()=>{const d0=today();
   requestLeave({empId:'e2',type:'annual',from:addDays(d0,10),to:addDays(d0,14)});
   const l=requestLeave({empId:'e3',type:'annual',from:addDays(d0,-2),to:addDays(d0,3)});l.status='approved';
@@ -86,7 +86,7 @@ const password='UI-test-Sumou-2026';
  console.log('PASS read-only user sees the dashboard without quick actions');
 
  const M=await session('faisal',{width:390,height:800});await M.login();
- await M.p.evaluate(()=>localStorage.setItem('sumou-erp-language','ar'));await M.p.reload();await M.p.waitForFunction(()=>window.ERPCloud?.state?.user&&typeof VIEWS!=='undefined');
+ await M.p.evaluate(()=>localStorage.setItem('sumou-erp-language','ar'));await M.p.reload();await M.p.waitForFunction(()=>window.ERPCloud?.state?.lastLocal&&typeof VIEWS!=='undefined');
  for(const fn of [()=>go('hrdash','hr'),()=>{go('emp','hr');avOpen('emp','e3');}]){await M.p.evaluate(fn);await M.p.waitForTimeout(300);
   assert.ok(await M.p.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+1),'no sideways scroll');}
  assert.match(await M.p.evaluate(()=>{go('hrdash','hr');return document.querySelector('#app h2').textContent;}),/لوحة الموارد البشرية/);

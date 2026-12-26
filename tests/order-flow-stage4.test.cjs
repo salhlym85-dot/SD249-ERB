@@ -28,7 +28,7 @@ const PNG=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42
   seed.fleet=[{id:'u1',code:'CR-150-70',category:'Crane',plate:'ABC 1234',status:'available',monthRate:26000,account:'4010',ownership:'subhire',supplierId:'s1'},
    {id:'u2',code:'DZ-01',category:'Bulldozer',plate:'XYZ 9',status:'available',monthRate:20000,account:'4010',ownership:'company'}];
   assert.equal((await p.request.fetch('/api/data',{method:'PUT',data:{baseRev:0,data:seed},headers:{'X-ERP':'1'}})).status(),200);
-  await p.goto('/');await p.waitForFunction(()=>window.ERPCloud?.state?.user&&typeof VIEWS!=='undefined');
+  await p.goto('/');await p.waitForFunction(()=>window.ERPCloud?.state?.lastLocal&&typeof VIEWS!=='undefined');
 
   /* ---- confirming the sales order creates one draft per supplier (the company machine has none) ---- */
   const so=await p.evaluate(()=>{const d0=today(),no=nextNo('SO');
@@ -123,7 +123,7 @@ const PNG=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42
   // The automatic draft (not linked by hand) offers no unlink.
   await openPo(po.id);assert.equal(await p.locator('#app [data-po-unlink]').count(),0);
   // Sign out and in: the bill file is still there.
-  await p.reload();await p.waitForFunction(()=>window.ERPCloud?.state?.user&&typeof VIEWS!=='undefined');
+  await p.reload();await p.waitForFunction(()=>window.ERPCloud?.state?.lastLocal&&typeof VIEWS!=='undefined');
   assert.equal(await p.evaluate(id=>(S.billAttachments||[]).filter(a=>a.billId===id).length,bill.id),1);
   assert.deepEqual(errors,[]);
   console.log('PASS stage 4: draft PO on confirmation, price to confirm, tabs, supplier hours raise quantity, vendor bill file and number, total warning, duplicate refused, last file kept, link and unlink');

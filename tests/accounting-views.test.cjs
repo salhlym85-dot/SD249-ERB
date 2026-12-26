@@ -21,7 +21,7 @@ const {server}=require(repo+'/server/server');const {chromium}=require(process.e
  seed.items=[{id:'m1',code:'SA-MT-1',name:'Steel plate',type:'material',salesAccount:'4100',expenseAccount:'5200',unit:'EA',price:1000,cat:'S'}];
  seed.settings={...seed.settings,g1:{deliveredOnly:false,receivedOnly:false,allowDirectBill:true}};
  assert.equal((await p.request.fetch('/api/data',{method:'PUT',data:{baseRev:0,data:seed},headers:{'X-ERP':'1'}})).status(),200);
- await p.goto('/');await p.waitForFunction(()=>window.ERPCloud?.state?.user&&typeof VIEWS!=='undefined');
+ await p.goto('/');await p.waitForFunction(()=>window.ERPCloud?.state?.lastLocal&&typeof VIEWS!=='undefined');
  const ids=await p.evaluate(async()=>{
   const d0=today(),L=(q,price)=>[{desc:'Steel plate',itemId:'m1',account:'4100',cat:'S',unit:'EA',qty:q,price}];
   const so=[];for(const [i,c] of [[1,'c1'],[2,'c2']]){const cpo=createCustomerPO({customerId:c,custPoNo:'EXT-'+i,date:d0,validFrom:d0,lines:L(10,1000),acceptTerms:'yes'});cpo.status='confirmed';const s=createSalesOrder({cpoId:cpo.id,date:d0});s.status='confirmed';so.push(s);}
@@ -92,7 +92,7 @@ const {server}=require(repo+'/server/server');const {chromium}=require(process.e
 
  // Arabic.
  await p.evaluate(()=>localStorage.setItem('sumou-erp-language','ar'));await p.reload();
- await p.waitForFunction(()=>document.documentElement.lang==='ar'&&window.ERPCloud?.state?.user&&typeof VIEWS!=='undefined');
+ await p.waitForFunction(()=>document.documentElement.lang==='ar'&&window.ERPCloud?.state?.lastLocal&&typeof VIEWS!=='undefined');
  await p.evaluate(id=>regOpen('inv',id),ids.inv2);
  assert.match(await p.locator('#app .od-btns').innerText(),/إرسال[\s\S]*سداد/);
  assert.match(await p.locator('#app .od-steps').innerText(),/مسودة/);

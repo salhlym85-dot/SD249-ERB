@@ -20,7 +20,7 @@ const Y=new Date().getFullYear()-1;
  seed.items=[{id:'m1',code:'MT-1',name:'Steel plate',type:'material',salesAccount:'4100',expenseAccount:'5200',unit:'EA',price:1000,cat:'S'}];
  seed.settings={...seed.settings,g1:{allowDirectInvoice:true,allowDirectBill:true,deliveredOnly:false,receivedOnly:false}};
  assert.equal((await p.request.fetch('/api/data',{method:'PUT',data:{baseRev:0,data:seed},headers:{'X-ERP':'1'}})).status(),200);
- await p.goto('/');await p.waitForFunction(()=>window.ERPCloud?.state?.user&&typeof VIEWS!=='undefined');
+ await p.goto('/');await p.waitForFunction(()=>window.ERPCloud?.state?.lastLocal&&typeof VIEWS!=='undefined');
  const settle=()=>p.evaluate(()=>new Promise(r=>{const t=setInterval(()=>{if(!ERPCloud.state.pending&&!ERPCloud.state.sending){clearInterval(t);r();}},50);}));
  const log=await p.evaluate(async Y=>{
   const out={};
@@ -66,7 +66,7 @@ const Y=new Date().getFullYear()-1;
  await p.waitForSelector('[data-ya-preview]');
  assert.match(await p.locator('[data-ya-preview]').innerText(),/Customer invoices: 2/);
  await Promise.all([p.waitForEvent('load'),p.locator('[data-ya-preview] button',{hasText:'Archive year'}).click()]);
- await p.waitForFunction(()=>window.ERPCloud?.state?.user&&typeof VIEWS!=='undefined'&&(S.archivedYears||[]).length===1);
+ await p.waitForFunction(()=>window.ERPCloud?.state?.lastLocal&&typeof VIEWS!=='undefined'&&(S.archivedYears||[]).length===1);
  const after=await snapshot();
  assert.deepEqual(accounts(after.data),accounts(before.data),'every account balance is unchanged');
  assert.deepEqual(tb(after.data),tb(before.data),'every account and partner balance is unchanged');
@@ -87,7 +87,7 @@ const Y=new Date().getFullYear()-1;
  // The archive is readable, and the app keeps working on the live data.
  const read=await api('years/'+Y);
  assert.equal(read.status,200);assert.ok(read.body.collections.invoices.some(x=>x.id===log.A));
- await p.reload();await p.waitForFunction(()=>window.ERPCloud?.state?.user&&typeof VIEWS!=='undefined');
+ await p.reload();await p.waitForFunction(()=>window.ERPCloud?.state?.lastLocal&&typeof VIEWS!=='undefined');
  await p.evaluate(Y=>{createInvoice({direct:true,customerId:'c1',date:(Y+1)+'-03-01',lines:[{desc:'After archive',account:'4100',cat:'S',qty:1,price:100}]});save();},Y);
  await settle();
  assert.equal(await p.evaluate(()=>!!ERPCloud.state.conflict),false,'normal saves pass the integrity guard after archiving');

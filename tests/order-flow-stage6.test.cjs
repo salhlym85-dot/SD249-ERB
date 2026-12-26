@@ -15,7 +15,7 @@ const PNG='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEh
  const b=await chromium.launch({headless:true,executablePath:process.env.CHROME_PATH});const errors=[];
  const p=await (await b.newContext({baseURL:base,viewport:{width:1440,height:1000}})).newPage();p.on('pageerror',e=>errors.push(e.message));p.on('dialog',d=>d.accept());
  const flush=()=>p.evaluate(async()=>{await new Promise(r=>{const t=setInterval(()=>{if(!ERPCloud.state.pending&&!ERPCloud.state.sending){clearInterval(t);r();}},50);});return ERPCloud.state.conflict?.error||null;});
- const ready=()=>p.waitForFunction(()=>window.ERPCloud?.state?.user&&typeof VIEWS!=='undefined');
+ const ready=()=>p.waitForFunction(()=>window.ERPCloud?.state?.lastLocal&&typeof VIEWS!=='undefined');
  const file=name=>({name,mimeType:'image/png',buffer:Buffer.from(PNG,'base64')});
  const upload=(key,id,name)=>p.evaluate(async([key,id,name,png])=>{const bytes=Uint8Array.from(atob(png),c=>c.charCodeAt(0));await saveWorkspaceFile(key,id,new File([bytes],name,{type:'image/png'}),{by:'Faisal'});},[key,id,name,PNG]);
  const bar=()=>p.locator('#app .df-bar').innerText();

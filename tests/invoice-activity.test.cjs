@@ -13,7 +13,7 @@ const password='UI-test-Sumou-2026';
  await new Promise(d=>server.listen(0,'127.0.0.1',d));const base='http://127.0.0.1:'+server.address().port;
  const b=await chromium.launch({headless:true,executablePath:process.env.CHROME_PATH});const errors=[];
  async function session(username){const ctx=await b.newContext({baseURL:base,viewport:{width:1440,height:1000}}),p=await ctx.newPage();p.on('pageerror',e=>errors.push(username+': '+e.message));p.on('dialog',d=>d.accept());
-  return {ctx,p,login:async()=>{assert.ok((await p.request.fetch('/api/login',{method:'POST',data:{username,password},headers:{'X-ERP':'1'}})).ok());await p.goto('/');await p.waitForFunction(()=>window.ERPCloud?.state?.user&&typeof VIEWS!=='undefined');}};}
+  return {ctx,p,login:async()=>{assert.ok((await p.request.fetch('/api/login',{method:'POST',data:{username,password},headers:{'X-ERP':'1'}})).ok());await p.goto('/');await p.waitForFunction(()=>window.ERPCloud?.state?.lastLocal&&typeof VIEWS!=='undefined');}};}
  const settle=p=>p.waitForFunction(()=>!ERPCloud.state.pending&&!ERPCloud.state.sending);
  const conflict=p=>p.evaluate(()=>ERPCloud.state.conflict?.error||null);
  try{
@@ -24,7 +24,7 @@ const password='UI-test-Sumou-2026';
  seed.customers=[{id:'c1',name:'Gulf Cranes',terms:30,email:'ap@gulfcranes.example'}];
  assert.equal((await p.request.fetch('/api/data',{method:'PUT',data:{baseRev:0,data:seed},headers:{'X-ERP':'1'}})).status(),200);
  for(const [username,name,role] of [['shafeeq','Shafeeq','admin'],['reader','Reader','viewer']])assert.ok((await p.request.fetch('/api/users',{method:'POST',data:{username,name,role,password},headers:{'X-ERP':'1'}})).ok());
- await p.goto('/');await p.waitForFunction(()=>window.ERPCloud?.state?.user&&typeof VIEWS!=='undefined');
+ await p.goto('/');await p.waitForFunction(()=>window.ERPCloud?.state?.lastLocal&&typeof VIEWS!=='undefined');
  const ids=await p.evaluate(async()=>{
   const L=[{desc:'Service',account:'4100',cat:'S',unit:'EA',qty:1,price:393}];
   const a=createInvoice({direct:true,customerId:'c1',date:today(),lines:L}),b=createInvoice({direct:true,customerId:'c1',date:today(),lines:[{...L[0],price:100}]});
@@ -52,7 +52,7 @@ const password='UI-test-Sumou-2026';
  console.log('PASS two receipts by two users with balance before and after');
 
  // A receipt on the second invoice, then partly reversed by correcting the receipt (the system's reversal path).
- await p.reload();await p.waitForFunction(()=>window.ERPCloud?.state?.user&&typeof VIEWS!=='undefined');
+ await p.reload();await p.waitForFunction(()=>window.ERPCloud?.state?.lastLocal&&typeof VIEWS!=='undefined');
  const pay=await p.evaluate(async inv=>{const x=recordPartnerPayment('in',{partnerId:'c1',date:today(),amount:115,journal:bankJournals()[0].code,['al_'+inv]:115});save();await new Promise(r=>{const t=setInterval(()=>{if(!ERPCloud.state.pending&&!ERPCloud.state.sending){clearInterval(t);r();}},100);});return x.id;},ids.b);
  assert.equal(await conflict(p),null);
  await p.evaluate(pid=>{openPayEdit(pid);const f=document.createElement('form');f.innerHTML=`<input name="date" value="${today()}"><input name="amount" value="40"><input name="journal" value="${bankJournals()[0].code}"><input name="memo" value="Customer paid less">`;savePayEdit({preventDefault(){},target:f},'in');},pay);await settle(p);
@@ -86,10 +86,10 @@ const password='UI-test-Sumou-2026';
  console.log('PASS mail attempts: invalid none, two kept, repeated once, never "sent"; old flag undocumented');
 
  // The same log after reload and from another authorised account; read-only user.
- await p.reload();await p.waitForFunction(()=>window.ERPCloud?.state?.user&&typeof VIEWS!=='undefined');await open(p,ids.a);
+ await p.reload();await p.waitForFunction(()=>window.ERPCloud?.state?.lastLocal&&typeof VIEWS!=='undefined');await open(p,ids.a);
  await p.locator('.act-panel',{hasText:'Prepared an email in the mail app'}).first().waitFor();
  const mine=await p.locator('.act-panel .od-log > li').count();
- await S2.p.reload();await S2.p.waitForFunction(()=>window.ERPCloud?.state?.user&&typeof VIEWS!=='undefined');await open(S2.p,ids.a);
+ await S2.p.reload();await S2.p.waitForFunction(()=>window.ERPCloud?.state?.lastLocal&&typeof VIEWS!=='undefined');await open(S2.p,ids.a);
  await S2.p.locator('.act-panel',{hasText:'Prepared an email in the mail app'}).first().waitFor();
  assert.equal(await S2.p.locator('.act-panel .od-log > li').count(),mine,'same log for another account');
  const R=await session('reader');await R.login();await open(R.p,ids.a);

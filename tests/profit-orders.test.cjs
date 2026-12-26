@@ -16,7 +16,7 @@ const PNG=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42
  const b=await chromium.launch({headless:true,executablePath:process.env.CHROME_PATH});const errors=[];
  async function session(username,viewport={width:1440,height:1000}){const ctx=await b.newContext({baseURL:base,viewport,acceptDownloads:true}),p=await ctx.newPage();
   p.on('pageerror',e=>errors.push(username+': '+e.message));p.on('dialog',d=>d.accept());
-  return {ctx,p,login:async()=>{assert.ok((await p.request.fetch('/api/login',{method:'POST',data:{username,password},headers:{'X-ERP':'1'}})).ok());await p.goto('/');await p.waitForFunction(()=>window.ERPCloud?.state?.user&&typeof VIEWS!=='undefined');}};}
+  return {ctx,p,login:async()=>{assert.ok((await p.request.fetch('/api/login',{method:'POST',data:{username,password},headers:{'X-ERP':'1'}})).ok());await p.goto('/');await p.waitForFunction(()=>window.ERPCloud?.state?.lastLocal&&typeof VIEWS!=='undefined');}};}
  const flush=p=>p.evaluate(async()=>{await new Promise(r=>{const t=setInterval(()=>{if(!ERPCloud.state.pending&&!ERPCloud.state.sending){clearInterval(t);r();}},50);});return ERPCloud.state.conflict?.error||null;});
  const kpis=p=>p.evaluate(()=>Object.fromEntries([...document.querySelectorAll('#app [data-pf-kpi]')].map(k=>[k.dataset.pfKpi,k.querySelector('b').textContent])));
  try{
@@ -34,7 +34,7 @@ const PNG=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42
   assert.equal((await p.request.fetch('/api/data',{method:'PUT',data:{baseRev:0,data:seed},headers:{'X-ERP':'1'}})).status(),200);
   assert.ok((await p.request.fetch('/api/users',{method:'POST',data:{username:'mona',name:'Mona Sales',role:'admin',password},headers:{'X-ERP':'1'}})).ok());
   assert.ok((await p.request.fetch('/api/users',{method:'POST',data:{username:'reader',name:'Reader',role:'viewer',password},headers:{'X-ERP':'1'}})).ok());
-  await p.goto('/');await p.waitForFunction(()=>window.ERPCloud?.state?.user&&typeof VIEWS!=='undefined');
+  await p.goto('/');await p.waitForFunction(()=>window.ERPCloud?.state?.lastLocal&&typeof VIEWS!=='undefined');
   // Stock at 720, then the order with a rental line and a material line.
   const ids=await p.evaluate(()=>{const d0=today();
    createStockReceipt({date:d0,whId:invCfg().defaultWh,offsetAcc:S.coa.find(a=>a.type==='equity'&&a.active!==false).code,lines:[{itemId:'m1',qty:25,unitCost:720}]});
@@ -58,7 +58,7 @@ const PNG=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42
   assert.equal(await flush(p),null,'order fields saved on the server');
   await p.locator('#app [data-so-project]').fill('Ras Tanura');await p.locator('#app [data-so-project]').dispatchEvent('change');await p.waitForTimeout(150);
   assert.equal(await flush(p),null);
-  await p.reload();await p.waitForFunction(()=>window.ERPCloud?.state?.user&&typeof VIEWS!=='undefined');await p.evaluate(id=>{go('so','sales');soOpen(id);},ids.so);
+  await p.reload();await p.waitForFunction(()=>window.ERPCloud?.state?.lastLocal&&typeof VIEWS!=='undefined');await p.evaluate(id=>{go('so','sales');soOpen(id);},ids.so);
   await p.waitForFunction(()=>/Project changed from Jubail Port to Ras Tanura/.test(document.querySelector('#app .od-chatter')?.innerText||''),null,{timeout:10000});
   if(OUT)await p.screenshot({path:path.join(OUT,'so-header.png')});
   await p.evaluate(()=>{go('so','sales');soUi.open='';render();});
@@ -144,7 +144,7 @@ const PNG=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42
   const R=await session('reader');await R.login();await R.p.evaluate(id=>{go('so','sales');soOpen(id);},ids.so);
   assert.equal(await R.p.locator('#app [data-so-person]').count(),0,'read-only: no editing');
   await R.ctx.close();
-  await p.evaluate(()=>localStorage.setItem('sumou-erp-language','ar'));await p.reload();await p.waitForFunction(()=>window.ERPCloud?.state?.user&&typeof VIEWS!=='undefined');
+  await p.evaluate(()=>localStorage.setItem('sumou-erp-language','ar'));await p.reload();await p.waitForFunction(()=>window.ERPCloud?.state?.lastLocal&&typeof VIEWS!=='undefined');
   await p.evaluate(()=>go('soprofit','sales'));assert.match(await p.locator('#app').innerText(),/الربح حسب الأمر والمشروع/);
   assert.deepEqual(errors,[]);
   console.log('PASS profit by order & project: menu, order sales person and project, expense links, sample figures, split, views, filters, drill-down, credit note, Excel, read-only, Arabic');

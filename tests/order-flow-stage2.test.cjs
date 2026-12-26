@@ -23,7 +23,7 @@ const password='UI-test-Sumou-2026';
    {id:'r1',code:'SA-EQ-1',name:'Crane hire',type:'rental',incomeAccount:'4000',unit:'HR',cat:'S'}];
   seed.invSettings={costing:'wac',defaultWh:'wh-main',allowNegative:true,expiryDays:30,nonStock:false};
   assert.equal((await p.request.fetch('/api/data',{method:'PUT',data:{baseRev:0,data:seed},headers:{'X-ERP':'1'}})).status(),200);
-  await p.goto('/');await p.waitForFunction(()=>window.ERPCloud?.state?.user&&typeof VIEWS!=='undefined');
+  await p.goto('/');await p.waitForFunction(()=>window.ERPCloud?.state?.lastLocal&&typeof VIEWS!=='undefined');
   await p.evaluate(()=>{createStockReceipt({date:today(),whId:invCfg().defaultWh,offsetAcc:S.coa.find(a=>a.type==='equity'&&a.active!==false).code,lines:[{itemId:'m1',qty:50,unitCost:600}]});
    const q=createQuotation({customerId:'c1',date:today(),qkind:'EQ',lines:[{desc:'Crane hire',itemId:'r1',account:'4000',cat:'S',unit:'HR',qty:100,price:100}]});q.status='approved';save();});
   assert.equal(await flush(),null);

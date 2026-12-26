@@ -19,7 +19,7 @@ const password='UI-test-Sumou-2026';
   seed.customers=[{id:'c1',name:'Al-Robaya Company',terms:30,vatNo:'310000000000003'}];
   seed.settings={...seed.settings,g1:{deliveredOnly:false,receivedOnly:false,allowDirectSO:true,allowDirectInvoice:true}};
   assert.equal((await p.request.fetch('/api/data',{method:'PUT',data:{baseRev:0,data:seed},headers:{'X-ERP':'1'}})).status(),200);
-  await p.goto('/');await p.waitForFunction(()=>window.ERPCloud?.state?.user&&typeof VIEWS!=='undefined');
+  await p.goto('/');await p.waitForFunction(()=>window.ERPCloud?.state?.lastLocal&&typeof VIEWS!=='undefined');
   const so=await p.evaluate(()=>{const d0=today();const c=createCustomerPO({customerId:'c1',custPoNo:'EXT-1',date:d0,validFrom:d0,kind:'service',lines:[{desc:'Consulting',account:'4100',cat:'S',unit:'EA',qty:2,price:500}],acceptTerms:'yes'});c.status='confirmed';
    const s=createSalesOrder({cpoId:c.id,date:d0});s.status='confirmed';save();return {id:s.id,no:s.no};});
   // Design file is the last stylesheet.
@@ -52,8 +52,8 @@ const password='UI-test-Sumou-2026';
   await p.locator('#nav .menu > button').first().click();await p.waitForTimeout(100);
   assert.equal(await p.locator('#app [data-back-to-order]').count(),0,'menu navigation forgets the way back');
   // Arabic phone.
-  const m=await session({width:390,height:800});assert.ok((await m.request.fetch('/api/login',{method:'POST',data:{username:'faisal',password},headers:{'X-ERP':'1'}})).ok());await m.goto('/');await m.waitForFunction(()=>window.ERPCloud?.state?.user&&typeof VIEWS!=='undefined');
-  await m.evaluate(()=>localStorage.setItem('sumou-erp-language','ar'));await m.reload();await m.waitForFunction(()=>window.ERPCloud?.state?.user&&typeof VIEWS!=='undefined');
+  const m=await session({width:390,height:800});assert.ok((await m.request.fetch('/api/login',{method:'POST',data:{username:'faisal',password},headers:{'X-ERP':'1'}})).ok());await m.goto('/');await m.waitForFunction(()=>window.ERPCloud?.state?.lastLocal&&typeof VIEWS!=='undefined');
+  await m.evaluate(()=>localStorage.setItem('sumou-erp-language','ar'));await m.reload();await m.waitForFunction(()=>window.ERPCloud?.state?.lastLocal&&typeof VIEWS!=='undefined');
   for(const [v,a] of [['sdash','sales'],['so','sales'],['pdash','purchase'],['dash','accounting']]){await m.evaluate(([v,a])=>go(v,a),[v,a]);await m.waitForTimeout(100);
    assert.ok(await m.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+1),v+' no sideways scroll on an Arabic phone');}
   await m.evaluate(id=>{go('so','sales');soOpen(id);},so.id);await m.waitForTimeout(100);

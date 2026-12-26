@@ -14,7 +14,7 @@ const password='UI-test-Sumou-2026';
  async function session(username,viewport={width:1440,height:1000}){const ctx=await b.newContext({baseURL:base,viewport,acceptDownloads:true}),p=await ctx.newPage();p.on('pageerror',e=>errors.push(username+': '+e.message));
   p.on('dialog',d=>d.type()==='prompt'?d.accept(/reason/i.test(d.message())?'Price above budget':'Faisal'):d.accept());
   await p.addInitScript(()=>{window.print=()=>{};window.open=()=>({document:{write(){},close(){}},focus(){},print(){},close(){}});});
-  return {ctx,p,login:async()=>{assert.ok((await p.request.fetch('/api/login',{method:'POST',data:{username,password},headers:{'X-ERP':'1'}})).ok());await p.goto('/');await p.waitForFunction(()=>window.ERPCloud?.state?.user&&typeof VIEWS!=='undefined');}};}
+  return {ctx,p,login:async()=>{assert.ok((await p.request.fetch('/api/login',{method:'POST',data:{username,password},headers:{'X-ERP':'1'}})).ok());await p.goto('/');await p.waitForFunction(()=>window.ERPCloud?.state?.lastLocal&&typeof VIEWS!=='undefined');}};}
  const settle=p=>p.waitForFunction(()=>!ERPCloud.state.pending&&!ERPCloud.state.sending);
  const conflict=p=>p.evaluate(()=>ERPCloud.state.conflict?.error||null);
  const btns=async p=>(await p.locator('#app .od-btns button').allInnerTexts()).map(x=>x.trim());
@@ -30,7 +30,7 @@ const password='UI-test-Sumou-2026';
  assert.equal((await p.request.fetch('/api/data',{method:'PUT',data:{baseRev:0,data:seed},headers:{'X-ERP':'1'}})).status(),200);
  for(const [username,name,role,permissions] of [['buyer','Buyer','custom',{purchase:'write'}],['reader','Reader','viewer']])
   assert.ok((await p.request.fetch('/api/users',{method:'POST',data:{username,name,role,permissions,password},headers:{'X-ERP':'1'}})).ok());
- await p.goto('/');await p.waitForFunction(()=>window.ERPCloud?.state?.user&&typeof VIEWS!=='undefined');
+ await p.goto('/');await p.waitForFunction(()=>window.ERPCloud?.state?.lastLocal&&typeof VIEWS!=='undefined');
  const open=async(page,id)=>{await page.evaluate(id=>{go('prf','purchase');avOpen('prf',id);},id);await page.locator('#app .od-title h1').waitFor();};
 
  await p.evaluate(()=>go('prf','purchase'));
@@ -86,7 +86,7 @@ const password='UI-test-Sumou-2026';
  console.log('PASS edit in the window (Discard, Save logs the line), cancel and print logged');
 
  const M=await session('faisal',{width:390,height:800});await M.login();
- await M.p.evaluate(()=>localStorage.setItem('sumou-erp-language','ar'));await M.p.reload();await M.p.waitForFunction(()=>window.ERPCloud?.state?.user&&typeof VIEWS!=='undefined');
+ await M.p.evaluate(()=>localStorage.setItem('sumou-erp-language','ar'));await M.p.reload();await M.p.waitForFunction(()=>window.ERPCloud?.state?.lastLocal&&typeof VIEWS!=='undefined');
  await open(M.p,'prf93');await M.p.waitForTimeout(300);
  assert.ok(await M.p.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+1),'no sideways scroll');
  console.log('PASS Arabic phone 390 without sideways scroll');

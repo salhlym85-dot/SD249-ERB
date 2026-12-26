@@ -20,7 +20,7 @@ const {server}=require(repo+'/server/server');const {chromium}=require(process.e
  seed.items=[{id:'m1',code:'SA-MT-1',name:'Steel plate',type:'material',salesAccount:'4100',expenseAccount:'5200',unit:'EA',price:1000,cat:'S'}];
  seed.settings={...seed.settings,g1:{deliveredOnly:false,receivedOnly:false,allowDirectBill:true}};
  assert.equal((await p.request.fetch('/api/data',{method:'PUT',data:{baseRev:0,data:seed},headers:{'X-ERP':'1'}})).status(),200);
- await p.goto('/');await p.waitForFunction(()=>window.ERPCloud?.state?.user&&typeof VIEWS!=='undefined');
+ await p.goto('/');await p.waitForFunction(()=>window.ERPCloud?.state?.lastLocal&&typeof VIEWS!=='undefined');
  await p.evaluate(async()=>{
   const d0=today();
   createInvoice({direct:true,customerId:'c1',date:d0,lines:[{desc:'Steel plate',itemId:'m1',account:'4100',cat:'S',unit:'EA',qty:10,price:1000}]});
@@ -135,7 +135,7 @@ const {server}=require(repo+'/server/server');const {chromium}=require(process.e
  // VAT return keeps the existing 16-box form; Arabic.
  await p.locator('.rc-chip',{hasText:'VAT return'}).click();await p.locator('#vatPeriodForm').waitFor();
  await p.evaluate(()=>localStorage.setItem('sumou-erp-language','ar'));await p.reload();
- await p.waitForFunction(()=>document.documentElement.lang==='ar'&&window.ERPCloud?.state?.user&&typeof VIEWS!=='undefined');
+ await p.waitForFunction(()=>document.documentElement.lang==='ar'&&window.ERPCloud?.state?.lastLocal&&typeof VIEWS!=='undefined');
  await p.evaluate(()=>{rep.type='is';go('rep','accounting');});
  assert.match(await text('.rc-chips'),/مركز التقارير[\s\S]*ميزان المراجعة[\s\S]*الأرباح والخسائر/);
  assert.match(await text('#rcFilters'),/القيود المرحّلة فقط[\s\S]*السنة حتى تاريخه/);

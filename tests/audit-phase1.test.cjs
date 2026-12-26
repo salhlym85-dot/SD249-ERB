@@ -16,7 +16,7 @@ const {server}=require(repo+'/server/server');const {chromium}=require(process.e
  seed.customers=[{id:'c1',name:'Example Contracting Co.',terms:30}];
  seed.settings={...seed.settings,g1:{allowDirectInvoice:true}};
  assert.equal((await p.request.fetch('/api/data',{method:'PUT',data:{baseRev:0,data:seed},headers:{'X-ERP':'1'}})).status(),200);
- await p.goto('/');await p.waitForFunction(()=>window.ERPCloud?.state?.user&&typeof VIEWS!=='undefined');
+ await p.goto('/');await p.waitForFunction(()=>window.ERPCloud?.state?.lastLocal&&typeof VIEWS!=='undefined');
  await p.evaluate(async()=>{
   const inv=createInvoice({direct:true,customerId:'c1',date:today(),lines:[{desc:'Crane hire',account:'4100',cat:'S',qty:2,price:1000}]});
   recordPartnerPayment('in',{partnerId:'c1',date:today(),amount:1000,journal:bankJournals()[0].code,['al_'+inv.id]:1000});
@@ -40,7 +40,7 @@ const {server}=require(repo+'/server/server');const {chromium}=require(process.e
  await p.locator('#letterhead-settings button',{hasText:'Save letterhead'}).click();
  await p.waitForFunction(()=>letterheadSource()==='upload'&&!ERPCloud.state.pending&&!ERPCloud.state.sending);
  assert.equal(await p.evaluate(()=>{const by=dataUriBytes(LETTERHEAD),dv=new DataView(by.buffer,by.byteOffset);return dv.getUint32(16)+'x'+dv.getUint32(20);}),'1200x180','uploaded JPEG is stored as PNG for Word export');
- await p.reload();await p.waitForFunction(()=>window.ERPCloud?.state?.user&&ERPCloud.state.rev>0&&typeof VIEWS!=='undefined');
+ await p.reload();await p.waitForFunction(()=>window.ERPCloud?.state?.lastLocal&&ERPCloud.state.rev>0&&typeof VIEWS!=='undefined');
  assert.equal(await p.evaluate(()=>letterheadSource()),'upload','uploaded letterhead is saved with the company');
  console.log('PASS letterhead: profile header on VAT mismatch, built-in on match, upload saved as PNG');
 
@@ -82,7 +82,7 @@ const {server}=require(repo+'/server/server');const {chromium}=require(process.e
 
  // 6. Arabic interface pass: main screens show no untranslated interface text and never stall.
  await p.evaluate(()=>localStorage.setItem('sumou-erp-language','ar'));await p.reload();
- await p.waitForFunction(()=>document.documentElement.lang==='ar'&&window.ERPCloud?.state?.user&&typeof VIEWS!=='undefined');
+ await p.waitForFunction(()=>document.documentElement.lang==='ar'&&window.ERPCloud?.state?.lastLocal&&typeof VIEWS!=='undefined');
  const screens=['dash','sdash','pdash','hrdash','inv','financeops','set','vatr','tbw','contracts','logs','je','cashforecast','fincompare','prf','crm'];
  const leftovers={};
  for(const r of screens){

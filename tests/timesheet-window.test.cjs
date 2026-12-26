@@ -17,7 +17,7 @@ const password='UI-test-Sumou-2026';
  async function session(username,viewport={width:1440,height:1000}){
   const ctx=await b.newContext({baseURL:base,viewport}),p=await ctx.newPage();
   p.on('pageerror',e=>errors.push(username+': '+e.message));p.on('dialog',d=>d.accept());
-  return {ctx,p,login:async()=>{const r=await p.request.fetch('/api/login',{method:'POST',data:{username,password},headers:{'X-ERP':'1'}});assert.ok(r.ok(),'login '+username);await p.goto('/');await p.waitForFunction(()=>window.ERPCloud?.state?.user&&typeof VIEWS!=='undefined');}};
+  return {ctx,p,login:async()=>{const r=await p.request.fetch('/api/login',{method:'POST',data:{username,password},headers:{'X-ERP':'1'}});assert.ok(r.ok(),'login '+username);await p.goto('/');await p.waitForFunction(()=>window.ERPCloud?.state?.lastLocal&&typeof VIEWS!=='undefined');}};
  }
  const settle=p=>p.waitForFunction(()=>!ERPCloud.state.pending&&!ERPCloud.state.sending);
  const conflict=p=>p.evaluate(()=>ERPCloud.state.conflict?.error||null);
@@ -35,7 +35,7 @@ const password='UI-test-Sumou-2026';
  seed.companyApprovalArtwork={signature:'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/a7sAAAAASUVORK5CYII=',stamp:null};
  assert.equal((await A.p.request.fetch('/api/data',{method:'PUT',data:{baseRev:0,data:seed},headers:{'X-ERP':'1'}})).status(),200);
  for(const [username,name,role] of [['shafeeq','Shafeeq','admin'],['reader','Reader','viewer']])assert.ok((await A.p.request.fetch('/api/users',{method:'POST',data:{username,name,role,password},headers:{'X-ERP':'1'}})).ok());
- await A.p.goto('/');await A.p.waitForFunction(()=>window.ERPCloud?.state?.user&&typeof VIEWS!=='undefined');
+ await A.p.goto('/');await A.p.waitForFunction(()=>window.ERPCloud?.state?.lastLocal&&typeof VIEWS!=='undefined');
  const p=A.p;
 
  // 1. 1000 records: filters, totals over all filtered results, late page, previous/next, back, CSV.
@@ -101,7 +101,7 @@ const password='UI-test-Sumou-2026';
  assert.equal(await p.locator('.od-btns button',{hasText:/^Edit$/}).count(),0,'signed is locked in the window');
  await p.evaluate(()=>{S.supplierTimesheets.find(t=>t.id==='t1').rows[0].days[0]=1;save();});await settle(p);
  assert.match(await conflict(p),/signed timesheet is locked/);
- await p.reload();await p.waitForFunction(()=>window.ERPCloud?.state?.user&&typeof VIEWS!=='undefined');await open('t1');
+ await p.reload();await p.waitForFunction(()=>window.ERPCloud?.state?.lastLocal&&typeof VIEWS!=='undefined');await open('t1');
  await p.locator('.od-btns button',{hasText:'Cancel signature'}).click();
  await p.locator('#tsCancelSig button',{hasText:'Cancel signature'}).click();
  assert.equal(await p.evaluate(()=>!!S.supplierTimesheets.find(t=>t.id==='t1').signed),true,'reason required');
@@ -162,7 +162,7 @@ const password='UI-test-Sumou-2026';
  // 10. Mobile 360 and 390, Arabic and English: no page scroll sideways, More menu, log tab with the count.
  for(const [lang,width] of [['en',390],['ar',390],['ar',360],['en',360]]){
   const M=await session('faisal',{width,height:800});await M.login();
-  await M.p.evaluate(l=>localStorage.setItem('sumou-erp-language',l),lang);await M.p.reload();await M.p.waitForFunction(()=>window.ERPCloud?.state?.user&&typeof VIEWS!=='undefined');
+  await M.p.evaluate(l=>localStorage.setItem('sumou-erp-language',l),lang);await M.p.reload();await M.p.waitForFunction(()=>window.ERPCloud?.state?.lastLocal&&typeof VIEWS!=='undefined');
   await M.p.evaluate(()=>{go('sts','timesheet');avOpen('sts','t1');});await M.p.locator('#app .od-title h1').waitFor();await M.p.waitForTimeout(400);
   assert.ok(await M.p.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+1),`no sideways scroll ${lang} ${width}`);
   assert.ok(await M.p.locator('.av-more').isVisible());assert.ok(await M.p.locator('.av-mtabs').isVisible());

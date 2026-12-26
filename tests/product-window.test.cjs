@@ -13,7 +13,7 @@ const password='UI-test-Sumou-2026';
  await new Promise(d=>server.listen(0,'127.0.0.1',d));const base='http://127.0.0.1:'+server.address().port;
  const b=await chromium.launch({headless:true,executablePath:process.env.CHROME_PATH});const errors=[];
  async function session(username,viewport={width:1440,height:1000}){const ctx=await b.newContext({baseURL:base,viewport}),p=await ctx.newPage();p.on('pageerror',e=>errors.push(username+': '+e.message));p.on('dialog',d=>d.accept());
-  return {ctx,p,login:async()=>{assert.ok((await p.request.fetch('/api/login',{method:'POST',data:{username,password},headers:{'X-ERP':'1'}})).ok());await p.goto('/');await p.waitForFunction(()=>window.ERPCloud?.state?.user&&typeof VIEWS!=='undefined');}};}
+  return {ctx,p,login:async()=>{assert.ok((await p.request.fetch('/api/login',{method:'POST',data:{username,password},headers:{'X-ERP':'1'}})).ok());await p.goto('/');await p.waitForFunction(()=>window.ERPCloud?.state?.lastLocal&&typeof VIEWS!=='undefined');}};}
  const settle=p=>p.waitForFunction(()=>!ERPCloud.state.pending&&!ERPCloud.state.sending);
  const conflict=p=>p.evaluate(()=>ERPCloud.state.conflict?.error||null);
  try{
@@ -27,7 +27,7 @@ const password='UI-test-Sumou-2026';
  seed.salesOrders=[{id:'so1',no:'SO-00001',customerId:'c1',date:'2026-12-01',status:'confirmed',kind:'service',lines:[{id:'l1',itemId:'i1',desc:'Mobile crane 50T',unit:'HR',qty:200,price:350,cat:'S',unitId:'u1'}],net:70000,vat:10500,total:80500}];
  assert.equal((await p.request.fetch('/api/data',{method:'PUT',data:{baseRev:0,data:seed},headers:{'X-ERP':'1'}})).status(),200);
  assert.ok((await p.request.fetch('/api/users',{method:'POST',data:{username:'reader',name:'Reader',role:'viewer',password},headers:{'X-ERP':'1'}})).ok());
- await p.goto('/');await p.waitForFunction(()=>window.ERPCloud?.state?.user&&typeof VIEWS!=='undefined');
+ await p.goto('/');await p.waitForFunction(()=>window.ERPCloud?.state?.lastLocal&&typeof VIEWS!=='undefined');
  // Products lists materials; equipment types are under Equipment rental (24 Dec 2026).
  const open=async id=>{await p.evaluate(id=>{const it=S.items.find(x=>x.id===id);if(it?.type==='rental')go('eqtypes','rental');else go('items','sales');avOpen('items',id);},id);await p.locator('#app .od-title h1').waitFor();};
 
@@ -89,7 +89,7 @@ const password='UI-test-Sumou-2026';
  await p.locator('#prDel button',{hasText:'Close'}).click();
  await p.evaluate(()=>{S.items=S.items.filter(i=>i.id!=='i1');save();});await settle(p);
  assert.match(await conflict(p),/cannot be deleted; archive it instead/);
- await p.reload();await p.waitForFunction(()=>window.ERPCloud?.state?.user&&typeof VIEWS!=='undefined');
+ await p.reload();await p.waitForFunction(()=>window.ERPCloud?.state?.lastLocal&&typeof VIEWS!=='undefined');
  await open(copy.id);await p.locator('.od-btns button',{hasText:'Delete'}).click();await p.locator('#prDel button',{hasText:'Delete'}).click();await settle(p);
  assert.equal(await conflict(p),null);assert.equal(await p.evaluate(id=>S.items.some(i=>i.id===id),copy.id),false);
  assert.ok(await p.evaluate(id=>S.audit.some(e=>e.section==='items'&&e.docId===id&&e.facts?.act==='deleted'),copy.id),'deletion kept in the log');
@@ -100,7 +100,7 @@ const password='UI-test-Sumou-2026';
  await R.p.evaluate(()=>{go('items','sales');avOpen('items','i1');});await R.p.locator('#app .od-title h1').waitFor();
  assert.equal((await R.p.locator('.od-btns').innerText()).trim(),'','no changing actions for read-only');
  const M=await session('faisal',{width:390,height:800});await M.login();
- await M.p.evaluate(()=>localStorage.setItem('sumou-erp-language','ar'));await M.p.reload();await M.p.waitForFunction(()=>window.ERPCloud?.state?.user&&typeof VIEWS!=='undefined');
+ await M.p.evaluate(()=>localStorage.setItem('sumou-erp-language','ar'));await M.p.reload();await M.p.waitForFunction(()=>window.ERPCloud?.state?.lastLocal&&typeof VIEWS!=='undefined');
  await M.p.evaluate(()=>{go('items','sales');avOpen('items','i1');});await M.p.locator('#app .od-title h1').waitFor();await M.p.waitForTimeout(300);
  assert.ok(await M.p.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+1),'no sideways scroll');
  if(OUT)await M.p.screenshot({path:path.join(OUT,'pr-mobile-ar.png'),fullPage:true});

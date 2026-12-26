@@ -19,7 +19,7 @@ const {server}=require(repo+'/server/server');const {chromium}=require(process.e
   seed.suppliers=[{id:'s1',name:'Site Fuel Supplies',terms:15,vatNo:'310000000000003'}];
   seed.settings={...seed.settings,g1:{deliveredOnly:false,receivedOnly:false,allowDirectBill:true}};
   assert.equal((await p.request.fetch('/api/data',{method:'PUT',data:{baseRev:0,data:seed},headers:{'X-ERP':'1'}})).status(),200);
-  await p.goto('/');await p.waitForFunction(()=>window.ERPCloud?.state?.user&&typeof VIEWS!=='undefined');
+  await p.goto('/');await p.waitForFunction(()=>window.ERPCloud?.state?.lastLocal&&typeof VIEWS!=='undefined');
 
   /* ---- acceptance tests 1, 2, 8, 9 and 10 of the specification ---- */
   const T=(date,type,reference,amount,dueDate)=>({date,type,reference,amount,dueDate}),customer={nameEn:'[Customer]',vat:'[VAT]',cr:'[CR]'};

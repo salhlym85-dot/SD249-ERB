@@ -17,7 +17,7 @@ const {server}=require(repo+'/server/server');const {chromium}=require(process.e
  seed.employees=[{id:'E1',name:'Ahmed Saleh',status:'active'},{id:'E2',name:'Omar Ali',status:'active'}];
  seed.settings={...seed.settings,g1:{deliveredOnly:false,receivedOnly:false,allowDirectBill:true}};
  const put=await p.request.fetch('/api/data',{method:'PUT',data:{baseRev:0,data:seed},headers:{'X-ERP':'1'}});if(put.status()!==200)throw Error('seed '+put.status());
- await p.goto('/');await p.waitForFunction(()=>window.ERPCloud?.state?.user&&typeof VIEWS!=='undefined');
+ await p.goto('/');await p.waitForFunction(()=>window.ERPCloud?.state?.lastLocal&&typeof VIEWS!=='undefined');
  const log=await p.evaluate(async()=>{
   const out=[];const step=(n,f)=>{try{const v=f();out.push(n+': ok');return v;}catch(e){out.push(n+': '+e.message);}};
   const d0=today(),L=(q,price)=>[{desc:'Steel plate',itemId:'m1',account:'4100',cat:'S',unit:'EA',qty:q,price}];
@@ -73,7 +73,7 @@ const {server}=require(repo+'/server/server');const {chromium}=require(process.e
  assert.equal(await p.locator('table[data-cy="approvals"] tbody tr').count(),3,'approved in place');
  await p.evaluate(()=>go('tflow','accounting'));assert.equal(await p.locator('table[data-cy="pay-due"] tbody tr').count(),2);
  await p.evaluate(()=>go('hrexp','hr'));assert.match(await nav(),/Employee Expenses/);assert.equal(await p.locator('.ex-table tbody tr.so-row').count(),2);
- await p.locator('#erpLanguage').click();await p.waitForFunction(()=>document.documentElement.lang==='ar'&&window.ERPCloud?.state?.user);
+ await p.locator('#erpLanguage').click();await p.waitForFunction(()=>document.documentElement.lang==='ar'&&window.ERPCloud?.state?.lastLocal);
  await p.evaluate(()=>go('sflow','sales'));assert.equal(await p.locator('.cy-title').innerText(),'سير عمل المبيعات');assert.match(await nav(),/الطلبات/);
  await p.setViewportSize({width:360,height:800});await p.evaluate(()=>go('sflow','sales'));
  assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+1),'no horizontal page scroll on mobile');
