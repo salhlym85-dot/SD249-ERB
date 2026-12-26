@@ -227,13 +227,13 @@
 html,body{margin:0;padding:0;background:white;direction:ltr}
 .inv-page{margin:0 auto}
 .inv-company{position:absolute;top:0;left:28px;right:28px;height:136px;display:flex;justify-content:space-between;align-items:center;text-align:right;font-size:14px}
-.inv-company>img{width:214px;height:110px;object-fit:contain}
-.inv-company>div{max-width:505px;border-top:8px solid #062e63;padding-top:6px;line-height:1.45}
+.inv-company>img{width:214px;height:110px;object-fit:contain;transform:scale(2.9);clip-path:inset(34% 32%)}
+.inv-company>div{width:415px;max-width:505px;border-top:8px solid #062e63;padding-top:6px;line-height:1.45}
 .inv-company b{display:block;color:#062e63;font-size:16px}
 .inv-head{position:absolute;top:0;left:0;width:100%;height:135px;object-fit:contain}
 .inv-brand-foot{position:absolute;bottom:0;left:0;right:0;display:flex;justify-content:space-around;height:34px;align-items:center;color:#062E63;font-weight:700;background:linear-gradient(120deg,#ffcd97,#f47206 30%,white 30%,white 31%,#326298 31%,#9dc6ef 75%)}
-.inv-watermark{position:absolute;z-index:-1;top:39%;left:25%;width:50%;opacity:.065}
-.inv-bank{display:grid;grid-template-columns:1.07fr 2.25fr .92fr 1.5fr;white-space:normal;overflow-wrap:anywhere;gap:4px;letter-spacing:-.15px}
+.inv-watermark{position:absolute;z-index:-1;top:24%;left:13%;width:74%;opacity:.065}
+.inv-bank{display:grid;grid-template-columns:1.07fr 2.25fr .92fr 1.5fr;white-space:normal;overflow-wrap:anywhere;gap:4px;letter-spacing:-.15px;font-size:10.4px}
 .inv-meta>div,.inv-party,.inv-title,.inv-words{overflow-wrap:anywhere}
 .inv-meta>div{grid-template-columns:103px minmax(0,1fr) auto}
 .inv-title .no{white-space:normal;max-width:240px}
