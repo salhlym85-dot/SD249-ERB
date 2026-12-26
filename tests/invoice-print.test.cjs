@@ -23,8 +23,9 @@ const {PDFDocument}=require('pdf-lib');
    assert.doesNotMatch(html,/PRIVATE-PROJECT|PRIVATE-NAME/);
    await output.setContent(html);
    assert.equal(await output.locator('.inv-page').count(),expected);
-   const logos=await output.locator('.inv-company img').evaluateAll(images=>images.map(i=>[i.naturalWidth,i.naturalHeight,getComputedStyle(i).transform,getComputedStyle(i).clipPath]));
-   assert.deepEqual(logos,Array.from({length:expected},()=>[1921,819,'none','none']));
+   const sheets=await output.locator('.inv-page > img.inv-bg').evaluateAll(images=>images.map(i=>[i.naturalWidth,i.naturalHeight,i.offsetWidth,i.offsetHeight]));
+   assert.deepEqual(sheets,Array.from({length:expected},()=>[2382,3369,794,1123]));
+   assert.equal(await output.locator('.inv-company,.inv-head,.inv-brand-foot,.inv-watermark').count(),0);
    assert.equal(await output.locator('.inv-page:last-child .inv-qr svg').count(),1);
    assert.equal(await output.locator('.inv-sign').count(),1);
    assert.equal(await output.locator('.inv-party').count(),1);
@@ -37,6 +38,23 @@ const {PDFDocument}=require('pdf-lib');
    const pdf=await PDFDocument.load(await output.pdf({preferCSSPageSize:true,printBackground:true}));
    assert.equal(pdf.getPageCount(),expected);
   }
+  // Every customer invoice of Sumou uses the sheet: service, mixed, no VAT number entered yet, draft and proforma.
+  // Not another seller's invoice, a vendor bill draft or the other documents. The image is embedded, never a link.
+  const scope=await app.evaluate(()=>{
+   const line=unit=>({unit,desc:'x',qty:1,price:100,net:100,vat:15,cat:'S'}),sheet=h=>h.includes('<img class="inv-bg"')&&h.includes(INVOICE_LETTERHEAD)&&!/<img[^>]+src="(?!data:)/.test(h);
+   const inv=(units,vatNo)=>taxInvHtml({irn:'T',subtype:'standard',issueDate:'2026-12-26',lines:units.map(line),buyer:{},seller:{vatNo},net:100*units.length,vat:15*units.length,total:115*units.length});
+   S.salesOrders.push({id:'SVC',no:'SVC',kind:'service',lines:[]});
+   const service=taxInvHtml({irn:'T',soId:'SVC',subtype:'standard',issueDate:'2026-12-26',lines:[line('MONTH')],buyer:{},seller:{vatNo:LETTERHEAD_BUILTIN_VAT},net:100,vat:15,total:115});
+   S.company={...S.company,vatNo:LETTERHEAD_BUILTIN_VAT};S.customers=[{id:'c',name:'Customer'}];
+   const own=mode=>dpHtml('direct',{customerId:'c',date:'2026-12-26',lines:[line('EA')]},mode);
+   const bill=dpHtml('bill',{direct:true,supplierId:'s',date:'2026-12-26',lines:[line('EA')]},'draft');
+   const draft=own('draft'),proforma=own('proforma');
+   return {mixed:sheet(inv(['HR','EA'],LETTERHEAD_BUILTIN_VAT)),blankVat:sheet(inv(['EA'],'')),service:sheet(service),
+    draft:sheet(draft)&&/DRAFT INVOICE/.test(draft)&&/not a tax invoice/.test(draft)&&!/VAT INVOICE/.test(draft),
+    proforma:sheet(proforma)&&/PROFORMA INVOICE/.test(proforma)&&/not a tax invoice/.test(proforma),
+    other:sheet(inv(['EA'],'300000000000003')),bill:bill.includes(INVOICE_LETTERHEAD),letterhead:LETTERHEAD===LETTERHEAD_BUILTIN};
+  });
+  assert.deepEqual(scope,{mixed:true,blankVat:true,service:true,draft:true,proforma:true,other:false,bill:false,letterhead:true});
   console.log('PASS bilingual invoice layouts, amounts, stamp area and PDF pagination');
  }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});

@@ -10,6 +10,7 @@ The app is plain HTML, CSS and JavaScript — no framework and no build step. Op
 | `public/css/app.css` | All styles |
 | `public/js/cloud.js` | Cloud connector (sign-in, server load/save, conflicts, roles) — does nothing when no server is present |
 | `js/app/00-letterhead-constants.js` | Letterhead image, constants, default chart of accounts and journals |
+| `js/app/00c-invoice-letterhead.js` | Full A4 letterhead sheet, customer invoices only |
 | `js/app/01-helpers-sha256.js` | Formatting helpers, dates, SHA-256 for the ZATCA hash chain |
 | `js/app/02-storage-company.js` | Offline storage (browser database, PC folder), company profile |
 | `js/app/03-ledger-vat-zatca.js` | General ledger core, VAT maths, ZATCA XML / hash / QR |

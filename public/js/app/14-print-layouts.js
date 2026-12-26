@@ -2,7 +2,7 @@
 // kind: 'so' = invoice draft from a sales order, 'direct' = direct invoice draft, 'bill' = vendor bill draft
 // mode: 'draft' | 'proforma' (proforma applies to customer invoices only)
 function dpParts(kind,r){
-  const mapL=(arr,qtys)=>arr.filter(l=>!qtys||Number(qtys[l.id])>0).map(l=>({desc:l.desc,descAr:l.descAr||'',unit:l.unit||'EA',qty:qtys?Number(qtys[l.id]):Number(l.qty),price:Number(l.price),cat:l.cat||'S'}));
+  const mapL=(arr,qtys)=>arr.filter(l=>!qtys||Number(qtys[l.id])>0).map(l=>({soLineId:l.id,itemId:l.itemId,desc:l.desc,descAr:l.descAr||'',unit:l.unit||'EA',qty:qtys?Number(qtys[l.id]):Number(l.qty),price:Number(l.price),cat:l.cat||'S'}));
   if(kind==='so'){
     const so=S.salesOrders.find(s=>s.id===r.soId); if(!so) throw new Error('Sales order not found');
     const lines=mapL(so.lines,r.qtys||{}); if(!lines.length) throw new Error('Enter a quantity to invoice on at least one line');
@@ -151,6 +151,14 @@ function dpHtml(kind,r,mode){
   const notice=bill?'DRAFT: not posted. No payable, input VAT or ledger entry has been recorded. | مسودة: لم تُرحَّل، ولم تُسجَّل ذمم دائنة أو ضريبة مدخلات.'
     :proforma?'PROFORMA INVOICE: for information and payment planning only. It is not a tax invoice, does not post to the ledger and does not create a VAT liability. A tax invoice will be issued on delivery. | فاتورة مبدئية لأغراض المعلومات وتخطيط الدفع فقط، وليست فاتورة ضريبية ولا تُرحَّل إلى الدفاتر.'
     :'DRAFT: not a tax invoice. Not posted to the ledger and not reported to ZATCA. | مسودة: ليست فاتورة ضريبية، ولم تُرحَّل إلى الدفاتر، ولم تُرسل إلى هيئة الزكاة والضريبة والجمارك.';
+  // A customer invoice draft or proforma prints like the final invoice, on the invoice letterhead, marked as not a tax invoice.
+  if(!bill&&window.SumouInvoicePrint?.ownSeller(co)){
+    const [noticeEn,noticeAr]=notice.split(' | ');
+    return window.SumouInvoicePrint.html(window.SumouInvoicePrint.adapt({
+      draft:{titleEn:title,titleAr,noticeEn,noticeAr,watermark:proforma?'PROFORMA':'DRAFT'},
+      no:r.no||'Not saved yet', date:r.date||today(), due, cpoNo:r.custPoNo, cpoDate:r.custPoDate, subtype:'standard',
+      soId:r.soId, customerId:party.id, seller:{...co}, lines:c.rows, net:c.net, vat:c.vat, total:c.total, ret, qr:null}));
+  }
   return invPrintHtml({
     title, titleAr, wm: proforma?'PROFORMA':'DRAFT', meta, notice,
     party:{...party,bilingual:true}, partyLabel: bill?'SUPPLIER / VENDOR | المورد':'BILL TO · CUSTOMER | العميل', seller: co, sellerLabel: bill?'BILL DETAILS | تفاصيل الفاتورة':'INVOICE DETAILS | تفاصيل الفاتورة',
@@ -166,7 +174,7 @@ function dpHtml(kind,r,mode){
 function taxInvHtml(d){
   const model=window.SumouInvoicePrint?.adapt(d);
   if(model)return window.SumouInvoicePrint.html(model);
-  // Mixed orders and non-equipment services retain the existing unit-aware layout.
+  // Mixed and service invoices of a company other than Sumou retain the existing unit-aware layout.
   const simplified=d.subtype!=='standard', b=d.buyer||{};
   const meta=[
     ['INVOICE NO. | رقم الفاتورة', `<b>${esc(d.irn)}</b>`],
