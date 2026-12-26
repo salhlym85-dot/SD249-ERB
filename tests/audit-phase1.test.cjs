@@ -67,14 +67,12 @@ const {server}=require(repo+'/server/server');const {chromium}=require(process.e
 
  // 4. Report periods.
  await p.evaluate(()=>go('tbw'));
- const fy=await p.evaluate(()=>[S.fyStart<=today()?S.fyStart:today().slice(0,4)+'-01-01',today()]);
- assert.deepEqual([await p.locator('#app input[name=dfrom]').inputValue(),await p.locator('#app input[name=dto]').inputValue()],fy,'trial balance opens on the fiscal year to date');
- await p.locator('#app [data-st-periods] button',{hasText:'Last month'}).click();
- const lm=await p.evaluate(()=>stPeriod('lastmonth'));
- assert.deepEqual([await p.locator('#app input[name=dfrom]').inputValue(),await p.locator('#app input[name=dto]').inputValue()],lm);
+ assert.deepEqual([await p.locator('#rcFilters [name=from]').inputValue(),await p.locator('#rcFilters [name=to]').inputValue()],await p.evaluate(()=>[today().slice(0,4)+'-01-01',today().slice(0,4)+'-12-31']),'trial balance opens on the financial year');
+ await p.locator('#rcFilters .rc-quick button',{hasText:'Last financial year'}).click();
+ assert.deepEqual([await p.locator('#rcFilters [name=from]').inputValue(),await p.locator('#rcFilters [name=to]').inputValue()],await p.evaluate(()=>[today().slice(0,4)-1+'-01-01',today().slice(0,4)-1+'-12-31']));
  await p.evaluate(()=>go('gll'));await p.locator('#rcFilters .rc-quick button',{hasText:'This month'}).click();
  assert.equal(await p.evaluate(()=>rep.type),'gl','the former ledger address opens the report');assert.deepEqual([await p.locator('#rcFilters [name=from]').inputValue(),await p.locator('#rcFilters [name=to]').inputValue()],await p.evaluate(()=>stPeriod('month')),'quick period updates the general ledger filter');
- console.log('PASS report periods: fiscal year to date by default, quick period buttons');
+ console.log('PASS report periods: financial year by default, quick period buttons');
 
  // 5. Developer screen is not in the settings menu.
  await p.evaluate(()=>go('set'));assert.doesNotMatch(await p.locator('#nav').innerText(),/Module coverage/);

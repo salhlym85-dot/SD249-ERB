@@ -111,9 +111,12 @@
     if(currentRoute!==route){currentRoute=route;window.scrollTo({top:0,behavior:'instant'});}
     const heading=app.querySelector('h2');
     if(!app.querySelector(':scope > .workspace-crumb')){
-      const crumbs=create('div','workspace-crumb');crumbs.append(create('span','crumb-dot'),create('span',null,'Workspace'),create('span',null,'/'));
+      const crumbs=create('div','workspace-crumb');
+      if(typeof navBack!=='undefined'&&navBack.can()){const b=create('button','ghost nav-back',ERPText.language==='ar'?'→ رجوع':'← Back');b.type='button';b.dataset.back='';b.setAttribute('onclick','navBack.back()');crumbs.append(b);}
+      const link=(tag,text,js)=>{const b=create('button','crumb-link');b.type='button';b.setAttribute('onclick',js);b.append(create(tag,null,text));return b;};
+      crumbs.append(create('span','crumb-dot'),link('span','Workspace','toggleLauncher(true)'),create('span',null,'/'));
       const module=document.querySelector('#nav .appname')?.textContent||'';
-      crumbs.append(create('strong',null,module||'SUMOU ERP'));
+      crumbs.append(module?link('strong',module,'navModule()'):create('strong',null,'SUMOU ERP'));
       if(heading&&heading.textContent.trim()!==module){crumbs.append(create('span',null,'/'),create('span',null,heading.textContent.trim()));}
       app.prepend(crumbs);makeOutline(route);
     }

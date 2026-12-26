@@ -88,8 +88,8 @@ const {server}=require(repo+'/server/server');const {chromium}=require(process.e
   assert.equal(await flush(),null);
   assert.ok(await p.evaluate(()=>ACC_MENU.find(m=>m.k==='rep').items.some(i=>i.l==='Statement of Accounts')&&!ACC_MENU.find(m=>m.k==='trx').items.some(i=>/statement/i.test(i.l||''))));
   await p.evaluate(()=>{stm={kind:'cust',id:'',from:S.fyStart,to:today()};soaOpen();});
-  assert.ok(await p.locator('.rc-chip.on',{hasText:'Statement of accounts'}).count());
-  assert.equal(await p.locator('[data-soa-pdf]').isDisabled(),true,'a customer is required');
+  assert.equal(await p.locator('.rc-head h2').innerText(),'Statement of accounts');
+  assert.equal(await p.locator('[data-soa-pdf]').innerText(),'Print all (PDF)','without a customer: every statement in one PDF');
   assert.match(await p.locator('[data-soa-list]').innerText(),/Gulf Cranes/);assert.doesNotMatch(await p.locator('[data-soa-list]').innerText(),/No Activity/);
   assert.ok(await p.evaluate(()=>statementModel({id:'',from:'',to:today(),only:true}).every(x=>r2(x.age.slice(1,-1).reduce((n,v)=>n+v,0))===x.age.at(-1)&&x.age.at(-1)===foPartyLedgerBalance('cust',x.p.id,today()))),'the ageing row adds up to the ledger balance');
   if(OUT)await p.screenshot({path:path.join(OUT,'soa-customers.png')});

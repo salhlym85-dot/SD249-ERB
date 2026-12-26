@@ -231,21 +231,24 @@ html,body{margin:0;padding:0;background:#fff}
   }
 
   /* The finished document: pages are measured in a hidden frame with its own fonts and styles, then returned as HTML. */
+  // d: one statement, or a list of statements printed one after the other, each with its own page numbers.
   async function html(d, print) {
-    var c = calculate(d), frame = document.createElement('iframe');
+    var many = Array.isArray(d), all = many ? d : [d], frame = document.createElement('iframe');
     frame.style.cssText = 'position:fixed;left:-9999px;top:0;width:1200px;height:800px;visibility:hidden;border:0';
     document.body.append(frame);
     try {
       var doc = frame.contentDocument, style = SOA_FONTS.map(function (f) {
         return "@font-face{font-family:'" + f[0] + "';font-weight:" + f[1] + ";src:url(data:font/woff2;base64," + f[2] + ") format('woff2')}";
       }).join('') + CSS;
-      var head = '<!doctype html><html lang="en" dir="ltr"><head><meta charset="utf-8"><title>Statement of Accounts - ' + esc(d.customer.nameEn) + '</title><style>' + style + '</style></head><body>';
+      var head = '<!doctype html><html lang="en" dir="ltr"><head><meta charset="utf-8"><title>Statement of Accounts - ' + esc(many ? (all[0].kind === 'sup' ? 'All suppliers' : 'All customers') : d.customer.nameEn) + '</title><style>' + style + '</style></head><body>';
       doc.open(); doc.write(head + '</body></html>'); doc.close();
       await Promise.all(SOA_FONTS.map(function (f) { return doc.fonts.load(f[1] + " 13px '" + f[0] + "'", f[0] === 'Roboto' ? 'A1' : 'ا'); }));
-      if (d.seller.logo) { var logo = new Image(); logo.src = d.seller.logo; await logo.decode(); }
-      var p = paginate(d, c, doc.body);
+      if (all[0].seller.logo) { var logo = new Image(); logo.src = all[0].seller.logo; await logo.decode(); }
       return head + '<div class="sl-print"><button onclick="window.print()">Print / Save as PDF · طباعة / حفظ PDF</button></div><main id="soa">' +
-        p.map(function (x, i) { return page(d, c, x[0], x[1], i + 1, p.length, i === p.length - 1); }).join('') + '</main>' +
+        all.map(function (one) {
+          var c = calculate(one), p = paginate(one, c, doc.body);
+          return p.map(function (x, i) { return page(one, c, x[0], x[1], i + 1, p.length, i === p.length - 1); }).join('');
+        }).join('') + '</main>' +
         (print ? '<script>document.fonts.ready.then(function(){window.focus();window.print()})<\/script>' : '') + '</body></html>';
     } finally { frame.remove(); }
   }
@@ -312,8 +315,7 @@ function soaLandscapeData(kind,partyId,mode,from,to,ageing=false,ledgerBalance=f
 function soaState(){return {kind:stm.kind==='sup'?'sup':'cust',id:stm.id||'',show:stm.show==='outstanding'?'outstanding':'all',from:stm.from||S.fyStart||'',to:stm.to||today(),ageing:!!stm.ageing};}
 function soaOpen(kind='cust',id=''){
   stm={...stm,kind,id,letters:false};rep.type='soa';
-  if(typeof rcUi!=='undefined')rcUi.menu=false;
-  go('rep','accounting');
+  if(typeof rcShow==='function')rcShow({home:false,win:false,form:null,error:''});else go('rep','accounting');
 }
 function soaSet(form){
   const f=Object.fromEntries(new FormData(form)),kind=f.kind==='sup'?'sup':'cust';
@@ -321,8 +323,16 @@ function soaSet(form){
 }
 function soaPick(id){stm={...stm,letters:false,id};render();}
 const soaCurrent=()=>{const s=soaState();return soaLandscapeData(s.kind,s.id,s.show,s.from,s.to,s.ageing);};
+// Every customer (or supplier) with entries in the period or a balance. One that cannot be prepared stops the run by name.
+function soaAll(){
+  const s=soaState(),out=[],keep=stm;
+  try{for(const p of soaParties(s.kind)){stm={...keep,id:p.id};let d,c;try{d=soaCurrent();c=SumouSoaLandscape.calculate(d);}catch(e){throw Error(p.name+': '+e.message);}
+    if(c.rows.length||c.balance||c.opening)out.push(d);}}finally{stm=keep;}
+  return out;
+}
 async function soaPrint(){
-  let data;try{data=soaCurrent();SumouSoaLandscape.calculate(data);}catch(e){toast(e.message,true);return false;}
+  let data;try{data=soaState().id?soaCurrent():soaAll();if(!Array.isArray(data))SumouSoaLandscape.calculate(data);}catch(e){toast(e.message,true);return false;}
+  if(Array.isArray(data)&&!data.length){toast(soaMsg('No statements for this period.','لا توجد كشوف لهذه الفترة.'),true);return false;}
   // The window opens inside the click, before the pages are measured, so the browser does not block it.
   const w=window.open('','_blank');if(!w){toast(soaMsg('Pop-up blocked – allow pop-ups to print','النافذة المنبثقة محظورة، اسمح بها للطباعة'),true);return false;}
   try{const html=await SumouSoaLandscape.html(data,true);w.document.write(html);w.document.close();return true;}
@@ -391,6 +401,6 @@ function soaScreen(){
      <label>${esc(T('To','إلى'))}<input type="date" name="to" value="${esc(s.to)}" required></label></div>
     ${s.id?`<label class="rc-radio"><input type="checkbox" name="ageing" value="1" ${s.ageing?'checked':''}> ${esc(T('Show ageing','إظهار أعمار الأرصدة'))}</label>`:s.ageing?'<input type="hidden" name="ageing" value="1">':''}
     <div class="rc-actions"><button type="button" class="ghost" onclick="stm={...stm,letters:true};go('stm')">${esc(T('Letters','الخطابات'))}</button><span></span>
-     <button type="button" class="ghost" ${s.id?'':'disabled'} onclick="openEmailSoa()">${esc(T('Email','بريد إلكتروني'))}</button><button type="button" class="ghost" data-soa-pdf ${s.id?'':'disabled'} onclick="soaPrint()">${esc(T('Export PDF','تصدير PDF'))}</button><button type="button" class="ghost" data-soa-excel onclick="soaExcel()">${esc(T('Export Excel','تصدير Excel'))}</button><button type="submit" data-soa-show>${esc(T('View','عرض'))}</button></div></form>
+     <button type="button" class="ghost" ${s.id?'':'disabled'} onclick="openEmailSoa()">${esc(T('Email','بريد إلكتروني'))}</button><button type="button" class="ghost" data-soa-pdf onclick="soaPrint()">${esc(s.id?T('Export PDF','تصدير PDF'):T('Print all (PDF)','طباعة الكل (PDF)'))}</button><button type="button" class="ghost" data-soa-excel onclick="soaExcel()">${esc(T('Export Excel','تصدير Excel'))}</button><button type="submit" data-soa-show>${esc(T('View','عرض'))}</button></div></form>
    <section class="card">${s.id?soaView():soaCustomerList(s)}</section>`;
 }
