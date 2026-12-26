@@ -47,7 +47,9 @@ const {server}=require(repo+'/server/server');const {chromium}=require(process.e
  assert.equal(await p.locator('.od-steps li.cur').innerText(),'Purchase Order');
  assert.match(await p.locator('.od-crumb').innerText(),/1\s+Vendor Bills[\s\S]*1\s+Sales Order/);
  const products=await p.locator('[data-po-tab="products"]').innerText();
- assert.match(products,/205\.00[\s\S]*205\.00[\s\S]*250\.00/,'quantity, billed and vendor rate');
+ // Quantity is typed on a confirmed order (update file, 24 Dec 2026); Billed and To bill follow it.
+ assert.equal(await p.locator('[data-po-qty]').first().inputValue(),'205');
+ assert.match(products,/205\.00\s+0\.00\s+HR\s+250\.00/,'billed, to bill and vendor rate');
  assert.match(products,/Customer hours are never copied here/);
  assert.match(products,/51,250\.00 SAR/,'205 h × 250 = 51,250 (Part B vendor bill example)');
  console.log('PASS open purchase order: status bar, vendor bills and sales order links, products and totals');

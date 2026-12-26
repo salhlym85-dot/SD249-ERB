@@ -345,6 +345,8 @@ function vBill(){
         ${billNoField()}<label>${ERPText.markupLabel("Supplier invoice no.")}<input name="supplierInvNo" required></label>
         <label>${ERPText.markupLabel("Bill date")}<input type="date" name="date" value="${t}" required></label>
         <label>${ERPText.markupLabel("Note")}<input name="note"></label>
+        <label>${ERPText.markupLabel("Vendor invoice total incl. VAT (optional)")}<input type="number" name="vendorTotal" min="0" step="0.01" data-vendor-total></label>
+        <label>${ERPText.markupLabel("Vendor's invoice file (PDF, JPG or PNG), required to post")}<input type="file" name="billFile" accept="application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png" data-bill-file></label>
       </div>
       <h3>${billDraftEdit?'Edit vendor bill draft':'Lines from '+po.no+' (quantity to bill now, excl. VAT)'}</h3>
       <table><tr><th>${ERPText.markupLabel("Line")}</th><th class="n">${ERPText.markupLabel("Rate")}</th><th class="n">${ERPText.markupLabel("Ordered")}</th><th class="n">${ERPText.markupLabel("Already billed")}</th><th class="n">${ERPText.markupLabel("Matched / ready")}</th><th class="n">${ERPText.markupLabel("Bill qty")}</th></tr>

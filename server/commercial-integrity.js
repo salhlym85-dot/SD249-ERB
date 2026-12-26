@@ -22,6 +22,7 @@ function inspectCommercial(d){
    if(pools[k].has(l.id))add('commercial_duplicate_line',l.id,'Duplicate commercial line ID');
    pools[k].set(l.id,{doc:r,line:l});
  }
+ // Supplier hours on an equipment line are not limited by the customer's quantity (update file, 24 Dec 2026).
  const sums={cpo:new Map(),soDN:new Map(),soPO:new Map(),soCTS:new Map(),poRec:new Map(),rfq:new Map()};
  const accumulate=(m,key,q)=>m.set(key,(m.get(key)||0)+num(q));
  const link=(pool,key,docId,ref)=>{const x=pool.get(key);if(!x||docId&&x.doc.id!==docId)add('commercial_bad_link',ref,'Source line missing or belongs to another document');return x;};
@@ -51,7 +52,7 @@ function inspectCommercial(d){
    // New-format timesheet arrays are the authoritative daily quantities.
    const rows=arr(t.rows);if(rows.every(r=>Array.isArray(r.days)&&Array.isArray(r.overtime))){const sum=k=>rows.reduce((n,r)=>n+r[k].reduce((a,x)=>a+(typeof x==='number'?x:0),0),0);if(Math.abs(reg-sum('days'))>.001||Math.abs(ot-sum('overtime'))>.001)add('commercial_sts_hours',t.id,'Allocated hours differ from actual daily hours');}
  }
- for(const [name,pool,m] of [['customer_order',pools.cpo,sums.cpo],['delivery',pools.so,sums.soDN],['supplier_order',pools.so,sums.soPO],['service',pools.so,sums.soCTS],['receipt',pools.po,sums.poRec],['rfq_order',pools.rfq,sums.rfq]])for(const [id,n] of m)if(n>num(pool.get(id)?.line.qty)+1e-6)add('commercial_over_'+name,id,'Allocated quantity exceeds order');
+ for(const [name,pool,m] of [['customer_order',pools.cpo,sums.cpo],['delivery',pools.so,sums.soDN],['supplier_order',pools.so,sums.soPO],['service',pools.so,sums.soCTS],['receipt',pools.po,sums.poRec],['rfq_order',pools.rfq,sums.rfq]])for(const [id,n] of m)if(!(name==='supplier_order'&&pool.get(id)?.line?.unitId)&&n>num(pool.get(id)?.line.qty)+1e-6)add('commercial_over_'+name,id,'Allocated quantity exceeds order');
  const invoiced=new Map(),billed=new Map();
  for(const i of ls(d,'invoices'))if(!i.creditedBy&&i.soId){if(!live(so.get(i.soId)))add('commercial_invoice_cancelled_order',i.id,'Posted invoice cannot reference a cancelled order');for(const l of arr(i.lines))if(l.soLineId){const x=link(pools.so,l.soLineId,i.soId,i.id);if(x)accumulate(invoiced,l.soLineId,l.qty);}}
  for(const b of ls(d,'bills'))if(b.poId){if(!live(po.get(b.poId)))add('commercial_bill_cancelled_order',b.id,'Posted bill cannot reference a cancelled order');for(const l of arr(b.lines))if(l.poLineId){const x=link(pools.po,l.poLineId,b.poId,b.id);if(x)accumulate(billed,l.poLineId,l.qty);}}

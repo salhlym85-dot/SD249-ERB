@@ -382,3 +382,8 @@
 .erp-workspace #app .of-mob{display:flex;flex-wrap:wrap;gap:8px;align-items:end;margin-top:6px}
 .erp-workspace #app .of-mob label{display:grid;gap:2px}
 .erp-workspace #app .of-mob input[type=date]{width:150px}
+
+/* Purchase order: supplier price on a draft line, link to a sales order (24 Dec 2026). */
+.erp-workspace #app .pf-price{display:block;margin-top:4px}
+.erp-workspace #app .pf-price input{width:110px}
+.erp-workspace #app .pf-link{display:inline-flex;gap:6px;align-items:center}

@@ -67,6 +67,7 @@
     "test:profit-orders": "node tests/profit-orders.test.cjs",
     "test:order-flow-1": "node tests/order-flow-stage1.test.cjs",
     "test:order-flow-2": "node tests/order-flow-stage2.test.cjs",
-    "test:order-flow-3": "node tests/order-flow-stage3.test.cjs"
+    "test:order-flow-3": "node tests/order-flow-stage3.test.cjs",
+    "test:order-flow-4": "node tests/order-flow-stage4.test.cjs"
   }
 }
