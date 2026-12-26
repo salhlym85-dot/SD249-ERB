@@ -88,8 +88,8 @@ const {server}=require('../server/server');
     const po={id:'PO-C',no:'PO-C',supplierId:'s1',status:'confirmed',date,lines:[{...line,id:'pl'}]};
     const so={id:'SO-C',no:'SO-C',cpoNo:'PO-C',customerId:'c1',status:'confirmed',date,lines:[{...line,qty:2,id:'sl',price:800,account:'4112'}]};
     S.purchaseOrders.push(po);S.salesOrders.push(so);
-    const g={id:'g',no:'GR-C',date,poId:po.id,lines:[{poLineId:'pl',qty:3}]};
-    const d={id:'d',no:'DN-C',date,soId:so.id,status:'delivered',rows:[{soLineId:'sl',qty:2}]};
+    const g={id:'g',no:'GR-C',date,poId:po.id,supplierId:'s1',lines:[{poLineId:'pl',qty:3}]};
+    const d={id:'d',no:'DN-C',date,soId:so.id,customerId:'c1',status:'delivered',rows:[{soLineId:'sl',qty:2}]};
     const balance=()=>[stkQty(it.id),stkValue(it.id)];
     const n=S.journal.length;
     materialMove(g,true);(S.poReceipts??=[]).push(g);
@@ -110,6 +110,8 @@ const {server}=require('../server/server');
     return {pending,cleared:materialPendingValues(),receipt,shipped,before,after:balance(),costs,credit,methods,received:bill.lines[0].recvBase,inventory:amount(bill.jeId,it.inventoryAccount,'debit')};
   });
   assert.deepEqual(example,{pending:{unbilledIn:1500,unbilledOut:1000},cleared:{unbilledIn:0,unbilledOut:0},receipt:[3,1500],shipped:[1,500],before:0,after:[1,500],costs:[500,500],credit:[500,500],methods:[600,500],received:3,inventory:1500});
+  // The sample documents above are complete, so the server accepts them; the next postings need a settled connection.
+  await wait();assert.equal(await p.evaluate(()=>ERPCloud.state.conflict?.error||null),null);
   const journalView=await p.evaluate(()=>{
     const it=addItem({code:'SAMPLE-M',name:'Material',type:'material',unit:'EA',cat:'S'});
     const row={itemId:it.id,qty:1,unit:'EA',desc:'Material',cat:'S',price:1000};
