@@ -258,6 +258,7 @@ function vSalesOrderOpen(s){
      <div><label>${esc(soT('Linked quotation','عرض السعر المرتبط'))}</label>${typeof ofQuoteField==='function'?ofQuoteField(s):`<b>${esc(q?.no||'—')}</b>`}<small>${esc(soT('reference only','للمرجع فقط'))}</small></div>
      <div><label>${esc(soT('Payment Terms','شروط الدفع'))}</label><b>${esc(cu.terms?cu.terms+' '+soT('days','يوماً'):'—')}</b></div>
      <div><label>${esc(soT('Salesperson','المندوب'))}</label>${typeof soPersonField==='function'?soPersonField(s):`<b>${esc(soPerson(s)||'—')}</b>`}</div>
+     <div><label>${esc(soT('Order type','نوع الأمر'))}</label><b data-so-type>${esc(wfOrderTypeLabel(wfOrderType(s)==='rental'?'service':'materials'))}</b></div>
      <div><label>${esc(soT('Project','المشروع'))}</label>${typeof soProjectField==='function'?soProjectField(s):'—'}</div>
     </div>
     <div class="od-tabs" role="tablist">${tabs.map(([k,en,ar])=>`<button type="button" role="tab" aria-selected="${soUi.tab===k}" class="${soUi.tab===k?'on':''}" onclick="soUi.tab='${k}';render()">${esc(soT(en,ar))}</button>`).join('')}</div>

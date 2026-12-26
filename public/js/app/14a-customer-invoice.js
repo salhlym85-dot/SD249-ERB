@@ -60,7 +60,7 @@
   }
 
   function linesTable(inv, lines, startNo, broughtFrom, carriedTo) {
-    var rental = inv.type === 'rental';
+    var rental = inv.type === 'rental' && !inv.unitLines; // hours columns; unit columns otherwise
     var nw = function (t) { return '<span class="inv-nw">' + t + ' ' + SAR + '</span>'; };
     var cols = rental
       ? [[5, '#', '', 'l'], [32, 'Description', 'الوصف', 'l'], [11, 'Hours', 'الساعات'],
@@ -278,10 +278,13 @@ html,body{margin:0;padding:0;background:white;direction:ltr}
     const kinds=unique(d.lines.filter(l=>!aux(l)).map(l=>item(l)?.type==='material'?'material':
       hours(l)||source(l).unitId?'rental':so?.kind==='service'?'service':'material'));
     const seller=d.seller||S.company||{};
-    // Mixed, service and non-hourly rental lines: the unit-aware 'general' layout on the same sheet.
     let type=kinds[0];
-    if(kinds.length!==1||type==='service'||(type==='rental'&&d.lines.some(l=>!hours(l)&&!aux(l))))type='general';
+    const allHours=d.lines.every(l=>hours(l)||aux(l));
+    if(kinds.length!==1||type==='service'||(type==='rental'&&!allHours))type='general';
     if(type==='general'&&!ownSeller(seller))return null;
+    // The sales order's type decides the document. Only an invoice without an order goes by its lines.
+    if(so)type=wfOrderType(so);
+    const unitLines=type!=='rental'||!allHours;
     const bank=seller.bank||bankOf(),buyer=d.buyer||{};
     const c=(S.customers||[]).find(x=>x.id===d.customerId)||{};
     const docs=(key,ids,kind)=>(S[key]||[]).filter(x=>(ids||[]).includes(x.id)||(d.fulfillment||[]).some(a=>a.kind===kind&&a.id===x.id));
@@ -292,7 +295,7 @@ html,body{margin:0;padding:0;background:white;direction:ltr}
     const days=Math.round((Date.parse(d.due)-Date.parse(d.issueDate||d.date))/86400000);
     const rates=unique(d.lines.map(l=>l.cat==='S'?'15%':l.cat?'0%':null));
     const dueAmount=r2(d.total-(d.ret||0));
-    return {type,draft:d.draft,brand:branding(seller),number:d.irn||d.no,simplified:d.subtype==='simplified',
+    return {type,unitLines,draft:d.draft,brand:branding(seller),number:d.irn||d.no,simplified:d.subtype==='simplified',
       issueDateTime:[date(d.issueDate||d.date),d.issueTime].filter(Boolean).join(' '),
       customerPo:[d.cpoNo||so?.cpoNo,date(d.cpoDate)].filter(Boolean).join(' · '),
       paymentTerms:Number.isFinite(days)&&days>=0?(days?days+' days':'Immediate'):so?.payTerms,dueDate:date(d.due),
@@ -305,7 +308,7 @@ html,body{margin:0;padding:0;background:white;direction:ltr}
         addressAr:buyer.addressAr||c.addressAr,vat:buyer.vat||c.vatNo,cr:buyer.crn||c.crn||c.crNo},
       bank:{name:bank.bank,accountName:bank.accName,accountNo:bank.accNo,iban:bank.iban},
       lines:d.lines.map(l=>({descriptionEn:l.desc,descriptionAr:l.descAr||item(l)?.nameAr,unit:l.unit,
-        charge:type==='rental'&&aux(l),qty:l.qty,rate:l.price,net:l.net,vat:l.vat,total:l.total??r2(l.net+l.vat)})),
+        charge:!unitLines&&aux(l),qty:l.qty,rate:l.price,net:l.net,vat:l.vat,total:l.total??r2(l.net+l.vat)})),
       subtotal:d.net,vatTotal:d.vat,grandTotal:d.total,amountWordsEn:amountWordsEN(dueAmount),amountWordsAr:amountWordsAR(dueAmount)};
   }
   // Measure in a document isolated from workspace table styles. The preview iframe accepts static HTML only.
