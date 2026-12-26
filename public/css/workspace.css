@@ -387,3 +387,18 @@
 .erp-workspace #app .pf-price{display:block;margin-top:4px}
 .erp-workspace #app .pf-price input{width:110px}
 .erp-workspace #app .pf-link{display:inline-flex;gap:6px;align-items:center}
+
+/* Customer invoice: the document beside it, two file slots, history below (24 Dec 2026). */
+.erp-workspace #app .av-below{margin-top:16px}
+.erp-workspace #app .av-below>aside{position:static;width:auto;max-width:none;max-height:none}
+.erp-workspace #app .ivf-slots{display:grid;gap:10px;margin:10px 0}
+.erp-workspace #app .ivf-slot{border:1px solid var(--line,#e3e6ef);border-radius:8px;padding:8px 10px}
+.erp-workspace #app .ivf-file{margin-top:4px}
+.erp-workspace #app .ivf-add{display:block;margin-top:6px;font-size:12px}
+.erp-workspace #app .ivf-doc iframe.av-doc{width:100%;min-height:720px;border:1px solid var(--line,#e3e6ef);border-radius:8px;background:#fff}
+/* Invoices and bills: the document sits beside the record on wide screens (update file, section 6). */
+@media (min-width:1200px){
+.erp-workspace #app .od-sheet:has(> .av-vendor-doc){flex-direction:row;align-items:flex-start}
+.erp-workspace #app .od-sheet:has(> .av-vendor-doc) > .od-form{flex:1 1 56%;min-width:0}
+.erp-workspace #app .od-sheet:has(> .av-vendor-doc) > .av-vendor-doc{flex:0 0 42%;width:42%;position:sticky;top:12px}
+}

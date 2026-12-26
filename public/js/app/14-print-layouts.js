@@ -208,6 +208,8 @@ function vInv(){
         <label>${ERPText.markupLabel("Note")}<input name="note"></label>
         <label>${esc(ERPText.text('Customer PO number'))}<input name="custPoNo" required data-inv-po value="${esc((typeof invLastPo==='function'&&invLastPo(so))||(S.customerPos||[]).find(c=>c.id===so.cpoId)?.custPoNo||so.cpoNo||'')}"></label>
         <label>${esc(ERPText.text('Customer PO date (optional)'))}<input type="date" name="custPoDate" value="${esc((S.invoices||[]).filter(x=>x.soId===so.id&&x.cpoDate).at(-1)?.cpoDate||'')}"></label>
+        <label>${esc(ERPText.text('Customer PO file (optional)'))}<input type="file" name="custPoFile" data-inv-file="po" accept="application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png"></label>
+        <label>${esc(ERPText.text('Customer timesheet file (optional)'))}<input type="file" name="custTsFile" data-inv-file="timesheet" accept="application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png"></label>
       </div>
       <div class="grid"><label>${ERPText.markupLabel("Ship from warehouse")}<select name="whId">${whOptions(invCfg().defaultWh)}</select></label></div>
       <h3>${ERPText.markupLabel("Lines from")} ${so.no} (quantity to invoice now, excl. VAT)</h3>${draft.dnInv&&draft.so===so.id?`<p class="muted">Quantities taken from delivery note ${esc(((S.deliveryNotes||[]).find(x=>x.id===draft.dnInv)||{}).no||'')}. It will be marked as invoiced.</p>`:''}

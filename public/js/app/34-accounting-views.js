@@ -74,9 +74,11 @@ function avRelated(k,d){
   const list=[...new Set(out.filter(Boolean))];
   return list.length?`<div class="av-related"><small>${esc(avT('Related documents','المستندات المرتبطة'))}</small> ${list.join(' ')}</div>`:'';
 }
-function avSheet(k,cfg,r,{title,steps,current,actions,fields,tabs,ribbon='',side=''}){
+function avSheet(k,cfg,r,{title,steps,current,actions,fields,tabs,ribbon='',side='',below=false}){
   const s=avState(k);let ids=avRows(k,cfg).map(x=>x.id);if(!ids.includes(r.id))ids=cfg.rows().map(x=>x.id);const pos=ids.indexOf(r.id)+1;
-  const sideHtml=side||(typeof actPanel==='function'&&cfg.section&&r.kind!=='draft'?actPanel(cfg.section,r.rec?.id||r.id):avLog(r));
+  const own=typeof actPanel==='function'&&cfg.section&&r.kind!=='draft'?actPanel(cfg.section,r.rec?.id||r.id):avLog(r);
+  // A document shown beside the record moves the messages and history below it (update file, 24 Dec 2026).
+  const sideHtml=side||own,belowHtml=side&&below?`<div class="av-below">${own}</div>`:'';
   const tab=tabs.find(t=>t[0]===s.tab)||tabs[0];
   return `<div class="od-head od-crumb"><button type="button" class="ghost" onclick="avBack('${k}')">${esc(avT(cfg.title[0],cfg.title[1]))}</button><span>/</span><b>${esc(title)}</b>
     <span class="od-pager"><bdi>${pos} / ${ids.length}</bdi><button type="button" class="ghost" onclick="avStep('${k}',-1)" aria-label="${esc(avT('Previous','السابق'))}">‹</button><button type="button" class="ghost" onclick="avStep('${k}',1)" aria-label="${esc(avT('Next','التالي'))}">›</button></span></div>
@@ -89,7 +91,7 @@ function avSheet(k,cfg,r,{title,steps,current,actions,fields,tabs,ribbon='',side
     <div class="od-grid">${fields.map(([en,ar,v,sub])=>`<div><label>${esc(avT(en,ar))}</label><b>${v}</b>${sub?`<small>${sub}</small>`:''}</div>`).join('')}</div>
     <div class="od-tabs" role="tablist">${tabs.map(t=>`<button type="button" role="tab" aria-selected="${t===tab}" class="${t===tab?'on':''}" onclick="avState('${k}').tab='${t[0]}';render()">${esc(avT(t[1],t[2]))}</button>`).join('')}</div>
     <div class="od-tab-body" data-av-tab="${tab[0]}">${tab[3]()}</div>
-  </div>${sideHtml}</div>`;
+  </div>${sideHtml}</div>${belowHtml}`;
 }
 function avLog(rec){
   const items=[...(rec.sentLog||[]).map(x=>({at:x.at,by:x.by,text:avT('Sent','أُرسل')+' '+x.methods.map(m=>avT(m==='email'?'by email to '+(x.to||''):'by post',m==='email'?'بالبريد الإلكتروني إلى '+(x.to||''):'بالبريد العادي')).join(avT(' and ',' و'))})),
@@ -259,8 +261,8 @@ function avInvoiceOpen(r){
   const net=r2(lines.reduce((s,l)=>s+l.net,0)),vat=r2(avNum(i.total)-net);
   const cns=(S.creditNotes||[]).filter(n=>n.origIrn===i.no||n.id===i.creditedBy),pays=(S.payments||[]).filter(p=>(p.allocations||[]).some(a=>a.docId===i.id)||(p.links||[]).some(a=>a.docId===i.id));
   const acct=erpModuleWrite('accounting'),stage=c.out<=0.005&&!i.creditedBy?2:1,refund=typeof creditRefundable==='function'?creditRefundable(i):0;
-  return avSheet(k,cfg,r,{title:i.no,steps:[['Draft','مسودة'],['Posted','مرحّلة'],['Paid','مدفوعة']],current:stage,ribbon:'',
-    actions:[avBtn(avT('Send','إرسال'),`avSend('inv','${esc(i.id)}')`,true),avBtn(avT('Print','طباعة'),`printDoc('${esc(i.id)}','inv')`),
+  return avSheet(k,cfg,r,{title:i.no,steps:[['Draft','مسودة'],['Posted','مرحّلة'],['Paid','مدفوعة']],current:stage,ribbon:'',side:typeof invDocAside==='function'?invDocAside(i):'',below:true,
+    actions:[avBtn(avT('Send','إرسال'),`avSend('inv','${esc(i.id)}')`,true),avBtn(avT('Print / Save as PDF','طباعة / حفظ PDF'),`printDoc('${esc(i.id)}','inv')`),typeof invSendByPost==='function'?avBtn(avT('Send by Post','إرسال بالبريد'),`invSendByPost('${esc(i.id)}')`):'',
       c.out>0.005&&!i.creditedBy&&acct?avBtn(avT('Pay','سداد'),`avPay('inv','${esc(i.id)}')`,'accent'):'',erpPreviewButton(`printDoc('${esc(i.id)}','inv',true)`),
       !i.creditedBy&&acct?avBtn(avT('Credit note','إشعار دائن'),`promptCN('${esc(i.id)}')`):'',avOff(avT('Debit note','إشعار مدين'),avNotYet),
       avBtn(avT('Details','التفاصيل'),`avState('inv').tab='other';render()`)],
@@ -362,7 +364,7 @@ function avBillOpen(r){
   if(r.kind==='draft')return avSheet('bill',avBillCfg,r,{title:avT('Draft','مسودة'),steps:[['Draft','مسودة'],['Posted','مرحّلة']],current:0,
     actions:[avBtn(avT('Approve and post','اعتماد وترحيل'),`finalizeBillDraft('${esc(b.id)}')`,true),avBtn(avT('Edit','تعديل'),`editBillDraft('${esc(b.id)}')`),erpPreviewButton(`printDraftDoc('bill','${esc(b.id)}','draft',true)`),avBtn(avT('Cancel draft','إلغاء المسودة'),`deleteBillDraft('${esc(b.id)}')`)],
     fields:[['Vendor','المورد',esc(sup.name||'')],['Bill Reference','مرجع الفاتورة',esc(b.supplierInvNo||'—')],['Bill Date','تاريخ الفاتورة',esc(b.date||'')],['Purchase order','أمر الشراء',esc(po?.no||b.poNo||'—')]],
-    tabs:[['lines','Invoice Lines','أسطر الفاتورة',()=>avLinesTable(lines)]],side:docSide});
+    tabs:[['lines','Invoice Lines','أسطر الفاتورة',()=>avLinesTable(lines)]],side:docSide,below:true});
   const out=r2(b.total-(b.paid||0)),acct=erpModuleWrite('accounting');
   return avSheet('bill',avBillCfg,r,{title:b.no,steps:[['Draft','مسودة'],['Posted','مرحّلة']],current:1,ribbon:out<=0.005?avT('PAID','مدفوعة'):'',
     actions:[out>0.005&&acct?avBtn(avT('Pay','سداد'),`avPay('bill','${esc(b.id)}')`,'accent'):'',avOff(avT('Credit Note','إشعار دائن'),avNotYet),avOff(avT('Debit Note','إشعار مدين'),avNotYet),avBtn(avT('Send','إرسال'),`avSend('bill','${esc(b.id)}')`),avBtn(avT('Print','طباعة'),`printBill('${esc(b.id)}')`),erpPreviewButton(`printBill('${esc(b.id)}',true)`),avOff(avT('Vendor refund','استرداد من المورد'),avNotYet),avBtn(avT('Details','التفاصيل'),`avState('bill').tab='other';render()`),
@@ -371,7 +373,7 @@ function avBillOpen(r){
     tabs:[['lines','Invoice Lines','أسطر الفاتورة',()=>avLinesTable(lines)+avTotals([['Untaxed Amount','المبلغ قبل الضريبة',net],['VAT Taxes','الضريبة',r2(avNum(b.total)-net)],['Total','الإجمالي',b.total,'g'],['Amount Due','المبلغ المستحق',out]])],
       ['journal','Journal Items','قيود اليومية',()=>avTradeJournal(b,out,true)],
       ...(typeof billAttachHtml==='function'?[['att','Attachments','المرفقات',()=>billAttachHtml(b)]]:[]),
-      ['other','Other Info','معلومات أخرى',()=>avKv([['Purchase order','أمر الشراء',po?`<a href="#" onclick="go('po','purchase');poOpen('${esc(po.id)}');return false">${esc(po.no)}</a>`:'—'],['Matched timesheet','كشف الساعات المطابق',esc(b.stsId?((S.supplierTimesheets||[]).find(t=>t.id===b.stsId)?.no||b.stsId):'—')],['Goods & service receipts','استلام البضائع والخدمات',esc((S.poReceipts||[]).filter(g=>g.poId===b.poId).map(g=>g.no).join(', ')||'—')],['Payments','المدفوعات',(S.payments||[]).filter(p=>(p.allocations||[]).some(a=>a.docId===b.id)||(p.links||[]).some(a=>a.docId===b.id)).map(p=>`<a href="#" onclick="go('payout','accounting');avOpen('payout','${esc(p.id)}');return false">${esc(p.no)}</a>`).join(', ')||'—']])]],side:docSide});
+      ['other','Other Info','معلومات أخرى',()=>avKv([['Purchase order','أمر الشراء',po?`<a href="#" onclick="go('po','purchase');poOpen('${esc(po.id)}');return false">${esc(po.no)}</a>`:'—'],['Matched timesheet','كشف الساعات المطابق',esc(b.stsId?((S.supplierTimesheets||[]).find(t=>t.id===b.stsId)?.no||b.stsId):'—')],['Goods & service receipts','استلام البضائع والخدمات',esc((S.poReceipts||[]).filter(g=>g.poId===b.poId).map(g=>g.no).join(', ')||'—')],['Payments','المدفوعات',(S.payments||[]).filter(p=>(p.allocations||[]).some(a=>a.docId===b.id)||(p.links||[]).some(a=>a.docId===b.id)).map(p=>`<a href="#" onclick="go('payout','accounting');avOpen('payout','${esc(p.id)}');return false">${esc(p.no)}</a>`).join(', ')||'—']])]],side:docSide,below:true});
 }
 
 /* ---- Journal entries (sections 19 and 21.5) ---- */

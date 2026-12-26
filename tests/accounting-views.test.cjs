@@ -51,7 +51,7 @@ const {server}=require(repo+'/server/server');const {chromium}=require(process.e
  // Open invoice: action bar, status steps, related documents.
  await p.evaluate(()=>go('inv','accounting'));await p.locator(`tr[data-av="${ids.inv2}"]`).click();
  // The XML button is hidden from the system (owner, 24 Dec 2026).
- assert.match(await p.locator('#app .od-btns').innerText(),/Send\s+Print\s+Pay\s+Preview\s+Credit note\s+Debit note\s+Details/);assert.doesNotMatch(await p.locator('#app').innerText(),/\bXML\b/);
+ assert.match(await p.locator('#app .od-btns').innerText(),/Send\s+Print \/ Save as PDF\s+Send by Post\s+Pay\s+Preview\s+Credit note\s+Debit note\s+Details/);assert.doesNotMatch(await p.locator('#app').innerText(),/\bXML\b/);
  assert.match(await p.locator('#app .od-steps').innerText(),/Draft\s+Posted\s+Paid/);
  assert.match(await p.locator('#app .av-related').innerText(),new RegExp(ids.so));
 
