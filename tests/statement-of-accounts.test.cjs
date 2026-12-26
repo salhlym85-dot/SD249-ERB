@@ -81,25 +81,34 @@ const {server}=require(repo+'/server/server');const {chromium}=require(process.e
   assert.ok(await p.evaluate(()=>ACC_MENU.find(m=>m.k==='rep').items.some(i=>i.l==='Statement of Accounts')&&!ACC_MENU.find(m=>m.k==='trx').items.some(i=>/statement/i.test(i.l||''))));
   await p.evaluate(()=>{stm={kind:'cust',id:'',from:S.fyStart,to:today()};soaOpen();});
   assert.ok(await p.locator('.rc-chip.on',{hasText:'Statement of accounts'}).count());
-  assert.equal(await p.locator('[data-soa-print]').isDisabled(),true,'a customer is required');
+  assert.equal(await p.locator('[data-soa-pdf]').isDisabled(),true,'a customer is required');
   assert.match(await p.locator('[data-soa-list]').innerText(),/Gulf Cranes/);assert.doesNotMatch(await p.locator('[data-soa-list]').innerText(),/No Activity/);
   assert.ok(await p.evaluate(()=>statementModel({id:'',from:'',to:today(),only:true}).every(x=>r2(x.age.slice(1,-1).reduce((n,v)=>n+v,0))===x.age.at(-1)&&x.age.at(-1)===foPartyLedgerBalance('cust',x.p.id,today()))),'the ageing row adds up to the ledger balance');
   if(OUT)await p.screenshot({path:path.join(OUT,'soa-customers.png')});
   await p.locator('[data-soa-list] button').first().click();
-  const frame=()=>p.frameLocator('[data-soa-preview] iframe');await frame().locator('.sl-page').first().waitFor();
-  assert.match(await frame().locator('.sl-cust').innerText(),/Gulf Cranes[\s\S]*Attn: Accounts[\s\S]*Dammam[\s\S]*310000000000003[\s\S]*2050000000/);
+  // View is a page of the ERP, not the A4 document.
+  const view=p.locator('[data-soa-view]');await view.waitFor();assert.equal(await p.locator('#app iframe').count(),0);
+  assert.match(await view.innerText(),/Gulf Cranes[\s\S]*Accounts[\s\S]*Dammam[\s\S]*310000000000003[\s\S]*2050000000/);
+  const same=()=>p.evaluate(()=>{const s=soaState(),c=SumouSoaLandscape.calculate(soaCurrent()),rows=[...document.querySelectorAll('[data-soa-rows] tbody tr')],last=r=>r.lastElementChild.textContent.replace(/[^\d.-]/g,'');
+   return rows.length===c.rows.length+(c.open?1:2)&&Number(last(rows.at(-1)))===foPartyLedgerBalance('cust',s.id,s.to)&&c.rows.every((x,i)=>Number(last(rows[i+(c.open?0:1)]))===x.run/100);});
+  assert.ok(await same(),'the rows and balance on the screen');
   if(OUT)await p.screenshot({path:path.join(OUT,'soa-all.png'),fullPage:true});
   await p.locator('#soaForm [name=show]').selectOption('outstanding');assert.equal(await p.locator('#soaForm [name=from]').count(),0,'From is hidden');
-  await frame().locator('.sl-title',{hasText:'Outstanding invoices as at'}).first().waitFor();
+  assert.match(await view.innerText(),/Outstanding invoices as at/);assert.equal(await p.locator('[data-soa-rows] th').count(),5,'no Credit column');assert.ok(await same());
+  await p.locator('[data-soa-show]').click();assert.ok(await same(),'View');
   if(OUT)await p.screenshot({path:path.join(OUT,'soa-outstanding.png'),fullPage:true});
+  // Export Excel: the statement on the screen.
+  const [file]=await Promise.all([p.waitForEvent('download'),p.locator('[data-soa-excel]').click()]);assert.match(file.suggestedFilename(),/^Statement of Accounts - Gulf Cranes - .*\.xlsx$/);
+  if(OUT)await file.saveAs(path.join(OUT,'soa.xlsx'));
+  const sheet=fs.readFileSync(await file.path()).toString('utf8');assert.match(sheet,/Balance Due[\s\S]*Unapplied Payments/);assert.match(sheet,/<v>5077<\/v>/);
   await ctx.addInitScript(()=>{window.print=()=>{window.printed=true;};});
-  const [w]=await Promise.all([ctx.waitForEvent('page'),p.locator('[data-soa-print]').click()]);await w.locator('.sl-page').first().waitFor();
-  assert.equal(await w.locator('.sl-due').count(),1);await w.close();
+  const [w]=await Promise.all([ctx.waitForEvent('page'),p.locator('[data-soa-pdf]').click()]);await w.locator('.sl-page').first().waitFor();
+  assert.equal(await w.locator('.sl-due').count(),1,'Export PDF opens the A4 statement');await w.waitForFunction(()=>window.printed);await w.close();
   // A difference from the ledger: a message, and nothing prints.
   await p.evaluate(()=>{window.keepLedger=foPartyLedgerBalance;foPartyLedgerBalance=()=>999999;render();});
-  await p.locator('[data-soa-error]').waitFor();const pages=ctx.pages().length;await p.locator('[data-soa-print]').click();await p.waitForTimeout(300);assert.equal(ctx.pages().length,pages);
+  await p.locator('[data-soa-error]').waitFor();const pages=ctx.pages().length;await p.locator('[data-soa-pdf]').click();await p.waitForTimeout(300);assert.equal(ctx.pages().length,pages);
   await p.evaluate(()=>{foPartyLedgerBalance=keepLedger;render();});
-  // Arabic screen, the old route and the supplier statement still open.
+  // The old route and the supplier statement still open.
   await p.evaluate(()=>{stm={...stm,kind:'cust'};go('stm','accounting');});assert.equal(await p.locator('#soaForm').count(),1);
   await p.locator('#soaForm button',{hasText:'Supplier statements'}).click();assert.equal(await p.locator('#app select[name=kind]').inputValue(),'sup');
   assert.deepEqual(errors,[]);

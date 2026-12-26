@@ -313,26 +313,48 @@ async function soaPrint(){
   try{const html=await SumouSoaLandscape.html(data,true);w.document.write(html);w.document.close();return true;}
   catch(e){w.close();toast(e.message,true);return false;}
 }
+/* The statement as shown on the screen, as rows of a sheet; without a customer, all customers with their ageing. */
+function soaSheet(d,c){
+  const open=!!c.open,m=v=>r2(v/100),blank=['','','','','',''];
+  const row=(date,label,details,debit,credit,balance)=>open?[date,label,details,debit,balance]:[date,label,details,debit,credit,balance];
+  const line=(label,v)=>[label,v];
+  return [[d.seller.nameEn],['Statement of Accounts'],[open?'Outstanding invoices as at '+d.to:d.from+' to '+d.to],['Customer',d.customer.nameEn||''],['VAT No.',d.customer.vat||''],['C.R. No.',d.customer.cr||''],[],
+    ...soaSummary(c).map(([en,,v,count])=>line(en,count?v:m(v))),[],
+    row('Date','Transactions','Details','Debit (SAR)','Credit (SAR)','Balance (SAR)'),
+    ...(open?[]:[row(d.from,'Opening Balance','','','',m(c.opening))]),
+    ...c.rows.map(x=>row(x.date,x.label,x.details,x.plus?m(x.plus):'',x.minus?m(x.minus):'',m(x.run))),
+    row(...blank.slice(0,2),'Balance Due','','',m(c.balance))];
+}
 function soaExcel(){
   const s=soaState();
-  try{statementXlsx(statementModel({id:s.id,from:s.show==='all'?s.from:'',to:s.to,only:true}));}catch(e){toast(e.message,true);}
-}
-let soaCache={key:'',html:''};
-async function soaMount(){
-  const box=document.querySelector('[data-soa-preview]');if(!box)return;
-  const fail=e=>{box.innerHTML=`<p class="banner" role="alert" data-soa-error>${esc(e.message)}</p>`;};
   try{
-    const data=soaCurrent(),key=JSON.stringify(data);
-    if(soaCache.key!==key)soaCache={key,html:await SumouSoaLandscape.html(data,false)};
-    if(!box.isConnected)return;
-    const frame=document.createElement('iframe');
-    frame.title=soaMsg('Statement of accounts','كشف حساب');frame.setAttribute('sandbox','');
-    // The page is scaled to the screen; printing uses the full A4 page.
-    const scale=Math.min(1,box.clientWidth/1122),pages=(soaCache.html.match(/<section class="sl-page">/g)||[]).length;
-    frame.style.cssText=`display:block;width:${Math.ceil(box.clientWidth/scale)}px;height:${pages*805}px;border:0;background:#fff;transform:scale(${scale});transform-origin:0 0`;
-    frame.srcdoc=soaCache.html.replace('</head>','<style>.sl-print{display:none}.sl-page+.sl-page{border-top:12px solid #e8edf4;height:805px;padding-top:30px}</style></head>');
-    box.style.height=Math.ceil(pages*805*scale)+'px';box.replaceChildren(frame);
-  }catch(e){if(box.isConnected)fail(e);}
+    if(!s.id)return statementXlsx(statementModel({id:'',from:'',to:s.to,only:true}));
+    const d=soaCurrent(),c=SumouSoaLandscape.calculate(d);
+    sheetsXlsx('Statement of Accounts - '+String(d.customer.nameEn||'').replace(/[\\/:*?"<>|]+/g,' ').trim()+' - '+d.to+'.xlsx',[['Statement',soaSheet(d,c)]]);
+  }catch(e){toast(e.message,true);}
+}
+// [English, Arabic, value in halalas, true when it is a count]
+function soaSummary(c){
+  return [c.open?['Outstanding Invoices','الفواتير غير المسددة',c.count,true]:['Opening Balance','الرصيد الافتتاحي',c.opening],['Billed Amount','المبلغ المفوتر',c.billed],
+    ...(c.credit?[['Credit Notes','إشعارات دائنة',c.credit]]:[]),...(c.open?[]:[['Amount Paid','المبلغ المدفوع',c.paid]]),...(c.adjust?[['Adjustments','تسويات',c.adjust]]:[]),
+    ...(c.free?[['Unapplied Payments','دفعات غير مخصصة',c.free]]:[]),['Balance Due','الرصيد المستحق',c.balance]];
+}
+/* The report on the screen: an ordinary page of the ERP. The A4 layout is used only for the PDF. */
+function soaView(){
+  const T=soaMsg;let d,c;
+  try{d=soaCurrent();c=SumouSoaLandscape.calculate(d);}catch(e){return `<p class="banner" role="alert" data-soa-error>${esc(e.message)}</p>`;}
+  const n=v=>`<td class="n">${v===''?'':fmt(v/100)}</td>`,p=d.customer,open=!!c.open;
+  const label={Bill:'فاتورة',Invoice:'فاتورة','Payment Made':'دفعة','Payment Received':'دفعة مستلمة','Credit Note':'إشعار دائن',Refund:'استرداد',Adjustment:'تسوية','Unapplied Payments':'دفعات غير مخصصة'};
+  const row=(date,name,details,debit,credit,balance,cls='')=>`<tr${cls?` class="${cls}"`:''}><td>${esc(date)}</td><td>${esc(name)}</td><td>${esc(details)}</td>${n(debit)}${open?'':n(credit)}${n(balance)}</tr>`;
+  const info=[p.contactEn&&T('Attn','عناية')+': '+p.contactEn,p.addressEn,p.vat&&T('VAT No.','الرقم الضريبي')+': '+p.vat,p.cr&&T('C.R. No.','رقم السجل التجاري')+': '+p.cr].filter(Boolean);
+  const head=[['Date','التاريخ'],['Transactions','المعاملات'],['Details','البيان'],['Debit','مدين'],...(open?[]:[['Credit','دائن']]),['Balance','الرصيد']];
+  return `<div data-soa-view><div class="rc-result-head"><div><h3>${esc(ERPText.language==='ar'&&p.nameAr||p.nameEn)}</h3><p class="muted">${info.map(esc).join(' · ')}</p></div>
+      <p class="muted">${esc(open?T('Outstanding invoices as at','الفواتير غير المسددة حتى')+' '+d.to:d.from+' — '+d.to)}</p></div>
+    <div class="rc-tiles">${soaSummary(c).map(([en,ar,v,count])=>`<div><small>${esc(T(en,ar))}</small><b>${count?v:'SAR '+fmt(v/100)}</b></div>`).join('')}</div>
+    <div class="regscroll"><table class="od-table" data-soa-rows><thead><tr>${head.map(([en,ar],i)=>`<th${i>2?' class="n"':''}>${esc(T(en,ar))}</th>`).join('')}</tr></thead><tbody>
+      ${open?'':row(d.from,T('Opening balance','الرصيد الافتتاحي'),'','','',c.opening)}${c.rows.map(x=>row(x.date,T(x.label,label[x.label]||x.label),x.details,x.plus||'',x.minus||'',x.run)).join('')}
+      ${c.rows.length||!open?'':`<tr><td colspan="5" class="muted">${esc(T('No outstanding invoices','لا توجد فواتير غير مسددة'))}</td></tr>`}
+      <tr class="tot"><td colspan="${open?4:5}">${esc(T('Balance Due','الرصيد المستحق'))}</td><td class="n">SAR ${fmt(c.balance/100)}</td></tr></tbody></table></div></div>`;
 }
 function soaCustomerList(s){
   let list;try{list=statementModel({id:'',from:'',to:s.to,only:true});}catch(e){return `<p class="banner">${esc(e.message)}</p>`;}
@@ -344,13 +366,12 @@ function soaCustomerList(s){
 }
 function soaScreen(){
   const s=soaState(),T=soaMsg,opt=(v,l,on)=>`<option value="${esc(v)}" ${on?'selected':''}>${esc(l)}</option>`;
-  if(s.id)setTimeout(soaMount,0);
-  return `<form class="card rc-card noprint" id="soaForm" onsubmit="soaPrint();return false" onchange="soaSet(this)"><div class="rc-grid">
+  return `<form class="card rc-card noprint" id="soaForm" onsubmit="soaSet(this);return false" onchange="soaSet(this)"><div class="rc-grid">
      <label>${esc(T('Customer','العميل'))}<select name="id" aria-label="${esc(T('Customer','العميل'))}">${opt('',T('Choose a customer…','اختر العميل…'),!s.id)}${(S.customers||[]).map(p=>opt(p.id,p.name,p.id===s.id)).join('')}</select></label>
      <label>${esc(T('Show','عرض'))}<select name="show">${opt('all',T('All transactions','كل المعاملات'),s.show==='all')}${opt('outstanding',T('Outstanding only','غير المسددة فقط'),s.show==='outstanding')}</select></label>
      ${s.show==='all'?`<label>${esc(T('From','من'))}<input type="date" name="from" value="${esc(s.from)}" required></label>`:''}
      <label>${esc(T('To','إلى'))}<input type="date" name="to" value="${esc(s.to)}" required></label></div>
     <div class="rc-actions"><button type="button" class="ghost" onclick="stm={...stm,kind:'sup',id:'',letters:false};go('stm')">${esc(T('Supplier statements','كشوف الموردين'))}</button><button type="button" class="ghost" onclick="stm={...stm,letters:true};go('stm')">${esc(T('Letters','الخطابات'))}</button><span></span>
-     <button type="button" class="ghost" onclick="soaExcel()">${esc(T('Excel','إكسل'))}</button><button type="button" class="ghost" ${s.id?'':'disabled'} onclick="openEmailSoa()">${esc(T('Email','بريد إلكتروني'))}</button><button type="submit" data-soa-print ${s.id?'':'disabled'}>${esc(T('Print','طباعة'))}</button></div></form>
-   <section class="card">${s.id?`<div data-soa-preview style="overflow:hidden"><p class="muted">${esc(T('Preparing the statement…','جارٍ إعداد الكشف…'))}</p></div>`:soaCustomerList(s)}</section>`;
+     <button type="button" class="ghost" ${s.id?'':'disabled'} onclick="openEmailSoa()">${esc(T('Email','بريد إلكتروني'))}</button><button type="button" class="ghost" data-soa-pdf ${s.id?'':'disabled'} onclick="soaPrint()">${esc(T('Export PDF','تصدير PDF'))}</button><button type="button" class="ghost" data-soa-excel onclick="soaExcel()">${esc(T('Export Excel','تصدير Excel'))}</button><button type="submit" data-soa-show>${esc(T('View','عرض'))}</button></div></form>
+   <section class="card">${s.id?soaView():soaCustomerList(s)}</section>`;
 }
