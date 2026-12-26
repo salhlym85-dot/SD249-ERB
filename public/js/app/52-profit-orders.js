@@ -110,22 +110,27 @@ function pfCompute(){
   const orders=S.salesOrders||[],soLine=new Map(),lineSo=new Map(),poLineSo=new Map();
   for(const so of orders)for(const l of so.lines||[]){soLine.set(l.id,l);lineSo.set(l.id,so);}
   for(const po of S.purchaseOrders||[])for(const l of po.lines||[]){const so=l.soLineId&&lineSo.get(l.soLineId)||(po.soId&&orders.find(o=>o.id===po.soId));if(so)poLineSo.set(l.id,{so,soLine:l.soLineId&&soLine.get(l.soLineId)});}
-  const R=new Map(),zero=()=>({rental:0,material:0});
+  const R=new Map(),zero=()=>({rental:0,material:0,unassigned:0});
   const row=(key,base)=>{if(!R.has(key))R.set(key,{key,...base,inv:zero(),bills:zero(),cogs:zero(),other:zero(),invLines:[],costLines:[]});return R.get(key);};
   const soRow=so=>row('so:'+so.id,{so,no:so.no,date:so.date,customerId:so.customerId,project:soProjectLabel(so),person:soPerson(so)});
-  const invRow=inv=>{const so=inv.soId&&orders.find(o=>o.id===inv.soId);return so?soRow(so):row('inv:'+inv.id,{direct:true,no:inv.no,date:inv.date,customerId:inv.customerId,project:soProjectLabel(inv),person:''});};
+  const posted=d=>!['draft','cancelled','canceled','void','voided','rejected','reversed','pending','submitted'].includes(String(d.status||'').toLowerCase())&&!d.cancelled&&!d.voided;
+  // Keep unbilled orders visible, but do not manufacture activity in a different period.
+  for(const so of orders)if(!['cancelled','rejected','canceled'].includes(so.status)&&pfIn(so.date))soRow(so).showEmpty=true;
   const add=(r,k,biz,amt,line)=>{r[k][biz]=pf2(r[k][biz]+amt);if(line)(k==='inv'?r.invLines:r.costLines).push({...line,biz,amount:pf2(amt)});};
   const cogsOf=id=>{const j=(S.journal||[]).find(x=>x.id===id);return j?(j.lines||[]).filter(l=>pfAccType(l.account)==='expense').reduce((n,l)=>n+(Number(l.debit)||0)-(Number(l.credit)||0),0):0;};
   for(const inv of S.invoices||[]){
-    const r=invRow(inv);
+    if(!posted(inv))continue;
+    const so=orders.find(o=>o.id===inv.soId)||(!inv.soId&&lineSo.get(inv.lines?.[0]?.soLineId));
+    if(!so&&(!PF.direct||inv.soId))continue;
+    const r=so?soRow(so):row('inv:'+inv.id,{direct:true,no:inv.no,date:inv.date,customerId:inv.customerId,project:soProjectLabel(inv),person:''});
     if(pfIn(inv.date)){for(const l of inv.lines||[])add(r,'inv',pfBiz(soLine.get(l.soLineId)||l),Number(l.net??(l.qty*l.price))||0,{doc:'inv',docId:inv.id,docNo:inv.no,date:inv.date,desc:l.desc});
       const c=cogsOf(inv.cogsJeId);if(c)add(r,'cogs','material',c,{type:pfT('Cost of sales','تكلفة المبيعات'),doc:'inv',docId:inv.id,docNo:inv.no,party:'',desc:pfT('Stock cost of material invoiced','تكلفة المخزون للمواد المفوترة'),date:inv.date});}
     // A credit note reduces what was invoiced, and returns the cost of the material, on its own date.
-    const cn=(S.creditNotes||[]).find(c=>c.id===inv.creditedBy||c.no===inv.creditedBy||c.origIrn===inv.no);
+    for(const cn of (S.creditNotes||[]).filter(c=>posted(c)&&((inv.creditedBy&&(c.id===inv.creditedBy||c.no===inv.creditedBy))||(inv.no&&c.origIrn===inv.no)))){
     if(cn&&pfIn(cn.date)){for(const l of cn.lines||[])add(r,'inv',pfBiz(soLine.get(l.soLineId)||l),-(Number(l.net??(l.qty*l.price))||0),{doc:'cnl',docId:cn.id,docNo:cn.no,date:cn.date,desc:pfT('Credit note: ','إشعار دائن: ')+(l.desc||'')});
-      const c=cogsOf(cn.cogsJeId);if(c)add(r,'cogs','material',c,{type:pfT('Cost of sales','تكلفة المبيعات'),doc:'cnl',docId:cn.id,docNo:cn.no,party:'',desc:pfT('Cost returned by credit note','تكلفة مردودة بإشعار دائن'),date:cn.date});}
+      const c=cogsOf(cn.cogsJeId);if(c)add(r,'cogs','material',c,{type:pfT('Cost of sales','تكلفة المبيعات'),doc:'cnl',docId:cn.id,docNo:cn.no,party:'',desc:pfT('Cost returned by credit note','تكلفة مردودة بإشعار دائن'),date:cn.date});}}
   }
-  for(const b of S.bills||[]){if(!pfIn(b.date))continue;const sup=(S.suppliers||[]).find(x=>x.id===b.supplierId)?.name||'';
+  for(const b of S.bills||[]){if(!posted(b)||!pfIn(b.date))continue;const sup=(S.suppliers||[]).find(x=>x.id===b.supplierId)?.name||'';
     for(const l of b.lines||[]){
       // Bill lines on an expense account; material bought into stock is counted when it is sold (cost of sales).
       if(pfAccType(l.account)!=='expense')continue;
@@ -138,13 +143,15 @@ function pfCompute(){
     const so=x.soId&&orders.find(o=>o.id===x.soId),proj=x.projectName||'';
     if(!so&&!proj)continue;
     const r=so?soRow(so):row('proj:'+proj.toLowerCase(),{projectOnly:true,no:pfT('Project expenses','مصروفات المشروع'),project:proj,person:'',customerId:''});
-    add(r,'other',x.business==='material'?'material':'rental',Number(x.amount)||0,{type:pfT('Employee expense','مصروف موظف'),doc:'hrexp',docId:x.id,docNo:x.reference||pfT('Expense claim','مطالبة مصروف'),party:typeof empName==='function'?empName(x.empId):'',desc:x.description,date:x.date});
+    add(r,'other',['material','rental'].includes(x.business)?x.business:'unassigned',Number(x.amount)||0,{type:pfT('Employee expense','مصروف موظف'),doc:'hrexp',docId:x.id,docNo:x.reference||pfT('Expense claim','مطالبة مصروف'),party:typeof empName==='function'?empName(x.empId):'',desc:x.description,date:x.date});
   }
-  const pick=(o,b)=>b==='both'?pf2(o.rental+o.material):o[b];
+  const pick=(o,b)=>b==='both'?pf2(o.rental+o.material+o.unassigned):o[b];
   const rows=[...R.values()].map(r=>{const b=PF.biz,inv=pick(r.inv,b),bills=pick(r.bills,b),cogs=pick(r.cogs,b),other=pick(r.other,b),cost=pf2(bills+cogs+other);
     return {...r,i:inv,b:bills,c:cogs,o:other,cost,profit:pf2(inv-cost),margin:inv?(inv-cost)/inv*100:null,
       lines:{inv:r.invLines.filter(l=>b==='both'||l.biz===b),cost:r.costLines.filter(l=>b==='both'||l.biz===b)}};})
-    .filter(r=>r.i||r.cost||r.lines.inv.length||r.lines.cost.length)
+    .filter(r=>r.i||r.cost||r.lines.inv.length||r.lines.cost.length||
+      (r.showEmpty&&(PF.biz==='both'||r.so.lines?.some(l=>pfBiz(l)===PF.biz))&&
+       !r.invLines.some(l=>PF.biz==='both'||l.biz===PF.biz)))
     .filter(r=>(!PF.proj||(r.project||'').toLowerCase()===PF.proj.toLowerCase())&&(!PF.person||(r.person||'')===PF.person)&&(!PF.cust||r.customerId===PF.cust))
     .sort((a,b)=>String(b.date||'').localeCompare(String(a.date||''))||String(b.no).localeCompare(String(a.no)));
   return {rows,all:[...R.values()]};
@@ -154,7 +161,7 @@ const pfMargin=(i,c)=>i?((i-c)/i*100).toFixed(1)+'%':'—';
 function pfSplit(all){
   const f=b=>{const rows=all.filter(r=>(!PF.proj||(r.project||'').toLowerCase()===PF.proj.toLowerCase())&&(!PF.person||(r.person||'')===PF.person)&&(!PF.cust||r.customerId===PF.cust));
     const i=pf2(rows.reduce((n,r)=>n+r.inv[b],0)),c=pf2(rows.reduce((n,r)=>n+r.bills[b]+r.cogs[b]+r.other[b],0));return {i,c,p:pf2(i-c)};};
-  const r=f('rental'),m=f('material');return {rental:r,material:m,total:{i:pf2(r.i+m.i),c:pf2(r.c+m.c),p:pf2(r.p+m.p)}};
+  const r=f('rental'),m=f('material'),u=f('unassigned');return {rental:r,material:m,unassigned:u,total:{i:pf2(r.i+m.i),c:pf2(r.c+m.c+u.c),p:pf2(r.p+m.p+u.p)}};
 }
 function pfOpenDoc(doc,id){
   if(doc==='hrexp'){go('hrexp','hr');if(typeof exUi!=='undefined'){exUi.open=id;render();}return;}
@@ -168,7 +175,7 @@ function pfGroups(rows){
 }
 function pfDetail(r){
   const link=l=>`<button type="button" class="reg-link" onclick="event.stopPropagation();pfOpenDoc('${l.doc}','${esc(l.docId)}')"><bdi>${esc(l.docNo)}</bdi></button>`;
-  const biz=b=>b==='material'?pfT('Material supply','توريد المواد'):pfT('Equipment rental','تأجير المعدات');
+  const biz=b=>b==='unassigned'?pfT('Unclassified','غير مصنف'):b==='material'?pfT('Material supply','توريد المواد'):pfT('Equipment rental','تأجير المعدات');
   return `<tr class="pf-detail"><td colspan="12"><div class="pf-detail-grid">
     <div><h4>${esc(pfT('Invoiced to customer','المفوتر للعميل'))}</h4>${r.lines.inv.length?`<table class="od-table"><thead><tr><th>${esc(pfT('Invoice','الفاتورة'))}</th><th>${esc(pfT('Date','التاريخ'))}</th><th>${esc(pfT('Business','النشاط'))}</th><th>${esc(pfT('Description','الوصف'))}</th><th class="n">${esc(pfT('Net amount','المبلغ الصافي'))}</th></tr></thead><tbody>${r.lines.inv.map(l=>`<tr><td>${link(l)}</td><td><bdi>${esc(l.date)}</bdi></td><td>${esc(biz(l.biz))}</td><td>${esc(l.desc||'')}</td><td class="n">${fmt(l.amount)}</td></tr>`).join('')}</tbody></table>`:`<p class="muted">${esc(pfT('Not invoiced yet.','لم يُفوتر بعد.'))}</p>`}</div>
     <div><h4>${esc(pfT('Costs of this order','تكاليف هذا الأمر'))}</h4>${r.lines.cost.length?`<table class="od-table"><thead><tr><th>${esc(pfT('Type','النوع'))}</th><th>${esc(pfT('Business','النشاط'))}</th><th>${esc(pfT('Document','المستند'))}</th><th>${esc(pfT('Vendor / paid to','المورد / المدفوع له'))}</th><th>${esc(pfT('Description','الوصف'))}</th><th class="n">${esc(pfT('Net amount','المبلغ الصافي'))}</th></tr></thead><tbody>${r.lines.cost.map(l=>`<tr><td>${esc(l.type)}</td><td>${esc(biz(l.biz))}</td><td>${link(l)}</td><td>${esc(l.party||'—')}</td><td>${esc(l.desc||'')}</td><td class="n">${fmt(l.amount)}</td></tr>`).join('')}</tbody></table>`:`<p class="muted">${esc(pfT('No costs yet.','لا توجد تكاليف بعد.'))}</p>`}</div></div>
@@ -184,10 +191,10 @@ function vProfitOrders(){
   const sel=(k,label,list)=>`<label>${esc(label)}<select data-pf-filter="${k}" onchange="pfSet('${k}',this.value)"><option value="">${esc(pfT('All','الكل'))}</option>${list.map(([v,t])=>`<option value="${esc(v)}" ${PF[k]===v?'selected':''}>${esc(t)}</option>`).join('')}</select></label>`;
   const sp=PF.biz==='both'?pfSplit(all):null;
   const split=sp?`<div class="card" data-st-tools><table class="od-table" data-pf-split><thead><tr><th></th><th class="n">${esc(pfT('Invoiced','المفوتر'))}</th><th class="n">${esc(pfT('Total cost','إجمالي التكلفة'))}</th><th class="n">${esc(pfT('Profit','الربح'))}</th><th class="n">${esc(pfT('Margin','الهامش'))}</th></tr></thead><tbody>
-    ${[['rental','Equipment rental','تأجير المعدات'],['material','Material supply','توريد المواد'],['total','Total','الإجمالي']].map(([k,en,ar])=>`<tr${k==='total'?' class="pf-total"':''} data-pf-split-row="${k}"><td><b>${esc(pfT(en,ar))}</b></td>${pfNum(sp[k].i)}${pfNum(sp[k].c)}${pfNum(sp[k].p,sp[k].p<0?'bad':'')}<td class="n">${pfMargin(sp[k].i,sp[k].c)}</td></tr>`).join('')}</tbody></table></div>`:'';
+    ${[['rental','Equipment rental','تأجير المعدات'],['material','Material supply','توريد المواد'],...(sp.unassigned.c?[['unassigned','Unclassified expenses','مصروفات غير مصنفة']]:[]),['total','Total','الإجمالي']].map(([k,en,ar])=>`<tr${k==='total'?' class="pf-total"':''} data-pf-split-row="${k}"><td><b>${esc(pfT(en,ar))}</b></td>${pfNum(sp[k].i)}${pfNum(sp[k].c)}${pfNum(sp[k].p,sp[k].p<0?'bad':'')}<td class="n">${pfMargin(sp[k].i,sp[k].c)}</td></tr>`).join('')}</tbody></table></div>`:'';
   const head=`<th class="n">${esc(pfT('Invoiced','المفوتر'))}</th><th class="n">${esc(pfT('Vendor bills','فواتير الموردين'))}</th><th class="n">${esc(pfT('Cost of sales','تكلفة المبيعات'))}</th><th class="n">${esc(pfT('Other expenses','مصروفات أخرى'))}</th><th class="n">${esc(pfT('Total cost','إجمالي التكلفة'))}</th><th class="n">${esc(pfT('Profit','الربح'))}</th><th class="n">${esc(pfT('Margin','الهامش'))}</th>`;
   const nums=r=>`${pfNum(r.i)}${pfNum(r.b)}${pfNum(r.c)}${pfNum(r.o)}${pfNum(r.cost)}${pfNum(r.profit,r.profit<0?'bad':'')}<td class="n">${pfMargin(r.i,r.cost)}</td>`;
-  const tag=r=>r.so&&!r.lines.inv.length&&!r.i?` <span class="pill open" data-pf-not-invoiced>${esc(pfT('Not invoiced yet','لم يُفوتر بعد'))}</span>`:'';
+  const tag=r=>r.so&&!r.lines.inv.length&&!r.i&&!r.invLines.length?` <span class="pill open" data-pf-not-invoiced>${esc(pfT('Not invoiced yet','لم يُفوتر بعد'))}</span>`:'';
   let table;
   if(PF.by==='so'){
     table=`<table class="od-table pf-table" data-pf-table><thead><tr><th>${esc(pfT('Sales order','أمر البيع'))}</th><th>${esc(pfT('Project','المشروع'))}</th><th>${esc(pfT('Customer','العميل'))}</th><th>${esc(pfT('Sales person','المندوب'))}</th>${head}</tr></thead><tbody>
@@ -205,6 +212,7 @@ function vProfitOrders(){
     <p class="muted">${esc(pfT('All amounts are net of VAT. Posted documents only; credit notes reduce what was invoiced.','كل المبالغ قبل الضريبة. المستندات المرحّلة فقط؛ والإشعارات الدائنة تخصم من المفوتر.'))}</p>
     <div class="pf-kpis">${kpi('inv','Invoiced','المفوتر',fmt(I))}${kpi('cost','Total cost','إجمالي التكلفة',fmt(C))}${kpi('profit','Profit','الربح',fmt(P),P<0?'bad':'')}${kpi('margin','Margin','الهامش',pfMargin(I,C))}</div>
     <div class="card pf-controls">${seg('biz',[['rental','Equipment rental','تأجير المعدات'],['material','Material supply','توريد المواد'],['both','Both','الاثنان']])}${seg('by',[['so','Sales order','أمر البيع'],['project','Project','المشروع'],['person','Sales person','المندوب']])}
+      <label><input type="checkbox" data-pf-direct ${PF.direct?'checked':''} onchange="pfSet('direct',this.checked)"> ${esc(pfT('Include direct invoices','تضمين الفواتير المباشرة'))}</label>
       <div class="grid pf-filters">${sel('proj',pfT('Project','المشروع'),projects.map(p=>[p,p]))}${sel('person',pfT('Sales person','المندوب'),people.map(p=>[p,p]))}${sel('cust',pfT('Customer','العميل'),custs)}
       <label>${esc(pfT('From','من'))}<input type="date" data-pf-from value="${esc(PF.from)}" onchange="pfSet('from',this.value)"></label><label>${esc(pfT('To','إلى'))}<input type="date" data-pf-to value="${esc(PF.to)}" onchange="pfSet('to',this.value)"></label></div></div>
     ${split}<div class="card pf-card" data-st-tools>${table}</div>`;

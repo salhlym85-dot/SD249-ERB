@@ -85,21 +85,28 @@ function puQtyCell(p,l){
   const w=erpModuleWrite('purchase')&&puLive(p)&&!l.mobRow,draftPo=['draft','review'].includes(String(p.status||''));
   const price=draftPo&&w?`<small class="pf-price"><label>${esc(puT('Supplier price','سعر المورد'))} <input type="number" min="0" step="0.0001" data-po-price="${esc(l.id)}" value="${esc(String(l.price??''))}" onchange="puSetPrice('${esc(p.id)}','${esc(l.id)}',this.value)"></label></small>`:'';
   if(!w||!wfConfirmed(p))return fmt(l.qty)+price;
-  return `<input type="number" class="so-qty" min="0" step="any" data-po-qty="${esc(l.id)}" value="${esc(String(q4(soNum(l.qty))))}" onchange="puSetQty('${esc(p.id)}','${esc(l.id)}',this.value)">`;
+  const monthly=puIsEquipment(p)&&wfHourly(l);
+  const month=today().slice(0,7);
+  const picker=monthly?`<label class="pu-monthly"><small>${esc(puT('Month of change','شهر التعديل'))}</small><input type="month" value="${esc(month)}" onchange="this.closest('td').querySelector('[data-po-qty]').focus()"></label>`:'';
+  return picker+`<input type="number" class="so-qty" min="0" step="any" data-po-qty="${esc(l.id)}" value="${esc(String(q4(soNum(l.qty))))}" onchange="puSetQty('${esc(p.id)}','${esc(l.id)}',this.value,this.closest('td').querySelector('input[type=month]')?.value)">`;
 }
-function puSetQty(poId,lineId,v){
-  const p=(S.purchaseOrders||[]).find(x=>x.id===poId),l=p?.lines.find(x=>x.id===lineId);if(!p||!l)return;
+function puSetQty(poId,lineId,v,month){
+  const p=(S.purchaseOrders||[]).find(x=>x.id===poId),l=p?.lines.find(x=>x.id===lineId);if(!p||!l||!wfConfirmed(p)||!erpModuleWrite('purchase'))return;
   const n=q4(Number(v)),floor=puFloor(p,l);
   if(!(n>0)){toast(puT('Enter a quantity','أدخل الكمية'),true);render();return;}
   if(n<floor-1e-9){toast(puT(`The quantity cannot go below ${fmt(floor)} (billed, received or on timesheets)`,`لا يمكن أن تقل الكمية عن ${fmt(floor)} (مفوتر أو مستلم أو في ساعات العمل)`),true);render();return;}
-  try{atomicRun(()=>{const was=l.qty;l.qty=n;puRecalc(p);auditLog('purchase order',p.no,`${l.desc}: quantity ${fmt(was)} → ${fmt(n)}`);puHistory(p,`${l.desc}: ${puT('quantity','الكمية')} ${fmt(was)} → ${fmt(n)}`);});render();toast(puT('Quantity saved','حُفظت الكمية'));}
+  try{atomicRun(()=>{const was=l.qty;
+    if(puIsEquipment(p)&&wfHourly(l))puTrackTotal(p,l,month||today().slice(0,7),n);
+    l.qty=n;puRecalc(p);auditLog('purchase order',p.no,`${l.desc}: quantity ${fmt(was)} → ${fmt(n)}`);puHistory(p,`${l.desc}: ${puT('quantity','الكمية')} ${fmt(was)} → ${fmt(n)}`);});render();toast(puT('Quantity saved','حُفظت الكمية'));}
   catch(e){toast(e.message,true);render();}
 }
 // Approved supplier hours raise the quantity to at least those hours (they replace typed hours, never add to them).
 function puSyncQty(){
   let n=0;
   for(const p of S.purchaseOrders||[]){if(!wfConfirmed(p))continue;let changed=false;
-    for(const l of p.lines||[]){const need=q4((typeof g1PoLineReceived==='function'?g1PoLineReceived(l.id):0)+puApproved(p,l));if(need>soNum(l.qty)+1e-9){l.qty=need;changed=true;}}
+    for(const l of p.lines||[]){const monthly=!!l.manualHoursByMonth;
+      const need=monthly?puMonthTotal(p,l):q4((typeof g1PoLineReceived==='function'?g1PoLineReceived(l.id):0)+puApproved(p,l));
+      if(monthly?need>0&&Math.abs(need-soNum(l.qty))>1e-9:need>soNum(l.qty)+1e-9){l.qty=need;changed=true;}}
     if(changed){puRecalc(p);n++;}}
   return n;
 }
@@ -162,7 +169,7 @@ function puBillsTab(p){
   const period=b=>{const t=b.stsId&&(S.supplierTimesheets||[]).find(x=>x.id===b.stsId);return t?`${t.startDate||t.month||''} → ${t.endDate||''}`:String(b.date||'').slice(0,7);};
   const qty=b=>(b.lines||[]).reduce((n,l)=>n+soNum(l.qty),0);
   const rows=bills.map(b=>{const files=puFiles(b.id),paid=soNum(b.paid)>=soNum(b.total)-0.005;
-    return `<tr data-po-bill-row><td><a href="#" onclick="go('bill','accounting');return false">${esc(b.no)}</a></td><td><bdi>${esc(b.supplierInvNo||'—')}</bdi></td><td>${esc(period(b))}</td><td class="n">${fmt(qty(b))}</td><td class="n">${fmt(b.net)}</td><td class="n">${fmt(b.vat)}</td><td class="n">${fmt(b.total)}</td>
+    return `<tr data-po-bill-row><td><a href="#" onclick="go('bill','accounting');avOpen('bill','${esc(b.id)}');return false">${esc(b.no)}</a></td><td><bdi>${esc(b.supplierInvNo||'—')}</bdi></td><td>${esc(period(b))}</td><td class="n">${fmt(qty(b))}</td><td class="n">${fmt(b.net)}</td><td class="n">${fmt(b.vat)}</td><td class="n">${fmt(b.total)}</td>
       <td>${files.length?files.map(f=>`<button type="button" class="reg-link" onclick="previewBillAttachment('${esc(f.id)}')">📎 ${esc(f.name)}</button>`).join(' '):`<span class="so-warn">${esc(puT('No file','لا يوجد ملف'))}</span>`}</td>
       <td>${soPill(paid?['Paid','مدفوعة','ok']:['Posted','مرحّلة','info'])}</td></tr>`;}).join('');
   const sum=k=>r2(bills.reduce((n,b)=>n+soNum(b[k]),0));
@@ -207,3 +214,101 @@ if(typeof removeWorkspaceFile==='function'){const puRemoveBase=removeWorkspaceFi
   if(key==='billAttachments'){const a=(S.billAttachments||[]).find(x=>x.id===id);
     if(a&&(S.bills||[]).some(b=>b.id===a.billId)&&puFiles(a.billId).length<=1)return toast(puT('A posted vendor bill must keep at least one attachment','يجب أن تبقى في فاتورة المورد المرحّلة مرفق واحد على الأقل'),true);}
   return puRemoveBase.apply(this,arguments);};}
+
+/* A draft keeps a selection only. The link and the change to Confirmed commit together. */
+function puAvailable(){
+  if(!erpModuleWrite('purchase'))return [];
+  return (S.purchaseOrders||[]).filter(p=>puLive(p)&&!p.soId&&p.lines?.some(l=>!l.mobRow)&&
+    !p.lines.some(l=>l.soLineId)&&!(S.bills||[]).some(b=>b.poId===p.id));
+}
+function puSalesMatch(p,s){
+  const map=puMatch(p,s);
+  if(!map)return null;
+  for(const l of p.lines){
+    if(l.mobRow)continue;
+    const line=s.lines.find(x=>x.id===map[l.id]);
+    if(!line)return null;
+    if(line.unitId){
+      const owner=ERPEquipment.owner(S,line.unitId);
+      if(owner?.kind!=='supplier'||owner.supplierId!==p.supplierId)return null;
+    }
+  }
+  return map;
+}
+function puOptions(list){
+  return list.map(p=>'<option value="'+esc(p.id)+'">'+esc(p.no+' · '+((S.suppliers||[]).find(x=>x.id===p.supplierId)?.name||'')+' · '+p.lines.filter(l=>!l.mobRow).map(l=>l.desc).join(', '))+'</option>').join('');
+}
+function puNewChoice(){
+  const opts=puOptions(puAvailable());if(!opts)return '';
+  return '<label>'+esc(puT('Existing purchase order (link on confirmation)','أمر شراء موجود (يربط عند التأكيد)'))+'<select name="existingPurchase"><option value="">—</option>'+opts+'</select></label>';
+}
+function puSalesChoice(s,l){
+  if(!puLive(s)||!erpModuleWrite('purchase')||!erpModuleWrite('sales')||puServed(l.id))return '';
+  const pending=s.pendingPurchaseIds||[];
+  const choices=puAvailable().filter(p=>Object.values(puSalesMatch(p,s)||{}).includes(l.id));
+  if(!choices.length&&!pending.length)return '';
+  const select=document.createElement('select');
+  select.className='pu-existing';
+  select.setAttribute('aria-label',puT('Existing purchase order','أمر شراء موجود'));
+  select.setAttribute('onchange','puSelectExisting('+JSON.stringify(s.id)+',this.value)');
+  select.innerHTML='<option value="">'+esc(puT('Link purchase order…','ربط أمر شراء…'))+'</option>'+puOptions(choices.filter(p=>!pending.includes(p.id)));
+  for(const id of pending){
+    const opt=document.createElement('option');opt.value='remove:'+id;
+    opt.textContent=puT('Remove selection: ','إلغاء اختيار ')+((S.purchaseOrders||[]).find(x=>x.id===id)?.no||id);select.append(opt);
+  }
+  return select.outerHTML;
+}
+function puSelectExisting(id,value){
+  const s=(S.salesOrders||[]).find(x=>x.id===id);
+  if(!value||!s||!puLive(s)||!erpModuleWrite('sales')||!erpModuleWrite('purchase'))return;
+  try{atomicRun(()=>{
+    const ids=s.pendingPurchaseIds||[];
+    if(value.startsWith('remove:'))s.pendingPurchaseIds=ids.filter(x=>x!==value.slice(7));
+    else{
+      const p=puAvailable().find(x=>x.id===value);
+      if(!p||!puSalesMatch(p,s))throw Error(puT('Order no longer matches','لم يعد الأمر مطابقًا'));
+      s.pendingPurchaseIds=[...new Set([...ids,value])];
+      if(wfConfirmed(s))puApplyPending(s);
+    }
+    auditLog('sales order',s.no,'Purchase order selection: '+value);
+  });render();}catch(e){toast(e.message,true);render();}
+}
+function puApplyPending(s){
+  for(const id of s.pendingPurchaseIds||[]){
+    const p=puAvailable().find(x=>x.id===id),map=p&&puSalesMatch(p,s);
+    if(!map)throw Error(puT('Review the selected purchase orders before confirming.','راجع أوامر الشراء المختارة قبل التأكيد.'));
+    for(const l of p.lines)if(map[l.id])l.soLineId=map[l.id];
+    Object.assign(p,{soId:s.id,linkedSo:true,projectId:p.projectId||s.projectId||''});
+    puHistory(p,puT('Linked to ','رُبط بأمر البيع ')+s.no);
+    auditLog('purchase order',p.no,'linked to '+s.no);
+  }
+  delete s.pendingPurchaseIds;
+}
+
+/* Record the change to the cumulative total against the selected month.
+   Existing orders without a monthly breakdown are untouched until edited. */
+function puMonthlyApproved(p,l){
+  const hours={};
+  for(const t of S.supplierTimesheets||[]){
+    if(t.poId!==p.id||!puLive(t)||docStatus(t)!=='approved')continue;
+    const key=String(t.month||t.startDate||'undated').slice(0,7);
+    for(const a of t.poAllocations||[])if(a.poLineId===l.id&&soNum(a.qty)>0)
+      hours[key]=q4((hours[key]||0)+soNum(a.qty));
+  }
+  return hours;
+}
+function puMonthTotal(p,l){
+  const hours={...l.manualHoursByMonth,...puMonthlyApproved(p,l)};
+  return q4(Math.max(puFloor(p,l),Object.values(hours).reduce((sum,h)=>sum+soNum(h),0)));
+}
+function puTrackTotal(p,l,month,n){
+  if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))throw Error(puT('Choose a month','حدد الشهر'));
+  const approved=puMonthlyApproved(p,l);
+  if(approved[month])throw Error(puT('Approved hours already cover this month. Select another month.','يوجد كشف معتمد لهذا الشهر. اختر شهرًا آخر.'));
+  const entries={...l.manualHoursByMonth};
+  delete entries[month];
+  const other=Object.values({...entries,...approved}).reduce((sum,h)=>sum+soNum(h),0);
+  if(n<other-1e-9)throw Error(puT('Change the month containing the manual hours.','اختر شهر الساعات اليدوية المطلوب تخفيضها.'));
+  entries[month]=q4(n-other);
+  l.manualHoursByMonth=entries;l.lastManualMonth=month;
+}
