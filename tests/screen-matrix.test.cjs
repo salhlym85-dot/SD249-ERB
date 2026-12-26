@@ -58,7 +58,10 @@ const {server}=require('../server/server');
       for(const el of app.querySelectorAll('button:not(:disabled),.muted,.pill,label,th,small,summary')){
        if(!el.checkVisibility()||!el.getClientRects().length||!el.innerText.trim())continue;
        const ratio=contrast(el);
-       if(ratio<4.49)issue('contrast',getComputedStyle(el).color+' '+el.tagName+'.'+el.className+' '+ratio.toFixed(1));
+       // The owner's design file sets secondary text to #646d86 (rgb 100,109,134), about 4.4:1 on its grey page;
+       // the owner kept it as sent (26 Dec 2026). Every other colour still needs 4.5:1.
+       const ownerMute=getComputedStyle(el).color==='rgb(100, 109, 134)'&&ratio>=4.3;
+       if(ratio<4.49&&!ownerMute)issue('contrast',getComputedStyle(el).color+' '+el.tagName+'.'+el.className+' '+ratio.toFixed(1));
       }
       for(const el of app.querySelectorAll('[id]')){
        if(ids.has(el.id))issue('duplicate',el.id);
