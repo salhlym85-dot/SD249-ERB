@@ -168,6 +168,7 @@ html[dir=rtl] .od-steps li{clip-path:polygon(9px 0,100% 0,calc(100% - 9px) 50%,1
 #app .rc-ms-panel label{display:flex;flex-direction:row;align-items:center;gap:6px;font-size:13px;padding:2px 0}#app .rc-ms-panel label input{width:auto;margin:0}
 #app .rc-ms-tools{display:flex;gap:6px;margin:6px 0}#app .rc-ms-group{font-weight:700;font-size:12px;color:var(--mute,#5b6b7c);margin-top:6px}
 #app #soaForm .st-periods{grid-column:1/-1;order:9}
+#app .rc-acc td{background:#eef3f9;font-weight:700;color:var(--sumou-navy,#0b2342)}#app .rc-acc-total td{font-weight:700;border-bottom:2px solid var(--line,#dde3ea)}
 #app .rc-actions{display:flex;gap:8px;align-items:center;border-top:1px solid var(--line,#dde3ea);padding-top:12px;margin-top:4px}#app .rc-actions span{flex:1}
 #app .rc-result-head{display:flex;align-items:center;justify-content:space-between}#app .rc-result-head h3{margin:0}
 #app .rc-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px;margin:12px 0}

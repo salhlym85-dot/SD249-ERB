@@ -1,7 +1,7 @@
 'use strict';
 /* Reporting center per the Developer Handover (Part B section 13): menu of 11 reports in three groups and quick report
    buttons; one filter card that shows only the filters each report uses; quick dates; start after end refused; journal,
-   partner and account filters; drafts with "All entries"; display accounts; View, Export to Excel (CSV), Print. */
+   partner and account filters; drafts with "All entries"; display accounts; View, Export Excel, Export PDF. */
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),assert=require('node:assert/strict');
 const repo=path.resolve(__dirname,'..'),OUT=process.env.UI_OUTPUT||'';
 process.env.DATA_DIR=fs.mkdtempSync(path.join(os.tmpdir(),'reporting-center-'));process.env.NODE_ENV='test';process.env.SECURE_COOKIES='0';
@@ -93,22 +93,44 @@ const {server}=require(repo+'/server/server');const {chromium}=require(process.e
  await p.locator('.rc-chip',{hasText:'General ledger'}).click();
  await p.locator('[data-ms=accounts]').first().evaluate(x=>x.closest('details').open=true);
  await p.locator('[data-ms=accounts][value="1200"]').check();await p.locator('#rcFilters button[value=view]').click();
- assert.equal(await p.locator('.rc-body h3').count(),1);assert.match(await text('.rc-body h3'),/1200/);
+ assert.equal(await p.locator('.rc-body .rc-acc').count(),1);assert.match(await text('.rc-body .rc-acc'),/1200/);
+ // One continuous table: totals and closing balance as in the ledger; search narrows the lines, not the balance.
+ const gl=()=>p.evaluate(()=>{const n=x=>Number(x.textContent.replace(/,/g,'')),t=[...document.querySelectorAll('.rc-acc-total')].map(r=>[...r.querySelectorAll('.n')].map(n)),m=sums(rcState().from,rcState().to)['1200'],all=sums(null,rcState().to);
+  return document.querySelectorAll('[data-rc-gl]').length===1&&t[0][0]===m.d&&t[0][1]===m.c&&t[0][2]===balOf(all,'1200');});
+ assert.ok(await gl());assert.match(await text('.rc-body'),/Gulf Cranes/);
+ await p.locator('#rcFilters [name=q]').fill('coast');await p.locator('#rcFilters button[value=view]').click();
+ assert.doesNotMatch(await text('.rc-body'),/Gulf Cranes/);assert.match(await text('.rc-body'),/Coast Logistics/);assert.ok(await gl());
+ await p.locator('#rcFilters [name=q]').fill('');await p.locator('#rcFilters button[value=view]').click();
+ // Export Excel and Export PDF of the ledger.
+ const [gx]=await Promise.all([p.waitForEvent('download'),p.locator('#rcFilters button[value=excel]').click()]);
+ assert.match(gx.suggestedFilename(),/^General ledger .*\.xlsx$/);if(OUT)await gx.saveAs(path.join(OUT,'gl.xlsx'));
+ assert.match(fs.readFileSync(await gx.path()).toString('utf8'),/General ledger[\s\S]*1200 ·[\s\S]*Gulf Cranes/);
+ if(OUT)await p.screenshot({path:path.join(OUT,'gl.png'),fullPage:true});
+ await ctx.addInitScript(()=>{window.print=()=>{window.printed=true;};});
+ const [gp]=await Promise.all([ctx.waitForEvent('page'),p.locator('#rcFilters button[value=print]').click()]);await gp.waitForFunction(()=>window.printed);
+ assert.match(await gp.locator('body').innerText(),/INV-[\s\S]*Gulf Cranes/,'entry numbers stay in the PDF');assert.equal(await gp.locator('td button').count(),0);
+ if(OUT)await gp.pdf({path:path.join(OUT,'gl.pdf'),preferCSSPageSize:true,printBackground:true});await gp.close();
+ // The ledger is only under Reports; the former addresses and amounts in other reports open it.
+ assert.deepEqual(await p.evaluate(()=>ACC_MENU.flatMap(m=>[m.l===undefined?[]:[[m.k,m.l]],(m.items||[]).map(i=>[m.k,i.l])].flat()).filter(x=>/general ledger$/i.test(x[1]||''))),[['rep','General Ledger']]);
+ await p.evaluate(()=>go('gll','accounting'));assert.equal(await p.locator('.rc-chip.on').innerText(),'General ledger');
+ await p.locator('.rc-chip',{hasText:'Trial balance'}).click();assert.equal(await p.evaluate(()=>rep.type+view),'tbrep');
+ await p.evaluate(()=>rptDrill('4100'));assert.match(await text('.rc-body .rc-acc'),/4100/);
+ await p.evaluate(()=>rcReset());
  await p.locator('[data-ms=partners]').first().evaluate(x=>x.closest('details').open=true);
  await p.locator('[data-ms=partners][value=c1]').check();await p.locator('#rcFilters button[value=view]').click();
  assert.match(await text('.rc-tiles'),/Partners Gulf Cranes/);
  console.log('PASS general ledger by account and partner');
 
- // Receivables ageing by partner; CSV export.
+ // Receivables ageing by partner; Excel and PDF export.
  await p.locator('.rc-chip',{hasText:'Receivables ageing'}).click();
  await p.locator('[data-ms=partners]').first().evaluate(x=>x.closest('details').open=true);
  await p.locator('[data-ms=partners][value=c1]').check();await p.locator('#rcFilters button[value=view]').click();
  assert.match(await text('.rc-body'),/Gulf Cranes/);assert.doesNotMatch(await text('.rc-body'),/Coast Logistics/);
- const [dl]=await Promise.all([p.waitForEvent('download'),p.locator('#rcFilters button[value=csv]').click()]);
+ const [dl]=await Promise.all([p.waitForEvent('download'),p.locator('#rcFilters button[value=excel]').click()]);
  assert.match(fs.readFileSync(await dl.path(),'utf8'),/Receivables ageing[\s\S]*Gulf Cranes/);
  const [pop]=await Promise.all([ctx.waitForEvent('page'),p.locator('#rcFilters button[value=print]').click()]);
  await pop.waitForLoadState();assert.match(await pop.locator('body').innerText(),/Receivables ageing/);await pop.close();
- console.log('PASS receivables ageing by partner, CSV and print');
+ console.log('PASS receivables ageing by partner, Excel and PDF');
 
  // VAT return keeps the existing 16-box form; Arabic.
  await p.locator('.rc-chip',{hasText:'VAT return'}).click();await p.locator('#vatPeriodForm').waitFor();
