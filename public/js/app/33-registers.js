@@ -165,13 +165,13 @@ function reportCenter(){
  return `<button class="${rep.type===id?'':'ghost'}" onclick="${route?"go('"+id+"','accounting')":"rep.type='"+id+"';render()"}">${ERPText.text(title)}</button>`;
  }).join('')+'</div>').join('')+'</div></section>';
 }
-function statementModel({id,from,to,only}){
+function statementModel({kind='cust',id,from,to,only}){
  if(!validDate(to)||from&&(!validDate(from)||from>to))throw Error('Check statement dates');
  const result=[];
- for(const p of S.customers.filter(c=>!id||id===c.id)){
-  const data=soaData('cust',p.id,from,to,customerStatementEvents(p.id));
+ for(const p of soaParties(kind).filter(c=>!id||id===c.id)){
+  const data=soaData(kind,p.id,from,to,partyStatementEvents(kind,p.id));
   if(!id&&only&&Math.abs(data.close)<0.005)continue;
-  const open=openItems('cust',p.id,to),buckets=[0,0,0,0,0,0];
+  const open=openItems(kind,p.id,to),buckets=[0,0,0,0,0,0];
   for(const i of open){const days=Math.floor((Date.parse(to)-Date.parse(i.due))/86400000);buckets[days<=0?0:Math.min(5,Math.ceil(days/30))]+=i.out}
   // Ageing columns plus this column make the balance: money not yet matched to an invoice is negative.
   const diff=r2(data.close-buckets.reduce((a,b)=>a+b,0));
@@ -179,14 +179,15 @@ function statementModel({id,from,to,only}){
  }
  return result;
 }
-const ageCols=['Customer','Not yet due','1–30','31–60','61–90','91–120','121+','Credits / difference','Balance'];
+const AGE_COLS=['Customer','Not yet due','1–30','31–60','61–90','91–120','121+','Credits / difference','Balance'];
 function regTable(headers,rows){
  const row=(a,k)=>'<tr>'+a.map(x=>'<'+k+(typeof x==='number'?' class="n">'+fmt(x):'>'+esc(String(x??'')))+'</'+k+'>').join('')+'</tr>';
  return '<div class="regscroll"><table class="od-table"><thead>'+row(headers,'th')+'</thead><tbody>'+rows.map(a=>row(a,'td')).join('')+'</tbody></table></div>';
 }
-function statementXlsx(list){
- const sheets=[['Ageing',[ageCols,...list.map(x=>x.age)]],['Statement',[['Customer','Date','Type','Reference','Debit','Credit','Balance'],...list.flatMap(({p,data})=>[[p.name,'','Opening','','','',data.open],...data.rows.map(x=>[p.name,x.date,x.type,x.ref,x.debit,x.credit,x.run]),[p.name,'','Closing','','','',data.close]])]],['Open invoices',[['Customer','Invoice','Due','Outstanding'],...list.flatMap(x=>x.open.map(i=>[x.p.name,i.label,i.due,i.out]))]]];
- sheetsXlsx('Customer-statements.xlsx',sheets,i=>i||!list.length?'':'<row><c t="inlineStr"><is><t>Total</t></is></c>'+ageCols.slice(1).map((_,j)=>{const c=String.fromCharCode(66+j);return '<c><f>SUM('+c+'2:'+c+sheets[0][1].length+')</f><v>'+r2(list.reduce((n,x)=>n+x.age[j+1],0))+'</v></c>'}).join('')+'</row>');
+function statementXlsx(list,kind='cust'){
+ const party=kind==='sup'?'Supplier':'Customer',doc=kind==='sup'?'Bill':'Invoice',ageCols=[party,...AGE_COLS.slice(1)];
+ const sheets=[['Ageing',[ageCols,...list.map(x=>x.age)]],['Statement',[[party,'Date','Type','Reference','Debit','Credit','Balance'],...list.flatMap(({p,data})=>[[p.name,'','Opening','','','',data.open],...data.rows.map(x=>[p.name,x.date,x.type,x.ref,x.debit,x.credit,x.run]),[p.name,'','Closing','','','',data.close]])]],['Open '+doc.toLowerCase()+'s',[[party,doc,'Due','Outstanding'],...list.flatMap(x=>x.open.map(i=>[x.p.name,i.label,i.due,i.out]))]]];
+ sheetsXlsx(party+'-statements.xlsx',sheets,i=>i||!list.length?'':'<row><c t="inlineStr"><is><t>Total</t></is></c>'+ageCols.slice(1).map((_,j)=>{const c=String.fromCharCode(66+j);return '<c><f>SUM('+c+'2:'+c+sheets[0][1].length+')</f><v>'+r2(list.reduce((n,x)=>n+x.age[j+1],0))+'</v></c>'}).join('')+'</row>');
 }
 // sheets: [[name, rows]]; total(i) may return an extra row for sheet i.
 function sheetsXlsx(filename,sheets,total=()=>''){

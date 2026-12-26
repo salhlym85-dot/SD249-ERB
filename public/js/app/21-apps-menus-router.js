@@ -78,7 +78,7 @@ const ACC_MENU=[
  {k:'fup',l:'Follow-Ups',v:'fup'},
  {k:'rep',l:'Reporting',items:[
    {h:'Financial'},{l:'Trial Balance',js:"ddGo('tbw')"},{l:'Profit and Loss',js:"ddGo('pl')"},{l:'Balance Sheet',js:"ddGo('bsh')"},
-   {h:'Ledgers and aging'},{l:'General Ledger',js:"ddGo('glr')"},{l:'Receivables Aging',js:"ddGo('arg')"},{l:'Payables Aging',js:"ddGo('apg')"},{l:'Statement of Accounts',js:"soaOpen()"},
+   {h:'Ledgers and aging'},{l:'General Ledger',js:"ddGo('glr')"},{l:'Receivables Aging',js:"ddGo('arg')"},{l:'Payables Aging',js:"ddGo('apg')"},{l:'Statement of Accounts',js:"soaOpen(soaState().kind)"},
    {h:'Tax and operations'},{l:'VAT Return',js:"ddGo('vatr')"},{l:'Equipment Utilisation',js:"ddGo('utl')"},{l:'Comparative Statements',js:"ddGo('fincompare')"},{l:'Cash-flow Forecast',js:"ddGo('cashforecast')"}]},
  {k:'cfg',l:'Configuration',items:[
    {h:'Financial Reports'},{l:'Account Reports',js:"ddGo('rep')"},

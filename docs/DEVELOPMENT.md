@@ -21,7 +21,7 @@ The app is plain HTML, CSS and JavaScript — no framework and no build step. Op
 | `js/app/07-forms-reports-coa-items.js` | Form plumbing, reports, chart of accounts, products |
 | `js/app/08-import.js` | CSV / Excel imports |
 | `js/app/09-statements.js` | Customer and supplier statements |
-| `js/app/09b-statement-of-accounts.js` | Customer statement of accounts (A4 landscape): calculation, pages, report screen |
+| `js/app/09b-statement-of-accounts.js` | Statement of accounts, receivable and payable (screen, A4 PDF, Excel): calculation, pages, report screen |
 | `js/app/10-rental-fleet.js` | Equipment fleet, contracts, usage logs, hourly billing |
 | `js/app/11-finance-operations-bank.js` | Finance operations, bank reconciliation, SNB statement import |
 | `js/app/12-views.js` | Main screens |

@@ -127,6 +127,6 @@ function vReportsHub(kind){
     <table data-report-hub="${kind}"><thead><tr><th>${ERPText.markupLabel(groups.find(g=>g[0]===o.by)?.[1]||'')}</th><th class="n">${ERPText.markupLabel("Documents")}</th><th class="n">${ERPText.markupLabel("Net (SAR)")}</th><th class="n">%</th></tr></thead>
     <tbody>${rows.map(r=>`<tr><td>${esc(r.label)}</td><td class="n">${r.count}</td><td class="n">${fmt(r.net)}</td><td class="n">${total?(r.net/total*100).toFixed(1):'0.0'}</td></tr>`).join('')||`<tr><td colspan="4" class="muted">${ERPText.markupLabel("No documents in this period")}</td></tr>`}</tbody>
     <tfoot><tr class="tot"><td>${ERPText.markupLabel("Total")}</td><td class="n">${rows.reduce((s,r)=>s+r.count,0)}</td><td class="n">${fmt(total)}</td><td></td></tr></tfoot></table></div>
-  <div class="card"><h3>${ERPText.markupLabel("Related reports")}</h3><div class="actions">${links.filter(([v])=>canView(v)).map(([v,l])=>`<button class="ghost" onclick="go('${v}')">${ERPText.markupLabel(l)}</button>`).join('')}</div></div>`;
+  <div class="card"><h3>${ERPText.markupLabel("Related reports")}</h3><div class="actions">${links.filter(([v])=>canView(v)).map(([v,l])=>`<button class="ghost" onclick="${v==='stm'?`stm={...stm,kind:'${kind==='sales'?'cust':'sup'}',id:'',letters:false};`:''}go('${v}')">${ERPText.markupLabel(l)}</button>`).join('')}</div></div>`;
 }
 if(typeof VIEWS!=='undefined'){VIEWS.srep=()=>vReportsHub('sales');VIEWS.prep=()=>vReportsHub('purchase');}
