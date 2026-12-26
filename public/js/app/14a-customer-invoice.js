@@ -82,7 +82,7 @@
         '<td>' + num(t.net) + '</td><td>' + num(t.vat) + '</td><td>' + num(t.total) + '</td></tr>';
     };
     var body = lines.map(function (l, i) {
-      return '<tr><td class="l">' + (startNo + i) + '</td><th scope="row" class="l">' + esc(l.descriptionEn) + '<br>' +
+      return '<tr><td class="l">' + (startNo + i) + '</td><th scope="row" class="l"><span lang="en">' + esc(l.descriptionEn) + '</span><br>' +
         ar(esc(l.descriptionAr)) + '</th>' + (rental ? '' : '<td class="l">' + esc(l.unit) + '</td>') +
         '<td>' + (l.charge?'—':num(l.qty)) + '</td><td>' + (l.charge?'—':num(l.rate)) + '</td><td>' + num(l.net) + '</td><td>' +
         num(l.vat) + '</td><td>' + num(l.total) + '</td></tr>';
