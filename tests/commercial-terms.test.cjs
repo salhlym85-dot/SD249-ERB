@@ -151,7 +151,7 @@ async function main(){
     assert.match(prints.annex.join('\n'),/within ten[\s\S]*subject to the following:[\s\S]*Submit the approved timesheet/);
     assert.match(prints.cpo,/within seven[\s\S]*Accepted terms fixture/);
     assert.match(prints.so,/within forty-five[\s\S]*The site is open until 6 PM/);
-    assert.match(prints.proforma,/28\/01\/2027/);
+    assert.match(prints.proforma,/Due date<\/span><b>28-01-2027</);
     assert.match(prints.bill,/24\/12\/2026/);
     assert.equal(prints.injected.filter(x=>x.startsWith('Payment Terms:')).length,1);
 

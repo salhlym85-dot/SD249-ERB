@@ -3,7 +3,7 @@
   'use strict';
 
   var CONFIG = {
-    letterheadUrl: '',
+    letterheadUrl: INVOICE_LETTERHEAD,
     letterheadAlt: 'Sumou Al Awael General Contracting Company Ltd., C.R. 7007623759, VAT 314858206100003, 7681 Prince Fahd Street, Al Khobar 34425, Saudi Arabia',
     titleEn: 'VAT INVOICE',
     titleAr: 'فاتورة ضريبية',
@@ -32,8 +32,8 @@
   }
 
   function titleBlock(inv) {
-    return '<div class="inv-title"><h1>' + esc(inv.simplified?'SIMPLIFIED VAT INVOICE':CONFIG.titleEn) + '</h1><div class="no">' + esc(inv.number) +
-      '</div><div class="ar" lang="ar">' + esc(inv.simplified?'فاتورة ضريبية مبسطة':CONFIG.titleAr) + '</div></div>';
+    return '<div class="inv-title"><h1>' + esc(inv.draft?inv.draft.titleEn:inv.simplified?'SIMPLIFIED VAT INVOICE':CONFIG.titleEn) + '</h1><div class="no">' + esc(inv.number) +
+      '</div><div class="ar" lang="ar">' + esc(inv.draft?inv.draft.titleAr:inv.simplified?'فاتورة ضريبية مبسطة':CONFIG.titleAr) + '</div></div>';
   }
 
   function metaBlock(inv) {
@@ -44,7 +44,7 @@
     var rows = inv.type === 'rental'
       ? [po, issue, ['Rental month', inv.rentalMonth, 'شهر التأجير'],
          ['Rental period', inv.rentalPeriod, 'فترة التأجير'], terms, due]
-      : [po, issue, ['Delivery note no.', inv.deliveryNoteNo, 'رقم إشعار التسليم'],
+      : inv.type === 'general' ? [po, issue, terms, due] : [po, issue, ['Delivery note no.', inv.deliveryNoteNo, 'رقم إشعار التسليم'],
          ['Supply date', inv.supplyDate, 'تاريخ التوريد'], terms, due];
     return '<div class="inv-meta">' + rows.map(function (r) {
       return '<div><span>' + r[0] + '</span><b>' + esc(r[1]) + '</b>' + ar(r[2]) + '</div>';
@@ -60,12 +60,12 @@
   }
 
   function linesTable(inv, lines, startNo, broughtFrom, carriedTo) {
-    var rental = inv.type === 'rental';
+    var rental = inv.type === 'rental' && !inv.unitLines; // hours columns; unit columns otherwise
     var nw = function (t) { return '<span class="inv-nw">' + t + ' ' + SAR + '</span>'; };
     var cols = rental
       ? [[5, '#', '', 'l'], [32, 'Description', 'الوصف', 'l'], [11, 'Hours', 'الساعات'],
          [11, 'Rate per ' + nw('hour'), 'سعر الساعة']]
-      : [[4, '#', '', 'l'], [28, 'Description', 'الوصف', 'l'], [7, 'Unit', 'الوحدة', 'l'],
+      : [[4, '#', '', 'l'], [25, 'Description', 'الوصف', 'l'], [10, 'Unit', 'الوحدة', 'l'],
          [9, 'Qty', 'الكمية'], [13, nw('Unit price'), 'سعر الوحدة']];
     cols = cols.concat([
       [rental ? 14 : 13, 'Amount excl. ' + nw('VAT'), 'قبل الضريبة'],
@@ -122,8 +122,10 @@
     var tot = function (ls, page) {
       return { page: page, net: sum(ls, 'net'), vat: sum(ls, 'vat'), total: sum(ls, 'total') };
     };
-    return '<section class="inv-page">' + inv.brand + '<div class="inv-body">' +
+    return '<section class="inv-page">' + inv.brand +
+      (inv.draft ? '<div class="inv-wm">' + esc(inv.draft.watermark) + '</div>' : '') + '<div class="inv-body">' +
       titleBlock(inv) +
+      (inv.draft ? '<div class="inv-notice"><span>' + esc(inv.draft.noticeEn) + '</span>' + ar(esc(inv.draft.noticeAr)) + '</div>' : '') +
       (pageNo === 1 ? '<div class="inv-parties">' + party('Customer', 'العميل', inv.customer) +
         metaBlock(inv) + '</div>' : '') +
       linesTable(inv, inv.lines.slice(p.from, p.to), p.from + 1,
@@ -157,7 +159,7 @@
   }
 
   function check(inv) {
-    if (inv.type !== 'rental' && inv.type !== 'material') { throw new Error('Invoice type must be rental or material.'); }
+    if (!['rental','material','general'].includes(inv.type)) { throw new Error('Invoice type must be rental, material or general.'); }
     if (!inv.lines || !inv.lines.length) { throw new Error('Invoice has no lines.'); }
     if (![inv.subtotal,inv.vatTotal,inv.grandTotal].every(Number.isFinite)) throw Error('Missing invoice totals.');
     if (inv.lines.some(l=>![l.qty,l.rate,l.net,l.vat,l.total].every(Number.isFinite)||cents(l.net)+cents(l.vat)!==cents(l.total))) throw Error('Invalid invoice line amounts.');
@@ -224,6 +226,10 @@
 .inv-pageno { text-align: center; line-height: 1.3; color: #4A5566; }
 .inv-body > .inv-pageno.push { margin-top: auto; }
 
+/* Drafts and proformas are marked on every page. */
+.inv-notice{display:flex;gap:24px;padding:6px 10px;border-left:3px solid #F47206;background:#FFF4EA;font-size:10.5px;line-height:1.35}
+.inv-notice>*{flex:1}
+.inv-wm{position:absolute;z-index:-1;top:640px;left:0;right:0;text-align:center;font-size:92px;font-weight:700;letter-spacing:8px;color:rgba(120,120,120,.2);transform:rotate(-24deg)}
 html,body{margin:0;padding:0;background:white;direction:ltr}
 .inv-page{margin:0 auto}
 .inv-company{position:absolute;top:0;left:28px;right:28px;height:136px;display:flex;justify-content:space-between;align-items:center;text-align:right;font-size:14px}
@@ -244,8 +250,10 @@ html,body{margin:0;padding:0;background:white;direction:ltr}
 `;
   const date=v=>String(v||'').replace(/^(\d{4})-(\d\d)-(\d\d).*$/,'$3-$2-$1');
   const unique=values=>[...new Set(values.filter(Boolean))];
+  // Sumou's own invoice: its VAT number, or none entered yet (the same rule as letterheadSource).
+  const ownSeller=seller=>[LETTERHEAD_BUILTIN_VAT,''].includes(String(seller.vatNo||'').trim());
   function branding(seller){
-    const own=String(seller.vatNo||'')===LETTERHEAD_BUILTIN_VAT;
+    const own=ownSeller(seller);
     if(own&&CONFIG.letterheadUrl)return '<img class="inv-bg" alt="'+esc(CONFIG.letterheadAlt)+'" src="'+esc(CONFIG.letterheadUrl)+'">';
     const head=seller.vatNo&&seller.vatNo!==S.company?.vatNo?letterheadGenerated(seller):LETTERHEAD;
     const logo=new URL('login-assets/sumou-invoice.png',document.baseURI).href;
@@ -269,10 +277,15 @@ html,body{margin:0;padding:0;background:white;direction:ltr}
     const aux=l=>/^MOB \/ DEMOB|^Transportation charges/i.test(l.desc||'');
     const kinds=unique(d.lines.filter(l=>!aux(l)).map(l=>item(l)?.type==='material'?'material':
       hours(l)||source(l).unitId?'rental':so?.kind==='service'?'service':'material'));
-    if(kinds.length!==1||kinds[0]==='service')return null;
-    const type=kinds[0];
-    if(type==='rental'&&d.lines.some(l=>!hours(l)&&!aux(l)))return null;
-    const seller=d.seller||S.company||{},bank=seller.bank||bankOf(),buyer=d.buyer||{};
+    const seller=d.seller||S.company||{};
+    let type=kinds[0];
+    const allHours=d.lines.every(l=>hours(l)||aux(l));
+    if(kinds.length!==1||type==='service'||(type==='rental'&&!allHours))type='general';
+    if(type==='general'&&!ownSeller(seller))return null;
+    // The sales order's type decides the document. Only an invoice without an order goes by its lines.
+    if(so)type=wfOrderType(so);
+    const unitLines=type!=='rental'||!allHours;
+    const bank=seller.bank||bankOf(),buyer=d.buyer||{};
     const c=(S.customers||[]).find(x=>x.id===d.customerId)||{};
     const docs=(key,ids,kind)=>(S[key]||[]).filter(x=>(ids||[]).includes(x.id)||(d.fulfillment||[]).some(a=>a.kind===kind&&a.id===x.id));
     const notes=docs('deliveryNotes',d.dnIds,'dn'),sheets=docs('customerTimesheets',d.timesheetIds,'cts');
@@ -282,7 +295,7 @@ html,body{margin:0;padding:0;background:white;direction:ltr}
     const days=Math.round((Date.parse(d.due)-Date.parse(d.issueDate||d.date))/86400000);
     const rates=unique(d.lines.map(l=>l.cat==='S'?'15%':l.cat?'0%':null));
     const dueAmount=r2(d.total-(d.ret||0));
-    return {type,brand:branding(seller),number:d.irn||d.no,simplified:d.subtype==='simplified',
+    return {type,unitLines,draft:d.draft,brand:branding(seller),number:d.irn||d.no,simplified:d.subtype==='simplified',
       issueDateTime:[date(d.issueDate||d.date),d.issueTime].filter(Boolean).join(' '),
       customerPo:[d.cpoNo||so?.cpoNo,date(d.cpoDate)].filter(Boolean).join(' · '),
       paymentTerms:Number.isFinite(days)&&days>=0?(days?days+' days':'Immediate'):so?.payTerms,dueDate:date(d.due),
@@ -295,7 +308,7 @@ html,body{margin:0;padding:0;background:white;direction:ltr}
         addressAr:buyer.addressAr||c.addressAr,vat:buyer.vat||c.vatNo,cr:buyer.crn||c.crn||c.crNo},
       bank:{name:bank.bank,accountName:bank.accName,accountNo:bank.accNo,iban:bank.iban},
       lines:d.lines.map(l=>({descriptionEn:l.desc,descriptionAr:l.descAr||item(l)?.nameAr,unit:l.unit,
-        charge:type==='rental'&&aux(l),qty:l.qty,rate:l.price,net:l.net,vat:l.vat,total:l.total??r2(l.net+l.vat)})),
+        charge:!unitLines&&aux(l),qty:l.qty,rate:l.price,net:l.net,vat:l.vat,total:l.total??r2(l.net+l.vat)})),
       subtotal:d.net,vatTotal:d.vat,grandTotal:d.total,amountWordsEn:amountWordsEN(dueAmount),amountWordsAr:amountWordsAR(dueAmount)};
   }
   // Measure in a document isolated from workspace table styles. The preview iframe accepts static HTML only.
@@ -313,5 +326,5 @@ html,body{margin:0;padding:0;background:white;direction:ltr}
         pages.map((p,i)=>pageHtml(inv,p,i+1,pages.length)).join('')+'</main></body></html>';
     }finally{frame.remove();}
   }
-  window.SumouInvoicePrint={config:CONFIG,adapt,html};
+  window.SumouInvoicePrint={config:CONFIG,adapt,html,ownSeller};
 })();
