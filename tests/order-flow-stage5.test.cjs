@@ -53,7 +53,7 @@ const PDF=Buffer.from('%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj 2 0 
   if(OUT)await p.screenshot({path:path.join(OUT,'invoice-side.png'),fullPage:true});
   // Print prints only the invoice.
   const printed=await p.evaluate(id=>taxInvHtml(S.invoices.find(x=>x.id===id)),inv1);
-  assert.match(printed,/TAX INVOICE/);assert.doesNotMatch(printed,/customer-po\.pdf|timesheet-dec\.png|Log note/);
+  assert.match(printed,/TAX INVOICE/);assert.match(printed,/CUSTOMER PO \| أمر شراء العميل[\s\S]*EXT-55 · 01\/12\/2026/,'customer PO number and date on the printed invoice');assert.doesNotMatch(printed,/customer-po\.pdf|timesheet-dec\.png|Log note/);
   // Send by Post prints and records it in the order history.
   await p.evaluate(()=>{window.showErpDocument=()=>{};});
   await p.locator('#app .od-btns button',{hasText:'Send by Post'}).click();await p.waitForTimeout(150);

@@ -170,6 +170,8 @@ function taxInvHtml(d){
     ['ISSUE DATE | تاريخ الإصدار', `${qtDMY(d.issueDate)} ${esc(d.issueTime||'')}`],
     ...(d.due?[['DUE DATE | تاريخ الاستحقاق', qtDMY(d.due)]]:[]),
     ...(d.soNo?[['SALES ORDER | أمر البيع', esc(d.soNo)]]:[]),
+    // The customer's PO number, entered on the invoice (owner, 26 Dec 2026), and its date when given.
+    ...(d.cpoNo?[['CUSTOMER PO | أمر شراء العميل', esc(d.cpoNo)+(d.cpoDate?' · '+qtDMY(d.cpoDate):'')]]:[]),
   ];
   const party=simplified?{name:'Customer (simplified tax invoice)'}:{name:b.name,nameAr:b.nameAr,vatNo:b.vat,bilingual:true};
   return invPrintHtml({
