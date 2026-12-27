@@ -51,6 +51,7 @@ function wordTermRuns(text,options){
   return text.split('\n').map(line=>wRun(line,options)).join('<w:r><w:br/></w:r>');
 }
 function poDocxBlob(d,art=null){
+  d=customerCopy(d);
   const w=purchaseDocumentWording(d);
   const s=S.company||{}, su=S.suppliers.find(x=>x.id===d.supplierId)||{};
   const paras=t=>String(t||'').split('\n').map(x=>x.trim()).filter(Boolean);
@@ -168,6 +169,7 @@ async function downloadPOWord(id){
   setTimeout(()=>URL.revokeObjectURL(a.href),1000);
 }
 function qtDocxBlob(d){
+  d=customerCopy(d);
   const cfg=qtCfg(), cu=custById(d.customerId)||{}, ct=d.contact||cfg.contacts[0]||{name:'',title:'',email:''};
   const s=S.company||{}, isMT=d.kind==='MT';
   const paras=t=>String(t||'').split('\n').map(x=>x.trim()).filter(Boolean);
@@ -298,6 +300,7 @@ function vPO(){
       <div class="grid">
         <label>${ERPText.markupLabel("Supplier")}<select name="supplierId" required><option value="">${ERPText.markupLabel("Select…")}</option>${supOpts}</select></label>
         <label>${ERPText.markupLabel("PO date")}<input type="date" name="date" value="${t}" required></label>
+        <label>${esc(puT('Order type','نوع الأمر'))}<select name="kind" onchange="rentalBuyKind(this.form)"><option value="materials">${esc(puT('Material supply','توريد مواد'))}</option><option value="equipment">${esc(puT('Equipment rental','تأجير معدات'))}</option></select></label>
         ${commercialPaymentField('','purchase')}
         <label class="chk"><input type="checkbox" name="vatShow" value="1"> ${ERPText.markupLabel("Show VAT separately (subtotal, VAT, grand total)")}</label>
         <label>${ERPText.markupLabel("Note")}<input name="note"></label>
@@ -454,6 +457,7 @@ const QT_PAY_LABEL=Object.fromEntries(QT_PAY_TERMS.filter(x=>x[0]).map(([v,l])=>
 const qtDMY=x=>{const s=String(x||''); return /^\d{4}-\d{2}-\d{2}$/.test(s)?s.slice(8,10)+'/'+s.slice(5,7)+'/'+s.slice(0,4):'';};
 const qtRevNo=q=>((q&&q.rev)||0)>0?String(q.rev).padStart(4,'0'):'-';
 function qtHtml(d){
+  d=customerCopy(d);
   const cfg=qtCfg(), cu=custById(d.customerId)||{}, ct=d.contact||cfg.contacts[0]||{name:'',title:'',email:''};
   const paras=t=>String(t||'').split('\n').map(x=>x.trim()).filter(Boolean);
   const units=[...new Set(d.lines.map(l=>String(l.unit||'').toUpperCase()).filter(Boolean))];
@@ -600,15 +604,16 @@ function qtHtml(d){
 }
 function docHtml(kind,id){
   const list={qt:S.quotations,cpo:S.customerPos,so:S.salesOrders,po:S.purchaseOrders,sts:(S.supplierTimesheets||[])}[kind]||[];
-  const d=list.find(x=>x.id===id); if(!d) throw new Error('Document not found');
+  let d=list.find(x=>x.id===id); if(!d) throw new Error('Document not found');
   if(kind==='po') return poHtml(d);
   if(kind==='qt') return qtHtml(d);
   if(kind==='sts') return stsHtml(d);
+  d=customerCopy(d);
   const isBuy=kind==='po', party=isBuy?S.suppliers.find(s=>s.id===d.supplierId):custById(d.customerId);
   const s=S.company;
   const titles={qt:'Quotation | عرض سعر',cpo:'Customer Purchase Order | أمر شراء العميل',so:'Sales Order | أمر البيع',po:'Purchase Order | أمر الشراء'};
   const rows=d.lines.map((l,i)=>`<tr><td>${i+1}</td><td>${l.descAr?esc(l.descAr)+'<br>':''}${esc(l.desc)}</td><td dir="auto">${esc(commercialUnitLabel(l.unit))}</td><td class="n">${l.qty}</td>
-    <td class="n">${fmt(l.price)}</td><td class="n">${fmt(r2(l.qty*l.price))}</td><td class="n">${(CATRATE[l.cat]*100).toFixed(0)}%</td></tr>`).join('');
+    <td class="n">${fmt(l.price)}</td><td class="n">${fmt(l.net??r2(l.qty*l.price))}</td><td class="n">${(CATRATE[l.cat]*100).toFixed(0)}%</td></tr>`).join('');
   const tsBlock=(kind==='qt'&&d.useTimesheet&&d.timesheet&&d.timesheet.length)?`<h3 style="margin:14px 0 4px">Timesheet | كشف الساعات</h3>
     <table><tr><th>Date | التاريخ</th><th>Equipment | المعدة</th><th>Basis | الأساس</th><th class="n">Qty | الكمية</th><th class="n">Rate | السعر</th><th class="n">Amount | المبلغ</th><th>Remarks | ملاحظات</th></tr>
     ${d.timesheet.map(r=>`<tr><td>${r.date}</td><td>${esc(r.equipment)}</td><td>${BASIS_LABEL[r.basis]}</td><td class="n">${r.qty}</td><td class="n">${fmt(r.rate)}</td><td class="n">${fmt(r2(r.qty*r.rate))}</td><td>${esc(r.remarks||'')}</td></tr>`).join('')}</table>`:'';

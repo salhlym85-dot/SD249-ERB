@@ -303,6 +303,7 @@ function commercialPartyHtml(p,documentAttention){
   ).join('');
 }
 function poHtml(d,editor,art=null){
+  d=customerCopy(d);
   const w=purchaseDocumentWording(d), s=S.company||{}, su=S.suppliers.find(x=>x.id===d.supplierId)||{};
   const paras=commercialLines;
   const termsLi=commercialList(w.termItems);
@@ -425,6 +426,17 @@ function lineRate(l){
   if(!(amount>0)||!(hours>0)||Math.abs(Number(l.price)-r4(amount/hours))>0.00005)return {};
   return {rateBasis:basis,rateAmount:amount,rateHours:hours};
 }
+/* Copies given to a customer or vendor (quotation, orders; print, PDF, Word) show the agreed rate only, such as the
+   monthly price; the hourly price made from it is for internal use (owner, 27 Dec 2026). Tax invoices are not changed:
+   they bill the hours of the timesheet. */
+function copyLine(l){
+  const r=!l.mobRow&&typeof rentalRateOf==='function'?rentalRateOf(l):null;if(!r||!(r.hours>0))return l;
+  // The rate printed is always the one behind the price: older quotations kept the rate before the discount.
+  const price=Number(l.price),near=a=>Math.abs(price-a/r.hours)<0.0051,less=r2(r.amount*(1-(Number(l.disc)||0)/100));
+  const amount=Number(l.disc)&&Math.abs(price-r.amount/r.hours)>0.00006&&near(less)?less:near(r.amount)?r.amount:r2(price*r.hours);
+  return {...l,price:amount,qty:q4(Number(l.qty)/r.hours),unit:{day:'DAILY',week:'WEEKLY',month:'MONTHLY'}[r.basis]||q4(r.hours)+' h',net:l.net??r2(Number(l.qty)*price)};
+}
+const customerCopy=d=>({...d,lines:(d.lines||[]).map(copyLine)});
 function cleanLines(lines,type,optional){
   validateLines(lines,type,optional);
   return lines.map(l=>({desc:String(l.desc).trim(),descAr:String(l.descAr||'').trim(),account:String(l.account||''),
@@ -457,8 +469,8 @@ function createQuotation(d, existing){
     const discs=(d.lines||[]).map(l=>{ const x=Number(l.disc)||0; if(x<0||x>100) throw new Error('Discount must be between 0 and 100%'); return x; });
     lines=cleanLines((d.lines||[]).map((l,i)=>{
       const out={...l,unit:qtUnitCode(l.unit),price:discs[i]?r2(Number(l.price)*(1-discs[i]/100)):l.price},hours=RENTAL_HOURS[l.rateBasis]||Number(l.rateHours)||0;
-      // A discount lowers a daily, weekly or custom rate itself, so the rate and the hourly price still agree.
-      if(discs[i]&&l.rateBasis&&l.rateBasis!=='month'&&hours>0){out.rateAmount=r2(Number(l.rateAmount)*(1-discs[i]/100));out.price=r4(out.rateAmount/hours);}
+      // A discount lowers the monthly, daily, weekly or custom rate itself, so the rate and the hourly price still agree.
+      if(discs[i]&&l.rateBasis&&hours>0){out.rateAmount=r2(Number(l.rateAmount)*(1-discs[i]/100));out.price=r4(out.rateAmount/hours);}
       return out;}),'revenue',true);
     lines.forEach((l,i)=>{ if(discs[i]){ l.disc=discs[i]; l.listPrice=Number(d.lines[i].price); } });
   }

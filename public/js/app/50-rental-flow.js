@@ -41,13 +41,28 @@ function rentalMachineField(){
 // The same fields on the customer PO and sales order form, under the description. A purchase order keeps them unseen.
 function rentalOrderFields(l,k){
   const r=rentalRateOf(l)||{basis:'month',amount:'',hours:RENTAL_MONTH_HOURS};
-  if(k==='po')return `<input type="hidden" name="rateAmount" value="${esc(r.amount)}"><input type="hidden" name="rateBasis" value="${esc(r.basis)}"><input type="hidden" name="rateHours" value="${esc(r.hours)}">`;
+  if(k==='po'){
+    // Equipment on a purchase order (owner, 27 Dec 2026): the vendor's price is typed per month (÷ 260) or per hour, or
+    // another period; the order, the supplier timesheet and the vendor bill all work with the hourly price.
+    const hourly=!rentalRateOf(l)&&Number(l.price)>0&&wfHourly(l),v=hourly?{basis:'hour',amount:Number(l.price),hours:1}:r;
+    return `<span class="rent-line"><span class="rent-rate" data-buy-rate ${l.unitId||r.amount||hourly?'':'hidden'}><label><small>${esc(rentalT('Vendor price (SAR)','سعر المورد (ر.س)'))}</small><input name="rateAmount" type="number" min="0" step="any" value="${esc(v.amount)}" oninput="rentalRate(this)"></label>
+    <label><small>${esc(rentalT('Price is','السعر'))}</small><select name="rateBasis" onchange="rentalBasis(this)">${rentalBasisOptions(v.basis)}</select></label>
+    <label ${v.basis==='custom'?'':'hidden'}><small>${esc(rentalT('Hours in the period','ساعات الفترة'))}</small><input name="rateHours" type="number" min="0.01" step="any" ${v.basis==='custom'?'':'disabled'} value="${esc(v.hours)}" oninput="rentalRate(this)"></label></span></span>`;
+  }
   const mc=(S.fleet||[]).find(u=>u.id===l.unitId);
   return `<span class="rent-line"><label><small>${esc(rentalT('Machine','المعدة'))}</small><select name="unitId" onchange="rentalPickMachine(this)">${rentalUnitOptions(l.unitId)}</select></label>
     <span class="rent-rate" ${l.unitId||r.amount?'':'hidden'}><label><small>${esc(rentalT('Rental rate (SAR)','سعر التأجير (ر.س)'))}</small><input name="rateAmount" type="number" min="0" step="0.01" value="${esc(r.amount)}" oninput="rentalRate(this)"></label>
     <label><small>${esc(rentalT('Rate is','السعر'))}</small><select name="rateBasis" onchange="rentalBasis(this)">${rentalBasisOptions(r.basis)}</select></label>
     <label ${r.basis==='custom'?'':'hidden'}><small>${esc(rentalT('Hours in the period','ساعات الفترة'))}</small><input name="rateHours" type="number" min="0.01" step="any" ${r.basis==='custom'?'':'disabled'} value="${esc(r.hours)}" oninput="rentalRate(this)"></label></span></span>
     ${mc?`<small class="muted" data-line-machine>${esc([ERPText.text('Machine')+': '+[mc.code,mc.plate].filter(Boolean).join(' · '),rentalRateText(l)].filter(Boolean).join(' · '))}</small>`:''}`;
+}
+// The vendor's price on a line of the new purchase order form.
+function rentalBuyField(){
+  const f=(label,control,hide)=>`<label class="line-field" ${hide?'hidden':''}><span>${esc(label)}</span>${control}</label>`;
+  return `<div class="lf-buy" data-buy-rate hidden>${f(rentalT('Vendor price (SAR)','سعر المورد (ر.س)'),'<input class="lmr" type="number" min="0" step="any" placeholder="0.00" oninput="rentalRate(this)">')}
+    ${f(rentalT('Price is','السعر'),`<select class="lrb" onchange="rentalBasis(this)">${rentalBasisOptions('month')}</select>`)}
+    ${f(rentalT('Hours in the period','ساعات الفترة'),`<input class="lrh" type="number" min="0.01" step="any" disabled value="${RENTAL_MONTH_HOURS}" oninput="rentalRate(this)">`,true)}
+    <small class="muted">${esc(rentalT('The unit price below is the hourly price, for internal use. The printed order shows this price only.','سعر الوحدة أدناه هو سعر الساعة للاستخدام الداخلي. يظهر هذا السعر فقط في الأمر المطبوع.'))}</small></div>`;
 }
 const RENTAL_FIELD={desc:'.ld,[name=desc]',descAr:'.lda,[name=descAr]',account:'.la,[name=account]',cat:'.lc,[name=cat]',item:'.li,[name=itemId]',unit:'.lu,[name=unit]',qty:'.lq,[name=qty]',price:'.lp,[name=price]',
   machine:'.lmc,select[name=unitId]',amount:'.lmr,[name=rateAmount]',basis:'.lrb,[name=rateBasis]',hours:'.lrh,[name=rateHours]'};
@@ -69,10 +84,12 @@ function rentalPickMachine(sel){
 // The hours follow the chosen period and are typed only for a custom one.
 function rentalBasisHours(row){
   const basis=rentalEl(row,'basis')?.value,h=rentalEl(row,'hours');if(!h)return;
-  h.disabled=basis!=='custom';if(h.name==='rateHours')h.closest('label').hidden=h.disabled;if(basis==='custom')h.value='';else h.value=rentalHours(basis);
+  h.disabled=basis!=='custom';if(h.name==='rateHours'||h.closest('[data-buy-rate]'))h.closest('label').hidden=h.disabled;if(basis==='custom')h.value='';else h.value=rentalHours(basis);
 }
 function rentalBasis(sel){
   const row=rentalRow(sel),u=(S.fleet||[]).find(x=>x.id===rentalEl(row,'machine')?.value);
+  // On a purchase order the typed amount is the vendor's and stays; only its period changes.
+  if(row.querySelector('[data-buy-rate]')){rentalBasisHours(row);rentalRate(rentalEl(row,'amount'));return;}
   // The amount typed for another period is not this period's rate: take the machine's own rate, or ask for it.
   rentalSet(row,'amount',rentalRateCard(u)[sel.value]||'');rentalSet(row,'price','');rentalBasisHours(row);rentalRate(rentalEl(row,'amount'));
 }
@@ -83,6 +100,17 @@ function rentalRate(inp){
   rentalSet(row,'price',r4(amount/hours));rentalSet(row,'unit',typeof commercialUnitLabel==='function'?commercialUnitLabel('HR'):'HR');
   // The quantity starts at one period of hours and is left alone once another number is typed.
   const q=rentalEl(row,'qty');if(q&&basis!=='hour'&&(!Number(q.value)||Number(q.value)===1||q.value===q.dataset.period)){q.value=hours;q.dataset.period=String(hours);}
+}
+// An hourly price typed by hand replaces the period rate, so the two never disagree.
+function rentalPriceTyped(inp){
+  const row=rentalRow(inp);if(!(Number(rentalEl(row,'amount')?.value)>0))return;
+  rentalSet(row,'basis','hour');rentalBasisHours(row);rentalSet(row,'amount',inp.value);
+}
+// The vendor price fields belong to an equipment or service order; on a material order they are hidden and empty.
+function rentalBuyKind(form){
+  const service=['service','equipment'].includes(form.elements.kind?.value);
+  for(const box of form.querySelectorAll('[data-buy-rate]')){const row=rentalRow(box);
+    box.hidden=!service&&!row.querySelector('[name=unitId]')?.value;if(box.hidden)rentalSet(row,'amount','');}
 }
 function rentalReadRate(row){
   const basis=rentalEl(row,'basis')?.value||'',amount=Number(rentalEl(row,'amount')?.value)||0;
@@ -96,7 +124,7 @@ function rentalFillMachine(row,l){
   if(!r)return;
   rentalSet(row,'basis',r.basis);rentalBasisHours(row);rentalSet(row,'hours',r.hours);
   // A discounted line is edited from its price before the discount, and so is its rate.
-  const disc=Number(l.disc)||0;rentalSet(row,'amount',disc&&disc<100&&l.rateBasis?r2(r.amount/(1-disc/100)):r.amount);
+  const disc=Number(l.disc)||0;rentalSet(row,'amount',disc&&disc<100&&Math.abs(Number(l.price)-r.amount/r.hours)<0.00006?r2(r.amount/(1-disc/100)):r.amount);
 }
 /* ---- vendor price of a sub-hired machine (owner, 27 Dec 2026) ---- */
 // Kept on the machine, apart from the customer rate; only users with Purchasing access see it (the server removes it).

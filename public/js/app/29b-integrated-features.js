@@ -510,9 +510,10 @@ const deny=()=>toast('Not permitted. Contact your administrator.',true);
     return `<label class="ax-sts">Supplier timesheet (optional)<select name="stsId" onchange="erpStsPicked(this)"><option value="">${supplierId?(list.length?'— not linked —':'No unbilled timesheet for this supplier'):'Choose the supplier first'}</option>
       ${list.map(t=>`<option value="${pesc(t.id)}">${pesc(t.no)} · ${pesc(stsMonthTxt(t.month))} · ${t.type==='mp'?ERPText.text("manpower"):ERPText.text("equipment")} · ${stsHours(t)} h${t.status&&t.status!=='approved'?' · '+pesc(t.status):''}</option>`).join('')}</select><span class="ax-sts-info" style="font-size:12px;color:var(--mute,#5f707f)"></span></label>`;
   }
+  const poLine=id=>(get('S').purchaseOrders||[]).flatMap(p=>p.lines||[]).find(l=>l.id===id);
   window.erpStsPicked=function(sel){ const t=stsAll().find(x=>x.id===sel.value), info=sel.parentElement.querySelector('.ax-sts-info'), f=sel.form;
     if(info) info.innerHTML=t?`${t.rows.map(r=>`${pesc(r.name)}${r.sub?' ('+pesc(r.sub)+')':''}: <b>${stsRowHours(r,t)} h</b>`).join(' · ')}${f.querySelector('#dbillL')?` · <a href="#" onclick="erpStsFill(this);return false">Fill lines from timesheet</a>`:''}`:'';
-    if(t?.poId&&f.elements.poId?.value===t.poId){f.querySelectorAll('input[name^="q_"]').forEach(inp=>{const a=(t.poAllocations||[]).find(a=>a.poLineId===inp.name.slice(2));if(a)inp.value=a.qty;});}
+    if(t?.poId&&f.elements.poId?.value===t.poId){f.querySelectorAll('input[name^="q_"]').forEach(inp=>{const a=(t.poAllocations||[]).find(a=>a.poLineId===inp.name.slice(2));if(a)inp.value=a.qty;else if(wfHourly(poLine(inp.name.slice(2))||{}))inp.value=0;});}
     if(t&&f.elements.note&&!f.elements.note.value) f.elements.note.value=`Timesheet ${t.no} (${stsMonthTxt(t.month)})`; };
   window.erpStsFill=function(a){ const f=a.closest('form'), t=stsAll().find(x=>x.id===f.elements.stsId.value); if(!t) return;
     const box=f.querySelector('#dbillL'); [...box.querySelectorAll('.line')].forEach(r=>{ if(!r.querySelector('.ld').value&&!r.querySelector('.lp').value) r.remove(); });
@@ -524,7 +525,9 @@ const deny=()=>toast('Not permitted. Contact your administrator.',true);
     const S=get('S'); if(get('view')!=='bill') return;
     const pf=document.querySelector('form[onsubmit="return saveBill(event)"]');
     if(pf&&!pf.querySelector('[name=stsId]')){ const po=(S.purchaseOrders||[]).find(p=>p.id===(pf.elements.poId||{}).value); const g=pf.querySelector('.grid');
-      if(po&&g){g.insertAdjacentHTML('beforeend',stsSelectHtml(po.supplierId));const sel=pf.elements.stsId;for(const opt of [...sel.options]){const t=stsAll().find(x=>x.id===opt.value);if(t?.poId&&t.poId!==po.id)opt.remove();}const edit=billDraftEdit&&billDrafts().find(x=>x.id===billDraftEdit);if(edit?.stsId)sel.value=edit.stsId;} }
+      if(po&&g){g.insertAdjacentHTML('beforeend',stsSelectHtml(po.supplierId));const sel=pf.elements.stsId;for(const opt of [...sel.options]){const t=stsAll().find(x=>x.id===opt.value);if(t?.poId&&t.poId!==po.id)opt.remove();}const edit=billDraftEdit&&billDrafts().find(x=>x.id===billDraftEdit);if(edit?.stsId)sel.value=edit.stsId;
+        // One approved, unbilled timesheet on this order: choose it, with its hours.
+        const own=[...sel.options].filter(o=>o.value&&stsAll().find(x=>x.id===o.value)?.poId===po.id);if(!edit&&own.length===1){sel.value=own[0].value;erpStsPicked(sel);}} }
     const df=document.querySelector('form[onsubmit="return saveBillDirect(event)"]');
     if(df&&!df.querySelector('[name=stsId]')){ const g=df.querySelector('.grid'); if(g){ g.insertAdjacentHTML('beforeend',stsSelectHtml(df.elements.supplierId.value));
       df.elements.supplierId.addEventListener('change',()=>{ const l=df.querySelector('.ax-sts'); l.outerHTML=stsSelectHtml(df.elements.supplierId.value); }); } }
