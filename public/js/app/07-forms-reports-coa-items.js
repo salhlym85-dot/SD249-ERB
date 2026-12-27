@@ -57,16 +57,18 @@ function addLine(id){
     f('lf-ar','Description (AR)','<input class="lda" dir="auto" placeholder="الوصف – اختياري">'),
     // Equipment quotations name the machine (code and plate) and its rental rate; the hourly rate comes from it.
     ...(extra==='qt'&&typeof rentalMachineField==='function'?rentalMachineField():[]),
+    ...(extra==='po'?[rentalBuyField()]:[]),
     ...(extra==='qt'?[f('lf-brand','Brand (optional)','<input class="lb" placeholder="Brand or manufacturer">'),f('lf-discount','Discount %','<input class="ldisc" type="number" min="0" max="100" step="0.01" placeholder="0">')]:[]),
     ...(doc?[f('lf-uom',ERPText.markupLabel("Unit of measure"),`<input class="lu" type="text" list="commercialUnitChoices" autocomplete="off" dir="auto" placeholder="${esc(ERPText.text('Select or type a unit'))}">`),f('lf-mob','MOB / DEMOB (SAR)','<input class="lm" type="number" min="0" step="0.01" placeholder="N/A">')]:[]),
     f('lf-account','Ledger account',`<select class="la"><option value="">Account (optional)</option>${opts}</select>`),
     f('lf-tax','VAT category',`<select class="lc"><option value="S">S · ${Math.round(vatRate()*100)}%</option><option value="Z">Z · 0%</option><option value="E">${ERPText.markupLabel("E · exempt")}</option><option value="O">${ERPText.markupLabel("O · out of scope")}</option></select>`),
     f('lf-qty','Quantity','<input class="lq" type="number" step="any" min="0" value="1">'),
-    f('lf-price','Unit price (excl. VAT)','<input class="lp" type="number" step="any" min="0" placeholder="0.00">'),
+    f('lf-price','Unit price (excl. VAT)',`<input class="lp" type="number" step="any" min="0" placeholder="0.00" ${doc?'oninput="rentalPriceTyped(this)"':''}>`),
     f('lf-reason','VAT exemption reason','<input class="lr" placeholder="VATEX-… (if not S)">'),
     ("<button type=\"button\" class=\"ghost line-remove\" title=\""+ERPText.markupLabel("Remove line")+"\" aria-label=\""+ERPText.markupLabel("Remove line")+"\" onclick=\"this.parentElement.remove()\">×</button>")
   ].join('');
   box.appendChild(r);
+  if(extra==='po')rentalBuyKind(box.closest('form'));
 }
 // Defaults only apply to a fresh selection, never to copied document lines.
 function productLinePrice(it,buy,customerId){
@@ -82,6 +84,8 @@ function applyItem(row,it){
 
   const u=row.querySelector('.lu');
   if(u)u.value=commercialUnitLabel(it.unit);
+  // A monthly or other rate already typed for the line stays.
+  if(exp&&Number(row.querySelector('.lmr')?.value)>0)rentalRate(row.querySelector('.lmr'));
 }
 function pickItem(sel){
   const it=S.items.find(x=>x.id===sel.value); if(!it) return;

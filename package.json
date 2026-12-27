@@ -71,6 +71,7 @@
     "test:order-flow-4": "node tests/order-flow-stage4.test.cjs",
     "test:order-flow-5": "node tests/order-flow-stage5.test.cjs",
     "test:order-flow-6": "node tests/order-flow-stage6.test.cjs",
+    "test:po-monthly-price": "node tests/po-monthly-price.test.cjs",
     "test:legacy-data-save": "node tests/legacy-data-save.test.cjs",
     "test:vendor-bill-files": "node tests/vendor-bill-files.test.cjs",
     "test:full-edit-permissions": "node tests/full-edit-permissions.test.cjs"

@@ -14,7 +14,7 @@
 const puT=(en,ar)=>typeof soT==='function'?soT(en,ar):en;
 const puLive=d=>typeof wfNotCancelled==='function'?wfNotCancelled(d):d&&d.status!=='cancelled';
 const puSoLine=id=>{for(const s of S.salesOrders||[])for(const l of s.lines||[])if(l.id===id)return [s,l];return [];};
-function puIsEquipment(p){return p?.kind==='equipment'||(p?.lines||[]).some(l=>l.unitId||puSoLine(l.soLineId)[1]?.unitId);}
+function puIsEquipment(p){return ['equipment','service'].includes(p?.kind)||(p?.lines||[]).some(l=>l.unitId||puSoLine(l.soLineId)[1]?.unitId);}
 const puUnitOf=l=>l.unitId||puSoLine(l.soLineId)[1]?.unitId||'';
 function puRecalc(p){
   for(const l of p.lines||[]){l.net=r2(soNum(l.qty)*soNum(l.price));l.vat=r2(l.net*(CATRATE[l.cat]??0));}
@@ -26,9 +26,10 @@ const puApproved=(p,l)=>(S.supplierTimesheets||[]).filter(t=>t.poId===p.id&&puLi
 const puFloor=(p,l)=>q4(Math.max(soNum(l.billedQty),typeof wfUsage==='function'?wfUsage('po',p,l):0,(typeof g1PoLineReceived==='function'?g1PoLineReceived(l.id):0)+puApproved(p,l)));
 
 /* ---- automatic draft purchase orders ---- */
+// The last price of a machine from this supplier, with its monthly or other rate when it had one.
 function puLastPrice(unitId,supplierId){
-  const hits=(S.purchaseOrders||[]).filter(p=>p.supplierId===supplierId&&puLive(p)).flatMap(p=>(p.lines||[]).filter(l=>puUnitOf(l)===unitId&&soNum(l.price)>0).map(l=>({date:p.date||'',price:l.price})));
-  return hits.sort((a,b)=>String(a.date).localeCompare(String(b.date))).at(-1)?.price||0;
+  const hits=(S.purchaseOrders||[]).filter(p=>p.supplierId===supplierId&&puLive(p)).flatMap(p=>(p.lines||[]).filter(l=>puUnitOf(l)===unitId&&soNum(l.price)>0).map(l=>({date:p.date||'',price:l.price,...lineRate(l)})));
+  const {date,...last}=hits.sort((a,b)=>String(a.date).localeCompare(String(b.date))).at(-1)||{price:0};return last;
 }
 // The machine's vendor price for one unit of the line: hours, or the hours of a day, week or month.
 function puVendorPrice(unitId,unit){
@@ -54,7 +55,7 @@ function puAutoDrafts(so){
   const made=[];
   for(const [supplierId,lines] of groups){
     const po=createPurchaseOrder({supplierId,date:today(),kind:'equipment',note:puT('From sales order ','من أمر البيع ')+so.no,
-      lines:lines.map(l=>({desc:l.desc,descAr:l.descAr||'',itemId:l.itemId||'',unit:l.unit||'HR',qty:soNum(l.qty)||1,...(v=>v.price>0?v:{price:puLastPrice(l.unitId,supplierId)})(puVendorPrice(l.unitId,l.unit)),cat:l.cat||'S',reason:l.reason||'',account:puSubhireAccount(l.itemId),unitId:l.unitId}))});
+      lines:lines.map(l=>({desc:l.desc,descAr:l.descAr||'',itemId:l.itemId||'',unit:l.unit||'HR',qty:soNum(l.qty)||1,...(v=>v.price>0?v:puLastPrice(l.unitId,supplierId))(puVendorPrice(l.unitId,l.unit)),cat:l.cat||'S',reason:l.reason||'',account:puSubhireAccount(l.itemId),unitId:l.unitId}))});
     po.lines.forEach((pl,i)=>{pl.soLineId=lines[i].id;});
     Object.assign(po,{soId:so.id,kind:'equipment',autoFromSo:true,projectId:so.projectId||'',site:so.site||''});
     puHistory(po,puT(`Draft created when ${so.no} was confirmed`,`أُنشئت المسودة عند اعتماد ${so.no}`));
@@ -83,21 +84,28 @@ function puConfirmButton(p){
   return `<button type="button" data-po-confirm onclick="wfTransition('po','${esc(p.id)}','confirmed')">${esc(puT('Confirm','اعتماد'))}</button>`;
 }
 // Price typed on a draft line (the automatic draft has no price when the machine was never bought before).
-function puSetPrice(poId,lineId,v){
+function puSetPrice(poId,lineId,v,basis='hour'){
   const p=(S.purchaseOrders||[]).find(x=>x.id===poId),l=p?.lines.find(x=>x.id===lineId);if(!p||!l||!['draft','review'].includes(String(p.status||'')))return;
   const n=Number(v);if(!(n>=0)){toast(puT('Enter a valid price','أدخل سعراً صحيحاً'),true);render();return;}
-  try{atomicRun(()=>{const was=l.price;l.price=r4(n);if(l.price!==was){delete l.rateBasis;delete l.rateAmount;delete l.rateHours;delete l.monthRate;}puRecalc(p);auditLog('purchase order',p.no,`${l.desc}: price ${fmt(was)} → ${fmt(l.price)}`);});render();}catch(e){toast(e.message,true);render();}
+  try{atomicRun(()=>{const was=l.price,hours=rentalHours(basis,l.rateHours)||1;l.price=r4(n/hours);
+    for(const k of ['rateBasis','rateAmount','rateHours','monthRate'])delete l[k];
+    if(basis!=='hour'&&n>0)Object.assign(l,lineRate({price:l.price,rateBasis:basis,rateAmount:n,rateHours:hours}));puRecalc(p);auditLog('purchase order',p.no,`${l.desc}: price ${fmt(was)} → ${fmt(l.price)}`);});render();}catch(e){toast(e.message,true);render();}
 }
 
 /* ---- quantity on the order line ---- */
 function puQtyCell(p,l){
   const w=erpModuleWrite('purchase')&&puLive(p)&&!l.mobRow,draftPo=['draft','review'].includes(String(p.status||''));
-  const price=draftPo&&w?`<small class="pf-price"><label>${esc(puT('Supplier price','سعر المورد'))} <input type="number" min="0" step="0.0001" data-po-price="${esc(l.id)}" value="${esc(String(l.price??''))}" onchange="puSetPrice('${esc(p.id)}','${esc(l.id)}',this.value)"></label>${rentalRateOf(l)?`<span class="muted" data-po-rate>${esc(rentalRateText(l))}</span>`:''}</small>`:'';
+  // An hourly line takes the price per month (÷ 260), hour or another period; the order keeps the hourly price.
+  const rate=rentalRateOf(l)||{basis:'hour',amount:l.price??'',hours:1},hourly=wfHourly(l);
+  const set=`puSetPrice('${esc(p.id)}','${esc(l.id)}',this.closest('.pf-price').querySelector('input').value,this.closest('.pf-price').querySelector('select')?.value)`;
+  const basis=hourly?`<select data-po-basis aria-label="${esc(puT('Price is','السعر'))}" onchange="${set}">${RENTAL_BASES.filter(b=>b[0]!=='custom'||rate.basis==='custom').map(([v,en,ar])=>`<option value="${v}" ${v===rate.basis?'selected':''}>${esc(puT(en,ar))}</option>`).join('')}</select>`:'';
+  const price=draftPo&&w?`<small class="pf-price"><label>${esc(puT('Supplier price','سعر المورد'))} <input type="number" min="0" step="any" data-po-price="${esc(l.id)}" value="${esc(String(hourly?rate.amount:l.price??''))}" onchange="${set}"></label>${basis}${rentalRateOf(l)?`<span class="muted" data-po-rate>${esc(rentalRateText(l))} = ${esc(String(l.price))} / ${esc(puT('hour','ساعة'))}</span>`:''}</small>`
+    :rentalRateOf(l)?`<small class="pf-price"><span class="muted" data-po-rate>${esc(rentalRateText(l))} = ${esc(String(l.price))} / ${esc(puT('hour','ساعة'))}</span></small>`:'';
   if(!w||!wfConfirmed(p))return fmt(l.qty)+price;
   const monthly=puIsEquipment(p)&&wfHourly(l);
   const month=today().slice(0,7);
   const picker=monthly?`<label class="pu-monthly"><small>${esc(puT('Month of change','شهر التعديل'))}</small><input type="month" value="${esc(month)}" onchange="this.closest('td').querySelector('[data-po-qty]').focus()"></label>`:'';
-  return picker+`<input type="number" class="so-qty" min="0" step="any" data-po-qty="${esc(l.id)}" value="${esc(String(q4(soNum(l.qty))))}" onchange="puSetQty('${esc(p.id)}','${esc(l.id)}',this.value,this.closest('td').querySelector('input[type=month]')?.value)">`;
+  return picker+`<input type="number" class="so-qty" min="0" step="any" data-po-qty="${esc(l.id)}" value="${esc(String(q4(soNum(l.qty))))}" onchange="puSetQty('${esc(p.id)}','${esc(l.id)}',this.value,this.closest('td').querySelector('input[type=month]')?.value)">`+price;
 }
 function puSetQty(poId,lineId,v,month){
   const p=(S.purchaseOrders||[]).find(x=>x.id===poId),l=p?.lines.find(x=>x.id===lineId);if(!p||!l||!wfConfirmed(p)||!erpModuleWrite('purchase'))return;
