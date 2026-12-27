@@ -103,6 +103,9 @@ function validActionPermissions(p){return obj(p)&&Object.keys(p).every(m=>own(mo
 // Custom accounts keep explicit approval/post/reversal grants on writable modules.
 function actionPermissions(user){return Object.fromEntries(Object.keys(modules).map(m=>[m,Object.fromEntries(actions.map(a=>[a,can(user,m,'write')&&(user?.role==='admin'||user?.role==='editor'||user?.actionPermissions?.[m]?.[a]===true)]))]));}
 function canAction(user,m,a){return actions.includes(a)&&actionPermissions(user)[m]?.[a]===true;}
+// Signing a supplier timesheet with the company stamp is part of the work (owner, 27 Dec 2026): a user who may approve
+// purchase documents signs and cancels signatures; changing the stamp and signature themselves stays with the admin.
+function canSign(user){return user?.role==='admin'||canAction(user,'purchase','approve');}
 const postingCollections=new Set(['journal','invoices','bills','creditNotes','payments','stockMoves','stockDocs','payrolls','advanceApplications','advanceRefunds','eosSettlements']);
 const statusApprovals=new Set(['approved','manager_approved','confirmed','accepted','signed','reconciled','closed','issued','reviewed']);
 const statusCancel=new Set(['void','voided','cancelled','canceled','rejected','reversed']);
@@ -298,5 +301,5 @@ function purchaseDocumentApproved(kind,record){
  if(kind==='po')return !!record&&(record.status==null||record.status===''||record.status==='approved');
  return kind==='prf'&&['approved','rfq','ordered'].includes(record?.status);
 }
-return {projectEvents,closeTransitions,canActOnClose,validTransactionNumber,workspaceSwitches,validDisabledWorkspaces,disabledWorkspaces,workspaceEnabled,workspaceUser,discussionRouteEnabled,purchaseDocumentApproved,rentalDatesOverlap,referencedPartyIds,modules,levels,roles,permissions,validPermissions,actions,actionPermissions,validActionPermissions,canAction,authorizeActions,can,all,keyCan,seqModule,project,delta,apply,viewAllowed,viewWritable,routeMap};
+return {projectEvents,closeTransitions,canActOnClose,validTransactionNumber,workspaceSwitches,validDisabledWorkspaces,disabledWorkspaces,workspaceEnabled,workspaceUser,discussionRouteEnabled,purchaseDocumentApproved,rentalDatesOverlap,referencedPartyIds,modules,levels,roles,permissions,validPermissions,actions,actionPermissions,validActionPermissions,canAction,canSign,authorizeActions,can,all,keyCan,seqModule,project,delta,apply,viewAllowed,viewWritable,routeMap};
 });

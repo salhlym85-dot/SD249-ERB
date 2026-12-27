@@ -158,7 +158,7 @@ function dnEdit(id){ if(!erpModuleWrite('sales'))return toast('Sales edit access
 function deliveryBilled(d){
  return !!(d.billedInvId||d.invId||(S.invoices||[]).some(i=>i.dnIds?.includes(d.id)||i.fulfillment?.some(f=>f.kind==='dn'&&f.id===d.id)));
 }
-function canDeleteShipment(){return !window.ERPCloud?.active||ERPCloud.state.user?.role==='admin'}
+function canDeleteShipment(){return !window.ERPCloud?.active||ERPCloud.state.user?.role==='admin'||erpModuleAction('sales','cancel')}
 function dnDelete(id){if(!canDeleteShipment())return toast('Administrator access required',true); if(!erpModuleWrite('sales'))return toast('Sales edit access is required.',true);const d=(S.deliveryNotes||[]).find(x=>x.id===id); if(d&&(deliveryBilled(d))){ toast(`${d.no} is invoiced and cannot be deleted`,true); return; } if(!d||!confirm(`Delete delivery note ${d.no}?`)) return;try{atomicRun(()=>{materialReverse(d);S.deliveryNotes=S.deliveryNotes.filter(x=>x!==d);auditLog('delete delivery note',d.no,'Deleted');});render();toast('Delivery note deleted');}catch(e){render();toast(e.message,true);} }
 function dnMark(id){ const d=(S.deliveryNotes||[]).find(x=>x.id===id); if(!d) return;g1DnStatus(id,g1DnSt(d)==='delivered'?'planned':'delivered'); }
 function dnPrint(id,preview=false){

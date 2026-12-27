@@ -273,7 +273,8 @@ function expenseIssues(next,old,user){
  const entries=new Map(list(next,'journal').map(j=>[j.id,j]));
  const prior=new Map(list(old,'journal').map(j=>[j.id,j]));
  const seen=new Set(),used=new Set(),refs=new Set();
- const allowed=()=>!user||user.role==='admin';
+ // Approving claims is HR work (owner, 27 Dec 2026); the expense account mapping stays with the admin.
+ const allowed=kind=>!user||user.role==='admin'||kind==='approve'&&require('../public/js/access-policy.js').canAction(user,'hr','approve');
  const map=next.settings?.expenseAccounts||{};
  const changed=!eq(map,old?.settings?.expenseAccounts||{});
  if(changed&&old&&!allowed())issues.push({code:'expense_mapping',ref:'settings',detail:'Administrator required'});
@@ -342,7 +343,7 @@ function expenseIssues(next,old,user){
 function timesheetSignatureIssues(next,old,user){
  if(!old)return [];
  const issues=[],add=(ref,detail)=>issues.push({code:'timesheet_signature',ref,detail});
- const admin=!user||user.role==='admin',before=new Map(list(old,'supplierTimesheets').filter(Boolean).map(t=>[t.id,t]));
+ const admin=!user||require('../public/js/access-policy.js').canSign(user),before=new Map(list(old,'supplierTimesheets').filter(Boolean).map(t=>[t.id,t]));
  const lockFree=new Set(['billId','billNo','signed','signatureCancel']);
  const core=t=>JSON.stringify(t,(k,v)=>lockFree.has(k)?undefined:v);
  const signed=t=>!!t?.signed?.digest;
@@ -350,20 +351,34 @@ function timesheetSignatureIssues(next,old,user){
  for(const t of list(next,'supplierTimesheets')){
   if(!t)continue;seen.add(t.id);const p=before.get(t.id);
   if(signed(t)&&!signed(p)){
-   if(!admin)add(t.id,'Only an administrator signs a timesheet');
+   if(!admin)add(t.id,'Purchase approval permission is required to sign a timesheet');
    if((t.status??'approved')!=='approved')add(t.id,'Only an approved timesheet can be signed');
    if(!/^[a-f0-9]{64}$/.test(String(t.signed.digest)))add(t.id,'The signed copy reference is missing');
    if(p&&core(p)!==core(t))add(t.id,'Sign the timesheet as it was approved');
   }
   if(signed(p)&&signed(t)&&(core(p)!==core(t)||!eq(p.signed,t.signed)))add(t.id,'A signed timesheet is locked; cancel the signature first');
   if(signed(p)&&!signed(t)){
-   if(!admin)add(t.id,'Only an administrator cancels a signature');
+   if(!admin)add(t.id,'Purchase approval permission is required to cancel a signature');
    if(!String(t.signatureCancel?.reason||'').trim())add(t.id,'Enter the reason for cancelling the signature');
    if(core(p)!==core(t))add(t.id,'Cancel the signature before changing the timesheet');
   }
  }
  for(const [id,p] of before)if(!seen.has(id)&&signed(p))add(id,'A signed timesheet cannot be deleted');
  return issues;
+}
+// Vendor bill files (owner, 26 Dec 2026): a new vendor bill is posted with the vendor's invoice file, and a posted
+// bill keeps at least one file. Company control settings.g1.billFileRequired (on unless turned off); imported history
+// is accepted from an administrator. Whole-company replacement and restore are not checked here.
+function billFileIssues(next,old,user){
+ if(next.settings?.g1?.billFileRequired===false)return [];
+ const count=data=>{const m=new Map();for(const a of list(data,'billAttachments'))if(a?.billId)m.set(a.billId,(m.get(a.billId)||0)+1);return m;};
+ const now=count(next),before=count(old),prev=new Set(list(old,'bills').map(b=>b?.id)),out=[];
+ for(const b of list(next,'bills')){if(!b?.id)continue;
+  if(!prev.has(b.id)){if(b.imported===true&&user?.role==='admin')continue;
+   if(!now.get(b.id))out.push({code:'bill_file',ref:b.no||b.id,detail:"Attach the vendor's invoice file before posting the vendor bill"});}
+  else if(before.get(b.id)&&!now.get(b.id))out.push({code:'bill_file_kept',ref:b.no||b.id,detail:'A posted vendor bill must keep at least one attachment'});
+ }
+ return out;
 }
 function guard(next,old,{strict=false,locks=true,user,onSalesApprovals,archived=null}={}){
  const after=inspect(next);
@@ -388,6 +403,7 @@ function guard(next,old,{strict=false,locks=true,user,onSalesApprovals,archived=
  if(old&&!strict&&!eq(next.payRequests||[],old.payRequests||[]))bad.push({code:'legacy_request',ref:'PRQ',detail:'Use Requests & approvals'});
  bad.push(...expenseIssues(next,strict?null:old,user),...attachmentIssues(next,old));
  if(!strict)bad.push(...SalesActivities.issues(next,old));
+ if(old&&!strict)bad.push(...billFileIssues(next,old,user));
  bad.push(...timesheetSignatureIssues(next,strict?null:old,user));
  // A product used by a sales order is archived, not deleted, so the orders keep their product.
  if(old&&!strict){const kept=new Set(list(next,'items').map(i=>i?.id)),used=new Set(list(next,'salesOrders').flatMap(so=>list(so,'lines').map(l=>l?.itemId)).filter(Boolean));

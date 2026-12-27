@@ -29,7 +29,7 @@ const saIn={
   done:a=>a.status==='completed'&&String(a.completedOn||'').slice(0,7)===today().slice(0,7)
 };
 // The menu number and the daily message: the user's own and unassigned work; an administrator sees everyone's.
-const saMine=a=>saMe().role==='admin'||!a.assignedUser||a.assignedUser===saMe().username;
+const saMine=a=>saMe().role==='admin'||saMe().role==='editor'||!a.assignedUser||a.assignedUser===saMe().username;
 const saWaiting=()=>[...saList(),...saLeads()].filter(a=>saMine(a)&&(saIn.overdue(a)||saIn.today(a)));
 
 /* ---- list ---- */

@@ -254,7 +254,7 @@ function exXlsx(){const r=exUi.rp;return saveFile(`Expense report ${r.from} to $
 
 /* ---- Categories (A3.2): code, name, expense account, count and total ---- */
 function exCatsPage(){
-  const mgr=expenseManager(),accounts=(S.coa||[]).filter(ExpensePolicy.eligible),map=S.settings?.expenseAccounts||{};
+  const mgr=typeof expenseSettingsAdmin==='function'?expenseSettingsAdmin():expenseManager(),accounts=(S.coa||[]).filter(ExpensePolicy.eligible),map=S.settings?.expenseAccounts||{};
   const keys=Object.keys(ExpensePolicy.categories).filter(k=>EX_PACKAGE_CATS.includes(k)||map[k]||exList().some(x=>x.category===k));
   const rows=keys.map(k=>{const r=exList().filter(x=>x.category===k),code=ExpensePolicy.account(S,k);
     return `<tr><td><b>${esc(k)}</b></td><td>${esc(soT(...ExpensePolicy.categories[k]))}</td><td>${mgr?`<select name="${esc(k)}" aria-label="${esc(k)}"><option value="">${esc(soT('Not mapped yet','غير مربوط بعد'))}</option>${accounts.map(a=>`<option value="${esc(a.code)}" ${map[k]===a.code?'selected':''}>${esc(a.code)} · ${esc(a.name)}</option>`).join('')}</select>`:code?esc(`${code} · ${acc(code)?.name||''}`):`<span class="muted">${esc(soT('Not mapped yet. An administrator assigns the account.','غير مربوط بعد. يربط المسؤول الحساب.'))}</span>`}</td><td class="n">${r.length}</td><td class="n">${fmt(r2(r.reduce((a,x)=>a+exTotal(x),0)))}</td></tr>`;}).join('');

@@ -65,7 +65,7 @@ async function tsDigest(text){const buf=await crypto.subtle.digest('SHA-256',new
 // The signed copy is made first; "Signed" is saved only when the copy was produced and its reference is kept.
 async function tsSign(id){
   const t=stsList().find(x=>x.id===id);if(!t||tsPhase(t)!=='approved')return toast(tsT('Only an approved timesheet can be signed.','لا يُوقّع إلا تايم شيت معتمد.'),true);
-  if(!tsxAdmin())return toast(tsT('Only an administrator signs with the company stamp.','لا يوقّع بختم الشركة إلا المسؤول.'),true);
+  if(!tsxAdmin())return toast(tsT('Purchase approval permission is required to sign.','يلزم صلاحية اعتماد المشتريات للتوقيع.'),true);
   if(ERPCloud.state.pending||ERPCloud.state.sending||ERPCloud.state.offline||ERPCloud.state.conflict)return toast(tsT('Wait until the latest changes are saved.','انتظر حتى تُحفظ آخر التعديلات.'),true);
   let html;
   try{

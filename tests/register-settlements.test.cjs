@@ -58,7 +58,9 @@ assert.throws(()=>guard(map,submitted,admin),/Only drafts/);
 const approved=structuredClone(submitted);
 Object.assign(approved.employeeExpenses[0],{status:'approved',approvedBy:'owner'});
 guard(approved,submitted,admin);
-assert.throws(()=>guard(approved,submitted,employee),/approval required/);
+// A full editor approves claims (owner, 27 Dec 2026), but only under their own name.
+assert.throws(()=>guard(approved,submitted,employee),/Approval must match the signed-in manager/);
+{const own=structuredClone(submitted);Object.assign(own.employeeExpenses[0],{status:'approved',approvedBy:'clerk'});guard(own,submitted,employee);}
 const unmapped=structuredClone(approved);
 unmapped.settings.expenseAccounts={};unmapped.employeeExpenses[0].status='posted';
 assert.throws(()=>guard(unmapped,approved,admin),/Assign the category/);

@@ -47,7 +47,6 @@ function purchaseApproval(data,user,params){
   }
   const kind=params.get('kind'),id=params.get('id');
   const records=kind==='po'?data?.purchaseOrders:kind==='prf'?data?.purchaseRequests:kind==='sts'?data?.supplierTimesheets:null;
-  if(kind==='sts'&&user.role!=='admin')return {status:403,body:{error:'Administrator only.'}};
   const record=id&&records?.find(item=>item.id===id);
   if(!record)return {status:404,body:{error:'Purchase document not found.'}};
   const approved=kind==='sts'?(record.status||'approved')==='approved':Access.purchaseDocumentApproved(kind,record);

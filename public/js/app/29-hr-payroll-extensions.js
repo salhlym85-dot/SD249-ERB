@@ -350,7 +350,9 @@ async function saveHr43Expense(ev){
   }catch(e){toast(e.message,true);}return false;
 }
 
-function expenseManager(){return window.ERPCloud?.state?.user?.role==='admin'}
+// Approves claims: the admin or a user with HR approval (owner, 27 Dec 2026). The account mapping stays with the admin.
+function expenseManager(){return window.ERPCloud?.state?.user?.role==='admin'||erpModuleAction('hr','approve')}
+function expenseSettingsAdmin(){return window.ERPCloud?.state?.user?.role==='admin'}
 async function uploadExpenseDraft(input){
  const file=input.files[0];if(!file||!erpModuleWrite('hr'))return;
  try{
@@ -368,12 +370,12 @@ function deleteExpenseDraft(id){
  auditLog('expense draft deleted',id,record.description);save();render();
 }
 function expenseSettings(){
- if(!expenseManager())return '';
+ if(!expenseSettingsAdmin())return '';
  const accounts=S.coa.filter(ExpensePolicy.eligible);
  return `<details class="card" id="expenseAccounts"><summary>${soT('Expense categories & accounts','فئات المصروفات وحساباتها')}</summary><form onsubmit="return assignExpenseAccounts(event)"><div class="grid">${Object.entries(ExpensePolicy.categories).map(([key,label])=>`<label>[${esc(key)}] ${soT(...label)}<select name="${esc(key)}"><option value="">—</option>${accounts.map(a=>`<option value="${esc(a.code)}" ${S.settings?.expenseAccounts?.[key]===a.code?'selected':''}>${esc(a.code)} · ${esc(a.name)}</option>`).join('')}</select></label>`).join('')}</div><button type="submit">${ERPText.text('Save')}</button></form></details>`;
 }
 function assignExpenseAccounts(e){
- e.preventDefault();if(!expenseManager())return false;
+ e.preventDefault();if(!expenseSettingsAdmin())return false;
  const map=Object.fromEntries([...new FormData(e.target)].filter(([,v])=>v));
  if(Object.keys(map).some(k=>!ExpensePolicy.account({settings:{expenseAccounts:map},coa:S.coa},k)))return false;
  S.settings.expenseAccounts=map;auditLog('expense account mapping','settings',JSON.stringify(map));save();render();return false;
