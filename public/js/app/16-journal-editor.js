@@ -516,39 +516,8 @@ function downloadXml(id,kind){
 function printDoc(id,kind,preview=false){
   const d=typeof id==='object'?id:(kind==='cn'?S.creditNotes:S.invoices).find(x=>x.id===id); if(!d){toast('Document not found',true);return;}
   if(kind!=='cn')return dpOpen(taxInvHtml(d),preview);
-  const s=d.seller, cn=d.kind==='CN';
-  const title=cn?'Credit Note | إشعار دائن':d.subtype==='standard'?'Tax Invoice | فاتورة ضريبية':'Simplified Tax Invoice | فاتورة ضريبية مبسطة';
-  const rows=d.lines.map((l,i)=>`<tr><td>${i+1}</td><td>${l.descAr?esc(l.descAr)+'<br>':''}${esc(l.desc)}</td><td class="n">${l.qty}</td>
-    <td class="n">${fmt(l.price)}</td><td class="n">${fmt(l.net)}</td><td class="n">${(CATRATE[l.cat]*100).toFixed(0)}%</td>
-    <td class="n">${fmt(l.vat)}</td><td class="n">${fmt(l.net+l.vat)}</td></tr>`).join('');
-  const buyer=!cn&&d.subtype!=='standard'?'':`<b>${esc(d.buyer.nameAr||'')}</b><br>${esc(d.buyer.name)}<br>VAT No. | الرقم الضريبي: ${esc(d.buyer.vat)}`;
-  const css=`
-  .cn-body{font-family:Arial,Tahoma,sans-serif;color:#111;font-size:13px}
-  .cn-body h1{font-size:18px;margin:0 0 10px} .cn-body .row2{display:flex;justify-content:space-between;gap:20px;margin-bottom:12px}
-  .cn-body .box{border:1px solid #bbb;border-radius:6px;padding:10px;flex:1}
-  .cn-body table{width:100%;border-collapse:collapse;margin-top:10px} .cn-body th,.cn-body td{border:1px solid #bbb;padding:5px;text-align:left;vertical-align:top}
-  .cn-body th{background:#f2f4f6} .cn-body .n{text-align:right;white-space:nowrap} .cn-body .tot td{font-weight:bold}
-  .cn-body tr{break-inside:avoid}
-  .cn-body .foot{display:flex;justify-content:space-between;align-items:flex-end;margin-top:16px;font-size:11px;break-inside:avoid}
-  `;
-  const body=`
-  <h1>${title}${d.draft?' — DRAFT, not issued | مسودة':''}</h1>
-  <div class="row2">
-    <div class="box"><b>${esc(s.nameAr)}</b><br>${esc(s.nameEn)}<br>VAT No. | الرقم الضريبي: ${esc(s.vatNo)}<br>CR No. | السجل التجاري: ${esc(s.crn)}<br>${esc(s.street)} ${esc(s.city)} ${esc(s.postal)}, SA</div>
-    <div class="box">${buyer}</div>
-  </div>
-  <div class="box">${cn?'Credit Note No. | رقم الإشعار الدائن':'Invoice No. | رقم الفاتورة'}: <b>${esc(d.irn)}</b> · Issue date | تاريخ الإصدار: ${d.issueDate} ${d.issueTime}
-    ${cn?'':` · Due | الاستحقاق: ${d.due}`}${cn?`<br>Original invoice | الفاتورة الأصلية: <b>${esc(d.origIrn)}</b><br>Reason | السبب: ${esc(d.reason)}${d.note?`<br>Description | الوصف: ${esc(d.note)}`:''}`:''}${d.draft?'':`<br>UUID: ${d.uuid} · ICV: ${d.icv}`}</div>
-  <table><tr><th>#</th><th>Description | الوصف</th><th class="n">Qty | الكمية</th><th class="n">Unit | السعر</th><th class="n">Net | الصافي</th>
-    <th class="n">VAT % | النسبة</th><th class="n">VAT | الضريبة</th><th class="n">Total | الإجمالي</th></tr>${rows}
-    <tr class="tot"><td colspan="7">Taxable amount | المبلغ الخاضع للضريبة</td><td class="n">${fmt(d.net)}</td></tr>
-    <tr class="tot"><td colspan="7">VAT 15% | ضريبة القيمة المضافة</td><td class="n">${fmt(d.vat)}</td></tr>
-    <tr class="tot"><td colspan="7">Total incl. VAT | الإجمالي شامل الضريبة</td><td class="n">${fmt(d.total)}</td></tr>
-    ${d.ret?`<tr><td colspan="7">Retention withheld (${d.retPct}%) | المبلغ المحتجز</td><td class="n">${fmt(d.ret)}</td></tr>`:''}
-  </table>
-  ${d.draft?'':`<div class="foot"><div>${invoiceQrSvg(d.qr,140)}</div><div>Electronic tax document | مستند ضريبي إلكتروني<br>Hash: ${esc(d.hash.slice(0,32))}…</div></div>`}
-  `;
-  const html=window.SumouInvoicePrint.sheet(d.irn,s,body,css);
+  const orig=S.invoices.find(x=>x.id===d.origId||x.irn===d.origIrn);
+  const html=window.SumouInvoicePrint.creditNote(d,orig);
   return dpOpen(html,preview);
 }
 
