@@ -51,6 +51,7 @@ function regFile(select){
  const host=select.parentNode.querySelector('.regfile');
  host.replaceChildren();
  if(!file)return;
+ if(file.digest){if(/^image\/|^application\/pdf$/.test(file.mime))host.innerHTML=ivuPanel(file);else previewBillAttachment(file.id);return;}
  try{
    ERPPoAttachment.validate(file);
    if(!['application/pdf','image/png','image/jpeg'].includes(file.mime))throw Error('Unsupported attachment');

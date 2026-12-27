@@ -39,16 +39,17 @@ function dfLinked(kind,doc){
 }
 function dfBar(kind,doc){
   if(!doc||!DF[kind])return '';
-  const own=dfOwn(kind,doc.id),linked=dfLinked(kind,doc),w=erpModuleWrite(DF[kind].module);
+  const own=dfOwn(kind,doc.id),linked=dfLinked(kind,doc),w=erpModuleWrite(DF[kind].module),big=ivuStored(DF[kind].key);
   const open=(key,f)=>`<button type="button" class="reg-link" onclick="previewWorkspaceFile('${key}','${esc(f.id)}')">📎 ${esc(f.name)}</button> <button type="button" class="ghost df-dl" onclick="downloadWorkspaceFile('${key}','${esc(f.id)}')" aria-label="${esc(dfT('Download','تنزيل'))}">⤓</button>`;
   const rows=[...own.map(f=>`<li data-df-own="${esc(f.id)}">${open(DF[kind].key,f)} <small class="muted">${esc([f.by,f.uploadedOn].filter(Boolean).join(' · '))}</small>${w?` <button type="button" class="ghost" data-df-remove="${esc(f.id)}" onclick="dfRemove('${kind}','${esc(f.id)}')">${esc(dfT('Remove','إزالة'))}</button>`:''}</li>`),
     ...linked.map(x=>`<li data-df-linked="${esc(x.key)}">${open(x.key,x.f)} <span class="so-pill so-grey">${esc(x.src)} ${esc(x.no||'')}</span></li>`)];
   return `<div class="df-bar" data-df="${kind}"><div class="df-head"><b>${esc(dfT('Attachments','المرفقات'))}</b> <span class="so-pill so-grey" data-df-count>${rows.length}</span>
-    ${w?`<label class="df-add"><span>📎 ${esc(dfT('Attach','إرفاق'))}</span><input type="file" data-df-attach="${kind}" accept="application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png" onchange="dfAttach('${kind}','${esc(doc.id)}',this)"></label>`:''}</div>
+    ${w?`<label class="df-add"><span>📎 ${esc(dfT('Attach','إرفاق'))}</span><input type="file" data-df-attach="${kind}" accept="${big?ivuAccept():'application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png'}"${big?' multiple':''} onchange="dfAttach('${kind}','${esc(doc.id)}',this)"></label>`:''}</div>${big&&w?ivuHint():''}${big?ivuBox(doc.id,''):''}
     ${rows.length?`<ul class="df-list">${rows.join('')}</ul>`:''}</div>`;
 }
 async function dfAttach(kind,id,input){
   const c=DF[kind],doc=c.list().find(x=>x.id===id),file=input?.files?.[0];if(!doc||!file)return;
+  if(ivuStored(c.key)){ivuAdd(id,[['',input.files]],c.key);input.value='';return;}
   try{await saveWorkspaceFile(c.key,id,file,{by:dfUser()});
     atomicRun(()=>dfHistory(kind,doc,`${dfT('File attached','أُرفق ملف')}: ${file.name}`));
     render();toast(dfT('File attached','أُرفق الملف'));}

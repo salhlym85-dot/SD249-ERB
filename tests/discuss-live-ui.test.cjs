@@ -95,7 +95,7 @@ const {server}=require('../server/server');const shots=process.env.DISCUSS_TEST_
   await last.locator('[data-action=react]').click();await admin.locator('.disc-emoji [data-emoji="✅"]').click();await last.locator('.disc-reactions .mine').waitFor();
   await last.locator('[data-action=save]').click();await last.locator('[data-action=save].on').waitFor();
   await last.locator('[data-action=forward]').click();await admin.locator('.disc-forward label').filter({hasText:'Rental operations'}).click();await shot(admin,'forward');await admin.locator('.disc-forward [type=submit]').click();
-  await admin.locator('#discNotice').getByText('Message forwarded').waitFor();
+  await admin.locator('#toast').getByText('Message forwarded').waitFor();
   await admin.locator('.disc-compose-tools [data-action=emoji]').click();await admin.locator('.disc-emoji [data-emoji="🚜"]').click();assert.equal(await admin.locator('#discText').inputValue(),'🚜');await admin.locator('#discText').fill('');
   await shot(admin,'conversation');
   await admin.locator('#discGroupSearch').fill('dozer');await admin.locator('.disc-found').filter({hasText:'Dozer D8'}).waitFor();await shot(admin,'search');await admin.locator('.disc-found').click();

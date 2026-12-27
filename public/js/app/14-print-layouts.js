@@ -244,8 +244,8 @@ function vInv(){
         <label>${ERPText.markupLabel("Note")}<input name="note"></label>
         <label>${esc(ERPText.language==='ar'?'رقم أمر شراء العميل (اختياري)':'Customer PO number (optional)')}<input name="custPoNo" data-inv-po value="${esc((typeof invLastPo==='function'&&invLastPo(so))||(S.customerPos||[]).find(c=>c.id===so.cpoId)?.custPoNo||so.cpoNo||'')}"></label>
         <label>${esc(ERPText.text('Customer PO date (optional)'))}<input type="date" name="custPoDate" value="${esc((S.invoices||[]).filter(x=>x.soId===so.id&&x.cpoDate).at(-1)?.cpoDate||'')}"></label>
-        <label>${esc(ERPText.text('Customer PO file (optional)'))}<input type="file" name="custPoFile" data-inv-file="po" accept="application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png"></label>
-        <label>${esc(ERPText.text('Customer timesheet file (optional)'))}<input type="file" name="custTsFile" data-inv-file="timesheet" accept="application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png"></label>
+        <label>${esc(ERPText.text('Customer PO file (optional)'))}<input type="file" name="custPoFile" data-inv-file="po" accept="${ivuAccept()}"${ivuOn()?' multiple':''}></label>
+        <label>${esc(ERPText.text('Customer timesheet file (optional)'))}<input type="file" name="custTsFile" data-inv-file="timesheet" accept="${ivuAccept()}"${ivuOn()?' multiple':''}></label>${ivuHint()}
       </div>
       <div class="grid"><label>${ERPText.markupLabel("Ship from warehouse")}<select name="whId">${whOptions(invCfg().defaultWh)}</select></label></div>
       <h3>${ERPText.markupLabel("Lines from")} ${so.no} (quantity to invoice now, excl. VAT)</h3>${draft.dnInv&&draft.so===so.id?`<p class="muted">Quantities taken from delivery note ${esc(((S.deliveryNotes||[]).find(x=>x.id===draft.dnInv)||{}).no||'')}. It will be marked as invoiced.</p>`:''}
@@ -385,7 +385,7 @@ function vBill(){
         <label>${ERPText.markupLabel("Bill date")}<input type="date" name="date" value="${t}" required></label>
         <label>${ERPText.markupLabel("Note")}<input name="note"></label>
         <label>${ERPText.markupLabel("Vendor invoice total incl. VAT (optional)")}<input type="number" name="vendorTotal" min="0" step="0.01" data-vendor-total></label>
-        <label>${ERPText.markupLabel("Vendor's invoice file (PDF, JPG or PNG), required to post")}<input type="file" name="billFile" accept="application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png" data-bill-file></label>
+        <label>${ivuOn()?esc(ivuT("Vendor's invoice file, required to post",'ملف فاتورة المورد، مطلوب للترحيل')):ERPText.markupLabel("Vendor's invoice file (PDF, JPG or PNG), required to post")}<input type="file" name="billFile" accept="${ivuAccept()}"${ivuOn()?' multiple':''} data-bill-file></label>${ivuFormBox()}
       </div>
       <h3>${billDraftEdit?'Edit vendor bill draft':'Lines from '+po.no+' (quantity to bill now, excl. VAT)'}</h3>
       <table><tr><th>${ERPText.markupLabel("Line")}</th><th class="n">${ERPText.markupLabel("Rate")}</th><th class="n">${ERPText.markupLabel("Ordered")}</th><th class="n">${ERPText.markupLabel("Already billed")}</th><th class="n">${ERPText.markupLabel("Matched / ready")}</th><th class="n">${ERPText.markupLabel("Bill qty")}</th></tr>

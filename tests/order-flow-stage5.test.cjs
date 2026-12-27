@@ -10,7 +10,7 @@ process.env.DATA_DIR=fs.mkdtempSync(path.join(os.tmpdir(),'order-flow-5-'));proc
 const {server}=require(repo+'/server/server');const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
 const password='UI-test-Sumou-2026';
 const PNG=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==','base64');
-const PDF=Buffer.from('%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj 2 0 obj<</Type/Pages/Kids[]/Count 0>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n');
+const PDF=fs.readFileSync(path.join(__dirname,'fixtures/files/timesheet.pdf'));
 (async()=>{
  await new Promise(d=>server.listen(0,'127.0.0.1',d));const base='http://127.0.0.1:'+server.address().port;
  const b=await chromium.launch({headless:true,executablePath:process.env.CHROME_PATH});const errors=[];

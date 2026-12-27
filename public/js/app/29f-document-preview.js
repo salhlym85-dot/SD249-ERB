@@ -35,8 +35,9 @@ function showErpDocument(html){
 function erpPreviewButton(handler,id=''){
   return '<button type="button" class="ghost" data-doc-preview data-id="'+esc(id)+'" onclick="'+esc(handler)+'">'+esc(ERPText.text('Preview'))+'</button> ';
 }
-async function previewOriginalPo(file){
-  const url=URL.createObjectURL(new Blob([ERPPoAttachment.bytes(file)],{type:file.mime}));
+async function previewOriginalPo(file,content_=null){
+  const bytes=()=>content_?content_.slice():ERPPoAttachment.bytes(file);
+  const url=URL.createObjectURL(new Blob([bytes()],{type:file.mime}));
   const {dialog,tools}=openErpDocumentDialog(file.name);
   const download=document.createElement('a');
   download.className='ghost';
@@ -48,6 +49,12 @@ async function previewOriginalPo(file){
   const content=document.createElement('div');
   content.className='erp-doc-preview-page';
   dialog.append(content);
+  if(!/^image\/|^application\/pdf$/.test(file.mime)){
+    const note=document.createElement('p');
+    note.textContent=ERPText.text('Word and Excel files open in their own app. Download the file to view it.');
+    content.append(note);
+    return;
+  }
   if(file.mime!=='application/pdf'){
     const image=document.createElement('img');
     image.src=url;
@@ -72,7 +79,7 @@ async function previewOriginalPo(file){
   let task,renderTask;
   dialog.addEventListener('close',()=>{renderTask?.cancel();closeCustomerPoPdf(task);},{once:true});
   try{
-    task=await loadCustomerPoPdf(ERPPoAttachment.bytes(file));
+    task=await loadCustomerPoPdf(bytes());
     if(!dialog.open){closeCustomerPoPdf(task);return;}
     const pdf=await task.promise;
     if(!dialog.open)return;

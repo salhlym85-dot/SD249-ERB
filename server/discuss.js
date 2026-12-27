@@ -483,7 +483,7 @@ class DiscussService{
  route(route,method,b,u,query){
   if(!u||u.disabled)throw err(401,'Please sign in');
   if(route==='discuss/call'&&method==='POST')return {call:require('./calls')(this,u,b)};
-  if(route==='discuss/groups'&&method==='GET')return {call:require('./calls')(this,u,{}),groups:this.listGroups(u),canCreate:u.role==='admin',limits:LIMITS,reactions:REACTIONS};
+  if(route==='discuss/groups'&&method==='GET')return {call:require('./calls')(this,u,{}),groups:this.listGroups(u),canCreate:u.role==='admin',limits:LIMITS,reactions:REACTIONS,now:now()};
   if(route==='discuss/prefs'&&method==='GET')return this.getPrefs(u);
   if(route==='discuss/prefs'&&method==='PATCH')return this.setPrefs(u,b);
   if(route==='discuss/saved'&&method==='GET')return this.savedList(u);

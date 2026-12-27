@@ -1,4 +1,5 @@
 import {Alerts} from './alerts.mjs';
+import FileRules from '../public/js/file-rules.js';
 import activity from '../server/activity.js';
 import DocEvents from '../server/doc-events.js';
 import Requests from '../server/requests.js';
@@ -11,6 +12,7 @@ import Discuss from '../server/discuss.js';
 import Live from '../server/live.js';
 import purchaseApproval from '../server/purchase-approval.js';
 import attachments from '../server/document-attachments.js';
+import Files from '../server/invoice-files.js';
 import YearArchive from '../server/year-archive.js';
 
 export const LIMITS=Object.freeze({dataBytes:12*1024*1024,bodyBytes:16*1024*1024,authBytes:16*1024,historyBytes:256*1024*1024,revisions:300,daily:400,sessions:8,securityLogs:10000,rateKeys:15000,users:250});
@@ -62,6 +64,12 @@ async function body(req,limit=LIMITS.bodyBytes){
  if(!b||typeof b!=='object'||Array.isArray(b))throw problem(400,'JSON object required');
  return b;
 }
+async function rawBody(req,limit){
+ if(!req.body)return Buffer.alloc(0);
+ const reader=req.body.getReader(),chunks=[];let size=0;
+ try{while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>limit){await reader.cancel();throw problem(413,'Too large');}chunks.push(value);}}finally{reader.releaseLock();}
+ return Buffer.concat(chunks);
+}
 export function hardenRequest(req){
  const method=req.method,origin=req.headers.get('origin'),site=req.headers.get('sec-fetch-site');
  if(method!=='GET'&&method!=='HEAD'){
@@ -99,6 +107,8 @@ export class ErpStore{
    this.exec('CREATE INDEX IF NOT EXISTS attempts_exp ON attempts(until)');
    this.exec('CREATE TABLE IF NOT EXISTS security (id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, action TEXT NOT NULL, actor TEXT NOT NULL, target TEXT NOT NULL, detail TEXT NOT NULL)');
   });
+  // Invoice files are kept beside the company data, which has its own size limit.
+  this.files=new Files.InvoiceFiles(this,{data:()=>this.current().data,archives:()=>this.rows('SELECT year FROM year_archives ORDER BY year DESC').map(r=>this.loadYear(r.year)),audit:(...a)=>this.audit(...a)});
  }
  exec(sql,...args){return this.sql.exec(sql,...args)}
  rows(sql,...args){return this.exec(sql,...args).toArray()}
@@ -161,7 +171,7 @@ export class ErpStore{
   const text=Buffer.from(JSON.stringify(archive),'utf8'),zipped=gzipSync(text,{level:6});
   this.tx(()=>{
    this.exec('DELETE FROM year_chunks WHERE year=?',year);this.exec('DELETE FROM year_archives WHERE year=?',year);
-   this.exec('INSERT INTO year_archives VALUES (?,?,?,?)',year,stamp(),text.length,digest(text));
+   this.exec('INSERT INTO year_archives VALUES (?,?,?,?)',year,stamp(),text.length,digest(text));this.files.year(year,archive);
    for(let start=0,i=0;start<zipped.length;start+=CHUNK,i++)this.exec('INSERT INTO year_chunks VALUES (?,?,?)',year,i,asBlob(zipped.subarray(start,start+CHUNK)));
   });
  }
@@ -173,12 +183,12 @@ export class ErpStore{
   return JSON.parse(text.toString('utf8'));
  }
  hasYear(year){return !!this.one('SELECT year FROM year_archives WHERE year=?',year);}
- deleteYear(year){this.tx(()=>{this.exec('DELETE FROM year_chunks WHERE year=?',year);this.exec('DELETE FROM year_archives WHERE year=?',year);});}
+ deleteYear(year){this.tx(()=>{this.exec('DELETE FROM year_chunks WHERE year=?',year);this.exec('DELETE FROM year_archives WHERE year=?',year);this.files.year(year,null);});}
  commit(data,old,user,note,{strict=false,event='save',locks=!strict,guardUser=user,archived=null}={}){
   if(!validData(data))throw problem(400,'Not valid ERP data (chart of accounts or journal missing)');
   let salesApprovals=[];
   Requests.protectVouchers(this,old.data,data);
-  Integrity.guard(data,old.data,{strict,locks,user:guardUser,archived,onSalesApprovals:records=>{salesApprovals=records;}});
+  Integrity.guard(data,old.data,{strict,locks,storedProblem:f=>this.files.recordProblem(f),user:guardUser,archived,onSalesApprovals:records=>{salesApprovals=records;}});
   const raw=Buffer.from(JSON.stringify(data),'utf8');if(raw.length>LIMITS.dataBytes)throw problem(413,'Company data exceeds the 12 MiB free deployment limit. Export a verified backup before migrating to a larger host.');
   const packed=attachments.packFiles(data);
   const payload=packed.files.size?Buffer.from(JSON.stringify(packed.snapshot),'utf8'):raw;
@@ -197,10 +207,12 @@ export class ErpStore{
      this.exec('INSERT INTO snapshot_attachments VALUES (?,?)',meta.rev,id);
     }
    }
+   this.files.record(meta.rev,data,old.data);
    for(let start=0,i=0;start<zipped.length;start+=CHUNK,i++)this.exec('INSERT INTO chunks VALUES (?,?,?)',meta.rev,i,asBlob(zipped.subarray(start,start+CHUNK)));
    this.exec('INSERT OR REPLACE INTO daily VALUES (?,?)',meta.savedAt.slice(0,10),meta.rev);
    this.exec('UPDATE meta SET rev=?,savedBy=?,savedByUser=?,savedAt=?,bytes=? WHERE id=1',meta.rev,meta.savedBy,meta.savedByUser,meta.savedAt,meta.bytes);
    this.prune(meta.rev);
+   if(Date.now()-(this.swept||0)>3600e3){this.swept=Date.now();this.files.sweep(this.rows('SELECT rev FROM snapshots').map(r=>r.rev));}
    this.audit(event,user.username,'company','revision '+meta.rev);
    for(const record of salesApprovals)this.audit('sales_control_override',user.username,record.ref,`${record.kind}: ${record.checks.join(', ')}; revision ${meta.rev}`);
   });
@@ -284,7 +296,10 @@ export class ErpEngine{
    if(large&&method==='PUT'&&session?.u.role!=='admin')return fail(403,'Administrator only');
    if(large&&method==='PATCH'&&!Object.keys(Access.modules).some(m=>Access.can(session?.u,m,'write')))return fail(403,'View-only users cannot save changes');
    if(bounded&&this.largeReads>=2)return fail(503,'Server is processing uploads; retry shortly');if(bounded)this.largeReads++;
-   try{if(path!=='/api/logout')parsed=await body(req,path==='/api/requests'?1500000:large?LIMITS.bodyBytes:upload?Discuss.LIMITS.bodyBytes:discussion&&method==='PATCH'&&path.startsWith('/api/discuss/profile/')?Discuss.LIMITS.profileBodyBytes:discussion?80*1024:LIMITS.authBytes)}
+   if(method==='PUT'&&/^\/api\/files\/upload\//.test(path)){
+    // One part of an invoice file, as plain bytes.
+    try{parsed={raw:await rawBody(req,FileRules.PART)}}catch(e){return fail(e?.code===413?413:400,FileRules.text('interrupted'),{reason:'interrupted'})}finally{if(bounded)this.largeReads--}
+   }else try{if(path!=='/api/logout')parsed=await body(req,path==='/api/requests'?1500000:large?LIMITS.bodyBytes:upload?Discuss.LIMITS.bodyBytes:discussion&&method==='PATCH'&&path.startsWith('/api/discuss/profile/')?Discuss.LIMITS.profileBodyBytes:discussion?80*1024:LIMITS.authBytes)}
    catch(e){return fail([400,413,415].includes(e?.code)?e.code:400,e?.message||'Invalid request')}finally{if(bounded)this.largeReads--}
   }
   const queued=this.tail.then(()=>this.handle(req,parsed));this.tail=queued.catch(()=>{});return queued;
@@ -412,6 +427,17 @@ export class ErpEngine{
      if(route==='discuss/call'&&parsed.action==='offer')notify('calls',[S.one('SELECT peer FROM disc_calls WHERE id=?',result.call.id)?.peer]);
     }
     return response(200,result);
+   }
+   if(route==='files'||route.startsWith('files/')){
+    if(!me)return fail(401,FileRules.text('session'),{reason:'session'});
+    try{
+     const out=S.files.handle(route,method,parsed,this.workspaceUser(recheck()),parsed?.raw);
+     return out.file?new Response(out.file.bytes,{status:200,headers:{...SEC_HEADERS,...Files.InvoiceFiles.headers(out.file.name)}}):response(200,out.json);
+    }catch(e){
+     const f=Files.InvoiceFiles.failure(e);if(f)return fail(f.status,f.body.error,f.body);
+     if(e?.code===401)return fail(401,FileRules.text('session'),{reason:'session'});
+     console.error('Invoice file request failed',String(e?.message||e).slice(0,200));return fail(503,FileRules.text('storage'),{reason:'storage'});
+    }
    }
    if(route==='company-approval'&&method==='GET'){
     const x=need('admin');return x||response(200,{defaults:purchaseApproval.defaults()});

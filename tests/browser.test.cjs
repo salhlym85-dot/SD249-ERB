@@ -103,9 +103,10 @@ const {server}=free?require('./free-http-harness.cjs'):require('../server/server
  await page.evaluate(()=>{go('bill');return createBill({direct:true,supplierId:'supplier-test',supplierInvNo:'TEST-01',date:today(),note:'Browser bill',lines:[{desc:'Test service expense',account:'5000',cat:'S',qty:1,price:100,unit:'EA'}]}).id;});
  await page.waitForFunction(()=>!ERPCloud.state.pending&&!ERPCloud.state.sending);assert.equal(await page.evaluate(()=>!!ERPCloud.state.conflict),false);
  savedPosting=await page.evaluate(async()=>{const r=await fetch('/api/data',{credentials:'same-origin'});if(!r.ok)throw Error('API '+r.status);return r.json()});assert.ok(savedPosting.data.bills[0].jeId&&savedPosting.data.journal.some(j=>j.id===savedPosting.data.bills[0].jeId));console.log('PASS actual vendor bill and journal persisted');
- await page.evaluate(async id=>{
-   await saveWorkspaceFile('billAttachments',id,new File(['%PDF-1.4\n%%EOF'],'receipt.pdf',{type:'application/pdf'}));
- },savedPosting.data.bills[0].id);
+ assert.match(await page.evaluate(async id=>saveWorkspaceFile('billAttachments',id,new File(['%PDF-1.4\n%%EOF'],'receipt.pdf',{type:'application/pdf'})).then(()=>'',e=>e.message),savedPosting.data.bills[0].id),/Unable to open this PDF/);
+ await page.evaluate(async([id,pdf])=>{
+   await saveWorkspaceFile('billAttachments',id,new File([Uint8Array.from(atob(pdf),c=>c.charCodeAt(0))],'receipt.pdf',{type:'application/pdf'}));
+ },[savedPosting.data.bills[0].id,fs.readFileSync(path.join(__dirname,'fixtures/files/timesheet.pdf')).toString('base64')]);
  page.once('dialog',d=>d.accept());
  await page.evaluate(id=>resetBillToDraft(id),savedPosting.data.bills[0].id);
  await page.waitForFunction(()=>!ERPCloud.state.pending&&!ERPCloud.state.sending);
@@ -115,7 +116,8 @@ const {server}=free?require('./free-http-harness.cjs'):require('../server/server
  await page.waitForFunction(()=>!ERPCloud.state.pending&&!ERPCloud.state.sending);
  savedPosting=await page.evaluate(async()=>await (await fetch('/api/data')).json());
  assert.equal(savedPosting.data.billAttachments[0].billId,savedPosting.data.bills[0].id);
- assert.equal(savedPosting.data.billAttachments[0].data,Buffer.from('%PDF-1.4\n%%EOF').toString('base64'));
+ assert.equal(savedPosting.data.billAttachments[0].data,undefined);
+ assert.equal(await page.evaluate(async id=>btoa(String.fromCharCode(...new Uint8Array(await (await fetch('/api/files/item/'+id)).arrayBuffer()))),savedPosting.data.billAttachments[0].id),fs.readFileSync(path.join(__dirname,'fixtures/files/timesheet.pdf')).toString('base64'));
  console.log('PASS vendor file persists through reset and repost');
  await page.evaluate(id=>{go('payout');payBill(id,{amount:50,date:today(),account:bankJournals()[0].account});},savedPosting.data.bills[0].id);
  await page.waitForFunction(()=>!ERPCloud.state.pending&&!ERPCloud.state.sending);assert.equal(await page.evaluate(()=>!!ERPCloud.state.conflict),false);savedPosting=await page.evaluate(async()=>{const r=await fetch('/api/data',{credentials:'same-origin'});if(!r.ok)throw Error('API '+r.status);return r.json()});assert.equal(savedPosting.data.bills[0].paid,50);console.log('PASS actual vendor payment persisted');

@@ -394,6 +394,13 @@
 .erp-workspace #app .ivf-slot{border:1px solid var(--line,#e3e6ef);border-radius:8px;padding:8px 10px}
 .erp-workspace #app .ivf-file{margin-top:4px}
 .erp-workspace #app .ivf-add{display:block;margin-top:6px;font-size:12px}
+.erp-workspace #app .ivu-hint{display:block;margin-top:4px;font-size:12px}
+.erp-workspace #app .ivu-list{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:6px}
+.erp-workspace #app .ivu-list li{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;font-size:13px;border-inline-start:3px solid #9fb3c4;padding-inline-start:8px}
+.erp-workspace #app .ivu-list li[data-state=done]{border-color:#1e8a4f}.erp-workspace #app .ivu-list li[data-state=failed]{border-color:#b3261e}.erp-workspace #app .ivu-list li[data-state=duplicate]{border-color:#b26a00}
+.erp-workspace #app .ivu-name{font-weight:600;overflow-wrap:anywhere}.erp-workspace #app .ivu-list li[data-state=failed] .ivu-state{color:#a4262c}
+.erp-workspace #app .ivu-list progress{flex:1 1 100%;height:6px;accent-color:#0b2342}
+.erp-workspace #app .ivu-sum{margin-top:6px;font-size:13px;font-weight:600}
 .erp-workspace #app .ivf-doc iframe.av-doc{width:100%;min-height:720px;border:1px solid var(--line,#e3e6ef);border-radius:8px;background:#fff}
 /* Invoices and bills: the document sits beside the record on wide screens (update file, section 6). */
 @media (min-width:1200px){
