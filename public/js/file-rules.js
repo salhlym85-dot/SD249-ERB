@@ -1,4 +1,4 @@
-/* Invoice attachments: file types, limits and messages shared by the browser and the server.
+/* Files attached to invoices, vendor bills, sales orders and purchase orders: file types, limits and messages shared by the browser and the server.
    The server decides; the browser uses the same list to answer before anything is sent. */
 (function(root,make){const api=make();if(typeof module==='object'&&module.exports)module.exports=api;else root.ERPFileRules=api;})(typeof globalThis==='object'?globalThis:this,function(){
 'use strict';
@@ -7,6 +7,11 @@ const types=Object.freeze({
  '.pdf':'application/pdf','.jpg':'image/jpeg','.jpeg':'image/jpeg','.png':'image/png',
  '.doc':'application/msword','.docx':'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
  '.xls':'application/vnd.ms-excel','.xlsx':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+});
+/* The documents whose files are kept outside the company data: the link in the file's record and its documents. */
+const documents=Object.freeze({
+ invAttachments:{link:'invId',parents:['invoices']},billAttachments:{link:'billId',parents:['bills','billDrafts']},
+ soAttachments:{link:'soId',parents:['salesOrders']},poAttachments:{link:'poId',parents:['purchaseOrders']}
 });
 const accept=Object.keys(types).join(',');
 const defaults=Object.freeze({fileMB:25,files:20,totalMB:100});
@@ -33,9 +38,15 @@ const messages=Object.freeze({
  storage:['File could not be saved. Please try again later.','تعذّر حفظ الملف. يرجى المحاولة لاحقًا.'],
  session:['Your session has expired. Please sign in again.','انتهت جلستك. يرجى تسجيل الدخول مرة أخرى.'],
  invoice:['This invoice is no longer available.','هذه الفاتورة لم تعد متاحة.'],
+ 'duplicate:billAttachments':['This file is already attached to this vendor bill.','هذا الملف مرفق بفاتورة المورد هذه مسبقًا.'],
+ 'duplicate:soAttachments':['This file is already attached to this sales order.','هذا الملف مرفق بأمر البيع هذا مسبقًا.'],
+ 'duplicate:poAttachments':['This file is already attached to this purchase order.','هذا الملف مرفق بأمر الشراء هذا مسبقًا.'],
+ 'invoice:billAttachments':['This vendor bill is no longer available.','فاتورة المورد هذه لم تعد متاحة.'],
+ 'invoice:soAttachments':['This sales order is no longer available.','أمر البيع هذا لم يعد متاحًا.'],
+ 'invoice:poAttachments':['This purchase order is no longer available.','أمر الشراء هذا لم يعد متاحًا.'],
  missing:['This file is not available. Please contact your administrator.','هذا الملف غير متاح. يرجى التواصل مع مسؤول النظام.']
 });
-const text=(code,n,lang='en')=>(messages[code]||messages.storage)[lang==='ar'?1:0].replace('{0}',n??'');
+const text=(code,n,lang='en',kind='')=>(messages[code+':'+kind]||messages[code]||messages.storage)[lang==='ar'?1:0].replace('{0}',n??'');
 const extension=name=>{const at=String(name||'').lastIndexOf('.');return at>0?String(name).slice(at).toLowerCase():'';};
 /* No paths, control characters or characters that disguise the real ending of a name. */
 const cleanName=value=>String(value??'').normalize('NFC').replace(/[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g,'').replace(/[/\\:*?"<>|]/g,'_').replace(/\s+/g,' ').trim();
@@ -52,5 +63,5 @@ function problem(name,size,lim){
 }
 const table=(()=>{const t=new Int32Array(256);for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xedb88320^(c>>>1):c>>>1;t[n]=c;}return t;})();
 function crc32(...parts){let c=-1;for(const b of parts)for(let i=0;i<b.length;i++)c=table[(c^b[i])&255]^(c>>>8);return (c^-1)>>>0;}
-return {crc32,MB,PART,types,accept,defaults,maximum,limits,messages,text,extension,cleanName,shorten,problem};
+return {crc32,MB,PART,types,documents,accept,defaults,maximum,limits,messages,text,extension,cleanName,shorten,problem};
 });

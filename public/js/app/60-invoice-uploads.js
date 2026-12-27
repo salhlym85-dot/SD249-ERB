@@ -1,12 +1,16 @@
-/* Uploading files to a customer invoice (owner's document, 27 Dec 2026).
-   Each file is checked in the browser, sent in parts, checked again on the server, and only then added to the invoice.
-   A lost connection continues where it stopped; one failed file never stops the others. The files of an invoice are
+/* Uploading files to a customer invoice (owner's document, 27 Dec 2026), and with the same rules to a vendor bill,
+   a sales order and a purchase order.
+   Each file is checked in the browser, sent in parts, checked again on the server, and only then added to the document.
+   A lost connection continues where it stopped; one failed file never stops the others. The files are
    kept on the server beside the company data, so they do not use its size limit. */
 const ivuT=(en,ar)=>ERPText.language==='ar'?ar:en;
 const ivuOn=()=>!!window.ERPCloud?.active&&!!window.ERPFileRules;
 const ivuLimits=()=>ERPFileRules.limits(S.settings?.invoiceFiles);
-const ivuSay=(reason,n)=>ERPFileRules.text(reason,n,ERPText.language);
-const ivuFail=(reason,extra={})=>Object.assign(Error(ivuSay(reason,extra.limit)),{reason,...extra});
+const ivuSay=(reason,n,col)=>ERPFileRules.text(reason,n,ERPText.language,col);
+/* The document type of an upload: invAttachments unless another one is given. */
+const ivuCol=x=>x.col||'invAttachments',ivuDoc=x=>x.doc||x.invId;
+const ivuStored=col=>ivuOn()&&Object.hasOwn(ERPFileRules.documents,col);
+const ivuFail=(reason,extra={})=>Object.assign(Error(ivuSay(reason,extra.limit,extra.kind)),{reason,...extra});
 const ivuAccept=()=>ivuOn()?ERPFileRules.accept:'application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png';
 function ivuHint(){
   if(!ivuOn())return '';
@@ -54,9 +58,8 @@ async function ivuReadable(bytes,mime){
   }
 }
 const ivuHex=async bytes=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))].map(x=>x.toString(16).padStart(2,'0')).join('');
-/* Sends one file and returns {name, mime, size, digest} once the server has accepted it. */
-async function ivuSend(x,show=()=>{}){
-  show('validating');
+/* The checks in the browser: name, size and whether the file opens. */
+async function ivuCheck(x){
   const lim=ivuLimits(),bad=ERPFileRules.problem(x.file.name,x.file.size,x.purpose==='restore'?ERPFileRules.maximum:lim)||(x.slot==='invoicePdf'&&ERPFileRules.extension(x.file.name)!=='.pdf'?'format':'');
   if(bad)throw ivuFail(bad,{limit:lim.fileMB});
   if(!x.digest){
@@ -64,8 +67,12 @@ async function ivuSend(x,show=()=>{}){
     if(x.purpose!=='restore')await ivuReadable(bytes,ERPFileRules.types[ERPFileRules.extension(x.file.name)]);
     x.digest=await ivuHex(bytes);
   }
+}
+/* Sends one file and returns {name, mime, size, digest} once the server has accepted it. */
+async function ivuSend(x,show=()=>{}){
+  show('validating');await ivuCheck(x);
   await ivuSaved();
-  let s=await (await ivuSteady(()=>ivuCall('files','POST',{invoice:x.invId,slot:x.slot||'',name:x.file.name,size:x.file.size,digest:x.digest,batch:x.batch,copy:!!x.copy,purpose:x.purpose}))).json();
+  let s=await (await ivuSteady(()=>ivuCall('files','POST',{kind:ivuCol(x),invoice:ivuDoc(x),slot:x.slot||'',name:x.file.name,size:x.file.size,digest:x.digest,batch:x.batch,copy:!!x.copy,purpose:x.purpose}))).json();
   if(!s.ready){
     const have=new Set(s.have);show('uploading',have.size/s.parts);
     for(let i=0;i<s.parts;i++){
@@ -79,29 +86,34 @@ async function ivuSend(x,show=()=>{}){
   }
   return s.ready;
 }
-/* Adds the accepted file to the invoice, with its history line, in one save. */
+function ivuHistory(col,doc,text){
+  if(col==='invAttachments')ivfHistory(doc,text);
+  else if(col==='billAttachments')return; // the server writes the log of the bill
+  else dfHistory(col==='soAttachments'?'so':'po',doc,text);
+}
+/* Adds the accepted file to its document, with the history line, in one save. */
 async function ivuRecord(x,ready){
-  const id=uid('iatt'),keep=x.details||{};
+  const col=ivuCol(x),rule=workspaceFileRules[col],id=uid(rule.prefix),keep=x.details||{};
   atomicRun(()=>{
-    const inv=(S.invoices||[]).find(i=>i.id===x.invId);if(!inv)throw ivuFail('invoice');
-    (S.invAttachments||=[]).push({...keep,...(x.slot?{slot:x.slot}:{}),by:ivfUser(),...ready,...(x.copy?{copy:true}:{}),id,invId:x.invId,uploadedOn:today()});
-    if(typeof ivfHistory==='function')ivfHistory(inv,`${x.slot?ivfSlotLabel(x.slot)+' ':''}${ivuT('file attached','أُرفق ملف')}: ${ready.name}`);
+    const doc=(rule.parents()||[]).find(i=>i.id===ivuDoc(x));if(!doc)throw ivuFail('invoice',{kind:col});
+    (S[col]||=[]).push({...keep,...(x.slot?{slot:x.slot}:{}),by:ivfUser(),...ready,...(x.copy?{copy:true}:{}),id,[rule.link]:doc.id,uploadedOn:today()});
+    ivuHistory(col,doc,`${x.slot?ivfSlotLabel(x.slot)+' ':''}${ivuT(col==='invAttachments'?'file attached':'File attached','أُرفق ملف')}: ${ready.name}`);
   });
-  try{await waitForWorkspaceFileSave('invAttachments',id,true);}
+  try{await waitForWorkspaceFileSave(col,id,true);}
   catch{
-    // Not confirmed: the invoice must not show a file that the server does not have.
-    if(!(ERPCloud.state.remote?.invAttachments||[]).some(a=>a.id===id))S.invAttachments=(S.invAttachments||[]).filter(a=>a.id!==id);
+    // Not confirmed: the document must not show a file that the server does not have.
+    if(!(ERPCloud.state.remote?.[col]||[]).some(a=>a.id===id))S[col]=(S[col]||[]).filter(a=>a.id!==id);
     throw ivuFail(ERPCloud.state.locked?'session':ERPCloud.state.conflict?'storage':'network');
   }
 }
-/* ---- the list of files being uploaded, per invoice ---- */
+/* ---- the list of files being uploaded, per document ---- */
 const ivuQueue=new Map();let ivuBusy=false;
 const ivuActive=invId=>(ivuQueue.get(invId)||[]).some(x=>['waiting','validating','uploading','scanning','saving'].includes(x.state));
-const ivuRetryable=x=>x.state==='failed'&&['network','interrupted','storage','session'].includes(x.reason);
+const ivuRetryable=x=>!x.form&&x.state==='failed'&&['network','interrupted','storage','session'].includes(x.reason);
 function ivuState(x){
   const p=Math.round((x.done||0)*100);
-  return {waiting:ivuT('Waiting','بانتظار الدور'),validating:ivuT('Validating','جارٍ التحقق'),uploading:ivuT('Uploading','جارٍ الرفع')+' '+p+'%',scanning:ivuT('Security check','الفحص الأمني'),saving:ivuT('Saving','جارٍ الحفظ'),
-    done:ivuT('Uploaded successfully','تم الرفع بنجاح'),failed:ivuT('Failed: ','فشل: ')+(x.error||''),duplicate:ivuSay('duplicate')+(x.existing?' ('+x.existing+')':'')}[x.state];
+  return {waiting:ivuT('Waiting','بانتظار الدور'),held:ivuT('Not sent','لم يُرسل'),validating:ivuT('Validating','جارٍ التحقق'),uploading:ivuT('Uploading','جارٍ الرفع')+' '+p+'%',scanning:ivuT('Security check','الفحص الأمني'),saving:ivuT('Saving','جارٍ الحفظ'),
+    done:ivuT('Uploaded successfully','تم الرفع بنجاح'),failed:ivuT('Failed: ','فشل: ')+(x.error||''),duplicate:ivuSay('duplicate',0,ivuCol(x))+(x.existing?' ('+x.existing+')':'')}[x.state];
 }
 function ivuHtml(invId,slot){
   const all=ivuQueue.get(invId)||[],list=all.filter(x=>x.slot===slot);if(!list.length)return '';
@@ -109,32 +121,33 @@ function ivuHtml(invId,slot){
   return `<ul class="ivu-list">${list.map(x=>x.file?`<li data-ivu="${esc(x.key)}" data-state="${x.state}"><span class="ivu-name"><bdi>${esc(x.file.name)}</bdi></span> <span class="ivu-state">${esc(ivuState(x))}${ivuRetryable(x)?' · '+esc(ivuT('Retry available','يمكن إعادة المحاولة')):''}</span>
       ${x.state==='uploading'?`<progress max="100" value="${Math.round((x.done||0)*100)}"></progress>`:''}
       ${ivuRetryable(x)?`<button type="button" class="ghost" onclick="ivuRetry('${esc(x.key)}')">${esc(ivuT('Retry','إعادة المحاولة'))}</button>`:''}
-      ${x.state==='duplicate'?`<button type="button" class="ghost" onclick="ivuDismiss('${esc(x.key)}')">${esc(ERPText.text('Cancel'))}</button> <button type="button" class="ghost" onclick="ivuCopy('${esc(x.key)}')">${esc(ivuT('Upload as a separate copy','رفع كنسخة منفصلة'))}</button>`:x.state==='failed'?`<button type="button" class="ghost" onclick="ivuDismiss('${esc(x.key)}')">${esc(ivuT('Dismiss','إخفاء'))}</button>`:''}</li>`
+      ${x.state==='duplicate'?`<button type="button" class="ghost" onclick="ivuDismiss('${esc(x.key)}')">${esc(ERPText.text('Cancel'))}</button> <button type="button" class="ghost" onclick="ivuCopy('${esc(x.key)}')">${esc(ivuT('Upload as a separate copy','رفع كنسخة منفصلة'))}</button>`:x.state==='failed'&&!x.form?`<button type="button" class="ghost" onclick="ivuDismiss('${esc(x.key)}')">${esc(ivuT('Dismiss','إخفاء'))}</button>`:''}</li>`
     :`<li data-ivu="${esc(x.key)}" data-state="failed"><span class="ivu-state">${esc(x.error)}</span> <button type="button" class="ghost" onclick="ivuDismiss('${esc(x.key)}')">${esc(ivuT('Dismiss','إخفاء'))}</button></li>`).join('')}</ul>
     ${ended?`<div class="ivu-sum">${esc(ivuT(`${ok} of ${files.length} files uploaded`,`رُفع ${ok} من ${files.length} ملفات`))}${ok===files.length?` <button type="button" class="ghost" onclick="ivuClear('${esc(invId)}','${esc(slot)}')">${esc(ivuT('Dismiss','إخفاء'))}</button>`:''}</div>`:''}`;
 }
 const ivuBox=(invId,slot)=>`<div class="ivu-box" data-ivu-box="${esc(invId+'|'+slot)}" aria-live="polite">${ivuHtml(invId,slot)}</div>`;
 function ivuShow(invId){for(const box of document.querySelectorAll('[data-ivu-box]')){const at=box.dataset.ivuBox.lastIndexOf('|');if(box.dataset.ivuBox.slice(0,at)===invId)box.innerHTML=ivuHtml(invId,box.dataset.ivuBox.slice(at+1));}}
 const ivuVisible=invId=>[...document.querySelectorAll('[data-ivu-box]')].some(b=>b.dataset.ivuBox.startsWith(invId+'|'));
-// The screen is redrawn only while this invoice is on it and nobody is typing.
-function ivuRedraw(invId){const a=document.activeElement;if(ivuVisible(invId)&&!(a&&a.closest?.('#app')&&/^(?:INPUT|TEXTAREA|SELECT)$/.test(a.tagName)&&a.type!=='file'))render();else ivuShow(invId);}
+// The screen is redrawn only while this document is on it and nobody is typing.
+const ivuTyping=()=>{const a=document.activeElement;return !!(a&&a.closest?.('#app')&&/^(?:INPUT|TEXTAREA|SELECT)$/.test(a.tagName)&&a.type!=='file');};
+function ivuRedraw(invId){if(ivuVisible(invId)&&!ivuTyping())render();else ivuShow(invId);}
 const ivuFind=key=>{for(const list of ivuQueue.values()){const x=list.find(q=>q.key===key);if(x)return x;}return null;};
 /* groups: [[slot, files]]; everything chosen together counts as one upload operation. */
-function ivuAdd(invId,groups){
+function ivuAdd(invId,groups,col='invAttachments'){
   const lim=ivuLimits(),files=groups.flatMap(([slot,list])=>[...list].map(file=>({slot,file})));if(!files.length)return;
   const list=(ivuQueue.get(invId)||[]).filter(x=>x.state!=='done'),slot=files[0].slot,batch=crypto.randomUUID();ivuQueue.set(invId,list);
   const refuse=error=>{list.push({key:uid('u'),invId,slot,state:'failed',error});ivuShow(invId);if(!ivuVisible(invId))toast(error,true);};
-  if(!erpModuleWrite('sales'))return refuse(ivuSay('permission'));
+  if(!erpModuleWrite(workspaceFileRules[col].module))return refuse(ivuSay('permission'));
   if(files.length>lim.files)return refuse(ivuSay('count',lim.files));
   if(files.filter(x=>x.file.size<=lim.fileMB*ERPFileRules.MB).reduce((n,x)=>n+x.file.size,0)>lim.totalMB*ERPFileRules.MB)return refuse(ivuSay('total'));
-  for(const f of files)list.push({...f,key:uid('u'),invId,batch,state:'waiting'});
+  for(const f of files)list.push({...f,key:uid('u'),invId,col,batch,state:'waiting'});
   ivuShow(invId);ivuRun();
 }
 async function ivuRun(){
   if(ivuBusy)return;ivuBusy=true;
   try{
     for(;;){
-      const x=[...ivuQueue.values()].flat().find(q=>q.state==='waiting');if(!x)break;
+      const x=[...ivuQueue.values()].flat().find(q=>q.state==='waiting'&&!q.form);if(!x)break;
       const show=(state,done)=>{x.state=state;x.done=done;ivuShow(x.invId);};
       try{const ready=await ivuSend(x,show);show('saving');await ivuRecord(x,ready);x.state='done';ivuRedraw(x.invId);}
       catch(e){x.state=e.reason==='duplicate'?'duplicate':'failed';x.reason=e.reason||'storage';x.existing=e.existing||'';x.error=e.reason?e.message:ivuSay('storage');if(!e.reason)console.warn('invoice upload',e);ivuShow(x.invId);}
@@ -148,15 +161,15 @@ function ivuCopy(key){const x=ivuFind(key);if(!x||x.state!=='duplicate')return;x
 function ivuDismiss(key){const x=ivuFind(key);if(!x)return;ivuQueue.set(x.invId,ivuQueue.get(x.invId).filter(q=>q!==x));ivuShow(x.invId);}
 function ivuClear(invId,slot){ivuQueue.set(invId,(ivuQueue.get(invId)||[]).filter(x=>x.slot!==slot||x.state!=='done'));ivuShow(invId);}
 if(typeof window.addEventListener==='function'){
-  window.addEventListener('beforeunload',e=>{if([...ivuQueue.keys()].some(ivuActive))e.preventDefault();});
+  window.addEventListener('beforeunload',e=>{if(ivuPosting||[...ivuQueue.keys()].some(ivuActive))e.preventDefault();});
   window.addEventListener('erp-session-end',()=>ivuQueue.clear());
 }
 
 /* ---- the existing attach, open, download and remove actions ---- */
 {const base=saveWorkspaceFile;saveWorkspaceFile=async function(key,parentId,file,details={}){
-  if(key!=='invAttachments'||!ivuOn())return base.apply(this,arguments);
-  if(!erpModuleWrite('sales'))throw ivuFail('permission');if(!file)throw Error(ERPText.text('Choose a file'));
-  const {slot='',...rest}=details,x={invId:parentId,slot,file,batch:crypto.randomUUID(),details:rest};
+  if(!ivuStored(key))return base.apply(this,arguments);
+  if(!erpModuleWrite(workspaceFileRules[key].module))throw ivuFail('permission');if(!file)throw Error(ERPText.text('Choose a file'));
+  const {slot='',...rest}=details,x={invId:parentId,col:key,slot,file,batch:crypto.randomUUID(),details:rest};
   await ivuRecord(x,await ivuSend(x));
 };}
 const ivuCache=new Map();
@@ -180,32 +193,90 @@ async function workspaceFileBytes(file){
     try{saveFile(file.name,new Blob([await workspaceFileBytes(file)],{type:file.mime}));}catch(e){toast(e.message,true);}
   };}
 {const base=removeWorkspaceFile;removeWorkspaceFile=async function(key,id){
-  if(key!=='invAttachments'||!ivuOn())return base.apply(this,arguments);
-  const file=(S.invAttachments||[]).find(a=>a.id===id);if(!file)return;
-  if(!erpModuleWrite('sales'))return toast(ivuT('You do not have permission to remove attachments.','ليست لديك صلاحية إزالة المرفقات.'),true);
-  if(ivuActive(file.invId))return toast(ivuT('Wait until the upload to this invoice has finished.','انتظر حتى ينتهي الرفع إلى هذه الفاتورة.'),true);
+  if(!ivuStored(key))return base.apply(this,arguments);
+  const file=(S[key]||[]).find(a=>a.id===id),rule=workspaceFileRules[key];if(!file)return;
+  if(!erpModuleWrite(rule.module))return toast(ivuT('You do not have permission to remove attachments.','ليست لديك صلاحية إزالة المرفقات.'),true);
+  if(key==='billAttachments'&&puLastFile(id))return;
+  if(ivuActive(file[rule.link]))return toast(ivuT('Wait until the upload to this document has finished.','انتظر حتى ينتهي الرفع إلى هذا المستند.'),true);
   if(!confirm(ERPText.text('Remove this attached file?')))return;
   const kept=ivuT('The file was not removed. ','لم تُزل الملف. ');
   // Nothing changes unless the server can be reached.
   try{await ivuSaved();await ivuCall('files');}catch(e){return toast(kept+(e.reason==='network'?ivuT('Connection lost.','انقطع الاتصال.'):e.message),true);}
   try{
-    atomicRun(()=>{S.invAttachments=S.invAttachments.filter(a=>a.id!==id);});
+    atomicRun(()=>{S[key]=S[key].filter(a=>a.id!==id);});
     await waitForWorkspaceFileSave(key,id,false);ivuCache.delete(id);render();toast('Attachment removed');
   }catch(e){
-    if(ERPCloud.state.remote?.invAttachments?.some(a=>a.id===id)&&!S.invAttachments.some(a=>a.id===id))S.invAttachments=[...S.invAttachments,file];
+    if(ERPCloud.state.remote?.[key]?.some(a=>a.id===id)&&!S[key].some(a=>a.id===id))S[key]=[...S[key],file];
     toast(kept+e.message,true);
   }
 };}
 
-/* ---- backup of the invoice files: one ZIP, beside the company archive ---- */
+/* ---- a file shown beside its document ---- */
+function ivuPanel(file){
+  queueMicrotask(async()=>{
+    if(file.mime==='application/pdf')return ivfRenderOriginal(file);
+    const box=document.getElementById('ivf-pdf-'+file.id);if(!box)return;
+    try{
+      const url=URL.createObjectURL(new Blob([await workspaceFileBytes(file)],{type:file.mime})),img=new Image();
+      img.alt=file.name;img.style.maxWidth='100%';img.onload=img.onerror=()=>URL.revokeObjectURL(url);img.src=url;box.replaceChildren(img);
+    }catch(e){box.textContent=e.message;}
+  });
+  return `<div id="ivf-pdf-${esc(file.id)}" data-ivu-panel style="max-height:75vh;overflow:auto"></div>`;
+}
+/* ---- the vendor bill form: the files are sent before the bill is posted ---- */
+const IVU_FORM='bill-form';let ivuPosting=false;
+function ivuFormBox(){if(!ivuPosting)ivuQueue.delete(IVU_FORM);return ivuOn()?ivuHint()+ivuBox(IVU_FORM,''):'';}
+/* saveDraft() keeps the bill as a draft and returns it; close() closes the form. A failed file leaves the form open. */
+async function ivuPostBill(form,files,saveDraft,close){
+  if(ivuPosting)return;
+  ivuPosting=true;let rec=null;const buttons=[...form.querySelectorAll('button')];for(const b of buttons)b.disabled=true;
+  try{
+    if(!ivuOn()){rec=atomicRun(saveDraft);await saveWorkspaceFile('billAttachments',rec.id,files[0]);}
+    else{
+      const lim=ivuLimits(),batch=crypto.randomUUID();
+      if(!erpModuleWrite('purchase'))throw ivuFail('permission');
+      if(files.length>lim.files)throw ivuFail('count',{limit:lim.files});
+      if(files.reduce((n,f)=>n+f.size,0)>lim.totalMB*ERPFileRules.MB&&files.every(f=>f.size<=lim.fileMB*ERPFileRules.MB))throw ivuFail('total');
+      const list=files.map(file=>({file,key:uid('u'),invId:IVU_FORM,col:'billAttachments',slot:'',batch,form:true,state:'held'}));ivuQueue.set(IVU_FORM,list);
+      const step=async(x,work)=>{try{await work((state,done)=>{x.state=state;x.done=done;ivuShow(IVU_FORM);});}
+        catch(e){x.state='failed';x.error=e.reason?e.message:ivuSay('storage');ivuShow(IVU_FORM);if(!e.reason)console.warn('bill file',e);throw Error(x.file.name+': '+x.error);}};
+      // Every file is checked before the bill is kept as a draft.
+      for(const x of list)await step(x,async show=>{show('validating');await ivuCheck(x);show('held');});
+      rec=atomicRun(saveDraft);if(form.isConnected)billDraftEdit=rec.id;
+      for(const x of list)await step(x,async show=>{
+        x.doc=rec.id;let ready=null;
+        try{ready=await ivuSend(x,show);}catch(e){if(e.reason!=='duplicate')throw e;}
+        // Already on this draft from an earlier try: nothing to add.
+        if(ready){show('saving');await ivuRecord(x,ready);}
+        show('done');
+      });
+    }
+    ivuQueue.delete(IVU_FORM);
+    if(form.isConnected)close();
+    // The person moved on and is typing elsewhere: posting would redraw that screen, so the bill waits as a draft.
+    else if(ivuTyping())return toast(ivuT('The files are uploaded. The bill is kept as a draft; post it from Vendor bills.','رُفعت الملفات وحُفظت الفاتورة كمسودة. رحّلها من فواتير الموردين.'));
+    finalizeBillDraft(rec.id);
+  }catch(e){
+    toast(e.message+(rec?' '+ivuT('The bill is kept as a draft and was not posted.','حُفظت الفاتورة كمسودة ولم تُرحّل.'):''),true);
+  }finally{ivuPosting=false;for(const b of buttons)b.disabled=false;}
+}
+/* Files chosen on the form are kept with a saved draft too. */
+function ivuDraftBill(form,save){
+  const files=[...(form.elements.billFile?.files||[])],editing=billDraftEdit,before=new Set(billDrafts().map(d=>d.id)),out=save();
+  const rec=editing?(billDraftEdit!==editing&&billDrafts().find(d=>d.id===editing)):billDrafts().find(d=>!before.has(d.id));
+  if(files.length&&rec){if(ivuOn())ivuAdd(rec.id,[['',files]],'billAttachments');else saveWorkspaceFile('billAttachments',rec.id,files[0]).catch(e=>toast(e.message,true));}
+  return out;
+}
+
+/* ---- backup of the attached files: one ZIP, beside the company archive ---- */
 const ivuNum=(n,size)=>{const b=new Uint8Array(size);for(let i=0;i<size;i++){b[i]=n&255;n=Math.floor(n/256);}return b;};
 const ivuJoin=list=>{const b=new Uint8Array(list.reduce((n,x)=>n+x.length,0));let at=0;for(const x of list){b.set(x,at);at+=x.length;}return b;};
 async function ivuBackup(button){
   button.disabled=true;const note=document.getElementById('ivuBackupNote'),say=t=>{if(note)note.textContent=t;};
   try{
     const {files}=await (await ivuCall('files/backup')).json(),list=files.filter(f=>f.available),parts=[],central=[];let at=0,n=0;
-    if(!list.length)throw Error(ivuT('There are no invoice files to back up yet.','لا توجد ملفات فواتير لنسخها بعد.'));
-    if(list.reduce((s,f)=>s+f.size,0)>3.9e9)throw Error(ivuT('The invoice files are too large for one ZIP.','حجم ملفات الفواتير أكبر من ملف ZIP واحد.'));
+    if(!list.length)throw Error(ivuT('There are no attached files to back up yet.','لا توجد ملفات مرفقة لنسخها بعد.'));
+    if(list.reduce((s,f)=>s+f.size,0)>3.9e9)throw Error(ivuT('The attached files are too large for one ZIP.','حجم الملفات المرفقة أكبر من ملف ZIP واحد.'));
     for(const f of list){
       say(`${++n} / ${list.length}`);
       const data=new Uint8Array(await (await ivuSteady(()=>ivuCall('files/item/'+encodeURIComponent(f.id)))).arrayBuffer());
@@ -216,14 +287,14 @@ async function ivuBackup(button){
     }
     const dir=ivuJoin(central);
     parts.push(dir,ivuJoin([ivuNum(0x06054b50,4),ivuNum(0,4),ivuNum(central.length,2),ivuNum(central.length,2),ivuNum(dir.length,4),ivuNum(at,4),ivuNum(0,2)]));
-    saveFile('sumou-invoice-files-'+today()+'.zip',new Blob(parts,{type:'application/zip'}));
+    saveFile('sumou-attached-files-'+today()+'.zip',new Blob(parts,{type:'application/zip'}));
     const lost=files.length-list.length;say(ivuT(`${list.length} files saved`,`حُفظ ${list.length} ملفات`)+(lost?ivuT(`; ${lost} not available`,`؛ ${lost} غير متاحة`):''));
   }catch(e){say('');toast(e.message,true);}finally{button.disabled=false;}
 }
-/* Puts back only the files that an invoice refers to and the server does not have. */
+/* Puts back only the files that a document refers to and the server does not have. */
 async function ivuRestore(input){
   const file=input.files[0];input.value='';if(!file)return;const note=document.getElementById('ivuBackupNote'),say=t=>{if(note)note.textContent=t;};
-  const bad=()=>Error(ivuT('Choose the ZIP saved with “Back up invoice files”.','اختر ملف ZIP المحفوظ من «نسخ ملفات الفواتير احتياطيًا».'));
+  const bad=()=>Error(ivuT('Choose the ZIP saved with “Back up attached files”.','اختر ملف ZIP المحفوظ من «نسخ الملفات المرفقة احتياطيًا».'));
   try{
     const view=async(a,b)=>new DataView(await file.slice(a,b).arrayBuffer()),tail=await view(Math.max(0,file.size-22),file.size);
     if(tail.byteLength<22||tail.getUint32(0,true)!==0x06054b50)throw bad();
@@ -241,5 +312,5 @@ async function ivuRestore(input){
 }
 if(typeof companyArchiveCard==='function'){const base=companyArchiveCard;companyArchiveCard=function(){
   const html=base.apply(this,arguments);if(!html||!ivuOn())return html;
-  return html.replace(/<\/div>\s*$/,`<p class="muted">${esc(ivuT('Files attached to invoices are saved separately from the JSON archive.','تُحفظ الملفات المرفقة بالفواتير منفصلة عن أرشيف JSON.'))}</p><div class="actions"><button type="button" class="ghost" onclick="ivuBackup(this)">${esc(ivuT('Back up invoice files (ZIP)','نسخ ملفات الفواتير احتياطيًا (ZIP)'))}</button><label>${esc(ivuT('Restore invoice files','استعادة ملفات الفواتير'))} <input type="file" accept=".zip,application/zip" onchange="ivuRestore(this)"></label> <span class="muted" id="ivuBackupNote" role="status"></span></div></div>`);
+  return html.replace(/<\/div>\s*$/,`<p class="muted">${esc(ivuT('Files attached to invoices, vendor bills, sales orders and purchase orders are saved separately from the JSON archive.','تُحفظ الملفات المرفقة بالفواتير وفواتير الموردين وأوامر البيع والشراء منفصلة عن أرشيف JSON.'))}</p><div class="actions"><button type="button" class="ghost" onclick="ivuBackup(this)">${esc(ivuT('Back up attached files (ZIP)','نسخ الملفات المرفقة احتياطيًا (ZIP)'))}</button><label>${esc(ivuT('Restore attached files','استعادة الملفات المرفقة'))} <input type="file" accept=".zip,application/zip" onchange="ivuRestore(this)"></label> <span class="muted" id="ivuBackupNote" role="status"></span></div></div>`);
 };}

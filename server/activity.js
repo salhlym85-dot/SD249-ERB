@@ -103,6 +103,15 @@ function invoiceEvents(old,next,emit){
  }
 }
 
+/* ---- files attached to or removed from a vendor bill, in the log of the bill ---- */
+function billFileEvents(old,next,emit){
+ const bills=d=>new Map([...arr(d.billDrafts),...arr(d.bills)].map(b=>[b?.id,b])),files=d=>new Map(arr(d.billAttachments).map(f=>[f?.id,f]));
+ const now=bills(next),fa=files(old),fb=files(next),touched=new Map(),add=(f,x)=>{if(now.has(f?.billId))touched.set(f.billId,[...(touched.get(f.billId)||[]),x]);};
+ for(const [id,f] of fb)if(!fa.has(id))add(f,{f:'file_added',to:attName(f)});
+ for(const [id,f] of fa)if(!fb.has(id))add(f,{f:'file_removed',from:attName(f)});
+ for(const [id,changes] of touched)emit('bills',now.get(id),changes);
+}
+
 /* ---- products ---- */
 const ITEM_FIELDS=['name','nameAr','type','price','unit','cat','reason','cost','incomeAccount','salesAccount','expenseAccount','inventoryAccount','payableAccount','barcode','minStock','reorderQty','archived'];
 function itemEvent(a,b){
@@ -375,6 +384,7 @@ function activity(old,next,changed,user,opts={}){
  }
  // Invoices change through their own section and through receipts and credit notes.
  if(changed.some(s=>['invoices','payments','creditNotes','invAttachments'].includes(s)))invoiceEvents(old,next,emit);
+ if(changed.includes('billAttachments'))billFileEvents(old,next,(section,doc,changes)=>events.push({...base,id:uuid(),v:2,section,kind:section,docId:String(doc.id),ref:safeValue(doc.no||doc.id),action:'Updated',changes,detail:changes.map(c=>(c.f==='file_added'?'File attached: ':'File removed: ')+(c.to||c.from)).join(' · ').slice(0,400)}));
  if(changed.some(s=>s==='customerPos'||s==='salesOrders'))cpoEvents(old,next,emit);
  if(changed.some(s=>['quotations','customerPos','salesOrders'].includes(s)))qtEvents(old,next,emit);
  if(changed.some(s=>s==='deliveryNotes'||s==='invoices'))dnEvents(old,next,emit);

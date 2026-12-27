@@ -28,7 +28,7 @@ function directBillCard(){
         ${billNoField()}<label>${ERPText.markupLabel("Supplier invoice no.")}<input name="supplierInvNo" required></label>
         <label>${ERPText.markupLabel("Bill date")}<input type="date" name="date" value="${t}" required></label>
         <label>${ERPText.markupLabel("Note")}<input name="note"></label>
-        <label>${ERPText.markupLabel("Vendor's invoice file (PDF, JPG or PNG), required to post")}<input type="file" name="billFile" accept="application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png" data-bill-file></label>
+        <label>${ivuOn()?esc(ivuT("Vendor's invoice file, required to post",'ملف فاتورة المورد، مطلوب للترحيل')):ERPText.markupLabel("Vendor's invoice file (PDF, JPG or PNG), required to post")}<input type="file" name="billFile" accept="${ivuAccept()}"${ivuOn()?' multiple':''} data-bill-file></label>${ivuFormBox()}
       </div>
       <h3>${ERPText.markupLabel("Lines (excl. VAT)")}</h3>
       <div class="lines" id="dbillL" data-type="expense" data-any="1"></div>
@@ -95,17 +95,18 @@ function billDetailHtml(b){
 /* supplier bill files, attached from the bill's Details panel (same file rules as employee documents) */
 function billAttachHtml(b){
   const list=(S.billAttachments||[]).filter(a=>a.billId===b.id);
-  const rows=list.map(a=>`<tr><td>${esc(a.name)}</td><td>${(DOC_MIME[a.mime]||'').toUpperCase()}</td><td class="n">${Math.round(a.size/1024)} KB</td><td>${esc(a.uploadedOn)}</td>
+  const rows=list.map(a=>`<tr><td>${esc(a.name)}</td><td>${(DOC_MIME[a.mime]||a.name.split('.').pop()||'').toUpperCase()}</td><td class="n">${Math.round(a.size/1024)} KB</td><td>${esc(a.uploadedOn)}</td>
       <td class="inline"><button class="ghost" type="button" onclick="previewBillAttachment(${jsAttrString(a.id)})">${ERPText.markupLabel("Preview")}</button> <button class="ghost" type="button" onclick="downloadBillAttachment(${jsAttrString(a.id)})">${ERPText.markupLabel("Download")}</button> ${erpModuleWrite('purchase')?`<button class="ghost" type="button" onclick="deleteBillAttachment(${jsAttrString(a.id)})">${ERPText.markupLabel("Remove")}</button>`:''}</td></tr>`).join('')
     ||'<tr><td colspan="5" class="muted">No file attached to this bill yet</td></tr>';
   return `<h3>${ERPText.markupLabel("Attachments")}</h3>
     <table><tr><th>${ERPText.markupLabel("File")}</th><th>${ERPText.markupLabel("Type")}</th><th class="n">${ERPText.markupLabel("Size")}</th><th>${ERPText.markupLabel("Uploaded")}</th><th>${ERPText.markupLabel("Actions")}</th></tr>${rows}</table>
     ${erpModuleWrite('purchase')?`<form onsubmit="return saveBillAttachment(event,${jsAttrString(b.id)})" style="margin-top:8px"><div class="grid">
-      <label>${ERPText.markupLabel("Supplier bill file (PDF, JPG or PNG, up to 2 MB)")}<input type="file" name="file" accept="application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png" required></label>
-    </div><div class="actions"><button>${ERPText.markupLabel("Attach file")}</button></div></form>`:''}`;
+      <label>${ivuOn()?esc(ivuT('Supplier bill file','ملف فاتورة المورد')):ERPText.markupLabel("Supplier bill file (PDF, JPG or PNG, up to 2 MB)")}<input type="file" name="file" accept="${ivuAccept()}"${ivuOn()?' multiple':''} required></label>
+    </div>${ivuHint()}${ivuOn()?ivuBox(b.id,''):''}<div class="actions"><button>${ERPText.markupLabel("Attach file")}</button></div></form>`:''}`;
 }
 async function saveBillAttachment(ev,billId){
   ev.preventDefault();
+  if(ivuOn()){const input=ev.target.elements.file;ivuAdd(billId,[['',input.files]],'billAttachments');input.value='';return false;}
   try{
     await saveWorkspaceFile('billAttachments',billId,ev.target.elements.file.files[0]);
     render();toast('File attached to the bill');

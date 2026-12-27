@@ -1,6 +1,6 @@
-/* Files attached to customer invoices, stored outside the company data and outside the public folder.
-   A file is sent in parts, checked on the server, and only then can an invoice refer to it. The invoice's record
-   (invAttachments: invoice, name, type, size and content digest) stays in the company data with its history and
+/* Files attached to customer invoices, vendor bills, sales orders and purchase orders, stored outside the company data and outside the public folder.
+   A file is sent in parts, checked on the server, and only then can a document refer to it. The document's record
+   (invAttachments, billAttachments, soAttachments, poAttachments: document, name, type, size and content digest) stays in the company data with its history and
    backups; the content is kept here once per digest. Shared by the Node server and the Cloudflare engine. */
 'use strict';
 const {Buffer}=require('node:buffer');
@@ -8,12 +8,12 @@ const {createHash,randomUUID}=require('node:crypto');
 const R=require('../public/js/file-rules');
 const {check}=require('./file-check');
 const Access=require('../public/js/access-policy');
-const DAY=86400000,STORE=4*1024*1024*1024,OPEN=60,PENDING=400*R.MB,SLOTS=new Set(['timesheet','po','invoicePdf','']);
+const DAY=86400000,STORE=4*1024*1024*1024,OPEN=60,PENDING=400*R.MB,KINDS=Object.keys(R.documents),SLOTS=new Set(['timesheet','po','invoicePdf','']);
 const err=(code,reason,extra={})=>Object.assign(Error(reason),{code,reason,extra});
 const isDigest=d=>typeof d==='string'&&/^[0-9a-f]{64}$/.test(d),key=u=>String(u||'').toLowerCase();
 const rows=(d,k)=>Array.isArray(d?.[k])?d[k]:[];
 const blob=b=>b.buffer.slice(b.byteOffset,b.byteOffset+b.byteLength);
-const digestsOf=data=>new Set(rows(data,'invAttachments').map(a=>a?.digest).filter(isDigest));
+const digestsOf=data=>new Set(KINDS.flatMap(k=>rows(data,k)).map(a=>a?.digest).filter(isDigest));
 const digestOf=a=>isDigest(a?.digest)?a.digest:typeof a?.data==='string'?createHash('sha256').update(Buffer.from(a.data,'base64')).digest('hex'):'';
 class InvoiceFiles{
  /* data(): current company data; archives(): the archived years, read only when a file is not in the current data */
@@ -65,30 +65,31 @@ class InvoiceFiles{
   }
   return out;
  }
- mayWrite(u){if(!Access.keyCan(u,'invAttachments','write'))throw err(403,'permission');}
+ mayWrite(u,kind){if(!Access.keyCan(u,kind,'write'))throw err(403,'permission');}
  /* ---- upload ---- */
  start(u,b){
-  const lim=this.limits(),restore=b.purpose==='restore';
-  if(restore){if(u.role!=='admin')throw err(403,'permission');}else this.mayWrite(u);
+  const lim=this.limits(),restore=b.purpose==='restore',kind=b.kind??'invAttachments',doc=R.documents[kind];
+  if(!KINDS.includes(kind))throw err(400,'interrupted');
+  if(restore){if(u.role!=='admin')throw err(403,'permission');}else this.mayWrite(u,kind);
   if(typeof b.name!=='string'||!Number.isSafeInteger(b.size)||b.size<0||!isDigest(b.digest)||typeof b.batch!=='string'||!/^[a-f0-9-]{36}$/.test(b.batch)||!SLOTS.has(b.slot??''))throw err(400,'interrupted');
   const name=R.shorten(R.cleanName(b.name)),bad=R.problem(b.name,b.size,restore?R.maximum:lim);
   if(bad){this.audit('invoice_file_refused',u.username,String(b.invoice||'').slice(0,80),bad+': '+name.slice(0,150));throw err(bad==='size'?413:400,bad,{limit:lim.fileMB});}
   if(restore){if(!this.missing().has(b.digest))throw err(400,'duplicate');}
   else{
-   if(!rows(this.data(),'invoices').some(i=>i.id===b.invoice))throw err(404,'invoice');
-   const same=b.copy===true?null:rows(this.data(),'invAttachments').find(a=>a?.invId===b.invoice&&(a.digest?a.digest===b.digest:a.size===b.size&&digestOf(a)===b.digest));
-   if(same)throw err(409,'duplicate',{existing:String(same.name||'')});
+   if(!doc.parents.some(p=>rows(this.data(),p).some(i=>i?.id===b.invoice)))throw err(404,'invoice',{kind});
+   const same=b.copy===true?null:rows(this.data(),kind).find(a=>a?.[doc.link]===b.invoice&&(a.digest?a.digest===b.digest:a.size===b.size&&digestOf(a)===b.digest));
+   if(same)throw err(409,'duplicate',{existing:String(same.name||''),kind});
   }
   const me=key(u.username),since=Date.now()-DAY,mine=this.db.rows('SELECT * FROM file_uploads WHERE username=? AND created>=?',me,since);
-  // The same file for the same invoice continues where it stopped, instead of starting again.
-  const old=mine.find(x=>x.invoice===(b.invoice||'')&&x.digest===b.digest&&x.size===b.size&&x.name===name&&x.state!=='failed'&&(x.state==='open'||this.stored(b.digest)));
+  // The same file for the same document continues where it stopped, instead of starting again.
+  const old=mine.find(x=>x.purpose===(restore?'restore':kind)&&x.invoice===(b.invoice||'')&&x.digest===b.digest&&x.size===b.size&&x.name===name&&x.state!=='failed'&&(x.state==='open'||this.stored(b.digest)));
   if(old)return this.progress(old);
   const batch=mine.filter(x=>x.batch===b.batch&&x.state!=='failed'),open=mine.filter(x=>x.state==='open');
   if(!restore&&batch.length>=lim.files)throw err(400,'count',{limit:lim.files});
   if(!restore&&batch.reduce((n,x)=>n+x.size,b.size)>lim.totalMB*R.MB)throw err(413,'total',{limit:lim.totalMB});
   if(open.length>=OPEN||open.reduce((n,x)=>n+x.size,b.size)>PENDING)throw err(429,'storage');
   if(!this.stored(b.digest)&&Number(this.db.one('SELECT COALESCE(SUM(size),0) AS n FROM file_store').n)+b.size>STORE)throw err(507,'storage');
-  const row={id:randomUUID(),username:me,invoice:restore?'':b.invoice,name,size:b.size,digest:b.digest,batch:b.batch,state:this.stored(b.digest)?'ready':'open',created:Date.now(),purpose:restore?'restore':'attach'};
+  const row={id:randomUUID(),username:me,invoice:restore?'':b.invoice,name,size:b.size,digest:b.digest,batch:b.batch,state:this.stored(b.digest)?'ready':'open',created:Date.now(),purpose:restore?'restore':kind};
   this.db.exec('INSERT INTO file_uploads VALUES (?,?,?,?,?,?,?,?,?,?)',row.id,row.username,row.invoice,row.name,row.size,row.digest,row.batch,row.state,row.created,row.purpose);
   return this.progress(row);
  }
@@ -97,7 +98,7 @@ class InvoiceFiles{
   return {id:x.id,part:R.PART,parts:Math.ceil(x.size/R.PART),have:s?[]:this.db.rows('SELECT idx FROM file_parts WHERE owner=? ORDER BY idx',x.id).map(p=>p.idx),...(s?{ready:this.ready(x,s)}:{})};
  }
  ready(x,s){return {name:x.name,mime:s.mime,size:s.size,digest:s.digest};}
- own(u,id){const x=this.db.one('SELECT * FROM file_uploads WHERE id=? AND username=?',String(id),key(u.username));if(!x||x.state==='failed')throw err(404,'interrupted');if(x.purpose==='attach')this.mayWrite(u);return x;}
+ own(u,id){const x=this.db.one('SELECT * FROM file_uploads WHERE id=? AND username=?',String(id),key(u.username));if(!x||x.state==='failed')throw err(404,'interrupted');if(x.purpose!=='restore')this.mayWrite(u,x.purpose);return x;}
  part(u,id,idx,raw){
   const x=this.own(u,id);if(x.state!=='open')return this.progress(x);
   const count=Math.ceil(x.size/R.PART),want=idx===count-1?x.size-idx*R.PART:R.PART;
@@ -138,9 +139,10 @@ class InvoiceFiles{
  cancel(u,id){const x=this.own(u,id);if(x.state==='open')this.drop(x);return {ok:true};}
  /* ---- reading ---- */
  record_(u,id){
-  const hit=d=>rows(Access.project(d,u),'invAttachments').find(a=>a&&a.id===id);
-  if(!Access.keyCan(u,'invAttachments'))throw err(403,'permission');
+  const may=KINDS.filter(k=>Access.keyCan(u,k));if(!may.length)throw err(403,'permission');
+  const find=(d,kinds)=>{for(const k of kinds){const f=rows(d,k).find(a=>a&&a.id===id);if(f)return f;}return null;},hit=d=>find(Access.project(d,u),may);
   const live=hit(this.data());if(live)return live;
+  if(find(this.data(),KINDS))throw err(403,'permission');
   for(const a of this.archives()){const f=hit(a?.collections);if(f)return f;}
   throw err(404,'missing');
  }
@@ -151,9 +153,9 @@ class InvoiceFiles{
   if(!b)throw err(404,'missing');
   return {name:f.name,bytes:b};
  }
- /* ---- backup: every file that current or archived invoices refer to ---- */
+ /* ---- backup: every file that current or archived documents refer to ---- */
  all(){
-  const out=new Map(),add=d=>{for(const a of rows(d,'invAttachments'))if(isDigest(a?.digest)&&!out.has(a.digest))out.set(a.digest,{digest:a.digest,name:a.name,size:a.size,id:a.id});};
+  const out=new Map(),add=d=>{for(const a of KINDS.flatMap(k=>rows(d,k)))if(isDigest(a?.digest)&&!out.has(a.digest))out.set(a.digest,{digest:a.digest,name:a.name,size:a.size,id:a.id});};
   add(this.data());for(const a of this.archives())add(a?.collections);return out;
  }
  missing(){return new Set([...this.all().values()].filter(f=>!this.stored(f.digest)).map(f=>f.digest));}
@@ -183,7 +185,7 @@ class InvoiceFiles{
  /* The answer to a refused request: a clear message, never a storage detail. */
  static failure(e){
   if(!e?.reason||!Number.isInteger(e.code))return null;
-  return {status:e.code,body:{reason:e.reason,error:R.text(e.reason,e.extra?.limit),...e.extra}};
+  return {status:e.code,body:{reason:e.reason,error:R.text(e.reason,e.extra?.limit,'en',e.extra?.kind),...e.extra}};
  }
  static headers(name){
   const ascii=R.cleanName(name).replace(/[^\x20-\x7e]/g,'_').replace(/["%]/g,'_');

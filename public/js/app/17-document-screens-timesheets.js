@@ -11,6 +11,7 @@ function toggleNew(k){
   if(k==='crm') draft.crmEdit='';
   if(k==='sts') draft.stsEdit='';
   if(k==='inv') draft.invEdit='';
+  if(k==='bill'||k==='dbill') billDraftEdit='';
   if(k==='emp') draft.empEdit='';
   if(showing(k)){ ui.newOpen[k]=false; if(k==='inv') draft.so=''; if(k==='bill') draft.po=''; if(k==='so') draft.cpo=''; }
   else ui.newOpen[k]=true;
@@ -18,7 +19,7 @@ function toggleNew(k){
 }
 const pageHead=(title,key)=>`<div class="pagehead">${key?`<button class="newbtn" onclick="toggleNew('${key}')">${ERPText.text(showing(key)?'Close':'New')}</button>`:''}<h2>${esc(ERPText.text(title))}</h2></div>`;
 function invoiceFrom(id){ if(!erpModuleWrite('sales'))return toast('Sales edit access is required.',true);view='inv'; ui.newOpen={inv:true}; draft={so:id,po:'',cpo:''}; render(); }
-function billFrom(id){ if(!erpModuleWrite('purchase'))return toast('Purchase edit access is required.',true);view='bill'; ui.newOpen={bill:true}; draft={so:'',po:id,cpo:''}; render(); }
+function billFrom(id){ if(!erpModuleWrite('purchase'))return toast('Purchase edit access is required.',true);view='bill'; billDraftEdit=''; ui.newOpen={bill:true}; draft={so:'',po:id,cpo:''}; render(); }
 
 const tsRowHtml=()=>`<div class="row tsrow">
   <input type="date" name="tsd" value="${today()}">

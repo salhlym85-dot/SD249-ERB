@@ -2,9 +2,9 @@
 globalThis.ERP_ARABIC = String.raw`
 Word and Excel files open in their own app. Download the file to view it. = تُفتح ملفات Word وExcel في تطبيقاتها. نزّل الملف لعرضه.
 Choose a file = اختر ملفًا
-Invoice attachments: largest file (MB) = مرفقات الفاتورة: أكبر حجم للملف (ميجابايت)
-Invoice attachments: files at once = مرفقات الفاتورة: عدد الملفات في المرة الواحدة
-Invoice attachments: total at once (MB) = مرفقات الفاتورة: الحجم الإجمالي في المرة الواحدة (ميجابايت)
+Attachments: largest file (MB) = المرفقات: أكبر حجم للملف (ميجابايت)
+Attachments: files at once = المرفقات: عدد الملفات في المرة الواحدة
+Attachments: total at once (MB) = المرفقات: الحجم الإجمالي في المرة الواحدة (ميجابايت)
 Finance ERP = نظام سمو المالي
 Business workspace = مساحة العمل
 Sumou Finance ERP | Workspace = نظام سمو المالي | مساحة العمل
