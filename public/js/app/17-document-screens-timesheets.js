@@ -121,6 +121,7 @@ function vQT(){
       <div class="lines" id="qtL" data-type="revenue" data-extra="qt"></div>
       <div class="actions"><button type="button" class="ghost" onclick="addLine('qtL')">${ERPText.markupLabel("+ Add line")}</button></div>
       <label style="margin-top:12px">${ERPText.markupLabel("Conditions (optional, printed on the quotation)")}<textarea name="conditions" rows="3" style="width:100%"></textarea></label>
+      <input type="hidden" name="termEdits" value=""><div id="qtTermsEd"></div>
       ${ed?`<label class="bar"><input type="checkbox" name="asRevision" value="yes"> Save as a new revision (${revLabel({rev:(ed.rev||0)+1})})</label>`:''}
       <div class="actions"><button value="draft">${ERPText.markupLabel("Save as draft")}</button><button value="review">${ERPText.markupLabel("Submit for review")}</button><button type="button" class="ghost" onclick="toggleNew('qt')">${ERPText.markupLabel("Discard")}</button></div>
     </form></div>`:'';
@@ -130,6 +131,7 @@ function vQT(){
     <form onsubmit="return saveQTSettings(event)">
       <label>${ERPText.markupLabel("Equipment quotation terms")}<textarea name="terms" rows="9" style="width:100%" required>${esc(qcfg.terms)}</textarea></label>
       <label>${ERPText.markupLabel("Material quotation terms")}<textarea name="materialTerms" rows="9" style="width:100%" required>${esc(qcfg.materialTerms||QT_MT_TERMS)}</textarea></label>
+      <label>${ERPText.markupLabel("Quick clauses for quotations (one per line, Title: text)")}<textarea name="quickClauses" rows="4" style="width:100%" placeholder="Water: Drinking water for the operator is provided by SUMOU (on us).">${esc(qcfg.quickClauses||'')}</textarea></label>
       <div class="actions"><button>${ERPText.markupLabel("Save standard terms")}</button></div></form></details>`:'';
   return `${pageHead('Quotations','qt')}${form}
   <div class="card">${searchBox()}<table class="data"><tr><th>${ERPText.markupLabel("No.")}</th><th>${ERPText.markupLabel("Revision")}</th><th>${ERPText.markupLabel("Date")}</th><th>${ERPText.markupLabel("Customer")}</th><th>${ERPText.markupLabel("Valid until")}</th><th>${ERPText.markupLabel("Pricing")}</th><th class="n">${ERPText.markupLabel("Total")}</th><th>${ERPText.markupLabel("Status")}</th><th>${ERPText.markupLabel("Actions")}</th></tr>${rows}</table></div>${qtCard}`;

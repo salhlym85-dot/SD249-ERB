@@ -74,6 +74,7 @@
     "test:po-monthly-price": "node tests/po-monthly-price.test.cjs",
     "test:legacy-data-save": "node tests/legacy-data-save.test.cjs",
     "test:vendor-bill-files": "node tests/vendor-bill-files.test.cjs",
-    "test:full-edit-permissions": "node tests/full-edit-permissions.test.cjs"
+    "test:full-edit-permissions": "node tests/full-edit-permissions.test.cjs",
+    "test:quote-terms": "node tests/quote-terms.test.cjs"
   }
 }
