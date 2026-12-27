@@ -27,6 +27,8 @@ const password='UI-test-Sumou-2026';
   seed.company={...seed.company,nameEn:'Sumou Sample Co.',vatNo:'300000000000003',crn:'1010000000',street:'King Fahd Rd',city:'Riyadh',postal:'12345'};
   seed.customers=[{id:'c1',name:'Gulf Cranes',terms:30,vatNo:'310000000000003'}];seed.suppliers=[{id:'s1',name:'Gulf Hire',terms:15,vatNo:'310000000000003'}];
   seed.settings={...seed.settings,g1:{allowDirectBill:true,allowDirectInvoice:true}};
+  // Not a test of vendor bill files: the company control is off here (tests/vendor-bill-files covers it).
+  seed.settings={...(seed.settings||{}),g1:{...(seed.settings?.g1||{}),billFileRequired:false}};
   assert.equal((await p.request.fetch('/api/data',{method:'PUT',data:{baseRev:0,data:seed},headers:{'X-ERP':'1'}})).status(),200);
   assert.ok((await p.request.fetch('/api/users',{method:'POST',data:{username:'reader',name:'Reader',role:'viewer',password},headers:{'X-ERP':'1'}})).ok());
   await p.goto('/');await p.waitForFunction(()=>window.ERPCloud?.state?.lastLocal&&typeof VIEWS!=='undefined');

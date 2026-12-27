@@ -12,6 +12,8 @@ const {server}=free?require('./free-http-harness.cjs'):require('../server/server
  seed.customers=[{id:'private-customer',name:'Test Customer',terms:30}];seed.suppliers=[{id:'supplier-test',name:'Test Supplier',terms:30,vatNo:'310000000000003'}];seed.employees=[{id:'private-hr',name:'Sensitive HR Test',salary:12345,basic:3000,housing:500,transport:200,other:0,gosiEmpPct:0,gosiErPct:2,status:'active'}];
  async function api(p,method,body,cookie){const r=await fetch(url+'/api/'+p,{method,headers:{'Content-Type':'application/json','X-ERP':'1',...(cookie?{Cookie:cookie}:{})},body:JSON.stringify(body)});return {status:r.status,body:await r.json(),cookie:r.headers.get('set-cookie')?.split(';')[0]};}
  const admin=await api('setup','POST',{username:'admin',name:'Test Admin',password,...(free?{setupToken:process.env.ERP_SETUP_TOKEN}:{})});
+ // Not a test of vendor bill files: the company control is off here (tests/vendor-bill-files covers it).
+ seed.settings={...(seed.settings||{}),g1:{...(seed.settings?.g1||{}),billFileRequired:false}};
  assert.equal(admin.status,200);assert.equal((await api('data','PUT',{baseRev:0,data:seed},admin.cookie)).status,200);
  assert.equal((await api('users','POST',{username:'hrtest',name:'HR Viewer',password,role:'custom',permissions:{hr:'read'}},admin.cookie)).status,200);
  const unauthorized=await fetch(url+'/js/app/00-letterhead-constants.js');assert.equal(unauthorized.status,401);console.log('PASS protected application assets before sign-in');

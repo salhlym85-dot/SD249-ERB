@@ -27,6 +27,8 @@ const PNG='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEh
   seed.suppliers=[{id:'s1',name:'Gulf Hire',terms:15,vatNo:'311111111100003'}];
   seed.fleet=[{id:'u1',code:'CR-150-70',category:'Crane',plate:'ABC 1234',status:'available',monthRate:26000,account:'4010',ownership:'subhire',supplierId:'s1'}];
   seed.settings={...(seed.settings||{}),g1:{...(seed.settings?.g1||{}),receivedOnly:false}};
+  // Not a test of vendor bill files: the company control is off here (tests/vendor-bill-files covers it).
+  seed.settings={...(seed.settings||{}),g1:{...(seed.settings?.g1||{}),billFileRequired:false}};
   assert.equal((await p.request.fetch('/api/data',{method:'PUT',data:{baseRev:0,data:seed},headers:{'X-ERP':'1'}})).status(),200);
   await p.goto('/');await ready();
   const ids=await p.evaluate(()=>{const d0=today(),no=nextNo('SO');

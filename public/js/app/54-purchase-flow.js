@@ -174,6 +174,7 @@ function puUnlink(poId){
 }
 
 /* ---- tabs ---- */
+const puFileRequired=()=>(typeof g1Cfg==='function'?g1Cfg().billFileRequired:true)!==false;
 const puFiles=billId=>(S.billAttachments||[]).filter(a=>a.billId===billId);
 function puBillsTab(p){
   const bills=(S.bills||[]).filter(b=>b.poId===p.id).sort((a,b)=>String(a.date).localeCompare(String(b.date)));
@@ -205,7 +206,7 @@ if(typeof saveBill==='function'){const puBillBase=saveBill;saveBill=function(e){
   const form=e.target,f=Object.fromEntries(new FormData(form)),file=form.elements.billFile?.files?.[0];
   const had=billDraftEdit?puFiles(billDraftEdit).length:0;
   if(!String(f.supplierInvNo||'').trim()){toast(puT("Enter the vendor's invoice number",'أدخل رقم فاتورة المورد'),true);return false;}
-  if(!file&&!had){toast(puT("Attach the vendor's invoice (PDF or photo) before posting",'أرفق فاتورة المورد (PDF أو صورة) قبل الترحيل'),true);return false;}
+  if(!file&&!had&&puFileRequired()){toast(puT("Attach the vendor's invoice (PDF or photo) before posting",'أرفق فاتورة المورد (PDF أو صورة) قبل الترحيل'),true);return false;}
   const d={...f,qtys:qtysFrom(f)};let plan;try{plan=planBill(d);}catch(x){toast(x.message,true);return false;}
   const vt=Number(f.vendorTotal);
   if(String(f.vendorTotal||'').trim()&&Math.abs(vt-plan.c.total)>0.01&&!confirm(puT(`The vendor's invoice total ${fmt(vt)} differs from this bill ${fmt(plan.c.total)}. Post anyway?`,`إجمالي فاتورة المورد ${fmt(vt)} يختلف عن هذه الفاتورة ${fmt(plan.c.total)}. هل تريد الترحيل؟`)))return false;
@@ -218,7 +219,7 @@ if(typeof saveBill==='function'){const puBillBase=saveBill;saveBill=function(e){
   return false;};}
 if(typeof finalizeBillDraft==='function'){const puFinalBase=finalizeBillDraft;finalizeBillDraft=function(id){
   const r=billDrafts().find(x=>x.id===id);
-  if(r&&!r.direct&&!puFiles(id).length)return toast(puT("Attach the vendor's invoice (PDF or photo) before posting",'أرفق فاتورة المورد (PDF أو صورة) قبل الترحيل'),true);
+  if(r&&puFileRequired()&&!puFiles(id).length)return toast(puT("Attach the vendor's invoice (PDF or photo) before posting",'أرفق فاتورة المورد (PDF أو صورة) قبل الترحيل'),true);
   return puFinalBase.apply(this,arguments);};}
 // A posted bill keeps at least one file.
 if(typeof removeWorkspaceFile==='function'){const puRemoveBase=removeWorkspaceFile;removeWorkspaceFile=function(key,id){
@@ -323,3 +324,19 @@ function puTrackTotal(p,l,month,n){
   entries[month]=q4(n-other);
   l.manualHoursByMonth=entries;l.lastManualMonth=month;
 }
+// Direct vendor bills (material bought without a purchase order) follow the same rule (owner, 26 Dec 2026).
+if(typeof saveBillDirect==='function'){const puDirectBase=saveBillDirect;saveBillDirect=function(e){
+  if((e.submitter?.value||'finalize')==='draft'||!puFileRequired())return puDirectBase.apply(this,arguments);
+  e.preventDefault();
+  const form=e.target,f=Object.fromEntries(new FormData(form)),file=form.elements.billFile?.files?.[0];
+  const had=billDraftEdit?puFiles(billDraftEdit).length:0;
+  if(!String(f.supplierInvNo||'').trim()){toast(puT("Enter the vendor's invoice number",'أدخل رقم فاتورة المورد'),true);return false;}
+  if(!file&&!had){toast(puT("Attach the vendor's invoice (PDF or photo) before posting",'أرفق فاتورة المورد (PDF أو صورة) قبل الترحيل'),true);return false;}
+  if(!file)return puDirectBase.apply(this,arguments);
+  let lines;try{lines=readLines('dbillL');}catch(x){toast(x.message,true);return false;}
+  (async()=>{try{
+    const rec=atomicRun(()=>saveBillDraftData({...f,direct:true,lines},billDraftEdit||''));
+    await saveWorkspaceFile('billAttachments',rec.id,file);
+    billDraftEdit='';ui.newOpen.dbill=false;finalizeBillDraft(rec.id);
+  }catch(x){toast(x.message,true);render();}})();
+  return false;};}

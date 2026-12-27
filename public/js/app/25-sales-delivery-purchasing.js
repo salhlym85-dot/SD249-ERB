@@ -9,7 +9,7 @@
    so nothing is counted twice.
    ===================================================================== */
 // Invoicing needs no delivery note or approved timesheet unless the company turns the control on (owner, 24 Dec 2026).
-const G1_DEF={minMargin:10,maxDisc:10,creditMode:'warn',deliveredOnly:false,receivedOnly:true,allowDirectSO:true,allowDirectInvoice:true,allowDirectBill:true};
+const G1_DEF={minMargin:10,maxDisc:10,creditMode:'warn',deliveredOnly:false,receivedOnly:true,allowDirectSO:true,allowDirectInvoice:true,allowDirectBill:true,billFileRequired:true};
 const g1Cfg=()=>({...G1_DEF,...((S.settings||{}).g1||{})});
 const g1NonStock=()=>!S.invSettings||S.invSettings.nonStock!==false;
 let g1Silent=false;
@@ -350,7 +350,7 @@ function g1TripCard(){
 /* ---------- sales settings, customer prices, drivers and vehicles ---------- */
 function g1SaveCfg(e){ e.preventDefault(); const f=Object.fromEntries(new FormData(e.target));
   const n=(k,lo,hi)=>{ const v=Number(f[k]); if(!(v>=lo&&v<=hi)) throw new Error(`${k==='minMargin'?'Minimum margin':'Discount limit'} must be between ${lo} and ${hi}`); return v; };
-  try{ const g={minMargin:n('minMargin',0,100),maxDisc:n('maxDisc',0,100),creditMode:f.creditMode==='block'?'block':'warn',deliveredOnly:f.deliveredOnly==='yes',receivedOnly:f.receivedOnly==='yes',allowDirectSO:f.allowDirectSO==='yes',allowDirectInvoice:f.allowDirectInvoice==='yes',allowDirectBill:f.allowDirectBill==='yes'};
+  try{ const g={minMargin:n('minMargin',0,100),maxDisc:n('maxDisc',0,100),creditMode:f.creditMode==='block'?'block':'warn',deliveredOnly:f.deliveredOnly==='yes',receivedOnly:f.receivedOnly==='yes',allowDirectSO:f.allowDirectSO==='yes',allowDirectInvoice:f.allowDirectInvoice==='yes',allowDirectBill:f.allowDirectBill==='yes',billFileRequired:f.billFileRequired==='yes'};
     S.settings={...(S.settings||{}),g1:g}; S.invSettings=S.invSettings||{}; S.invSettings.nonStock=f.nonStock==='yes';
     auditLog('settings','sales & purchase controls',JSON.stringify({...g,nonStock:S.invSettings.nonStock})); save(); render(); toast('Controls saved'); }catch(err){ toast(err.message,true); } return false; }
 function g1AddCustPrice(e){ e.preventDefault(); if(!erpModuleAction("sales","approve"))return; const f=Object.fromEntries(new FormData(e.target));
@@ -375,6 +375,7 @@ function vSalesCtl(){
     <label>Credit limit / overdue check<select name="creditMode"><option value="warn" ${c.creditMode==='warn'?'selected':''}>Warn and ask for approval</option><option value="block" ${c.creditMode==='block'?'selected':''}>Block</option></select></label>
     <label class="chk"><input type="checkbox" name="deliveredOnly" value="yes" ${c.deliveredOnly?'checked':''}> Invoice only confirmed delivery / approved service evidence</label><p class="muted" style="margin:2px 0 8px">Material products are always delivered before they are invoiced, whatever this setting. A direct purchase bill for materials puts them into the default warehouse when it is posted. Stock on hand is not required.</p>
     <label class="chk"><input type="checkbox" name="receivedOnly" value="yes" ${c.receivedOnly?'checked':''}> Require matched purchase receipts / approved service evidence</label>
+    <label class="chk"><input type="checkbox" name="billFileRequired" value="yes" ${c.billFileRequired!==false?'checked':''}> ${ERPText.markupLabel("Require the vendor's invoice file to post a vendor bill")}</label>
     <label class="chk"><input type="checkbox" name="allowDirectSO" value="yes" ${c.allowDirectSO?'checked':''}> Allow direct sales orders</label><label class="chk"><input type="checkbox" name="allowDirectInvoice" value="yes" ${c.allowDirectInvoice?'checked':''}> Allow direct customer invoices</label><label class="chk"><input type="checkbox" name="allowDirectBill" value="yes" ${c.allowDirectBill?'checked':''}> Allow direct vendor bills</label><label class="chk"><input type="checkbox" name="nonStock" value="yes" ${ns?'checked':''}> Direct and legacy invoices only: no stock movement</label>
     <div class="actions"><button>${ERPText.markupLabel("Save controls")}</button></div></form>
     <p class="muted">${window.ERPCloud?.active?"The server checks approved quotations, confirmed orders, deliveries and invoices using the signed-in account.":"Checks run at quotation, sales order and delivery note. Approvals are written to the audit log with the current audit user label. This is a local check, not a secure login."}</p></div>

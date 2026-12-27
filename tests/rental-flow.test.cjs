@@ -32,6 +32,8 @@ const PNG=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42
    {id:'r1',code:'SA-EQ-1',name:'Bulldozer hire',type:'rental',incomeAccount:'4010',unit:'HR',cat:'S'}];
   seed.fleet=[{id:'u1',code:'CR-150-70',category:'Bulldozer',make:'CAT',model:'D8',plate:'ABC 1234',status:'available',monthRate:30000,hourRate:0,dayRate:0,account:'4010',ownership:'subhire',supplierId:'s1'},
    {id:'u2',code:'EX-20',category:'Excavator',plate:'XYZ 9',status:'available',monthRate:26000,account:'4010',ownership:'company'}];
+  // Not a test of vendor bill files: the company control is off here (tests/vendor-bill-files covers it).
+  seed.settings={...(seed.settings||{}),g1:{...(seed.settings?.g1||{}),billFileRequired:false}};
   assert.equal((await p.request.fetch('/api/data',{method:'PUT',data:{baseRev:0,data:seed},headers:{'X-ERP':'1'}})).status(),200);
   await p.goto('/');await p.waitForFunction(()=>window.ERPCloud?.state?.lastLocal&&typeof VIEWS!=='undefined');
 

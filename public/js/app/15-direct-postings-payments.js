@@ -28,6 +28,7 @@ function directBillCard(){
         ${billNoField()}<label>${ERPText.markupLabel("Supplier invoice no.")}<input name="supplierInvNo" required></label>
         <label>${ERPText.markupLabel("Bill date")}<input type="date" name="date" value="${t}" required></label>
         <label>${ERPText.markupLabel("Note")}<input name="note"></label>
+        <label>${ERPText.markupLabel("Vendor's invoice file (PDF, JPG or PNG), required to post")}<input type="file" name="billFile" accept="application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png" data-bill-file></label>
       </div>
       <h3>${ERPText.markupLabel("Lines (excl. VAT)")}</h3>
       <div class="lines" id="dbillL" data-type="expense" data-any="1"></div>

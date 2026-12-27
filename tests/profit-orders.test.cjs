@@ -31,6 +31,8 @@ const PNG=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42
   seed.employees=[{id:'e1',no:'EMP-1',name:'Ahmed Saleh',status:'active',hireDate:'2023-03-01',nationality:'Saudi',basic:9000,housing:0,transport:0,other:0,gosiEmpPct:9.75,gosiErPct:11.75,leaveDays:21}];
   seed.settings={...seed.settings,g1:{deliveredOnly:false,receivedOnly:false,allowDirectBill:true,allowDirectInvoice:true}};
   seed.invSettings={costing:'wac',defaultWh:'wh-main',allowNegative:true,expiryDays:30,nonStock:false};
+  // Not a test of vendor bill files: the company control is off here (tests/vendor-bill-files covers it).
+  seed.settings={...(seed.settings||{}),g1:{...(seed.settings?.g1||{}),billFileRequired:false}};
   assert.equal((await p.request.fetch('/api/data',{method:'PUT',data:{baseRev:0,data:seed},headers:{'X-ERP':'1'}})).status(),200);
   assert.ok((await p.request.fetch('/api/users',{method:'POST',data:{username:'mona',name:'Mona Sales',role:'admin',password},headers:{'X-ERP':'1'}})).ok());
   assert.ok((await p.request.fetch('/api/users',{method:'POST',data:{username:'reader',name:'Reader',role:'viewer',password},headers:{'X-ERP':'1'}})).ok());

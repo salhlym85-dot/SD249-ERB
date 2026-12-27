@@ -17,6 +17,8 @@ const {server}=require(repo+'/server/server');const {chromium}=require(process.e
  seed.suppliers=[{id:'s1',name:'BIG CRANE ARABIA COMPANY',terms:30,vatNo:'310000000000003'},{id:'s2',name:'Site Fuel Supplies',terms:15,vatNo:'311111111111113'}];
  seed.items=[{id:'e1',code:'SA-EQ-107',name:'110T mobile crane with operator',type:'rental',salesAccount:'4000',unit:'HR',price:350,cat:'S'}];
  seed.settings={...seed.settings,g1:{deliveredOnly:false,receivedOnly:false}};
+ // Not a test of vendor bill files: the company control is off here (tests/vendor-bill-files covers it).
+ seed.settings={...(seed.settings||{}),g1:{...(seed.settings?.g1||{}),billFileRequired:false}};
  assert.equal((await p.request.fetch('/api/data',{method:'PUT',data:{baseRev:0,data:seed},headers:{'X-ERP':'1'}})).status(),200);
  await p.goto('/');await p.waitForFunction(()=>window.ERPCloud?.state?.lastLocal&&typeof VIEWS!=='undefined');
  const flush=()=>p.evaluate(()=>new Promise(r=>{save();const t=setInterval(()=>{if(!ERPCloud.state.pending&&!ERPCloud.state.sending){clearInterval(t);r(ERPCloud.state.conflict?JSON.stringify(ERPCloud.state.conflict):'');}},30);}));

@@ -14,6 +14,8 @@ const {server}=require('../server/server');
  seed.company={...seed.company,nameEn:'TEST COMPANY',nameAr:'TEST COMPANY AR',vatNo:'300000000000003',crn:'1234567890',street:'Test Street',city:'Test City'};
  seed.invSettings={...seed.invSettings,nonStock:true,autoReceive:false};
  seed.supplierTimesheets=[{id:'ts1',no:'TS-TEST',type:'eq',month:'2026-12',supplierId:'s1',status:'approved',startDate:'2026-12-01',endDate:'2026-12-02',holidayDates:['2026-12-02'],rows:[{name:'TEST CRANE',driverName:'TEST DRIVER',days:[8.5,null],overtime:[null,2.5],dayStates:['work','off']}]}];
+ // Not a test of vendor bill files: the company control is off here (tests/vendor-bill-files covers it).
+ seed.settings={...(seed.settings||{}),g1:{...(seed.settings?.g1||{}),billFileRequired:false}};
  assert.equal((await api('data','PUT',{baseRev:0,data:seed},admin.cookie)).status,200);
  assert.equal((await api('users','POST',{username:'buyer',name:'Test Buyer',password,role:'custom',permissions:{purchase:'write'}},admin.cookie)).status,200);
  const browser=await chromium.launch({headless:true,executablePath:process.env.CHROME_PATH,args:['--disable-background-networking']});

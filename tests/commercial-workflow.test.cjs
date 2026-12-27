@@ -12,6 +12,8 @@ const {server}=require('../server/server');
  seed.employees=[{id:'staff1',name:'Test employee',no:'EMP-1',status:'active'}];
  seed.items=[{id:'catalog-1',code:'AUDIT-MAT',name:'Test material',type:'material',salesAccount:'4100',expenseAccount:'5200',unit:'EA',price:100,cat:'S'}];
  seed.customers=[{id:'c1',name:'Test customer',terms:30}];seed.suppliers=[{id:'s1',name:'Test supplier',terms:30}];seed.settings={...seed.settings,g1:{deliveredOnly:true,receivedOnly:true}};
+ // Not a test of vendor bill files: the company control is off here (tests/vendor-bill-files covers it).
+ seed.settings={...(seed.settings||{}),g1:{...(seed.settings?.g1||{}),billFileRequired:false}};
  const set=await api('data','PUT',{baseRev:0,data:seed},admin);assert.equal(set.status,200,JSON.stringify(set.body));
  const browser=await chromium.launch({headless:true,executablePath:process.env.CHROME_PATH,args:['--disable-background-networking','--disable-component-update','--disable-sync','--disable-default-apps','--disable-extensions','--disable-breakpad','--disable-client-side-phishing-detection','--metrics-recording-only','--no-first-run','--no-default-browser-check','--no-proxy-server','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1']});const errors=[];
  try{

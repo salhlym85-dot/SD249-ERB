@@ -18,6 +18,8 @@ const {server}=require(repo+'/server/server');const {chromium}=require(process.e
   seed.customers=[{id:'c1',name:'Gulf Cranes',nameAr:'رافعات الخليج',terms:30,vatNo:'310000000000003',crn:'2050000000',attention:'Accounts',address:'Dammam'},{id:'c2',name:'Coast Logistics',terms:30},{id:'c3',name:'No Activity Co',terms:30}];
   seed.suppliers=[{id:'s1',name:'Site Fuel Supplies',terms:15,vatNo:'310000000000003'}];
   seed.settings={...seed.settings,g1:{deliveredOnly:false,receivedOnly:false,allowDirectBill:true}};
+  // Not a test of vendor bill files: the company control is off here (tests/vendor-bill-files covers it).
+  seed.settings={...(seed.settings||{}),g1:{...(seed.settings?.g1||{}),billFileRequired:false}};
   assert.equal((await p.request.fetch('/api/data',{method:'PUT',data:{baseRev:0,data:seed},headers:{'X-ERP':'1'}})).status(),200);
   await p.goto('/');await p.waitForFunction(()=>window.ERPCloud?.state?.lastLocal&&typeof VIEWS!=='undefined');
 

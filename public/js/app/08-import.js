@@ -428,7 +428,8 @@ function applyImport(){
       if(kind==='suppliers') addParty('sup',p);
       if(kind==='items') S.items.push(p);
       if(kind==='assets') addAsset(p);
-      if(kind==='bills') createBill({direct:true,...p.bill});
+      // Imported history has no files; the server accepts it from an administrator only.
+      if(kind==='bills'){const b=createBill({direct:true,...p.bill}),rec=(S.bills||[]).find(x=>x.id===b.id);if(rec)rec.imported=true;}
       if(kind==='journal') post(p.date,p.memo,p.lines,'IMP');
       if(kind==='employees'){ if(p.upd){ const e=p.upd, first=(e.salaryHistory||[])[0]; e.hireDate=p.hireDate; if(first&&!first.effective&&e.salaryHistory.length===1) first.effective=p.hireDate; auditLog('employee',e.id,'joining date added by import '+p.hireDate); } else addEmployee(p.d,null); }
       if(kind==='bank'){ post(p.date,p.memo,p.lines,'IMP',p.journal); S.importKeys=S.importKeys||{}; S.importKeys[p.key]=(S.importKeys[p.key]||0)+1; }

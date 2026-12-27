@@ -26,6 +26,8 @@ const password='UI-test-Sumou-2026';
  const d0=new Date().toISOString().slice(0,10),ago=n=>{const d=new Date(d0+'T00:00:00Z');d.setUTCDate(d.getUTCDate()-n);return d.toISOString().slice(0,10);};
  seed.leads=[{id:'l1',name:'Site A',stage:'quoted',value:120000,created:ago(5)},{id:'l2',name:'Site B',stage:'won',value:90000,created:ago(40),updated:ago(3)},{id:'l3',name:'Site C',stage:'new',value:45000,created:ago(2)},{id:'l4',name:'Site D',stage:'lost',value:30000,created:ago(45),updated:ago(35)},{id:'l5',name:'Site E',stage:'new',value:80000,created:ago(40)}];
  seed.settings={...seed.settings,g1:{deliveredOnly:false,receivedOnly:false,allowDirectBill:true}};
+ // Not a test of vendor bill files: the company control is off here (tests/vendor-bill-files covers it).
+ seed.settings={...(seed.settings||{}),g1:{...(seed.settings?.g1||{}),billFileRequired:false}};
  assert.equal((await p.request.fetch('/api/data',{method:'PUT',data:{baseRev:0,data:seed},headers:{'X-ERP':'1'}})).status(),200);
  await p.goto('/');await p.waitForFunction(()=>window.ERPCloud?.state?.lastLocal&&typeof VIEWS!=='undefined');
  const ids=await p.evaluate(async()=>{const d0=today();

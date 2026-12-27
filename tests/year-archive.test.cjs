@@ -19,6 +19,8 @@ const Y=new Date().getFullYear()-1;
  seed.suppliers=[{id:'s1',name:'Supplier One',terms:30,vatNo:'310000000000003'}];
  seed.items=[{id:'m1',code:'MT-1',name:'Steel plate',type:'material',salesAccount:'4100',expenseAccount:'5200',unit:'EA',price:1000,cat:'S'}];
  seed.settings={...seed.settings,g1:{allowDirectInvoice:true,allowDirectBill:true,deliveredOnly:false,receivedOnly:false}};
+ // Not a test of vendor bill files: the company control is off here (tests/vendor-bill-files covers it).
+ seed.settings={...(seed.settings||{}),g1:{...(seed.settings?.g1||{}),billFileRequired:false}};
  assert.equal((await p.request.fetch('/api/data',{method:'PUT',data:{baseRev:0,data:seed},headers:{'X-ERP':'1'}})).status(),200);
  await p.goto('/');await p.waitForFunction(()=>window.ERPCloud?.state?.lastLocal&&typeof VIEWS!=='undefined');
  const settle=()=>p.evaluate(()=>new Promise(r=>{const t=setInterval(()=>{if(!ERPCloud.state.pending&&!ERPCloud.state.sending){clearInterval(t);r();}},50);}));

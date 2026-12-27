@@ -69,6 +69,7 @@ Customer POs = أوامر شراء العملاء
 Customer PO = أمر شراء العميل
 Customer PO no. = رقم أمر شراء العميل
 Customer PO number = رقم أمر شراء العميل
+Require the vendor's invoice file to post a vendor bill = اشتراط ملف فاتورة المورد لترحيل فاتورة المورد
 Customer PO file (optional) = ملف أمر شراء العميل (اختياري)
 Customer timesheet file (optional) = ملف تايم شيت العميل (اختياري)
 Vendor invoice total incl. VAT (optional) = إجمالي فاتورة المورد شاملاً الضريبة (اختياري)
