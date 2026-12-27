@@ -231,7 +231,7 @@ function avPayGo(e,kind,id){
 const avInvLines=r=>(r.lines||[]).map(l=>({...l,net:avNum(l.net??avNum(l.qty)*avNum(l.price)),vat:avNum(l.vat)}));
 function avInvStatus(r){
   if(r.kind==='draft')return r.rec.status==='review'?AV_REVIEW:AV_DRAFT;
-  const i=r.rec;if(i.creditedBy)return ['Credited','مُشعَر دائن','grey'];
+  const i=r.rec;if(i.creditedBy)return ['Credited','مُشعَر دائن','blue'];
   const c=invCalc(i);if(c.out<=0.005)return AV_PAID;if(c.outTrade>0.005&&i.due<today())return AV_OVERDUE;return c.status==='partial'?AV_PART:AV_POSTED;
 }
 function avInvRows(){
