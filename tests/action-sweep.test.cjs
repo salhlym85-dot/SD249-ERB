@@ -72,6 +72,8 @@ const {server}=require('../server/server');
    // Start each click from the list: no open record, customer statements on the customer side.
    if(typeof soUi!=='undefined')soUi.open='';if(typeof poUi!=='undefined')poUi.open='';if(typeof avState==='function')for(const k of Object.keys(AV))avState(k).open='';
    if(typeof stm!=='undefined')stm={...stm,kind:'cust',letters:false};
+   // Reports start from their filter window.
+   if(typeof rcUi!=='undefined')Object.assign(rcUi,{home:false,win:false,form:null,shown:{},per:{},error:''});if(v==='rep')rep.type='tb';
    if(typeof exUi!=='undefined')Object.assign(exUi,{sec:'mine',open:'',creating:false,msg:null});
    ui.prNew=false;draft.itemEdit='';draft.stsEdit='';draft.wfSTS='';if(window.erpPrfUi)Object.assign(erpPrfUi,{open:false,edit:'',conv:''});draft.ctsEdit='';draft.qtEdit='';if(typeof avDirty!=='undefined')avDirty=null;document.querySelectorAll('.av-panel').forEach(x=>x.remove());
    go(v);

@@ -110,6 +110,9 @@ async function main(){
     // The saved note opens in its record window; Edit is in its action bar.
     await page.locator('#app .od-title h1',{hasText:created.no}).waitFor();
     await page.locator('#app .od-btns').getByRole('button',{name:'Edit',exact:true}).click();
+    // A field that has the cursor right after a redraw keeps it (tables were moved one frame later and typing was lost).
+    assert.equal(await page.evaluate(async()=>{render();await null;const q=document.querySelector('#dnRows [name=qty]');q.focus();
+      await new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>requestAnimationFrame(done))));return document.activeElement===q;}),true,'the cursor stays in the field');
     await rows.first().locator('[name=qty]').fill('4.25');
     await form.getByRole('button',{name:'Save changes',exact:true}).click();
     await form.waitFor({state:'detached'});

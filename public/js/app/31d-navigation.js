@@ -35,17 +35,16 @@ if(typeof ACC_MENU!=='undefined'){
     {k:'acc',l:'Journals & Accounts',items:[
       {h:'Chart of accounts and entries'},{l:'Chart of Accounts',js:"ddGo('coa')"},{l:'Journal Entries',js:"ddGo('je')"},{l:'Receipt / Payment Vouchers',js:"ddGo('vouch')"},
       {h:'Journals'},{l:'Sales',js:"openJournal('INV')"},{l:'Purchases',js:"openJournal('BILL')"},{l:'Bank and Cash',js:"openJournal('BANK')"},{l:'Miscellaneous',js:"openJournal('MISC')"},{l:'Cash Registers',js:"openJournal('CASH')"},
-      {h:'Financial statements'},{l:'Trial Balance',js:"ddGo('tbw')"},{l:'Profit and Loss',js:"ddGo('pl')"},{l:'Balance Sheet',js:"ddGo('bsh')"},
       {h:'Fixed assets'},{l:'Assets and depreciation',js:"ddGo('fa')"}]},
     {k:'rev',l:'Approvals & Review',items:[
       {h:'Approvals'},{l:'Approvals queue',js:"cyGo('apflow','approvals')"},
       {h:'Review'},{l:'Accounting review',js:"ddGo('vrev')"},{l:'Reconciliation & Period Close',js:"ddGo('financeops')"}]},
     {k:'fup',l:'Collections & Follow-Ups',v:'fup'},
-    {...old.rep,l:'Reports',items:[{l:'Reporting center',js:"ddGo('rep')"},...(Array.isArray(old.rep.items)?old.rep.items:[])]},
+    {...old.rep,l:'Reports',items:[{l:'Reporting center',js:"rcHome()"},...(Array.isArray(old.rep.items)?old.rep.items:[])]},
     {...old.cfg,l:'Settings'}
   ].filter(Boolean);
   ACC_MENU.splice(0,ACC_MENU.length,...next);
-  if(typeof ACC_MENU_META!=='undefined')Object.assign(ACC_MENU_META,{trx:['file','Customer, supplier and employee transactions'],acc:['file','Chart of accounts, journal entries and financial statements'],rev:['check','Approval queue, accounting review, reconciliation and period close'],fup:['users','Collections and customer follow-ups'],rep:['file','Financial, ageing, tax and operational reports'],cfg:['info','Accounting configuration']});
+  if(typeof ACC_MENU_META!=='undefined')Object.assign(ACC_MENU_META,{trx:['file','Customer, supplier and employee transactions'],acc:['file','Chart of accounts, journal entries and journals'],rev:['check','Approval queue, accounting review, reconciliation and period close'],fup:['users','Collections and customer follow-ups'],rep:['file','Financial, ageing, tax and operational reports'],cfg:['info','Accounting configuration']});
   if(typeof ACC_GROUP!=='undefined')Object.assign(ACC_GROUP,{tflow:'trx',inv:'trx',payin:'trx',bill:'trx',payout:'trx',payreq:'trx',xflow:'trx',vrev:'rev',financeops:'rev',apflow:'rev',coa:'acc',je:'acc',vouch:'acc',gll:'rep',glr:'rep',stm:'rep',tbw:'acc',pl:'acc',bsh:'acc',fa:'acc'});
 }
 

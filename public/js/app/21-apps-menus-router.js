@@ -77,9 +77,10 @@ const ACC_MENU=[
  {k:'rev',l:'Review',v:'vrev'},
  {k:'fup',l:'Follow-Ups',v:'fup'},
  {k:'rep',l:'Reporting',items:[
-   {h:'Financial'},{l:'Trial Balance',js:"ddGo('tbw')"},{l:'Profit and Loss',js:"ddGo('pl')"},{l:'Balance Sheet',js:"ddGo('bsh')"},
-   {h:'Ledgers and aging'},{l:'General Ledger',js:"ddGo('glr')"},{l:'Receivables Aging',js:"ddGo('arg')"},{l:'Payables Aging',js:"ddGo('apg')"},{l:'Statement of Accounts',js:"soaOpen(soaState().kind)"},
-   {h:'Tax and operations'},{l:'VAT Return',js:"ddGo('vatr')"},{l:'Equipment Utilisation',js:"ddGo('utl')"},{l:'Comparative Statements',js:"ddGo('fincompare')"},{l:'Cash-flow Forecast',js:"ddGo('cashforecast')"}]},
+   {h:'Financial'},{l:'Trial Balance',js:"rcPick('tb')"},{l:'Profit and Loss',js:"rcPick('is')"},{l:'Balance Sheet',js:"rcPick('bs')"},{l:'Comparative Statements',js:"rcPick('fincompare')"},
+   {h:'Ledgers'},{l:'General Ledger',js:"rcPick('gl')"},{l:'Partner Ledger',js:"rcPick('pl')"},{l:'Cash and Bank Book',js:"rcPick('cash')"},{l:'Journal Report',js:"rcPick('jr')"},
+   {h:'Customers and vendors'},{l:'Statement of Accounts',js:"soaOpen(soaState().kind)"},{l:'Receivables Aging',js:"rcPick('ar')"},{l:'Payables Aging',js:"rcPick('ap')"},
+   {h:'Tax and operations'},{l:'VAT Return',js:"rcPick('vat')"},{l:'VAT Summary',js:"rcPick('vatsum')"},{l:'Equipment Utilisation',js:"rcPick('util')"},{l:'Cash-flow Forecast',js:"rcPick('cashforecast')"}]},
  {k:'cfg',l:'Configuration',items:[
    {h:'Financial Reports'},{l:'Account Reports',js:"ddGo('rep')"},
    {h:'Accounting'},{l:'Chart of Accounts',js:"ddGo('coa')"},{l:'Journals',js:"ddGo('jrn')"},

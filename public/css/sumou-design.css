@@ -27,7 +27,7 @@
 .erp-workspace #app button.ghost, .erp-workspace #app .od-btns button.ghost { background: #fff; color: var(--ink); border: 1px solid #d5d9e4; border-radius: 8px; }
 .erp-workspace #app button.ghost:hover { border-color: var(--brand); color: var(--brand); }
 /* exports: white with a navy border, so the one filled button is the main action */
-.erp-workspace #app :is(button[value=print], button[value=excel], button[data-soa-pdf], button[data-soa-excel]):not(:disabled) { border-color: var(--brand); color: var(--brand); }
+.erp-workspace #app :is(button.ghost[value=print], button.ghost[value=excel], button[data-soa-pdf], button[data-soa-excel], button[data-rc-excel]):not(:disabled) { border-color: var(--brand); color: var(--brand); }
 .erp-workspace #app .st-kpi::before { background: var(--brand); left: auto; inset-inline-start: 0; }
 .erp-workspace #app .st-bar.rev, .erp-workspace #app .st-dot.rev, .erp-workspace #app .st-trend-foot span:first-child::before { background: var(--brand); }
 

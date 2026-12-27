@@ -43,14 +43,16 @@ const password='UI-test-Sumou-2026';
   await p.evaluate(()=>{soUi.tab='related';render();});
   await p.locator('#so-rel-inv button').first().click();await p.waitForTimeout(150);
   assert.notEqual(await p.evaluate(()=>view),'so');
-  const back=p.locator('#app [data-back-to-order]');assert.equal(await back.count(),1);assert.match(await back.innerText(),new RegExp('Back to sales order '+so.no));
+  // The Back button returns to the order with its tab (one button on every screen, 27 Dec 2026).
+  const back=p.locator('#app [data-back]');await back.waitFor();assert.equal(await back.count(),1);
   if(OUT)await p.screenshot({path:path.join(OUT,'back-to-order.png')});
-  await back.click();assert.deepEqual(await p.evaluate(()=>[view,soUi.open]),['so',so.id]);
-  // A menu click forgets it.
-  await p.evaluate(()=>{soUi.tab='related';render();});await p.locator('#so-rel-inv button').first().click();await p.waitForTimeout(100);
-  assert.equal(await p.locator('#app [data-back-to-order]').count(),1);
-  await p.locator('#nav .menu > button').first().click();await p.waitForTimeout(100);
-  assert.equal(await p.locator('#app [data-back-to-order]').count(),0,'menu navigation forgets the way back');
+  await back.click();assert.deepEqual(await p.evaluate(()=>[view,soUi.open,soUi.tab]),['so',so.id,'related']);
+  await back.click();assert.equal(await p.evaluate(()=>view),'sdash','then the screen before it');
+  // The module name in the path opens the first screen of the module.
+  await p.evaluate(()=>go('qt','sales'));await p.locator('.workspace-crumb .crumb-link',{hasText:'Sales'}).click();assert.equal(await p.evaluate(()=>view),'sdash');
+  // A form that was saved is skipped.
+  await p.evaluate(()=>go('sact','sales'));await p.locator('[data-sa-new]').click();await p.locator('#saForm [name=type]').selectOption('task');await p.locator('#saForm [name=subject]').fill('Call back');await p.locator('#saForm button[type=submit]').click();
+  await p.locator('#app .od-title h1').waitFor();await back.click();assert.deepEqual(await p.evaluate(()=>[view,!!saForm,avState('sact').open]),['sact',false,'']);
   // Arabic phone.
   const m=await session({width:390,height:800});assert.ok((await m.request.fetch('/api/login',{method:'POST',data:{username:'faisal',password},headers:{'X-ERP':'1'}})).ok());await m.goto('/');await m.waitForFunction(()=>window.ERPCloud?.state?.lastLocal&&typeof VIEWS!=='undefined');
   await m.evaluate(()=>localStorage.setItem('sumou-erp-language','ar'));await m.reload();await m.waitForFunction(()=>window.ERPCloud?.state?.lastLocal&&typeof VIEWS!=='undefined');

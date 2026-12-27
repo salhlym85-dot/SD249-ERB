@@ -25,7 +25,7 @@ const {server}=require('../server/server');
  await page.locator('.ddtop').filter({hasText:'Reports'}).click();
  assert.equal(await page.locator('.dd.is-open').count(),1);
  await page.locator('.dd.is-open .ddpanel button').filter({hasText:'Trial Balance'}).click();
- assert.equal(await page.evaluate(()=>view),'tbw');console.log('PASS click navigation and menu selection');
+ assert.deepEqual(await page.evaluate(()=>[view,rep.type]),['rep','tb']);await page.locator('#rcFilters button[value=view]').click();console.log('PASS click navigation and menu selection');
  await page.locator('.st-global-search').click();await page.locator('#stCommandInput').fill('Quotations');
  await page.locator('#stCommandInput').press('Enter');assert.equal(await page.evaluate(()=>view),'qt');console.log('PASS keyboard workspace search');
  await page.evaluate(()=>newJournalEntry(''));await page.waitForSelector('.select-lookup-trigger');
