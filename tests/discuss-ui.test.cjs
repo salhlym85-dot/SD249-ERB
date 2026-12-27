@@ -113,6 +113,8 @@ const {server}=require('../server/server');
   await writer.locator('[data-team=bell]').click();
   await writer.locator('[data-team=silent]').click();
   await writer.locator('[data-team=bell]').waitFor();
+  // Messages within two seconds of each other make one sound; this one is to be heard on its own.
+  await writer.waitForTimeout(2100);
   await admin.locator('#discText').fill('Message alert test');await admin.locator('#discSend').click();
   await writer.waitForFunction(()=>window.toneCount>=4,null,{timeout:20000});
   await admin.locator('[data-action=options]').click();

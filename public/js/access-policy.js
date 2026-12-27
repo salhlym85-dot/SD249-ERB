@@ -22,7 +22,7 @@ function disabledWorkspaces(data){const value=data?.settings?.disabledWorkspaces
 function workspaceEnabled(user,m){return !workspaceSwitches.includes(m)||!user?.disabledWorkspaces?.includes(m);}
 function workspaceUser(user,data){return user?{...user,disabledWorkspaces:disabledWorkspaces(data)}:user;}
 function discussionRouteEnabled(user,route){
- return workspaceEnabled(user,'discuss')||route==='discuss/directory'||/^discuss\/(?:avatar|profile)\//.test(route);
+ return workspaceEnabled(user,'discuss')||route==='discuss/directory'||route==='discuss/prefs'||/^discuss\/(?:avatar|profile)\//.test(route);
 }
 function permissions(user){
  const role=user&&user.role;

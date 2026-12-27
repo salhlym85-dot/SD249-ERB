@@ -8,6 +8,7 @@ import { createHash, pbkdf2Sync, scryptSync, randomBytes, timingSafeEqual } from
 import Access from '../public/js/access-policy.js';
 import Integrity from '../server/integrity.js';
 import Discuss from '../server/discuss.js';
+import Live from '../server/live.js';
 import purchaseApproval from '../server/purchase-approval.js';
 import attachments from '../server/document-attachments.js';
 import YearArchive from '../server/year-archive.js';
@@ -252,7 +253,26 @@ export class ErpStore{
 
 // Only this engine handles /api requests. All checks run on the trusted server.
 export class ErpEngine{
- constructor(storage,env,background=promise=>void promise){this.background=background;this.store=new ErpStore(storage);this.discuss=new Discuss.DiscussService(this.store,()=>this.store.users(),(...a)=>this.store.audit(...a));this.env=env;this.tail=Promise.resolve();this.largeReads=0}
+ constructor(storage,env,background=promise=>void promise){this.background=background;this.store=new ErpStore(storage);this.discuss=new Discuss.DiscussService(this.store,()=>this.store.users(),(...a)=>this.store.audit(...a));this.env=env;this.tail=Promise.resolve();this.largeReads=0;
+  // Open live connections; the Durable Object replaces this list with its own.
+  this.sockets=()=>[];
+  this.live=this.discuss.connect(new Live.LiveHub(()=>this.sockets(),d=>this.liveUser(d)));
+ }
+ liveUser(data){
+  const s=this.store.one('SELECT username,exp FROM sessions WHERE hash=?',String(data.session||''));if(!s||s.exp<=Date.now())return null;
+  const u=this.store.user(s.username);
+  return u&&!u.disabled&&Access.discussionRouteEnabled(this.workspaceUser(u),'discuss/live')?u:null;
+ }
+ /* Checks a request for a live connection; accept(data) completes it. */
+ openLive(req,accept){
+  if(req.method!=='GET'||String(req.headers.get('upgrade')).toLowerCase()!=='websocket')return fail(400,'A live connection is required');
+  // A WebSocket is not covered by the usual cross-site checks, so the page's own address is required.
+  if(req.headers.get('origin')!==new URL(req.url).origin)return fail(403,'Origin not allowed');
+  const s=this.store.session(req);if(!s)return fail(401,'Please sign in');
+  const data={username:s.u.username,session:s.hash};
+  if(!this.liveUser(data))return fail(403,'Discussion is disabled for this company');
+  return accept(data);
+ }
  async fetch(req){
   // Read bounded request bodies before queueing; a slow upload must not block the company object.
   // Authorization is checked again after parsing and inside the serialized mutation stage.
@@ -315,14 +335,14 @@ export class ErpEngine{
     if(stored.startsWith('pbkdf2$'))u.pw=hashPassword(b.password);
     u.lastLogin=stamp();S.tx(()=>{S.saveUser(u);S.clearRate([key]);S.exec('UPDATE attempts SET n=MAX(0,n-1) WHERE key=?',ik);S.audit('login',u.username,u.username)});return logged(u);
    }
-   if(route==='logout'&&method==='POST'){if(sess)S.tx(()=>{S.exec('DELETE FROM sessions WHERE hash=?',sess.hash);S.audit('logout',me.username,me.username)});return response(200,{ok:true},{'Set-Cookie':cookie('',0)})}
+   if(route==='logout'&&method==='POST'){if(sess)S.tx(()=>{S.exec('DELETE FROM sessions WHERE hash=?',sess.hash);S.audit('logout',me.username,me.username)});this.live.sweep();return response(200,{ok:true},{'Set-Cookie':cookie('',0)})}
    if(route==='me'&&method==='GET'){const x=need();return x||response(200,{user:publicUser(this.workspaceUser(me))})}
    if(route==='password'&&method==='POST'){
     const x=need();if(x)return x;const b=await input();me=recheck();
     const key='password:'+digest(userKey(me.username));if(!S.loginRate([[key,8],['password-ip:'+digest(ip),30]]))return fail(429,'Too many failed attempts. Try again in 15 minutes.');
     if(!verifyPassword(b.current,me.pw))return fail(400,'Current password is wrong');
     if(!validPassword(b.password))return fail(400,'New password must be at least 10 characters');
-    me.pw=hashPassword(b.password);S.tx(()=>{S.saveUser(me);S.revoke(me.username,sess.hash);S.clearRate([key]);S.audit('password_changed',me.username,me.username)});return response(200,{ok:true});
+    me.pw=hashPassword(b.password);S.tx(()=>{S.saveUser(me);S.revoke(me.username,sess.hash);S.clearRate([key]);S.audit('password_changed',me.username,me.username)});this.live.sweep();return response(200,{ok:true});
    }
    if(route==='call-config'&&method==='GET'){
     const x=need();if(x)return x;
@@ -356,10 +376,11 @@ export class ErpEngine{
     }
     return fail(405,'Method not allowed');
    }
-   const notify=(topic,recipients)=>{
+   const notify=(topic,recipients,kind=()=>topic)=>{
     try{
      const names=new Set(recipients.filter(Boolean).map(n=>n.toLowerCase()));
      names.delete(me.username.toLowerCase());
+     for(const n of names)if(!this.discuss.wants(n,kind(n)))names.delete(n);
      if(names.size)this.background(new Alerts(S,url.origin).dispatch(names,topic).catch(()=>console.warn('Notification delivery failed')));
     }catch{console.warn('Notification queue unavailable')}
    };
@@ -386,7 +407,8 @@ export class ErpEngine{
    if(route.startsWith('discuss/')){const x=need();if(x)return x;me=this.workspaceUser(recheck());if(!Access.discussionRouteEnabled(me,route))return fail(403,'Discussion is disabled for this company');const result=this.discuss.handle(route,method,parsed,me,url.searchParams);
     if(method==='POST'){
      const message=/^discuss\/groups\/([^/]+)\/messages$/.exec(route);
-     if(message)notify('messages',S.rows('SELECT username FROM disc_members WHERE groupId=?',message[1]).map(m=>m.username));
+     const sent=message?[{gid:message[1],id:result.id}]:result.sent||[];
+     for(const m of sent)if(!m.duplicate&&!result.duplicate)notify('messages',this.discuss.memberNames(m.gid),n=>this.discuss.alertKind(m.gid,m.id,n));
      if(route==='discuss/call'&&parsed.action==='offer')notify('calls',[S.one('SELECT peer FROM disc_calls WHERE id=?',result.call.id)?.peer]);
     }
     return response(200,result);
@@ -479,7 +501,7 @@ export class ErpEngine{
     if(b.name!==undefined)next.name=String(b.name).slice(0,80);if(b.password!==undefined)next.pw=hashPassword(b.password);
     if(userKey(u.username)===userKey(me.username)&&(next.role!=='admin'||next.disabled))return fail(400,'You cannot disable or demote your own administrator account');
     if(![...S.users().filter(o=>userKey(o.username)!==userKey(u.username)),next].some(o=>o.role==='admin'&&!o.disabled))return fail(400,'Keep at least one active administrator');
-    S.tx(()=>{S.saveUser(next);S.revoke(u.username);S.audit('user_updated',me.username,u.username,JSON.stringify({role:next.role,disabled:next.disabled,permissions:Access.permissions(next),actionPermissions:Access.actionPermissions(next),passwordReset:b.password!==undefined}))});
+    S.tx(()=>{S.saveUser(next);S.revoke(u.username);S.audit('user_updated',me.username,u.username,JSON.stringify({role:next.role,disabled:next.disabled,permissions:Access.permissions(next),actionPermissions:Access.actionPermissions(next),passwordReset:b.password!==undefined}))});this.live.sweep();
     return response(200,{user:publicUser(next)});
    }
    if(route==='security-log'&&method==='GET'){const x=need('admin');return x||response(200,{log:S.rows('SELECT at,action,actor,target,detail FROM security ORDER BY id DESC LIMIT 500')})}

@@ -2,7 +2,11 @@
  * Durable Object; deliberately excluded from financial snapshot writes. */
 'use strict';
 const {Buffer}=require('node:buffer');
-const LIMITS=Object.freeze({groups:100,directs:1000,avatarBytes:128*1024,profileBodyBytes:220*1024,messages:20000,fileBytes:1024*1024,filesPerMessage:3,totalFileBytes:96*1024*1024,bodyBytes:5*1024*1024,page:60,text:4000,members:250});
+const Notify=require('../public/js/notify-policy');
+const LIMITS=Object.freeze({groups:100,directs:1000,avatarBytes:128*1024,profileBodyBytes:220*1024,messages:20000,fileBytes:1024*1024,filesPerMessage:3,totalFileBytes:96*1024*1024,bodyBytes:5*1024*1024,page:60,text:4000,members:250,forwardTo:5,reactions:12,saved:500,results:40});
+// Reactions are limited to this list, so nothing else can be stored as one.
+const REACTIONS=Object.freeze(['👍','❤️','😂','😮','😢','🙏','✅','👏','🎉','👀','🔥','❌']);
+const POLL_ONLINE_MS=100000;
 const err=(code,message)=>Object.assign(Error(message),{code});
 const now=()=>new Date().toISOString();
 const key=u=>String(u||'').toLowerCase();
@@ -39,7 +43,16 @@ class DiscussService{
   db.exec('CREATE TABLE IF NOT EXISTS disc_identity (username TEXT PRIMARY KEY, number TEXT UNIQUE NOT NULL)');
   db.exec('CREATE TABLE IF NOT EXISTS disc_personal (gid TEXT,username TEXT,cleared INTEGER,hidden INTEGER,archived INTEGER,PRIMARY KEY(gid,username))');
   db.exec('CREATE TABLE IF NOT EXISTS disc_calls (id TEXT PRIMARY KEY,gid TEXT,caller TEXT,peer TEXT,video INTEGER,offer TEXT,answer TEXT,expires INTEGER,peerExpiry INTEGER)');
-  this.db=db;this.listUsers=listUsers;this.audit=audit;
+  this.db=db;this.listUsers=listUsers;this.audit=audit;this.live=null;
+  db.exec('CREATE TABLE IF NOT EXISTS disc_prefs (username TEXT PRIMARY KEY, data TEXT NOT NULL)');
+  db.exec('CREATE TABLE IF NOT EXISTS disc_presence (username TEXT PRIMARY KEY, seen INTEGER NOT NULL, polling INTEGER NOT NULL)');
+  db.exec('CREATE TABLE IF NOT EXISTS disc_delivered (gid TEXT, username TEXT, through INTEGER NOT NULL, PRIMARY KEY(gid,username))');
+  db.exec('CREATE TABLE IF NOT EXISTS disc_mentions (username TEXT, gid TEXT, messageId INTEGER, PRIMARY KEY(username,gid,messageId))');
+  db.exec('CREATE INDEX IF NOT EXISTS disc_mention_msg ON disc_mentions(messageId)');
+  db.exec('CREATE TABLE IF NOT EXISTS disc_reactions (messageId INTEGER, username TEXT, emoji TEXT, at TEXT NOT NULL, PRIMARY KEY(messageId,username,emoji))');
+  db.exec('CREATE TABLE IF NOT EXISTS disc_saved (username TEXT, messageId INTEGER, at TEXT NOT NULL, PRIMARY KEY(username,messageId))');
+  db.exec('CREATE INDEX IF NOT EXISTS disc_saved_msg ON disc_saved(messageId)');
+  db.exec('CREATE TABLE IF NOT EXISTS disc_forwards (messageId INTEGER PRIMARY KEY, author TEXT NOT NULL)');
   db.tx(()=>{
    db.exec('CREATE TABLE IF NOT EXISTS disc_groups (id TEXT PRIMARY KEY, title TEXT NOT NULL, description TEXT NOT NULL, createdBy TEXT NOT NULL, createdAt TEXT NOT NULL, archived INTEGER NOT NULL DEFAULT 0, version INTEGER NOT NULL DEFAULT 1)');
    db.exec('CREATE TABLE IF NOT EXISTS disc_members (groupId TEXT NOT NULL, username TEXT NOT NULL, write INTEGER NOT NULL, upload INTEGER NOT NULL, moderate INTEGER NOT NULL, manage INTEGER NOT NULL, lastRead INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(groupId,username))');
@@ -116,6 +129,51 @@ class DiscussService{
   this.db.exec('INSERT OR REPLACE INTO disc_profiles VALUES (?,?,?,?,?,?,?)',id,phone.trim(),email.trim(),avatarType,avatarData,avatarVersion,uuid());this.audit('user_profile_updated',u.username,id,'Contact details or profile image changed');});
   return {profile:this.profile(id,u)};
  }
+ /* ---- settings, presence and delivery ---- */
+ connect(hub){this.live=hub;hub.service=this;return hub;}
+ memberNames(gid){return this.db.rows('SELECT username FROM disc_members WHERE groupId=?',gid).map(m=>m.username);}
+ changed(gid,type='changed'){this.live?.notify(this.memberNames(gid),{type,gid});}
+ prefsOf(username){const row=this.db.one('SELECT data FROM disc_prefs WHERE username=?',key(username));let raw=null;if(row)try{raw=JSON.parse(row.data);}catch{}return Notify.normalize(raw);}
+ getPrefs(u){return {prefs:this.prefsOf(u.username),stored:!!this.db.one('SELECT username FROM disc_prefs WHERE username=?',key(u.username))};}
+ setPrefs(u,b){
+  const bad=Notify.problems(b.prefs);if(bad.length)throw err(400,'Unknown or invalid setting: '+bad.slice(0,3).join(', ').slice(0,120));
+  const before=this.prefsOf(u.username),prefs=Notify.normalize({...before,...b.prefs});
+  this.db.exec('INSERT OR REPLACE INTO disc_prefs VALUES (?,?)',key(u.username),JSON.stringify(prefs));
+  if(before.hideOnline!==prefs.hideOnline)this.live?.notify(null,{type:'presence',username:key(u.username),online:!prefs.hideOnline&&this.live.online().has(key(u.username))});
+  return {prefs,stored:true};
+ }
+ /* Whether a device alert may be sent to this person now (their own switches, mute, Do Not Disturb, quiet hours). */
+ wants(username,kind){return Notify.allows(this.prefsOf(username),kind);}
+ alertKind(gid,messageId,username){
+  if(this.db.one('SELECT 1 AS y FROM disc_mentions WHERE username=? AND gid=? AND messageId=?',key(username),gid,messageId))return 'mention';
+  return this.db.one('SELECT gid FROM disc_direct WHERE gid=?',gid)?'direct':'group';
+ }
+ lastSeen(username,polling=0){this.db.exec('INSERT OR REPLACE INTO disc_presence VALUES (?,?,?)',key(username),Date.now(),polling);}
+ /* Without a live connection the browser asks regularly; that also counts as being online. */
+ polled(u,live){
+  if(live.has(key(u.username)))return;
+  const row=this.db.one('SELECT * FROM disc_presence WHERE username=?',key(u.username));
+  if(!row||!row.polling||Date.now()-row.seen>45000)this.lastSeen(u.username,1);
+ }
+ presence(username,live=this.live?.online()||new Set()){
+  if(this.prefsOf(username).hideOnline)return {online:false,seen:''};
+  if(live.has(key(username)))return {online:true,seen:''};
+  const row=this.db.one('SELECT * FROM disc_presence WHERE username=?',key(username));
+  if(!row)return {online:false,seen:''};
+  return row.polling&&Date.now()-row.seen<POLL_ONLINE_MS?{online:true,seen:''}:{online:false,seen:new Date(row.seen).toISOString()};
+ }
+ delivered(g,u){
+  if(!g.last||!g.permissions.view)return false;
+  const row=this.db.one('SELECT through FROM disc_delivered WHERE gid=? AND username=?',g.id,key(u.username));
+  if(row&&row.through>=g.last)return false;
+  this.db.exec('INSERT OR REPLACE INTO disc_delivered VALUES (?,?,?)',g.id,key(u.username),g.last);
+  return true;
+ }
+ /* Tells the author of the latest message that it was delivered or read. */
+ receipt(gid,u){
+  const m=this.db.one('SELECT author FROM disc_messages WHERE groupId=? ORDER BY id DESC LIMIT 1',gid);
+  if(m&&m.author!==key(u.username))this.live?.notify([m.author],{type:'receipt',gid});
+ }
  groupRows(u){return this.db.rows('SELECT g.*,d.a AS directA,d.b AS directB FROM disc_groups g LEFT JOIN disc_direct d ON d.gid=g.id WHERE EXISTS (SELECT 1 FROM disc_members m WHERE m.groupId=g.id AND m.username=?) OR (d.gid IS NULL AND ?=1) ORDER BY g.archived,g.title,g.id',key(u.username),u.role==='admin'?1:0);}
  prefs(g,u){
   return this.db.one('SELECT * FROM disc_personal WHERE gid=? AND username=?',g.id,key(u.username))||{cleared:0,hidden:0,archived:0};
@@ -141,8 +199,11 @@ class DiscussService{
   return {ok:true};
  }
  listGroups(u){
-  const people=new Map(this.people().map(p=>[p.username,p]));
-  return this.groupRows(u).map(g=>this.info(g,u,people)).filter(Boolean);
+  const people=new Map(this.people().map(p=>[p.username,p])),live=this.live?.online()||new Set();
+  this.polled(u,live);
+  const list=this.groupRows(u).map(g=>this.info(g,u,people)).filter(Boolean);
+  for(const g of list){if(g.kind==='direct'&&!g.peer.unavailable)g.peer={...g.peer,...this.presence(g.peer.username,live)};if(this.delivered(g,u))this.receipt(g.id,u);}
+  return list;
  }
  info(g,u,directory=null){
   const m=this.member(g,u);
@@ -158,8 +219,9 @@ class DiscussService{
   const p=this.prefs(g,u);
   const last=m?this.db.one('SELECT id,body,author,authorName,createdAt,deletedAt FROM disc_messages WHERE groupId=? AND id>? ORDER BY id DESC LIMIT 1',g.id,p.cleared):null;
   const unread=m?this.db.one('SELECT COUNT(*) AS n FROM disc_messages WHERE groupId=? AND id>? AND author<>? AND deletedAt IS NULL',g.id,Math.max(m.lastRead,p.cleared),key(u.username)).n:0;
-  const lastMessage=last?{body:last.deletedAt?'Message removed':last.body.slice(0,100)||'Attachment',author:last.author,authorName:last.authorName,createdAt:last.createdAt}:null;
-  return {personalArchive:!!p.archived,hidden:!!p.hidden&&!last,id:g.id,kind:direct?'direct':'group',peer,title,description,archived:!!g.archived,version:g.version,createdAt:g.createdAt,permissions:perms,last:last?.id||0,unread,lastMessage};
+  const mentioned=m?this.db.one('SELECT MAX(messageId) AS id FROM disc_mentions WHERE username=? AND gid=? AND messageId>?',key(u.username),g.id,Math.max(m.lastRead,p.cleared))?.id||0:0;
+  const lastMessage=last?{id:last.id,removed:!!last.deletedAt,avatarVersion:directory?.get(last.author)?.avatarVersion||'',body:last.deletedAt?'Message removed':last.body.slice(0,160)||'Attachment',author:last.author,authorName:last.authorName,createdAt:last.createdAt}:null;
+  return {personalArchive:!!p.archived,hidden:!!p.hidden&&!last,id:g.id,kind:direct?'direct':'group',peer,title,description,archived:!!g.archived,version:g.version,createdAt:g.createdAt,permissions:perms,last:last?.id||0,unread,mentioned,lastMessage};
  }
  direct(u,b){
   const other=this.account(b.username,u),a=key(u.username),c=key(other.username);
@@ -235,17 +297,24 @@ class DiscussService{
   const m=this.db.one('SELECT * FROM disc_messages WHERE groupId=? AND id=?',g.id,numId(id));
   if(!m)throw err(404,'Message not found');return m;
  }
- present(m,g,members,cutoff){
+ present(m,g,members,cutoff,u){
   const parent=m.replyTo>cutoff?this.db.one('SELECT id,authorName,body,deletedAt FROM disc_messages WHERE id=? AND groupId=?',m.replyTo,g.id):null;
   const readBy=members.filter(a=>a.username!==m.author&&a.lastRead>=m.id);
   const files=m.deletedAt?[]:this.db.rows('SELECT id,name,type,bytes FROM disc_files WHERE messageId=? ORDER BY id',m.id);
-  const author=members.find(a=>a.username===m.author);
+  const author=members.find(a=>a.username===m.author),people=new Map(members.map(a=>[a.username,a.name])),reactions=[];
+  if(!m.deletedAt)for(const x of this.db.rows('SELECT emoji,username FROM disc_reactions WHERE messageId=? ORDER BY at,username',m.id)){
+   let e=reactions.find(o=>o.emoji===x.emoji);if(!e)reactions.push(e={emoji:x.emoji,count:0,mine:false,names:[]});
+   e.count++;if(x.username===key(u.username))e.mine=true;if(e.names.length<20)e.names.push(people.get(x.username)||x.username);
+  }
+  const own=m.author===key(u.username),reached=own?members.filter(a=>a.username!==m.author&&(a.delivered>=m.id||a.lastRead>=m.id)).length:0;
   return {id:m.id,author:m.author,authorName:author?.name||m.authorName,authorAvatarVersion:author?.avatarVersion||'',body:m.deletedAt?'':m.body,createdAt:m.createdAt,editedAt:m.editedAt,deleted:!!m.deletedAt,pinned:!!m.pinned,
    reply:parent?{id:parent.id,authorName:parent.authorName,body:parent.deletedAt?'Message removed':parent.body.slice(0,160)||'Attachment'}:null,files,
-   readCount:readBy.length,readBy:readBy.slice(0,10).map(a=>({username:a.username,name:a.name}))};
+   reactions,saved:!m.deletedAt&&!!this.db.one('SELECT 1 AS y FROM disc_saved WHERE username=? AND messageId=?',key(u.username),m.id),forwarded:m.deletedAt?'':this.db.one('SELECT author FROM disc_forwards WHERE messageId=?',m.id)?.author||'',
+   deliveredCount:reached,readCount:readBy.length,readBy:readBy.slice(0,10).map(a=>({username:a.username,name:a.name}))};
  }
  messages(g,u,query){
-  const membership=this.check(g,u),members=this.activeMembers(g);
+  const membership=this.check(g,u),live=this.live?.online()||new Set(),reached=new Map(this.db.rows('SELECT username,through FROM disc_delivered WHERE gid=?',g.id).map(d=>[d.username,d.through]));
+  const members=this.activeMembers(g).map(m=>({...m,delivered:reached.get(m.username)||0,...this.presence(m.username,live)}));
   const q=String(query.get('q')||'').trim(),before=numId(query.get('before'));
   if(q.length>150)throw err(400,'Search text is too long');
   // Bound to one group, including replies, files, search and pagination.
@@ -258,12 +327,15 @@ class DiscussService{
   const more=rows.length>LIMITS.page;
   const page=rows.slice(0,LIMITS.page).reverse();
   const pinned=this.db.rows('SELECT id,authorName,body FROM disc_messages WHERE groupId=? AND pinned=1 AND deletedAt IS NULL AND id>? ORDER BY id DESC LIMIT 10',g.id,cutoff).map(p=>({id:p.id,authorName:p.authorName,body:p.body.slice(0,160)||'Attachment'}));
-  return {group:this.info(g,u),messages:page.map(m=>this.present(m,g,members,cutoff)),members,pinned,more,unreadThrough:membership.lastRead};
+  const group=this.info(g,u);if(group.kind==='direct'&&!group.peer.unavailable)group.peer={...group.peer,...this.presence(group.peer.username,live)};
+  return {group,messages:page.map(m=>this.present(m,g,members,cutoff,u)),members,pinned,more,unreadThrough:membership.lastRead};
  }
  read(g,u,b){
   this.check(g,u);
   const m=this.message(g,b.through);
+  const before=this.member(g,u).lastRead;
   this.db.exec('UPDATE disc_members SET lastRead=MAX(lastRead,?) WHERE groupId=? AND username=?',m.id,g.id,key(u.username));
+  if(m.id>before)this.receipt(g.id,u);
   return {ok:true};
  }
  send(g,u,b){
@@ -279,12 +351,27 @@ class DiscussService{
   if(!body&&!files.length)throw err(400,'Write a message or add an attachment');
   if(b.replyTo&&Number(b.replyTo)<=this.prefs(g,u).cleared)throw err(404,'Message not found');
   const reply=b.replyTo?this.message(g,b.replyTo).id:null;
+  return this.store(g,u,b.nonce,body,files,reply);
+ }
+ mentions(g,id,body){
+  this.db.exec('DELETE FROM disc_mentions WHERE messageId=?',id);
+  if(!body.includes('@'))return;
+  const names=new Set(this.memberNames(g.id));
+  for(const [,raw] of body.matchAll(/@([A-Za-z0-9._-]{3,40})/g)){
+   const full=key(raw),name=names.has(full)?full:full.replace(/[._-]+$/,'');
+   if(names.has(name))this.db.exec('INSERT OR IGNORE INTO disc_mentions VALUES (?,?,?)',name,g.id,id);
+  }
+ }
+ /* Writes one new message with its files; every way of sending goes through these limits. */
+ store(g,u,nonce,body,files,reply,forwardedFrom=''){
   return this.db.tx(()=>{
    if(this.db.one('SELECT COUNT(*) AS n FROM disc_messages').n>=LIMITS.messages)throw err(409,'Discussion message limit reached; contact your administrator');
    if(this.db.one('SELECT COUNT(*) AS n FROM disc_messages WHERE author=? AND createdAt>?',key(u.username),new Date(Date.now()-60000).toISOString()).n>=30)throw err(429,'Too many messages. Try again in a minute');
    if(files.length&&Number(this.db.one('SELECT COALESCE(SUM(bytes),0) AS n FROM disc_files').n)+files.reduce((n,f)=>n+f.bytes,0)>LIMITS.totalFileBytes)throw err(413,'Discussion attachment storage limit reached');
-   this.db.exec('INSERT INTO disc_messages(groupId,author,authorName,body,replyTo,createdAt,nonce) VALUES (?,?,?,?,?,?,?)',g.id,key(u.username),String(u.name||u.username).slice(0,80),body,reply,now(),b.nonce);
-   const id=this.db.one('SELECT id FROM disc_messages WHERE groupId=? AND author=? AND nonce=?',g.id,key(u.username),b.nonce).id;
+   this.db.exec('INSERT INTO disc_messages(groupId,author,authorName,body,replyTo,createdAt,nonce) VALUES (?,?,?,?,?,?,?)',g.id,key(u.username),String(u.name||u.username).slice(0,80),body,reply,now(),nonce);
+   const id=this.db.one('SELECT id FROM disc_messages WHERE groupId=? AND author=? AND nonce=?',g.id,key(u.username),nonce).id;
+   this.mentions(g,id,body);
+   if(forwardedFrom)this.db.exec('INSERT INTO disc_forwards VALUES (?,?)',id,forwardedFrom);
    for(const f of files)this.db.exec('INSERT INTO disc_files VALUES (?,?,?,?,?,?)',f.id,id,f.name,f.type,f.bytes,f.data);
    return {id};
   });
@@ -295,7 +382,68 @@ class DiscussService{
   if(typeof b.body!=='string'||b.body.trim().length>LIMITS.text)throw err(400,'Invalid message text');
   const text=b.body.trim();
   if(!text&&!this.db.one('SELECT id FROM disc_files WHERE messageId=? LIMIT 1',m.id))throw err(400,'Message cannot be empty');
-  this.db.exec('UPDATE disc_messages SET body=?,editedAt=? WHERE id=?',text,now(),m.id);return {ok:true};
+  this.db.tx(()=>{
+   this.db.exec('UPDATE disc_messages SET body=?,editedAt=? WHERE id=?',text,now(),m.id);this.mentions(g,m.id,text);
+   this.audit('discuss_message_edited',u.username,g.id,'Message '+m.id+' edited');
+  });return {ok:true};
+ }
+ /* A message the person may see: a member, not removed, and not cleared from their own view. */
+ visible(g,u,id){
+  this.check(g,u);const m=this.message(g,id);
+  if(m.deletedAt||m.id<=this.prefs(g,u).cleared)throw err(404,'Message not found');return m;
+ }
+ react(g,u,id,b){
+  const m=this.visible(g,u,id);
+  if(g.archived)throw err(403,'Archived group is read-only');
+  if(!REACTIONS.includes(b.emoji)||typeof b.on!=='boolean')throw err(400,'Unknown reaction');
+  if(!b.on)this.db.exec('DELETE FROM disc_reactions WHERE messageId=? AND username=? AND emoji=?',m.id,key(u.username),b.emoji);
+  else this.db.exec('INSERT OR IGNORE INTO disc_reactions VALUES (?,?,?,?)',m.id,key(u.username),b.emoji,now());
+  return {ok:true};
+ }
+ save(g,u,id,b){
+  if(typeof b.saved!=='boolean')throw err(400,'Invalid saved status');
+  if(!b.saved){this.db.exec('DELETE FROM disc_saved WHERE username=? AND messageId=?',key(u.username),numId(id));return {ok:true};}
+  const m=this.visible(g,u,id);
+  if(this.db.one('SELECT COUNT(*) AS n FROM disc_saved WHERE username=?',key(u.username)).n>=LIMITS.saved)throw err(409,'Saved message limit reached');
+  this.db.exec('INSERT OR IGNORE INTO disc_saved VALUES (?,?,?)',key(u.username),m.id,now());return {ok:true};
+ }
+ forward(g,u,id,b){
+  const m=this.visible(g,u,id);
+  if(!isId(b.nonce))throw err(400,'A unique message identifier is required');
+  if(!Array.isArray(b.to)||!b.to.length||b.to.length>LIMITS.forwardTo||new Set(b.to).size!==b.to.length)throw err(400,'Choose up to 5 conversations');
+  const files=this.db.rows('SELECT name,type,bytes,data FROM disc_files WHERE messageId=? ORDER BY id',m.id);
+  // Every destination is checked before anything is sent.
+  const targets=b.to.map(gid=>{
+   const t=this.group(gid),member=this.check(t,u,'write');
+   if(t.archived||t.directA&&this.info(t,u).peer?.unavailable)throw err(403,'This conversation cannot receive messages');
+   if(files.length&&!member.upload)throw err(403,'You do not have attachment permission');
+   return t;
+  });
+  const source=this.db.one('SELECT author FROM disc_forwards WHERE messageId=?',m.id)?.author||m.authorName;
+  const sent=[];
+  for(const [i,t] of targets.entries()){
+   // One request id gives each destination its own stable id, so a repeated request does not send twice.
+   const nonce=b.nonce.slice(0,-1)+(((parseInt(b.nonce.slice(-1),16)||0)+i)%16).toString(16);
+   const old=this.db.one('SELECT id FROM disc_messages WHERE groupId=? AND author=? AND nonce=?',t.id,key(u.username),nonce);
+   sent.push({gid:t.id,id:old?old.id:this.store(t,u,nonce,m.body,files.map(f=>({...f,id:uuid()})),null,source).id,duplicate:!!old});
+  }
+  return {sent};
+ }
+ found(m,u,groups){
+  const g=groups.get(m.groupId);
+  return {id:m.id,gid:m.groupId,title:g.title,kind:g.kind,author:m.author,authorName:m.authorName,body:m.body.slice(0,240)||'Attachment',createdAt:m.createdAt};
+ }
+ readable(u){return new Map(this.db.rows('SELECT g.*,d.a AS directA,d.b AS directB,COALESCE(p.cleared,0) AS cleared FROM disc_members m JOIN disc_groups g ON g.id=m.groupId LEFT JOIN disc_direct d ON d.gid=g.id LEFT JOIN disc_personal p ON p.gid=g.id AND p.username=m.username WHERE m.username=?',key(u.username)).map(g=>{const i=this.info(g,u);return [g.id,{title:i.title,kind:i.kind,cleared:g.cleared}];}));}
+ savedList(u){
+  const groups=this.readable(u);
+  return {messages:this.db.rows('SELECT m.* FROM disc_saved s JOIN disc_messages m ON m.id=s.messageId WHERE s.username=? AND m.deletedAt IS NULL ORDER BY s.at DESC,s.messageId DESC',key(u.username)).filter(m=>groups.has(m.groupId)&&m.id>groups.get(m.groupId).cleared).map(m=>this.found(m,u,groups))};
+ }
+ /* Search in every conversation the person belongs to, newest first. */
+ search(u,query){
+  const q=String(query.get('q')||'').trim();if(q.length<2||q.length>150)throw err(400,'Search for 2 to 150 characters');
+  const groups=this.readable(u);
+  const rows=this.db.rows('SELECT m.* FROM disc_messages m JOIN disc_members b ON b.groupId=m.groupId AND b.username=? LEFT JOIN disc_personal p ON p.gid=m.groupId AND p.username=b.username WHERE m.deletedAt IS NULL AND m.id>COALESCE(p.cleared,0) AND (instr(lower(m.body),lower(?))>0 OR EXISTS(SELECT 1 FROM disc_files f WHERE f.messageId=m.id AND instr(lower(f.name),lower(?))>0)) ORDER BY m.id DESC LIMIT ?',key(u.username),q,q,LIMITS.results+1);
+  return {messages:rows.slice(0,LIMITS.results).filter(m=>groups.has(m.groupId)).map(m=>this.found(m,u,groups)),more:rows.length>LIMITS.results};
  }
  remove(g,u,id){
   const member=this.check(g,u),m=this.message(g,id);if(m.id<=this.prefs(g,u).cleared)throw err(404,'Message not found');
@@ -303,7 +451,7 @@ class DiscussService{
   if(m.deletedAt)return {ok:true};
   this.db.tx(()=>{
    this.db.exec("UPDATE disc_messages SET body='',deletedAt=?,pinned=0 WHERE id=?",now(),m.id);
-   this.db.exec('DELETE FROM disc_files WHERE messageId=?',m.id);
+   for(const t of ['disc_files','disc_reactions','disc_saved','disc_mentions','disc_forwards'])this.db.exec('DELETE FROM '+t+' WHERE messageId=?',m.id);
    this.audit('discuss_message_removed',u.username,g.id,'Message '+m.id+' removed');
   });return {ok:true};
  }
@@ -321,9 +469,25 @@ class DiscussService{
   return {file:{id:f.id,name:f.name,type:f.type,bytes:f.bytes,data:f.data}};
  }
  handle(route,method,b,u,query=new URLSearchParams()){
+  const at=/^discuss\/groups\/([^/]+)\/(settings|messages)(?:\/|$)/.exec(route),write=method!=='GET'&&at&&!/\/save$/.test(route);
+  const before=write&&at[2]==='settings'?this.memberNames(at[1]):[];
+  const result=this.route(route,method,b,u,query);
+  // Signals go out only after the change is stored.
+  if(this.live){
+   if(write)this.live.notify([...new Set([...before,...this.memberNames(at[1])])],{type:'changed',gid:at[1]});
+   for(const s of result.sent||[])this.changed(s.gid);
+   if(route==='discuss/groups'&&method==='POST')this.changed(result.group.id);
+  }
+  return result;
+ }
+ route(route,method,b,u,query){
   if(!u||u.disabled)throw err(401,'Please sign in');
   if(route==='discuss/call'&&method==='POST')return {call:require('./calls')(this,u,b)};
-  if(route==='discuss/groups'&&method==='GET')return {call:require('./calls')(this,u,{}),groups:this.listGroups(u),canCreate:u.role==='admin',limits:LIMITS};
+  if(route==='discuss/groups'&&method==='GET')return {call:require('./calls')(this,u,{}),groups:this.listGroups(u),canCreate:u.role==='admin',limits:LIMITS,reactions:REACTIONS};
+  if(route==='discuss/prefs'&&method==='GET')return this.getPrefs(u);
+  if(route==='discuss/prefs'&&method==='PATCH')return this.setPrefs(u,b);
+  if(route==='discuss/saved'&&method==='GET')return this.savedList(u);
+  if(route==='discuss/search'&&method==='GET')return this.search(u,query);
   if(route==='discuss/people'&&method==='GET')return {people:this.people()};
   if(route==='discuss/direct'&&method==='POST')return this.direct(u,b);
   const profile=/^discuss\/profile\/([A-Za-z0-9._-]{3,40})$/.exec(route);
@@ -334,7 +498,7 @@ class DiscussService{
   if(route==='discuss/groups'&&method==='POST')return this.create(u,b);
   if(route==='discuss/directory'&&method==='GET'){if(u.role!=='admin')throw err(403,'Administrator only');return {directory:this.people()};}
   const file=/^discuss\/files\/([^/]+)$/.exec(route);if(file&&method==='GET')return this.download(file[1],u);
-  const r=/^discuss\/groups\/([^/]+)(?:\/(settings|messages|read|personal)(?:\/([^/]+)(?:\/(pin))?)?)?$/.exec(route);
+  const r=/^discuss\/groups\/([^/]+)(?:\/(settings|messages|read|personal)(?:\/([^/]+)(?:\/(pin|react|save|forward))?)?)?$/.exec(route);
   if(!r)throw err(404,'Unknown discussion route');
   const g=this.group(r[1]),part=r[2],id=r[3],sub=r[4];
   if(!id&&!sub){
@@ -349,8 +513,11 @@ class DiscussService{
    if(!sub&&method==='PATCH')return this.edit(g,u,id,b);
    if(!sub&&method==='DELETE')return this.remove(g,u,id);
    if(sub==='pin'&&method==='POST')return this.pin(g,u,id,b);
+   if(sub==='react'&&method==='POST')return this.react(g,u,id,b);
+   if(sub==='save'&&method==='POST')return this.save(g,u,id,b);
+   if(sub==='forward'&&method==='POST')return this.forward(g,u,id,b);
   }
   throw err(405,'Unsupported discussion action');
  }
 }
-module.exports={DiscussService,LIMITS};
+module.exports={DiscussService,LIMITS,REACTIONS};

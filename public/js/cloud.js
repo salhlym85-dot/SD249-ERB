@@ -51,7 +51,7 @@
     b.innerHTML=`<button type="button" id="reqOpen" onclick="openRequests()">📋 <span id="reqCount"></span></button><button type="button" class="workspace-account workspace-profile-button" data-account-profile title="${ERPText.markupLabel("My profile & contact details")}"><span class="erp-account-avatar" data-account-avatar><span class="workspace-avatar" aria-hidden="true">${escH(initial)}</span></span><span class="workspace-account-text"><strong title="${escH(name)}">${escH(name)}</strong><small>${escH(ERPText.text(role))}</small></span>${window.ERPProfiles?.icon('user','erp-profile-button-icon')||''}</button> ${u.role==='admin'?'':("<a href=\"admin.html?tab=password\">"+ERPText.markupLabel("My password")+"</a>")} <button type="button" id="clOut">${ERPText.markupLabel("Sign out")}</button>`;
     window.ERPAlerts?.mount(u,b);
     window.ERPProfiles?.bindAccount(u,b);
-    b.querySelector('#clOut').onclick=async()=>{ if((st.pending||st.sending)&&!confirm(ERPText.text("Some changes are still being saved. Sign out anyway?"))) return; await call('logout',{method:'POST'}); location.reload(); }; }
+    b.querySelector('#clOut').onclick=async()=>{ const queue=window.ERPLive?.outbox;if((st.pending||st.sending)&&!confirm(ERPText.text("Some changes are still being saved. Sign out anyway?"))) return; if(queue?.waiting()&&!confirm(ERPText.text("Some messages have not been sent yet and will be lost. Sign out anyway?"))) return; queue?.clear(); await call('logout',{method:'POST'}); location.reload(); }; }
   const escH=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
   function downloadMine(){ const blob=new Blob([JSON.stringify(S,null,2)],{type:'application/json'}); const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=`erp-unsaved-copy-${new Date().toISOString().slice(0,16).replace(/[:T]/g,'-')}.json`; a.click(); }
 
@@ -94,6 +94,7 @@
 
   /* ---------- saving ---------- */
   function lockSession(message){
+    window.ERPLive?.stop();window.dispatchEvent(new CustomEvent('erp-session-end'));
     st.locked=true;st.pending=null;st.remote=null;st.lastLocal=null;st.user=null;S=blank();
     document.getElementById('app').replaceChildren();document.getElementById('nav').replaceChildren();document.getElementById('rail').replaceChildren();document.getElementById('launcher').replaceChildren();document.getElementById('clUser')?.remove();stCloseCommand();bar('');
     modal(`<h2>${ERPText.markupLabel("Session ended")}</h2><p>${escH(message)}</p><button onclick="location.reload()">${ERPText.markupLabel("Sign in again")}</button>`);
