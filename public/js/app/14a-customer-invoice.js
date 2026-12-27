@@ -347,7 +347,6 @@ html,body{margin:0;padding:0;background:white;direction:ltr}
 .cn-body .inv-lines td.l{padding-left:6px;padding-right:2px;white-space:nowrap}
 .cn-end .inv-sign{margin-top:0;padding-top:70px}
 .cn-reason{border:1px solid #B9C4D4;border-left:3px solid #F47206;padding:7px 10px}
-.cn-ref{font-size:9px;color:#4A5566;overflow-wrap:anywhere}
 @media print{.inv-print{display:none}.cn-sheet{width:210mm;min-height:0;margin:0}.cn-brand{position:fixed}}
 `;
   function creditNote(d,orig){
@@ -375,7 +374,6 @@ html,body{margin:0;padding:0;background:white;direction:ltr}
         (d.ret?total('Retention ('+d.retPct+'%)','المبلغ المحتجز',d.ret):'')+
         '<div class="due"><span>Total credit<br>'+ar('إجمالي الإشعار الدائن')+'</span><b>'+SAR+' '+num(d.total)+'</b></div></div></div>'+
       '<div class="inv-words"><span>'+amountWordsEN(d.total)+'</span>'+ar(amountWordsAR(d.total))+'</div>'+
-      (d.draft?'':'<div class="cn-ref">Electronic tax document | '+ar('مستند ضريبي إلكتروني')+' · UUID '+esc(d.uuid)+' · ICV '+esc(d.icv)+' · Hash '+esc(String(d.hash||'').slice(0,32))+'…</div>')+
       '<div class="inv-sign"><div>For '+esc(ownSeller(seller)?'Sumou':seller.nameEn)+': name, signature, stamp</div><div>Received by customer: name, date, stamp</div></div></div>';
     return '<!doctype html><html lang="en" dir="ltr"><head><meta charset="utf-8"><title>'+esc(d.irn)+'</title><style>'+css+SHEET_CSS+'</style></head><body>'+
       '<div class="inv-print"><button onclick="window.print()">Print / Save as PDF · طباعة / حفظ PDF</button></div>'+
