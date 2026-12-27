@@ -327,5 +327,58 @@ html,body{margin:0;padding:0;background:white;direction:ltr}
         pages.map((p,i)=>pageHtml(inv,p,i+1,pages.length)).join('')+'</main></body></html>';
     }finally{frame.remove();}
   }
-  window.SumouInvoicePrint={config:CONFIG,adapt,html,ownSeller};
+  /* The credit note, drawn with the invoice's own blocks on the invoice's letterhead. In print the letterhead is
+     fixed, so it repeats on every page, and the empty table head and foot keep the text clear of it. */
+  const SHEET_CSS=`
+.cn-sheet{position:relative;isolation:isolate;width:794px;min-height:1123px;margin:0 auto;color:#1B2430;font:12px/1.45 Roboto,'Noto Sans Arabic',Arial,sans-serif;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.cn-sheet *{box-sizing:border-box}
+.cn-sheet [lang=ar]{font-family:'Noto Sans Arabic',Arial,sans-serif;direction:rtl;unicode-bidi:isolate}
+.cn-brand{position:absolute;top:0;left:0;width:794px;height:1123px;z-index:-1}
+.cn-frame{width:794px;border-collapse:collapse}
+.cn-frame>thead td{height:140px}
+.cn-frame>tfoot td{height:52px}
+.cn-frame>tbody>tr>td{padding:0 28px;vertical-align:top}
+.cn-body{display:flex;flex-direction:column;gap:10px}
+.cn-body .inv-lines thead{display:table-header-group}
+.cn-body .inv-lines tr,.cn-end,.cn-body .inv-parties{break-inside:avoid}
+.cn-end{display:flex;flex-direction:column;gap:10px}
+.cn-body .inv-totals{width:350px}
+.cn-body .inv-totals>div:not(.due){grid-template-columns:auto minmax(0,1fr) auto}
+.cn-body .inv-lines td.l{padding-left:6px;padding-right:2px;white-space:nowrap}
+.cn-end .inv-sign{margin-top:0;padding-top:70px}
+.cn-reason{border:1px solid #B9C4D4;border-left:3px solid #F47206;padding:7px 10px}
+@media print{.inv-print{display:none}.cn-sheet{width:210mm;min-height:0;margin:0}.cn-brand{position:fixed}}
+`;
+  function creditNote(d,orig){
+    const seller=d.seller||S.company||{},buyer=d.buyer||{};
+    const row=(en,value,arabic)=>'<div><span>'+en+'</span><b>'+esc(value)+'</b>'+ar(arabic)+'</div>';
+    const meta=row('Issue date, time',[date(d.issueDate),d.issueTime].filter(Boolean).join(' '),'تاريخ الإصدار')+
+      row('Original invoice',d.origIrn,'الفاتورة الأصلية')+(orig?.issueDate?row('Invoice date',date(orig.issueDate),'تاريخ الفاتورة'):'')+
+      (orig?.cpoNo?row('Customer PO no.',orig.cpoNo,'رقم أمر الشراء'):'');
+    const party=(en,arabic,name,nameAr,facts)=>'<section class="inv-party"><header><span>'+en+'</span>'+ar(arabic)+'</header><div>'+
+      '<b>'+esc(name)+'</b>'+(nameAr?'<b lang="ar">'+esc(nameAr)+'</b>':'')+facts.filter(f=>f[1]).map(f=>'<p><span>'+f[0]+' '+esc(f[1])+'</span>'+ar(f[2])+'</p>').join('')+'</div></section>';
+    const lines=d.lines.map((l,i)=>'<tr><td class="l">'+(i+1)+'</td><th class="l" scope="row">'+esc(l.desc)+(l.descAr?'<br>'+ar(esc(l.descAr)):'')+'</th><td>'+esc(l.unit)+
+      '</td><td>'+num(l.qty)+'</td><td>'+num(l.price)+'</td><td>'+num(l.net)+'</td><td>'+num(l.vat)+'<br><small>'+(CATRATE[l.cat]*100).toFixed(0)+'%</small></td><td>'+num(Number(l.net)+Number(l.vat))+'</td></tr>').join('');
+    const head=[['#','',5,'l'],['Description','الوصف',27,'l'],['Unit','الوحدة',8],['Qty','الكمية',9],['Unit price','سعر الوحدة',12],['Amount excl. VAT','قبل الضريبة',13],['VAT','الضريبة',12],['Total incl. VAT','شامل الضريبة',14]]
+      .map(h=>'<th'+(h[3]?' class="l"':'')+' style="width:'+h[2]+'%">'+h[0]+(h[1]?'<br>'+ar(h[1]):'')+'</th>').join('');
+    const total=(en,arabic,v)=>'<div><span>'+en+'</span>'+ar(arabic)+'<span>'+SAR+' '+num(v)+'</span></div>';
+    const rates=unique(d.lines.map(l=>(CATRATE[l.cat]*100).toFixed(0)));
+    const body='<div class="inv-title"><h1>'+(d.draft?'DRAFT CREDIT NOTE':'CREDIT NOTE')+'</h1><div class="no">'+esc(d.irn)+'</div><div class="ar" lang="ar">'+(d.draft?'مسودة إشعار دائن':'إشعار دائن')+'</div></div>'+
+      (d.draft?'<div class="inv-notice"><span>Draft, not issued.</span>'+ar('مسودة، لم تصدر بعد.')+'</div>':'')+
+      '<div class="inv-parties">'+party('Customer','العميل',buyer.name,buyer.nameAr,[['VAT no.',buyer.vat,'الرقم الضريبي'],['City',buyer.city,'المدينة']])+
+        '<div class="inv-meta">'+meta+'</div></div>'+
+      '<div class="cn-reason"><b>Reason | '+ar('السبب')+':</b> '+esc(d.reason)+(d.note?'<br><b>Description | '+ar('الوصف')+':</b> '+esc(d.note):'')+'</div>'+
+      '<table class="inv-lines"><thead><tr>'+head+'</tr></thead><tbody>'+lines+'</tbody></table>'+
+      '<div class="cn-end"><div class="inv-pay"><div class="inv-qr">'+(d.draft||!d.qr?'':invoiceQrSvg(d.qr,118))+'</div><div class="inv-totals">'+
+        total('Taxable amount','المبلغ الخاضع للضريبة',d.net)+total('VAT '+(rates.length===1?rates[0]+'%':''),'ضريبة القيمة المضافة',d.vat)+
+        (d.ret?total('Retention ('+d.retPct+'%)','المبلغ المحتجز',d.ret):'')+
+        '<div class="due"><span>Total credit<br>'+ar('إجمالي الإشعار الدائن')+'</span><b>'+SAR+' '+num(d.total)+'</b></div></div></div>'+
+      '<div class="inv-words"><span>'+amountWordsEN(d.total)+'</span>'+ar(amountWordsAR(d.total))+'</div>'+
+      '<div class="inv-sign"><div>For '+esc(ownSeller(seller)?'Sumou':seller.nameEn)+': name, signature, stamp</div><div>Received by customer: name, date, stamp</div></div></div>';
+    return '<!doctype html><html lang="en" dir="ltr"><head><meta charset="utf-8"><title>'+esc(d.irn)+'</title><style>'+css+SHEET_CSS+'</style></head><body>'+
+      '<div class="inv-print"><button onclick="window.print()">Print / Save as PDF · طباعة / حفظ PDF</button></div>'+
+      '<main class="cn-sheet"><div class="cn-brand">'+branding(seller)+'</div>'+
+      '<table class="cn-frame"><thead><tr><td></td></tr></thead><tbody><tr><td><div class="cn-body">'+body+'</div></td></tr></tbody><tfoot><tr><td></td></tr></tfoot></table></main></body></html>';
+  }
+  window.SumouInvoicePrint={config:CONFIG,adapt,html,ownSeller,creditNote};
 })();
