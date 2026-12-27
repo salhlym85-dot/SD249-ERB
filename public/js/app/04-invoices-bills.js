@@ -15,6 +15,22 @@ function directSO(customerId,lines){
 }
 // The customer PO number of the order's last invoice, to fill the next one.
 function invLastPo(so){const i=(S.invoices||[]).filter(x=>x.soId===so.id&&x.cpoNo).at(-1);return i?.cpoNo||'';}
+/* Extra lines on an invoice made from a sales order (owner, 27 Dec 2026): a charge that is not on the order, such as
+   overtime, fuel or transport. They carry no product, so they never move stock or use the order's quantities, and like
+   every line they can be changed only until the invoice is issued. */
+function invExtraLines(list){
+  const lines=(list||[]).map(l=>({desc:String(l.desc||'').trim(),descAr:String(l.descAr||'').trim(),unit:String(l.unit||'').trim()||'EA',qty:Number(l.qty),price:Number(l.price),
+    cat:l.cat||'S',reason:String(l.reason||'').trim(),account:String(l.account||''),itemId:'',extra:true}));
+  if(lines.length)validateLines(lines,'revenue');
+  for(const l of lines)if(!(l.price>0))throw new Error(ERPText.language==='ar'?`${l.desc}: أدخل سعر البند الإضافي`:`${l.desc}: enter the price of the extra line`);
+  return lines;
+}
+// The customer PO number is optional; an invoice without one is issued only after a warning.
+function invPoConfirmed(d){
+  const so=S.salesOrders.find(s=>s.id===d.soId);if(!so)return true;
+  if(String(d.custPoNo||'').trim()||S.customerPos.find(p=>p.id===so.cpoId)?.custPoNo||so.cpoNo||invLastPo(so))return true;
+  return confirm(ERPText.language==='ar'?'لا يوجد رقم أمر شراء العميل على هذه الفاتورة. هل تريد إصدارها بدونه؟':'This invoice has no customer PO number. Issue it without one?');
+}
 function planInvoice(d){
   requireCompany();
   if(d.direct&&!g1Cfg().allowDirectInvoice)throw Error('Direct customer invoicing is disabled in company controls');
@@ -27,7 +43,6 @@ function planInvoice(d){
   if(!d.direct&&so.cpoId&&!po) throw new Error(`${so.no} is linked to a customer purchase order that no longer exists`);
   // The customer PO number is entered on the invoice (update file, 24 Dec 2026), filled from the order's last invoice.
   const custPoNo=d.direct?'':String(d.custPoNo||'').trim()||po?.custPoNo||so.cpoNo||invLastPo(so);
-  if(!d.direct&&!custPoNo)throw Error('Enter the customer PO number');
   (d.dnIds||[]).forEach(id=>{ const dn=(S.deliveryNotes||[]).find(x=>x.id===id); if(!dn||dn.soId!==so.id) throw new Error('Delivery note does not belong to this sales order'); if(dn.invId||!['delivered','pod'].includes(g1DnSt(dn))) throw new Error(`${dn.no} is not available for invoicing`); });
   const buyer=custById(so.customerId);
   if(!buyer) throw new Error('The customer on the sales order was not found');
@@ -40,7 +55,8 @@ function planInvoice(d){
     if(!(want<=rem+1e-9)) throw new Error(`${l.desc}: quantity ${want} is more than the ${rem} remaining on ${so.no}`);
     picked.push({...l,qty:want,soLineId:l.id});
   });
-  if(!picked.length) throw new Error('Enter a quantity to invoice on at least one line');
+  const extra=d.direct?[]:invExtraLines(d.extraLines);
+  if(!picked.length&&!extra.length) throw new Error('Enter a quantity to invoice on at least one line');
   if(!d.direct&&g1Cfg().deliveredOnly) picked.forEach(l=>{ const left=wfReadySales(so,so.lines.find(x=>x.id===l.soLineId));
     if(l.qty>left+1e-9) throw new Error(`${l.desc}: invoicing ${l.qty} but only ${left} is delivered and not yet invoiced on ${so.no}`); });
   picked.forEach(l=>{
@@ -50,7 +66,7 @@ function planInvoice(d){
     }
     if(!l.account) throw new Error(`"${l.desc}": choose an income or sales account. Set it on the product or on the line.`);
   });
-  validateLines(picked,d.direct?ANY_ACC_CLASS:'revenue');
+  if(picked.length)validateLines(picked,d.direct?ANY_ACC_CLASS:'revenue');
   const fulfillment=d.direct?[]:wfAllocateSales(so,picked,d.dnIds,d.date);
   const cogs={}, stockIssues=[], pendingIss=[];
   const whId=d.whId||invCfg().defaultWh;
@@ -87,7 +103,7 @@ function planInvoice(d){
   Object.entries(cogs).forEach(([k,v])=>{const [ex,inv]=k.split('|'); cogsLines.push({account:ex,debit:v},{account:inv,credit:v});});
   const subtype=buyer.vatNo?'standard':'simplified';
   if(subtype==='standard'&&!validVat(buyer.vatNo)) throw new Error('Customer VAT number is invalid');
-  const c=calcLines(picked);
+  const c=calcLines([...picked,...extra]);
   const retPct=Math.min(100,Math.max(0,Number(d.retPct)||0));
   const ret=r2(c.total*retPct/100);
 

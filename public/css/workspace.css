@@ -302,7 +302,7 @@
 .erp-workspace #app .line-editor .lf-brand,.erp-workspace #app .line-editor .lf-discount,.erp-workspace #app .line-editor .lf-uom,.erp-workspace #app .line-editor .lf-mob{grid-column:span 3}
 .erp-workspace #app .line-editor .lf-account{grid-column:span 4}
 .erp-workspace #app .line-editor .lf-machine{grid-column:span 6}
-.erp-workspace #app .line-editor .lf-month{grid-column:span 3}
+.erp-workspace #app .line-editor .lf-month,.erp-workspace #app .line-editor .lf-basis,.erp-workspace #app .line-editor .lf-hours{grid-column:span 2}
 .erp-workspace #app .line-editor .lf-tax,.erp-workspace #app .line-editor .lf-price,.erp-workspace #app .line-editor .lf-reason{grid-column:span 2}
 .erp-workspace #app .line-editor .lf-qty,.erp-workspace #app .line-editor .line-remove{grid-column:span 1}
 .erp-workspace #app #poL .line-editor .lf-tax,.erp-workspace #app #poL .line-editor .lf-reason{display:none}
@@ -313,7 +313,7 @@
 .erp-workspace #app .row.line-editor,.erp-workspace #app #poL .row.line-editor{grid-template-columns:repeat(6,minmax(0,1fr))}
 .erp-workspace #app .line-editor .lf-item,.erp-workspace #app .line-editor .lf-desc,.erp-workspace #app .line-editor .lf-ar,.erp-workspace #app .line-editor .lf-account{grid-column:span 3}
 .erp-workspace #app .line-editor .lf-qty{grid-column:span 2}
-.erp-workspace #app .line-editor .lf-machine,.erp-workspace #app .line-editor .lf-month{grid-column:span 3}
+.erp-workspace #app .line-editor .lf-machine{grid-column:span 6}
 .erp-workspace #app #poL .line-editor .lf-uom,.erp-workspace #app #poL .line-editor .lf-mob{grid-column:span 3}
 }
 @media(max-width:760px){
@@ -427,3 +427,22 @@
 .pu-existing select {max-width:min(280px,65vw)}
 .pu-monthly input[type=month] {width:10rem}
 @media print {.pu-monthly,.pu-existing {display:none!important}}
+
+/* Rental rate on an order line, and extra lines on an invoice (owner, 27 Dec 2026). */
+.erp-workspace #app .rent-line,.erp-workspace #app .rent-rate{display:flex;flex-wrap:wrap;gap:6px 8px;align-items:end}
+.erp-workspace #app .rent-line{margin-top:6px}
+.erp-workspace #app .rent-rate[hidden]{display:none}
+.erp-workspace #app .rent-line label{display:grid;gap:2px;margin:0;min-width:0}
+.erp-workspace #app .rent-line{width:250px}
+.erp-workspace #app .rent-line>label,.erp-workspace #app .rent-line>label select{width:100%}
+.erp-workspace #app .rent-rate{display:grid;grid-template-columns:100px 144px;width:100%}
+.erp-workspace #app .rent-rate label[hidden]{display:none}
+.erp-workspace #app .rent-rate :is(input,select){width:100%;min-width:0}
+.erp-workspace #app #wfLines select[name=account]{min-width:120px}
+.erp-workspace #app #wfLines input[name=reason]{width:108px}
+.erp-workspace #app .inv-extra{display:grid;grid-template-columns:2fr 1.5fr .6fr .7fr .9fr .8fr 1.6fr auto;gap:8px 10px;align-items:end;padding:10px 12px;margin:0 0 8px;border:1px solid var(--line,#e3e6ef);border-radius:10px;background:#fff}
+.erp-workspace #app .inv-extra label{display:grid;gap:3px;margin:0;min-width:0}
+.erp-workspace #app .inv-extra label[hidden]{display:none}
+.erp-workspace #app .inv-extra :is(input,select){width:100%;min-width:0}
+@media(max-width:1100px){.erp-workspace #app .inv-extra{grid-template-columns:repeat(4,minmax(0,1fr))}.erp-workspace #app .inv-extra label:nth-child(-n+2){grid-column:span 2}}
+@media(max-width:700px){.erp-workspace #app .inv-extra{grid-template-columns:repeat(2,minmax(0,1fr))}}

@@ -11,6 +11,9 @@ const validDate=x=>typeof x==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(x)&&!isNaN(Da
 const map=(d,k)=>new Map(ls(d,k).map(r=>[r.id,r]));
 const aux=l=>/^MOB \/ DEMOB|^Transportation charges/.test(l?.desc||'');
 const service=(d,so,l)=>!aux(l)&&(so?.kind==='service'||['HR','DAY','MONTH','HOUR','MO','H','D','MON'].includes(String(l?.unit||'').toUpperCase())||['service','rental','manpower'].includes(ls(d,'items').find(i=>i.id===l?.itemId)?.type));
+// An extra invoice line (owner, 27 Dec 2026) is a charge outside the order: marked, naming no order line and no product.
+// Every other line of a linked invoice must match its order line.
+const extraCharge=l=>l?.extra===true&&!l.soLineId&&!l.itemId&&!!String(l.desc||'').trim()&&qty(l.qty)&&num(l.price)>0;
 const {validate:validatePoAttachment}=require('../public/js/order-attachment.js');
 const actual=d=>['delivered','pod'].includes(d?.status);
 function inspectCommercial(d){
@@ -68,7 +71,7 @@ function inspectCommercial(d){
      if(!qty(a.qty)||!x||x.doc.id!==i.soId||!source||(e.endDate||e.date)>i.date)add('commercial_invoice_evidence',i.id,'Invoice evidence must be confirmed and linked to same order');
      else {const key=a.kind+'|'+a.id+'|'+a.lineId;accumulate(evidenceSums,key,a.qty);const cap=arr(e.rows).filter(r=>r.soLineId===a.lineId).reduce((n,r)=>n+num(r.qty),0);if(evidenceSums.get(key)>cap+1e-6)add('commercial_evidence_over',key,'Evidence invoiced twice or beyond actual quantity');accumulate(sum,a.lineId,a.qty);}
    }
-   if(i.billingBasis!=='order')for(const l of arr(i.lines))if(!aux(l)&&Math.abs((sum.get(l.soLineId)||0)-num(l.qty))>1e-6)add('commercial_invoice_unmatched',i.id+'|'+l.soLineId,'Invoice quantities must match confirmed evidence');
+   if(i.billingBasis!=='order')for(const l of arr(i.lines))if(!aux(l)&&!extraCharge(l)&&Math.abs((sum.get(l.soLineId)||0)-num(l.qty))>1e-6)add('commercial_invoice_unmatched',i.id+'|'+l.soLineId,'Invoice quantities must match confirmed evidence');
  }
  for(const b of ls(d,'bills'))if(b.stsId){const t=sts.get(b.stsId);if(t?.poId){if(t.poId!==b.poId)add('commercial_bill_timesheet_po',b.id,'Bill and timesheet must share purchase order');for(const a of arr(t.poAllocations)){const lines=arr(b.lines).filter(l=>l.poLineId===a.poLineId);if(Math.abs(lines.reduce((n,l)=>n+num(l.qty),0)-a.qty)>1e-6||lines.some(l=>num(l.price)!==num(a.price)))add('commercial_bill_timesheet_hours',b.id,'Bill must match allocated regular and overtime hours and rates');}}}
  return bad;
@@ -129,7 +132,7 @@ function transitionCommercial(next,old){
  for(const r of ls(next,'bills'))if(!prevBill.has(r.id)&&!r.poId&&cfg.allowDirectBill===false)add('commercial_direct_disabled',r.id,'Direct supplier billing disabled');
  // Every new linked invoice/bill must pass evidence gate; legacy invoices are not rewritten.
  for(const i of ls(next,'invoices'))if(!prevInv.has(i.id)&&i.soId){
-   const s=so.get(i.soId);for(const l of arr(i.lines)){const x=arr(s?.lines).find(z=>z.id===l.soLineId);if(!x||num(l.price)!==num(x.price))add('commercial_invoice_price',i.id,'Invoice price must match sales order');}if(!approved(s)||s.customerId!==i.customerId)add('commercial_invoice_order',i.id,'Invoice must reference a confirmed order for the same customer');
+   const s=so.get(i.soId);for(const l of arr(i.lines)){if(extraCharge(l))continue;const x=arr(s?.lines).find(z=>z.id===l.soLineId);if(!x||num(l.price)!==num(x.price))add('commercial_invoice_price',i.id,'Invoice price must match sales order');}if(!approved(s)||s.customerId!==i.customerId)add('commercial_invoice_order',i.id,'Invoice must reference a confirmed order for the same customer');
    if(next.settings?.g1?.deliveredOnly===true&&(!Array.isArray(i.fulfillment)||i.billingBasis!=='evidence'))add('commercial_no_evidence',i.id,'New linked invoice requires fulfillment allocations');
  }
  for(const b of ls(next,'bills'))if(!prevBill.has(b.id)&&b.poId){
@@ -150,4 +153,4 @@ function transitionCommercial(next,old){
  }
  return bad;
 }
-module.exports={inspectCommercial,transitionCommercial};
+module.exports={extraCharge,inspectCommercial,transitionCommercial};

@@ -47,10 +47,9 @@ const password='UI-test-Sumou-2026';
   assert.doesNotMatch(await p.locator('#app .od-tabs').innerText(),/Rental and billing/);
   assert.deepEqual((await p.locator('#app .od-lines thead th').allInnerTexts()).slice(1,4).map(x=>x.trim()),['Quantity','Invoiced','To invoice']);
 
-  /* ---- invoice: the customer PO number is required ---- */
+  /* ---- invoice: the customer PO number is optional (owner, 27 Dec 2026), with a warning on the form ---- */
   await p.evaluate(({id})=>{try{createInvoice({soId:id,date:today(),qtys:{}});}catch(e){window.__err=e.message;}},so);
-  const noPo=await p.evaluate(({id,rent})=>{try{createInvoice({soId:id,date:today(),qtys:{[rent]:100}});return 'posted';}catch(e){return e.message;}},so);
-  assert.equal(noPo,'Enter the customer PO number');
+  assert.equal(await p.evaluate(({id,rent})=>{try{return planInvoice({soId:id,date:today(),qtys:{[rent]:100}}).custPoNo||'none';}catch(e){return e.message;}},so),'none');
   // Invoice 100 hours with the PO number from the invoice form.
   await p.evaluate(id=>invoiceFrom(id),so.id);await p.waitForTimeout(200);
   const ff=p.locator('form[onsubmit="return saveInv(event)"]');await ff.waitFor();

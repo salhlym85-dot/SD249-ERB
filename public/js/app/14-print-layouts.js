@@ -5,7 +5,7 @@ function dpParts(kind,r){
   const mapL=(arr,qtys)=>arr.filter(l=>!qtys||Number(qtys[l.id])>0).map(l=>({soLineId:l.id,itemId:l.itemId,desc:l.desc,descAr:l.descAr||'',unit:l.unit||'EA',qty:qtys?Number(qtys[l.id]):Number(l.qty),price:Number(l.price),cat:l.cat||'S'}));
   if(kind==='so'){
     const so=S.salesOrders.find(s=>s.id===r.soId); if(!so) throw new Error('Sales order not found');
-    const lines=mapL(so.lines,r.qtys||{}); if(!lines.length) throw new Error('Enter a quantity to invoice on at least one line');
+    const lines=[...mapL(so.lines,r.qtys||{}),...invExtraLines(r.extraLines)]; if(!lines.length) throw new Error('Enter a quantity to invoice on at least one line');
     return {party:custById(so.customerId),buyer:true,lines,ref:so.no,payTerms:so.payTerms,supplierInvNo:''};
   }
   if(kind==='direct'){
@@ -208,6 +208,29 @@ function printDraftDoc(kind,id,mode,preview=false){
     dpOpen(dpHtml(kind,r,mode),preview);
   }catch(err){toast(err.message,true);}
 }
+/* ---- extra lines on the invoice form ---- */
+const invExT=(en,ar)=>ERPText.language==='ar'?ar:en;
+function invExtraRow(l={}){
+  const so=S.salesOrders.find(s=>s.id===draft.so),account=l.account||so?.lines.find(x=>x.account)?.account||'';
+  const f=(label,control)=>`<label><small>${esc(label)}</small>${control}</label>`;
+  return `<div class="inv-extra" data-inv-extra>
+    ${f(invExT('Description','الوصف'),`<input data-x="desc" value="${esc(l.desc||'')}" placeholder="${esc(invExT('e.g. overtime, fuel, transport','مثال: ساعات إضافية، وقود، نقل'))}">`)}
+    ${f(invExT('Description (Arabic, optional)','الوصف بالعربية (اختياري)'),`<input data-x="descAr" dir="auto" value="${esc(l.descAr||'')}">`)}
+    ${f(invExT('Unit','الوحدة'),`<input data-x="unit" value="${esc(l.unit||'EA')}">`)}
+    ${f(invExT('Quantity','الكمية'),`<input data-x="qty" type="number" min="0" step="any" value="${esc(l.qty??1)}">`)}
+    ${f(invExT('Price excl. VAT','السعر قبل الضريبة'),`<input data-x="price" type="number" min="0" step="any" value="${esc(l.price??'')}">`)}
+    ${f(invExT('VAT','الضريبة'),`<select data-x="cat" onchange="this.closest('[data-inv-extra]').querySelector('[data-x=reason]').closest('label').hidden=this.value==='S'">${['S','Z','E','O'].map(c=>`<option value="${c}" ${c===(l.cat||'S')?'selected':''}>${c==='S'?'S · '+Math.round(vatRate()*100)+'%':c==='Z'?'Z · 0%':c}</option>`).join('')}</select>`)}
+    ${f(invExT('Income account','حساب الإيراد'),`<select data-x="account"><option value="">${esc(invExT('Choose…','اختر…'))}</option>${S.coa.filter(a=>a.type==='revenue'&&a.active!==false).map(a=>`<option value="${esc(a.code)}" ${String(a.code)===String(account)?'selected':''}>${esc(a.code+' · '+a.name)}</option>`).join('')}</select>`)}
+    ${f(invExT('VAT exemption reason','سبب الإعفاء'),`<input data-x="reason" value="${esc(l.reason||'')}" placeholder="VATEX-SA-…">`).replace('<label>',(l.cat||'S')==='S'?'<label hidden>':'<label>')}
+    <button type="button" class="ghost" onclick="this.closest('[data-inv-extra]').remove()">${esc(invExT('Remove','إزالة'))}</button></div>`;
+}
+function invExtraAdd(form,l){form.querySelector('[data-inv-extras]')?.insertAdjacentHTML('beforeend',invExtraRow(l));}
+// A row left completely empty is ignored.
+function invExtraRead(form){
+  return [...form.querySelectorAll('[data-inv-extra]')].map(r=>Object.fromEntries([...r.querySelectorAll('[data-x]')].map(i=>[i.dataset.x,i.value]))).filter(l=>l.desc.trim()||Number(l.price));
+}
+const invExtraBox=()=>`<h3>${esc(invExT('Extra lines (optional)','بنود إضافية (اختياري)'))}</h3><p class="muted">${esc(invExT('For charges that are not on the sales order. They can be changed until the invoice is issued; after that a credit note is needed.','للرسوم غير الموجودة في أمر البيع. يمكن تعديلها حتى إصدار الفاتورة، وبعد ذلك يلزم إشعار دائن.'))}</p>
+  <div data-inv-extras></div><button type="button" class="ghost" data-inv-extra-add onclick="invExtraAdd(this.form,{})">+ ${esc(invExT('Add extra line','إضافة بند'))}</button>`;
 function vInv(){
   const t=today(), open=showing('inv');
   const openSO=S.salesOrders.filter(soHasOpen);
@@ -219,7 +242,7 @@ function vInv(){
         <label>${ERPText.markupLabel("Invoice date")}<input type="date" name="date" value="${t}" required></label>
         <label>${ERPText.markupLabel("Retention % withheld by client")}<input type="number" name="retPct" value="0" min="0" max="100" step="0.5"></label>
         <label>${ERPText.markupLabel("Note")}<input name="note"></label>
-        <label>${esc(ERPText.text('Customer PO number'))}<input name="custPoNo" required data-inv-po value="${esc((typeof invLastPo==='function'&&invLastPo(so))||(S.customerPos||[]).find(c=>c.id===so.cpoId)?.custPoNo||so.cpoNo||'')}"></label>
+        <label>${esc(ERPText.language==='ar'?'رقم أمر شراء العميل (اختياري)':'Customer PO number (optional)')}<input name="custPoNo" data-inv-po value="${esc((typeof invLastPo==='function'&&invLastPo(so))||(S.customerPos||[]).find(c=>c.id===so.cpoId)?.custPoNo||so.cpoNo||'')}"></label>
         <label>${esc(ERPText.text('Customer PO date (optional)'))}<input type="date" name="custPoDate" value="${esc((S.invoices||[]).filter(x=>x.soId===so.id&&x.cpoDate).at(-1)?.cpoDate||'')}"></label>
         <label>${esc(ERPText.text('Customer PO file (optional)'))}<input type="file" name="custPoFile" data-inv-file="po" accept="application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png"></label>
         <label>${esc(ERPText.text('Customer timesheet file (optional)'))}<input type="file" name="custTsFile" data-inv-file="timesheet" accept="application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png"></label>
@@ -230,6 +253,7 @@ function vInv(){
         ${so.lines.map(l=>{const rem=q4(l.qty-(l.invoicedQty||0));return rem>0?`<tr><td>${esc(l.desc)}</td><td class="n">${fmt(l.price)}</td><td class="n">${l.qty}</td><td class="n">${l.invoicedQty||0}</td>
           <td class="n"><input type="number" name="q_${l.id}" value="${g1InvDefault(so,l,rem,billDraftEdit?(billDrafts().find(x=>x.id===billDraftEdit)?.qtys?.[l.id]??rem):rem)}" min="0" max="${rem}" step="any" style="width:90px"></td></tr>`:'';}).join('')}
       </table>
+      ${invExtraBox()}
       <div class="actions"><button value="draft" name="action">${ERPText.markupLabel("Save as draft")}</button><button value="finalize" name="action">${ERPText.markupLabel("Finalize &amp; submit")}</button><button value="review" name="action" class="ghost">${ERPText.markupLabel("Submit for review")}</button><button value="printdraft" name="action" class="ghost">${ERPText.markupLabel("Preview draft")}</button><button value="proforma" name="action" class="ghost">${ERPText.markupLabel("Proforma (preview)")}</button><button type="button" class="ghost" onclick="toggleNew('inv')">${ERPText.markupLabel("Discard")}</button></div></form>`
     :'<p class="muted">Invoices are issued only from a sales order. Sales orders are created from an open customer purchase order.</p>';
   const rows=S.invoices.slice().reverse().map(i=>{

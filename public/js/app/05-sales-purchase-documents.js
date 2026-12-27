@@ -413,12 +413,24 @@ function poHtml(d,editor,art=null){
 const termsRef=t=>sha256Hex(enc(t)).slice(0,16);
 const custName=id=>custById(id)?.name||'';
 const supName=id=>S.suppliers.find(s=>s.id===id)?.name||'';
+// Rental rates (owner, 27 Dec 2026): 10 hours a day, 60 a week, 260 a month, or the hours typed for a custom period.
+// A line is always billed in hours at rate ÷ hours. A monthly rate is kept as monthRate, as before; other periods as
+// rateBasis, rateAmount and rateHours. A price typed by hand that differs from the rate drops the rate.
+const RENTAL_HOURS={day:10,week:60,month:260};
+function lineRate(l){
+  const basis=String(l?.rateBasis||''),amount=r2(Number(l?.rateAmount)||0);
+  if(basis==='month'&&amount>0)return {monthRate:amount};
+  if(Number(l?.monthRate)>0)return {monthRate:r2(Number(l.monthRate))};
+  const hours=RENTAL_HOURS[basis]||(basis==='custom'?Number(l.rateHours)||0:0);
+  if(!(amount>0)||!(hours>0)||Math.abs(Number(l.price)-r4(amount/hours))>0.00005)return {};
+  return {rateBasis:basis,rateAmount:amount,rateHours:hours};
+}
 function cleanLines(lines,type,optional){
   validateLines(lines,type,optional);
   return lines.map(l=>({desc:String(l.desc).trim(),descAr:String(l.descAr||'').trim(),account:String(l.account||''),
     cat:l.cat,reason:String(l.reason||'').trim(),unit:l.unit||'EA',qty:Number(l.qty),price:Number(l.price),itemId:String(l.itemId||''),brand:String(l.brand||'').trim(),
     // The machine on an equipment line and its monthly rate travel from the quotation to the customer PO and sales order.
-    ...(l.unitId?{unitId:String(l.unitId)}:{}),...(Number(l.monthRate)>0?{monthRate:r2(Number(l.monthRate))}:{})}));
+    ...(l.unitId?{unitId:String(l.unitId)}:{}),...lineRate(l)}));
 }
 const BASIS_LABEL={hour:'hour',day:'day',week:'week',month:'month'};
 function createQuotation(d, existing){
@@ -443,7 +455,11 @@ function createQuotation(d, existing){
       reason:'',unit:qtUnitCode(r.basis),qty:r.qty,price:r.rate})),'revenue',true);
   } else {
     const discs=(d.lines||[]).map(l=>{ const x=Number(l.disc)||0; if(x<0||x>100) throw new Error('Discount must be between 0 and 100%'); return x; });
-    lines=cleanLines((d.lines||[]).map((l,i)=>({...l,unit:qtUnitCode(l.unit),price:discs[i]?r2(Number(l.price)*(1-discs[i]/100)):l.price})),'revenue',true);
+    lines=cleanLines((d.lines||[]).map((l,i)=>{
+      const out={...l,unit:qtUnitCode(l.unit),price:discs[i]?r2(Number(l.price)*(1-discs[i]/100)):l.price},hours=RENTAL_HOURS[l.rateBasis]||Number(l.rateHours)||0;
+      // A discount lowers a daily, weekly or custom rate itself, so the rate and the hourly price still agree.
+      if(discs[i]&&l.rateBasis&&l.rateBasis!=='month'&&hours>0){out.rateAmount=r2(Number(l.rateAmount)*(1-discs[i]/100));out.price=r4(out.rateAmount/hours);}
+      return out;}),'revenue',true);
     lines.forEach((l,i)=>{ if(discs[i]){ l.disc=discs[i]; l.listPrice=Number(d.lines[i].price); } });
   }
   const c=calcLines(lines);
@@ -503,7 +519,7 @@ function makeSalesOrder(po,lines,date,note,gate){
   const so={id:no,no,date,plannedFrom,status:'draft',kind:po.kind||'materials',projectId:po.projectId||'',site:po.site||'',payTerms:po.payTerms||'',quotationId:po.quotationId||'',customerId:po.customerId,cpoId:po.id,cpoNo:po.custPoNo,note:String(note||''),conditions:po.conditions||'',
     lines:lines.map((l,i)=>({id:`${no}-L${i+1}`,cpoLineId:l.cpoLineId||null,itemId:l.itemId||'',desc:l.desc,descAr:l.descAr||'',
       account:String(l.account),cat:l.cat,reason:l.reason||'',unit:l.unit||'EA',qty:Number(l.qty),price:Number(l.price),invoicedQty:0,
-      ...(l.unitId?{unitId:l.unitId}:{}),...(Number(l.monthRate)>0?{monthRate:Number(l.monthRate)}:{})}))};
+      ...(l.unitId?{unitId:l.unitId}:{}),...lineRate(l)}))};
   const c=calcLines(so.lines); so.net=c.net; so.vat=c.vat; so.total=c.total;
   S.salesOrders.push(so); return so;
 }
@@ -537,7 +553,7 @@ function createPurchaseOrder(d){
     lines.push(l);
     const m=r2(Number((raw[i]||{}).mob)||0);
     if(m<0) throw new Error(`Line ${i+1}: MOB DEMOB cannot be negative`);
-    if(m>0) lines.push({...l,desc:'MOB / DEMOB – '+l.desc,descAr:'',qty:1,price:m,unit:'LUMP',mobRow:true,itemId:''});
+    if(m>0) lines.push({...l,desc:'MOB / DEMOB – '+l.desc,descAr:'',qty:1,price:m,unit:'LUMP',mobRow:true,itemId:'',monthRate:0,rateBasis:''});
   });
   const c=calcLines(lines);
   const no=d.editId||nextPONo(d.date);

@@ -1,6 +1,7 @@
 'use strict';
 
 const {canAction}=require('../public/js/access-policy.js');
+const {extraCharge}=require('./commercial-integrity.js');
 const rows=(data,key)=>Array.isArray(data?.[key])?data[key].filter(Boolean):[];
 const byId=(data,key)=>new Map(rows(data,key).map(row=>[row.id,row]));
 const num=value=>Number.isFinite(Number(value))?Number(value):0;
@@ -119,6 +120,7 @@ function assessSalesChanges(next,old,user,today=new Date().toLocaleDateString('e
    issues.push({code:'sales_new_invoice_settlement',ref:invoice.id,detail:'Issue the invoice first, then record any separate receipt, allocation or credit note.'});
   const order=salesOrders.get(invoice.soId),orderLines=byId(order,'lines'),lines=rows(invoice,'lines');
   if(order&&lines.some(line=>{
+   if(extraCharge(line))return false;
    const source=orderLines.get(line.soLineId);
    return !source||num(line.price)!==num(source.price)||!sameUnit(line.unit,source.unit)||line.cat!==source.cat||String(line.itemId||'')!==String(source.itemId||'');
   })){

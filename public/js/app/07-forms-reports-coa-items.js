@@ -55,7 +55,7 @@ function addLine(id){
     f('lf-item','Product / service (optional)',`<select class="li" onchange="pickItem(this)"><option value="">Select item…</option>${itemOpts}</select>`),
     f('lf-desc','Description (EN)','<input class="ld" list="dlItems" placeholder="Item description">'),
     f('lf-ar','Description (AR)','<input class="lda" dir="auto" placeholder="الوصف – اختياري">'),
-    // Equipment quotations name the machine (code and plate) and its monthly rate; the hourly rate is monthly ÷ 260.
+    // Equipment quotations name the machine (code and plate) and its rental rate; the hourly rate comes from it.
     ...(extra==='qt'&&typeof rentalMachineField==='function'?rentalMachineField():[]),
     ...(extra==='qt'?[f('lf-brand','Brand (optional)','<input class="lb" placeholder="Brand or manufacturer">'),f('lf-discount','Discount %','<input class="ldisc" type="number" min="0" max="100" step="0.01" placeholder="0">')]:[]),
     ...(doc?[f('lf-uom',ERPText.markupLabel("Unit of measure"),`<input class="lu" type="text" list="commercialUnitChoices" autocomplete="off" dir="auto" placeholder="${esc(ERPText.text('Select or type a unit'))}">`),f('lf-mob','MOB / DEMOB (SAR)','<input class="lm" type="number" min="0" step="0.01" placeholder="N/A">')]:[]),
@@ -95,7 +95,7 @@ function readLines(id){
     return {desc,descAr:v(r,'.lda'),account:v(r,'.la'),cat:v(r,'.lc'),
       qty:Number(v(r,'.lq'))||0,price:Number(v(r,'.lp'))||0,reason:v(r,'.lr'),
       unit:r.querySelector('.lu')?qtUnitCode(v(r,'.lu')):'',mob:r.querySelector('.lm')?v(r,'.lm'):'',disc:r.querySelector('.ldisc')?v(r,'.ldisc'):'',brand:r.querySelector('.lb')?v(r,'.lb'):'',itemId:it?it.id:'',
-      ...(r.querySelector('.lmc')?.value?{unitId:r.querySelector('.lmc').value}:{}),...(Number(r.querySelector('.lmr')?.value)>0?{monthRate:Number(r.querySelector('.lmr').value)}:{})};
+      ...(r.querySelector('.lmc')?.value?{unitId:r.querySelector('.lmc').value}:{}),...(r.querySelector('.lmr')?rentalReadRate(r):{})};
   }).filter(l=>l.desc||l.price);
 }
 function addJLine(id){
@@ -145,16 +145,17 @@ function invDraftPlan(d){
     if(!(want<=rem+1e-9)) throw new Error(`${l.desc}: quantity ${want} is more than the ${rem} remaining on ${so.no}`);
     qtys[l.id]=want; n++;
   });
-  if(!n) throw new Error('Enter a quantity to invoice on at least one line');
-  return {so,qtys};
+  const extraLines=invExtraLines(d.extraLines);
+  if(!n&&!extraLines.length) throw new Error('Enter a quantity to invoice on at least one line');
+  return {so,qtys,extraLines};
 }
 function saveInvDraft(d,status,existingId){
-  const {so,qtys}=invDraftPlan(d);
+  const {so,qtys,extraLines}=invDraftPlan(d);
   const retPct=Math.min(100,Math.max(0,Number(d.retPct)||0));
-  if(status==='review') planInvoice({soId:so.id,date:d.date,retPct,note:d.note,qtys,whId:d.whId,dnIds:d.dnIds,custPoNo:d.custPoNo});
+  if(status==='review') planInvoice({soId:so.id,date:d.date,retPct,note:d.note,qtys,whId:d.whId,dnIds:d.dnIds,custPoNo:d.custPoNo,extraLines});
   const prev=existingId?invDrafts().find(x=>x.id===existingId):null;
   const rec={id:prev?prev.id:uid('idr'), no:prev?prev.no:nextNo('IDR'), soId:so.id, soNo:so.no, date:d.date, retPct,
-    note:String(d.note||''), qtys, dnIds:d.dnIds||[], status, updatedOn:today(), whId:d.whId||'',custPoNo:String(d.custPoNo||'').trim(),custPoDate:d.custPoDate||''};
+    note:String(d.note||''), qtys, dnIds:d.dnIds||[], status, updatedOn:today(), whId:d.whId||'',custPoNo:String(d.custPoNo||'').trim(),custPoDate:d.custPoDate||'',...(extraLines.length?{extraLines}:{})};
   const list=invDrafts(), i=prev?list.indexOf(prev):-1;
   if(i>=0) list[i]=rec; else list.push(rec);
   return rec;
@@ -163,12 +164,12 @@ function setInvDraftStatus(id,s){
   try{
     const r=invDrafts().find(x=>x.id===id); if(!r) return;
     if(!erpModuleWrite('sales')||!(r.status==='draft'&&s==='review'||r.status==='review'&&s==='draft'&&erpModuleAction('sales','cancel')))throw Error('Sales edit or cancellation permission is required.');
-    atomicRun(()=>{if(s==='review') planInvoice({soId:r.soId,date:r.date,retPct:r.retPct,note:r.note,qtys:r.qtys,whId:r.whId,dnIds:r.dnIds});r.status=s;});render();toast(`${r.no}: ${DOC_STATUS[s]}`);
+    atomicRun(()=>{if(s==='review') planInvoice({soId:r.soId,date:r.date,retPct:r.retPct,note:r.note,qtys:r.qtys,whId:r.whId,dnIds:r.dnIds,custPoNo:r.custPoNo,extraLines:r.extraLines});r.status=s;});render();toast(`${r.no}: ${DOC_STATUS[s]}`);
   }catch(err){toast(err.message,true);}
 }
 function finalizeInvDraft(id){
-  try{const r=invDrafts().find(x=>x.id===id);if(!r)throw new Error('Invoice draft not found');
-    const inv=atomicRun(()=>{const posted=createInvoice({soId:r.soId,date:r.date,retPct:r.retPct,note:r.note,qtys:r.qtys,whId:r.whId,dnIds:r.dnIds,custPoNo:r.custPoNo,custPoDate:r.custPoDate});
+  try{const r=invDrafts().find(x=>x.id===id);if(!r)throw new Error('Invoice draft not found');if(!invPoConfirmed(r))return;
+    const inv=atomicRun(()=>{const posted=createInvoice({soId:r.soId,date:r.date,retPct:r.retPct,note:r.note,qtys:r.qtys,whId:r.whId,dnIds:r.dnIds,custPoNo:r.custPoNo,custPoDate:r.custPoDate,extraLines:r.extraLines});
     S.invoiceDrafts=invDrafts().filter(x=>x.id!==id);if(draft.invEdit===id)draft.invEdit='';return posted;});save();render();toast(`Invoice ${inv.no} finalized and posted`);
   }catch(err){toast(err.message,true);}
 }
@@ -176,7 +177,8 @@ function approveInvDraft(id){
   try{
     const r=invDrafts().find(x=>x.id===id); if(!r) return;
     if(r.status!=='review') throw new Error('Submit the draft for review before approving it');
-    const inv=atomicRun(()=>{const posted=createInvoice({soId:r.soId,date:r.date,retPct:r.retPct,note:r.note,qtys:r.qtys,whId:r.whId,dnIds:r.dnIds,custPoNo:r.custPoNo,custPoDate:r.custPoDate});
+    if(!invPoConfirmed(r))return;
+    const inv=atomicRun(()=>{const posted=createInvoice({soId:r.soId,date:r.date,retPct:r.retPct,note:r.note,qtys:r.qtys,whId:r.whId,dnIds:r.dnIds,custPoNo:r.custPoNo,custPoDate:r.custPoDate,extraLines:r.extraLines});
     S.invoiceDrafts=invDrafts().filter(x=>x.id!==id);
     if(draft.invEdit===id) draft.invEdit='';
     return posted;});save(); render(); toast(`Invoice ${inv.no} issued from ${r.no}`);
@@ -196,7 +198,9 @@ function editInvDraft(id){
 function fillInvDraftForm(r){
   const f=document.querySelector('form[onsubmit="return saveInv(event)"]'); if(!f) return;
   f.elements.date.value=r.date; f.elements.retPct.value=r.retPct; f.elements.note.value=r.note||'';
+  if(r.custPoNo)f.elements.custPoNo.value=r.custPoNo;if(r.custPoDate)f.elements.custPoDate.value=r.custPoDate;
   f.querySelectorAll('input[name^="q_"]').forEach(inp=>{inp.value=r.qtys[inp.name.slice(2)]||0;});
+  for(const l of r.extraLines||[])invExtraAdd(f,l);
   f.scrollIntoView({behavior:'smooth',block:'start'});
 }
 function invDraftsCard(){
@@ -213,8 +217,8 @@ function invDraftsCard(){
     <table class="data"><tr><th>${ERPText.markupLabel("No.")}</th><th>${ERPText.markupLabel("Sales order")}</th><th>${ERPText.markupLabel("Date")}</th><th class="n">${ERPText.markupLabel("Qty")}</th><th>${ERPText.markupLabel("Status")}</th><th>${ERPText.markupLabel("Actions")}</th></tr>${rows}</table></div>`;
 }
 function saveInv(e){e.preventDefault();const f=Object.fromEntries(new FormData(e.target));
-  try{const action=e.submitter?.value||'draft';if(action==='printdraft'||action==='proforma'){dpOpen(dpHtml('so',{soId:f.soId,date:f.date,retPct:f.retPct,note:f.note,qtys:qtysFrom(f),custPoNo:f.custPoNo},action==='proforma'?'proforma':'draft'));}else if(action==='finalize'){const inv=atomicRun(()=>{const posted=createInvoice({soId:f.soId,date:f.date,retPct:f.retPct,note:f.note,qtys:qtysFrom(f),whId:f.whId,custPoNo:f.custPoNo,custPoDate:f.custPoDate,dnIds:(draft.dnInv&&draft.so===f.soId)?[draft.dnInv]:(invDrafts().find(x=>x.id===draft.invEdit)?.dnIds||[])});draft.dnInv='';draft.dnQ=null;if(draft.invEdit)S.invoiceDrafts=invDrafts().filter(x=>x.id!==draft.invEdit);draft.so='';draft.invEdit='';ui.newOpen.inv=false;return posted;});save();render();toast(`Invoice ${inv.no} finalized and posted`);}
-    else{const st=action==='review'?'review':'draft';const rec=saveInvDraft({soId:f.soId,date:f.date,retPct:f.retPct,note:f.note,qtys:qtysFrom(f),whId:f.whId,custPoNo:f.custPoNo,custPoDate:f.custPoDate,dnIds:draft.dnInv?[draft.dnInv]:(invDrafts().find(x=>x.id===draft.invEdit)?.dnIds||[])},st,draft.invEdit||'');draft.so='';draft.invEdit='';ui.newOpen.inv=false;save();render();toast(st==='review'?`${rec.no} submitted for review`:`${rec.no} saved as draft`);}
+  try{const action=e.submitter?.value||'draft';if(action==='printdraft'||action==='proforma'){dpOpen(dpHtml('so',{soId:f.soId,date:f.date,retPct:f.retPct,note:f.note,qtys:qtysFrom(f),custPoNo:f.custPoNo,extraLines:invExtraLines(invExtraRead(e.target))},action==='proforma'?'proforma':'draft'));}else if(action==='finalize'){const extraLines=invExtraRead(e.target);invExtraLines(extraLines);if(!invPoConfirmed(f))return false;const inv=atomicRun(()=>{const posted=createInvoice({soId:f.soId,date:f.date,retPct:f.retPct,note:f.note,qtys:qtysFrom(f),whId:f.whId,custPoNo:f.custPoNo,custPoDate:f.custPoDate,extraLines:invExtraRead(e.target),dnIds:(draft.dnInv&&draft.so===f.soId)?[draft.dnInv]:(invDrafts().find(x=>x.id===draft.invEdit)?.dnIds||[])});draft.dnInv='';draft.dnQ=null;if(draft.invEdit)S.invoiceDrafts=invDrafts().filter(x=>x.id!==draft.invEdit);draft.so='';draft.invEdit='';ui.newOpen.inv=false;return posted;});save();render();toast(`Invoice ${inv.no} finalized and posted`);}
+    else{const st=action==='review'?'review':'draft';const rec=saveInvDraft({soId:f.soId,date:f.date,retPct:f.retPct,note:f.note,qtys:qtysFrom(f),whId:f.whId,custPoNo:f.custPoNo,custPoDate:f.custPoDate,extraLines:invExtraRead(e.target),dnIds:draft.dnInv?[draft.dnInv]:(invDrafts().find(x=>x.id===draft.invEdit)?.dnIds||[])},st,draft.invEdit||'');draft.so='';draft.invEdit='';ui.newOpen.inv=false;save();render();toast(st==='review'?`${rec.no} submitted for review`:`${rec.no} saved as draft`);}
   }catch(err){toast(err.message,true);}return false;}
 function billDrafts(){return S.billDrafts||(S.billDrafts=[]);}
 let billDraftFileId='';
@@ -799,6 +803,8 @@ function addItem(d,existing){
   const trackLot=!!d.trackLot&&type==='material', trackSerial=!!d.trackSerial&&type==='material';
   const it={id:existing?existing.id:uid('item'),code,name,nameAr:String(d.nameAr||'').trim(),type,
     incomeAccount,salesAccount,payableAccount,inventoryAccount,expenseAccount,cost,
+    // Optional default vendor of an equipment type or material; kept as it is by users who cannot see suppliers.
+    ...(d.defaultVendorId!==undefined?{defaultVendorId:(S.suppliers||[]).some(x=>x.id===d.defaultVendorId)?d.defaultVendorId:''}:{}),
     account:incomeAccount||salesAccount||expenseAccount||'',
     cat,reason:cat==='S'?'':reason,price,unit:baseUnit,barcode,minStock,reorderQty,uoms,trackLot,trackSerial};
   if(existing){Object.assign(existing,it); return existing;}
@@ -823,6 +829,7 @@ function fillItemForm(id){
   el('code').value=it.code; el('name').value=it.name; el('nameAr').value=it.nameAr||''; el('type').value=a.type; itemProductFields(f);
   el('incomeAccount').value=a.income; el('salesAccount').value=it.salesAccount||''; el('payableAccount').value=a.payable;
   el('inventoryAccount').value=a.inventory; el('expenseAccount').value=a.expense;
+  if(el('defaultVendorId'))el('defaultVendorId').value=it.defaultVendorId||'';
   el('cost').value=it.cost||0; el('cat').value=it.cat||'S'; el('reason').value=it.reason||''; el('price').value=it.price; el('unit').value=it.unit||'EA';
   el('barcode').value=it.barcode||''; el('minStock').value=it.minStock||0; el('reorderQty').value=it.reorderQty||0; el('uoms').value=(it.uoms||[]).map(u=>`${u.unit}=${u.factor}`).join(', '); el('trackLot').checked=!!it.trackLot; el('trackSerial').checked=!!it.trackSerial;
 }
@@ -846,6 +853,7 @@ function vItems(){
       <label>${ERPText.markupLabel("Inventory account (material)")}<select name="inventoryAccount">${acctOpts(['asset'])}</select></label>
       <label>${ERPText.markupLabel("Expense account (material / cost of sales)")}<select name="expenseAccount">${acctOpts(['expense'])}</select></label>
       <label>${ERPText.markupLabel("Standard cost per unit (material, optional)")}<input name="cost" type="number" step="0.01" min="0" value="0"></label>
+      ${canView('po')?`<label>${esc(rentalT('Default vendor (optional)','المورد الافتراضي (اختياري)'))}<select name="defaultVendorId"><option value="">—</option>${(S.suppliers||[]).map(x=>`<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('')}</select></label>`:''}
       <label>${ERPText.markupLabel("VAT category")}<select name="cat"><option value="S">S · ${Math.round(vatRate()*100)}%</option><option value="Z">Z · 0%</option><option value="E">${ERPText.markupLabel("E · exempt")}</option><option value="O">${ERPText.markupLabel("O · out of scope")}</option></select></label>
       <label>${ERPText.markupLabel("VATEX code &amp; reason (if not S)")}<input name="reason" placeholder="VATEX-SA-XX reason"></label>
       <label>${ERPText.markupLabel("Unit price (excl. VAT)")}<input name="price" type="number" step="0.01" min="0" value="0"></label>

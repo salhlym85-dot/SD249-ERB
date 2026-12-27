@@ -104,6 +104,8 @@ const PF=window.PF||(window.PF={biz:'both',by:'so',proj:'',person:'',cust:'',fro
 const pfAux=l=>/^MOB \/ DEMOB|^Transportation charges/i.test(l?.desc||'');
 // A line is Material supply when it is a material product line; everything else (hours, mobilisation) is rental.
 function pfBiz(l){if(!l||pfAux(l))return 'rental';const it=(S.items||[]).find(i=>i.id===l.itemId);return it?.type==='material'?'material':'rental';}
+// An extra invoice line belongs to the business of its order.
+const pfLineBiz=(l,so)=>l?.extra&&so?(wfOrderType(so)==='material'?'material':'rental'):pfBiz(l);
 const pfIn=d=>(!PF.from||String(d||'')>=PF.from)&&(!PF.to||String(d||'')<=PF.to);
 const pfAccType=code=>(S.coa||[]).find(a=>a.code===code)?.type||'';
 function pfCompute(){
@@ -123,11 +125,11 @@ function pfCompute(){
     const so=orders.find(o=>o.id===inv.soId)||(!inv.soId&&lineSo.get(inv.lines?.[0]?.soLineId));
     if(!so&&(!PF.direct||inv.soId))continue;
     const r=so?soRow(so):row('inv:'+inv.id,{direct:true,no:inv.no,date:inv.date,customerId:inv.customerId,project:soProjectLabel(inv),person:''});
-    if(pfIn(inv.date)){for(const l of inv.lines||[])add(r,'inv',pfBiz(soLine.get(l.soLineId)||l),Number(l.net??(l.qty*l.price))||0,{doc:'inv',docId:inv.id,docNo:inv.no,date:inv.date,desc:l.desc});
+    if(pfIn(inv.date)){for(const l of inv.lines||[])add(r,'inv',pfLineBiz(soLine.get(l.soLineId)||l,so),Number(l.net??(l.qty*l.price))||0,{doc:'inv',docId:inv.id,docNo:inv.no,date:inv.date,desc:l.desc});
       const c=cogsOf(inv.cogsJeId);if(c)add(r,'cogs','material',c,{type:pfT('Cost of sales','تكلفة المبيعات'),doc:'inv',docId:inv.id,docNo:inv.no,party:'',desc:pfT('Stock cost of material invoiced','تكلفة المخزون للمواد المفوترة'),date:inv.date});}
     // A credit note reduces what was invoiced, and returns the cost of the material, on its own date.
     for(const cn of (S.creditNotes||[]).filter(c=>posted(c)&&((inv.creditedBy&&(c.id===inv.creditedBy||c.no===inv.creditedBy))||(inv.no&&c.origIrn===inv.no)))){
-    if(cn&&pfIn(cn.date)){for(const l of cn.lines||[])add(r,'inv',pfBiz(soLine.get(l.soLineId)||l),-(Number(l.net??(l.qty*l.price))||0),{doc:'cnl',docId:cn.id,docNo:cn.no,date:cn.date,desc:pfT('Credit note: ','إشعار دائن: ')+(l.desc||'')});
+    if(cn&&pfIn(cn.date)){for(const l of cn.lines||[])add(r,'inv',pfLineBiz(soLine.get(l.soLineId)||l,so),-(Number(l.net??(l.qty*l.price))||0),{doc:'cnl',docId:cn.id,docNo:cn.no,date:cn.date,desc:pfT('Credit note: ','إشعار دائن: ')+(l.desc||'')});
       const c=cogsOf(cn.cogsJeId);if(c)add(r,'cogs','material',c,{type:pfT('Cost of sales','تكلفة المبيعات'),doc:'cnl',docId:cn.id,docNo:cn.no,party:'',desc:pfT('Cost returned by credit note','تكلفة مردودة بإشعار دائن'),date:cn.date});}}
   }
   for(const b of S.bills||[]){if(!posted(b)||!pfIn(b.date))continue;const sup=(S.suppliers||[]).find(x=>x.id===b.supplierId)?.name||'';

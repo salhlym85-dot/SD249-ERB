@@ -82,6 +82,7 @@ function prOpen(r){
       w?(arch?avBtn(prT('Restore','استعادة'),`prArchive('${id}',false)`):avBtn(prT('Archive','أرشفة'),`prArchive('${id}',true)`)):'',
       w?avBtn(prT('Delete','حذف'),`prDelete('${id}')`):''],
     fields:[['Product','المنتج',esc(it.name)+(it.nameAr?`<small dir="rtl">${esc(it.nameAr)}</small>`:'')],['Type','النوع',esc(prT(...prType(it)))],['Unit','الوحدة',`<bdi data-no-translate>${esc(it.unit||'—')}</bdi>`],
+      ...(it.defaultVendorId&&canView('po')?[['Default vendor','المورد الافتراضي',esc((S.suppliers||[]).find(x=>x.id===it.defaultVendorId)?.name||'—')]]:[]),
       ...(it.type==='material'?[['Default sale price','سعر البيع الافتراضي',fmt(it.price)+' '+prT('SAR','ر.س')]]:[]),
       ['VAT','الضريبة',esc(`${it.cat||'S'} · ${rate}%`)+(it.reason?`<small>${esc(it.reason)}</small>`:'')],
       ...(it.type==='material'?[['Stock quantity','كمية المخزون',esc(String(stkQty(it.id)))],['Stock value','قيمة المخزون',fmt(stkValue(it.id))+' '+prT('SAR','ر.س')],['Average unit cost','متوسط تكلفة الوحدة',stkQty(it.id)>0?fmt(stkValue(it.id)/stkQty(it.id)):'—']]:[]),['Accounts','الحسابات',esc(typeof acctSummary==='function'?acctSummary(it):'')]],

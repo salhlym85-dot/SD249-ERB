@@ -57,6 +57,14 @@ function projectEvents(events,user,data){
  if(user.role==='admin'&&all(user))return events;
  return events.filter(e=>e&&typeof e==='object'&&(typeof e.section==='string'?e.section!=='audit'&&keyCan(user,e.section):all(user)));
 }
+// The vendor price of a machine is a purchase price: only users with Purchasing access receive it. A machine saved by
+// anyone else keeps the price it had.
+const vendorPriceFields=['vendorRate','vendorBasis'];
+const hideVendorPrice=v=>Array.isArray(v)?v.map(u=>obj(u)&&vendorPriceFields.some(f=>own(u,f))?Object.fromEntries(Object.entries(u).filter(([f])=>!vendorPriceFields.includes(f))):u):v;
+function keepVendorPrice(before,after){
+ const old=new Map((Array.isArray(before)?before:[]).filter(obj).map(u=>[u.id,u]));
+ return hideVendorPrice(after).map(u=>{const p=obj(u)&&old.get(u.id);return p&&u.ownership==='subhire'&&own(p,'vendorRate')?{...u,vendorRate:p.vendorRate,vendorBasis:p.vendorBasis}:u;});
+}
 function project(data,user){
  if(!data)return null;
  user=workspaceUser(user,data);
@@ -66,7 +74,7 @@ function project(data,user){
   if(k==='seq'){out.seq=Object.fromEntries(Object.entries(obj(v)?v:{}).filter(([s])=>seqModule(s)?can(user,seqModule(s)):all(user)));continue;}
   if(keyCan(user,k)){
    if(k==='company'&&!can(user,'settings'))out.company=Object.fromEntries(Object.entries(v||{}).filter(([n])=>['nameEn','nameAr','crn','vatNo','street','city','postal','phone'].includes(n)));
-   else out[k]=v;
+   else out[k]=k==='fleet'&&!can(user,'purchase')?hideVendorPrice(v):v;
   }
  }
  // Business activity: each user sees the events of the sections they may read (legacy entries need full access).
@@ -258,7 +266,7 @@ function apply(data,user,patch){
    next.seq=merged;
   }else{
    if(Array.isArray(data[k])&&!Array.isArray(v))throw Error('Invalid collection: '+k);
-   next[k]=v;
+   next[k]=k==='fleet'&&Array.isArray(v)&&!can(user,'purchase')?keepVendorPrice(data.fleet,v):v;
   }
   if(!equal(data[k],next[k]))changed.push(k);
  }
