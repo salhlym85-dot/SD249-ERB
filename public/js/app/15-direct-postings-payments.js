@@ -147,17 +147,18 @@ function invDetailHtml(inv){
 /* invoice files, attached from the invoice's Details panel (same file rules as bills) */
 function invAttachHtml(inv){
   const list=(S.invAttachments||[]).filter(a=>a.invId===inv.id);
-  const rows=list.map(a=>`<tr><td>${esc(a.name)}</td><td>${(DOC_MIME[a.mime]||'').toUpperCase()}</td><td class="n">${Math.round(a.size/1024)} KB</td><td>${esc(a.uploadedOn)}</td>
+  const rows=list.map(a=>`<tr><td>${esc(a.name)}</td><td>${(DOC_MIME[a.mime]||a.name.split('.').pop()||'').toUpperCase()}</td><td class="n">${Math.round(a.size/1024)} KB</td><td>${esc(a.uploadedOn)}</td>
       <td class="inline"><button class="ghost" type="button" onclick="previewInvAttachment(${jsAttrString(a.id)})">${ERPText.markupLabel("Preview")}</button> <button class="ghost" type="button" onclick="downloadInvAttachment(${jsAttrString(a.id)})">${ERPText.markupLabel("Download")}</button> ${erpModuleWrite('sales')?`<button class="ghost" type="button" onclick="deleteInvAttachment(${jsAttrString(a.id)})">${ERPText.markupLabel("Remove")}</button>`:''}</td></tr>`).join('')
     ||'<tr><td colspan="5" class="muted">No file attached to this invoice yet</td></tr>';
   return `<h3>${ERPText.markupLabel("Attachments")}</h3>
     <table><tr><th>${ERPText.markupLabel("File")}</th><th>${ERPText.markupLabel("Type")}</th><th class="n">${ERPText.markupLabel("Size")}</th><th>${ERPText.markupLabel("Uploaded")}</th><th>${ERPText.markupLabel("Actions")}</th></tr>${rows}</table>
     ${erpModuleWrite('sales')?`<form onsubmit="return saveInvAttachment(event,${jsAttrString(inv.id)})" style="margin-top:8px"><div class="grid">
-      <label>${ERPText.markupLabel("Invoice file or customer PO (PDF, JPG or PNG, up to 2 MB)")}<input type="file" name="file" accept="application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png" required></label>
-    </div><div class="actions"><button>${ERPText.markupLabel("Attach file")}</button></div></form>`:''}`;
+      <label>${ivuOn()?esc(ivuT('Invoice file or customer PO','ملف الفاتورة أو أمر شراء العميل')):ERPText.markupLabel("Invoice file or customer PO (PDF, JPG or PNG, up to 2 MB)")}<input type="file" name="file" accept="${ivuAccept()}"${ivuOn()?' multiple':''} required></label>
+    </div>${ivuHint()}${ivuOn()?ivuBox(inv.id,''):''}<div class="actions"><button>${ERPText.markupLabel("Attach file")}</button></div></form>`:''}`;
 }
 async function saveInvAttachment(ev,invId){
   ev.preventDefault();
+  if(ivuOn()){const input=ev.target.elements.file;ivuAdd(invId,[['',input.files]]);input.value='';return false;}
   try{
     await saveWorkspaceFile('invAttachments',invId,ev.target.elements.file.files[0]);
     render();toast('File attached to the invoice');

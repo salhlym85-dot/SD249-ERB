@@ -21,10 +21,11 @@ function ivfSlotsHtml(inv){
   return `<div class="ivf-slots" data-inv-slots>${IVF_SLOTS.map(([slot,en,ar])=>{const files=ivfFiles(inv.id,slot);
     return `<div class="ivf-slot" data-inv-slot="${slot}"><b>${esc(ivfT(en,ar))}</b> <small class="muted">${esc(ivfT('optional','اختياري'))}</small>
       ${files.map(a=>`<div class="ivf-file"><button type="button" class="reg-link" onclick="previewInvAttachment('${esc(a.id)}')">📎 ${esc(a.name)}</button> <button type="button" class="ghost" onclick="downloadInvAttachment('${esc(a.id)}')">${esc(ivfT('Download','تنزيل'))}</button>${w?` <button type="button" class="ghost" data-inv-remove="${esc(a.id)}" onclick="ivfRemove('${esc(a.id)}')">${esc(ivfT('Remove','إزالة'))}</button>`:''}</div>`).join('')}
-      ${w?`<label class="ivf-add">${esc(files.length?ivfT('Replace or add','استبدال أو إضافة'):ivfT('Attach','إرفاق'))}<input type="file" data-inv-attach="${slot}" accept="application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png" onchange="ivfAttach('${esc(inv.id)}','${slot}',this)"></label>`:''}</div>`;}).join('')}</div>`;
+      ${w?`<label class="ivf-add">${esc(files.length?ivfT('Replace or add','استبدال أو إضافة'):ivfT('Attach','إرفاق'))}<input type="file" data-inv-attach="${slot}" accept="${ivuAccept()}"${ivuOn()?' multiple':''} onchange="ivfAttach('${esc(inv.id)}','${slot}',this)"></label>${ivuHint()}`:''}${ivuOn()?ivuBox(inv.id,slot):''}</div>`;}).join('')}</div>`;
 }
 async function ivfAttach(invId,slot,input){
   const inv=(S.invoices||[]).find(x=>x.id===invId),file=input?.files?.[0];if(!inv||!file)return;
+  if(ivuOn()){ivuAdd(invId,[[slot,input.files]]);input.value='';return;}
   try{if(slot==='invoicePdf'&&file.type!=='application/pdf')throw Error(ivfT('Choose the saved PDF','اختر ملف الفاتورة بصيغة PDF'));
     await saveWorkspaceFile('invAttachments',invId,file,{slot,by:ivfUser()});
     atomicRun(()=>ivfHistory(inv,`${ivfSlotLabel(slot)} ${ivfT('file attached','أُرفق ملف')}: ${file.name}`));
@@ -64,12 +65,13 @@ function invSendByPost(id){
 /* ---- files on the invoice form ---- */
 if(typeof saveInv==='function'){const ivfSaveBase=saveInv;saveInv=function(e){
   const form=e.target,action=e.submitter?.value||'draft';
-  const picks=action==='finalize'?IVF_SLOTS.map(([slot])=>[slot,form.querySelector(`[data-inv-file="${slot}"]`)?.files?.[0]]).filter(x=>x[1]):[];
+  const picks=action==='finalize'?IVF_SLOTS.map(([slot])=>[slot,[...(form.querySelector(`[data-inv-file="${slot}"]`)?.files||[])]]).filter(x=>x[1].length):[];
   const soId=form.elements.soId?.value||'',before=new Set((S.invoices||[]).map(x=>x.id));
   const out=ivfSaveBase.apply(this,arguments);
   const inv=action==='finalize'&&(S.invoices||[]).find(x=>!before.has(x.id)&&x.soId===soId);
   if(inv)(async()=>{
-    for(const [slot,file] of picks){try{await saveWorkspaceFile('invAttachments',inv.id,file,{slot,by:ivfUser()});atomicRun(()=>ivfHistory(inv,`${ivfSlotLabel(slot)} ${ivfT('file attached','أُرفق ملف')}: ${file.name}`));}catch(x){toast(x.message,true);}}
+    if(ivuOn())ivuAdd(inv.id,picks);
+    else for(const [slot,[file]] of picks){try{await saveWorkspaceFile('invAttachments',inv.id,file,{slot,by:ivfUser()});atomicRun(()=>ivfHistory(inv,`${ivfSlotLabel(slot)} ${ivfT('file attached','أُرفق ملف')}: ${file.name}`));}catch(x){toast(x.message,true);}}
     // No PO file given: the order's last invoice with the same PO number lends its file.
     if(!picks.some(([slot])=>slot==='po')&&erpModuleWrite('sales')){
       const prev=(S.invoices||[]).filter(x=>x.soId===inv.soId&&x.id!==inv.id&&(x.cpoNo||'')===(inv.cpoNo||'')).reverse().map(x=>ivfFiles(x.id,'po').at(-1)).find(Boolean);
@@ -90,7 +92,7 @@ function ivfArchive(inv){
     ${files.map(a=>`<div><button type="button" class="reg-link" onclick="previewInvAttachment('${esc(a.id)}')">${esc(a.name)}</button>
       <button type="button" class="ghost" onclick="downloadInvAttachment('${esc(a.id)}')">${esc(ivfT('Download','تنزيل'))}</button>
       ${w?`<button type="button" class="ghost" onclick="ivfRemove('${esc(a.id)}')">${esc(ivfT('Remove','إزالة'))}</button>`:''}</div>`).join('')}
-    ${w?`<label class="ivf-add">${esc(ivfT('Attach saved PDF','إرفاق نسخة PDF المحفوظة'))}<input type="file" accept="application/pdf" onchange="ivfAttach('${esc(inv.id)}','invoicePdf',this)"></label>`:''}
+    ${w?`<label class="ivf-add">${esc(ivfT('Attach saved PDF','إرفاق نسخة PDF المحفوظة'))}<input type="file" accept="application/pdf" onchange="ivfAttach('${esc(inv.id)}','invoicePdf',this)"></label>`:''}${ivuOn()?ivuBox(inv.id,'invoicePdf'):''}
     ${last?`<div id="ivf-pdf-${esc(last.id)}" style="max-height:65vh;overflow:auto"></div><small>${esc(ivfT('System print preview','معاينة طباعة النظام'))}</small>`:''}
   </div>`;
 }
@@ -99,7 +101,7 @@ async function ivfRenderOriginal(file){
   if(!box||box.childElementCount||location.protocol==='file:')return;
   let task;
   try{
-    task=await loadCustomerPoPdf(ERPPoAttachment.bytes(file).slice());
+    task=await loadCustomerPoPdf(await workspaceFileBytes(file));
     const pdf=await task.promise;
     for(let i=1;i<=Math.min(3,pdf.numPages)&&box.isConnected;i++){
       const page=await pdf.getPage(i),base=page.getViewport({scale:1});

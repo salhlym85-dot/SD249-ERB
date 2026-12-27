@@ -70,6 +70,22 @@ function discussService(){
 const {LiveHub}=require('./live');
 let liveSockets=()=>[];
 const liveHub=new LiveHub(()=>liveSockets(),d=>{const s=sessions.get(d.session);if(!s||s.exp<Date.now())return null;const u=users.find(x=>x.username===s.username&&!x.disabled);return u&&Access.discussionRouteEnabled(Access.workspaceUser(u,committed.data),'discuss/live')?u:null;});
+/* Invoice files: a database of their own, outside the public folder and outside the company data. */
+const FileRules=require('../public/js/file-rules');
+const {InvoiceFiles}=require('./invoice-files');
+let fileStore=null,lastSweep=0;
+function invoiceFiles(){
+ if(fileStore)return fileStore;
+ const {DatabaseSync}=require('node:sqlite'),db=new DatabaseSync(path.join(DATA,'files.sqlite'));
+ db.exec('PRAGMA journal_mode=WAL;');
+ const fix=p=>p.map(v=>v instanceof ArrayBuffer?new Uint8Array(v):v);
+ const adapter={exec(q,...p){return db.prepare(q).run(...fix(p))},rows(q,...p){return db.prepare(q).all(...fix(p))},one(q,...p){return db.prepare(q).get(...fix(p))||null},tx(fn){db.exec('BEGIN IMMEDIATE');try{const v=fn();db.exec('COMMIT');return v}catch(e){db.exec('ROLLBACK');throw e}}};
+ server.once('close',()=>{db.close();fileStore=null});
+ const yearDir=path.join(DATA,'years');
+ fileStore=new InvoiceFiles(adapter,{data:()=>committed.data,audit:security,archives:()=>(committed.data?.archivedYears||[]).map(y=>path.join(yearDir,y.year+'.json.gz')).filter(f=>fs.existsSync(f)).map(f=>JSON.parse(zlib.gunzipSync(fs.readFileSync(f)).toString('utf8')))});
+ return fileStore;
+}
+function readRaw(req,limit){return new Promise((resolve,reject)=>{const ch=[];let n=0;req.on('data',c=>{n+=c.length;if(n<=limit)ch.push(c);});req.on('end',()=>n>limit?reject(Error('Too large')):resolve(Buffer.concat(ch)));req.on('error',reject);req.on('aborted',()=>reject(Error('Aborted')));});}
 const pub=u=>({username:u.username,name:u.name,role:u.role,disabledWorkspaces:u.disabledWorkspaces||[],permissions:Access.permissions(u),actionPermissions:Access.actionPermissions(u),disabled:!!u.disabled,createdAt:u.createdAt,lastLogin:u.lastLogin||''});
 function validUsername(u){ return typeof u==='string'&&/^[A-Za-z0-9._-]{3,40}$/.test(u); }
 function validPassword(p){ return typeof p==='string'&&p.length>=10&&p.length<=200; }
@@ -101,8 +117,9 @@ let writing=Promise.resolve();const validData=State.validData;
 async function storeData(data,user,note,strict=false,extra={}){
  if(discussionStore||fs.existsSync(path.join(DATA,"discussions.sqlite")))try{require("./requests").protectVouchers(discussService().db,committed.data,data)}
  catch(e){if(e.code===409)e.code=422;throw e}
- const result=State.commit(DATA,data,meta,user,note,{before:committed.data,strict,locks:!strict,...extra});
+ const previous=committed.data,result=State.commit(DATA,data,meta,user,note,{before:previous,strict,locks:!strict,storedProblem:f=>invoiceFiles().recordProblem(f),...extra});
  committed=result.state;meta=committed.meta;
+ if(fileStore||fs.existsSync(path.join(DATA,'files.sqlite')))try{invoiceFiles().record(meta.rev,data,previous);if(Date.now()-lastSweep>3600e3){lastSweep=Date.now();invoiceFiles().sweep();}}catch(e){console.error('Invoice file index warning:',e.message)}
  for(const record of result.salesApprovals)security('sales_control_override',user.username,record.ref,`${record.kind}: ${record.checks.join(', ')}; revision ${meta.rev}`);
  prune(F.hist,HISTORY_KEEP);prune(F.daily,DAILY_KEEP);return meta;
 }
@@ -184,6 +201,22 @@ async function api(req,res,route){
     if(!Access.discussionRouteEnabled(actor,route))return send(res,403,{error:'Discussion is disabled for this company'});
     try{return send(res,200,discussService().handle(route,method,body,actor,new URL(req.url,'http://localhost').searchParams))}
     catch(e){if([400,401,403,404,405,409,413,429].includes(e.code))return send(res,e.code,{error:e.message});throw e;}
+  }
+  if(route==='files'||route.startsWith('files/')){
+    if(!me)return send(res,401,{reason:'session',error:FileRules.text('session')});
+    try{
+      let raw=null,b={};
+      if(method==='PUT')try{raw=await readRaw(req,FileRules.PART);}catch{return send(res,400,{reason:'interrupted',error:FileRules.text('interrupted')});}
+      else if(method!=='GET')b=await readBody(req,16*1024);
+      await writing;const fresh=sessionUser(req);if(!fresh)return send(res,401,{reason:'session',error:FileRules.text('session')});
+      const out=invoiceFiles().handle(route,method,b,Access.workspaceUser(fresh.u,committed.data),raw);
+      if(!out.file)return send(res,200,out.json);
+      res.writeHead(200,{...SEC_HEADERS,...InvoiceFiles.headers(out.file.name),'Content-Length':out.file.bytes.length});return res.end(out.file.bytes);
+    }catch(e){
+      const f=InvoiceFiles.failure(e);if(f)return send(res,f.status,f.body);
+      if([400,413].includes(e.code))throw e;
+      console.error('Invoice file request failed:',e.message);return send(res,503,{reason:'storage',error:FileRules.text('storage')});
+    }
   }
   if(route==='company-approval'&&method==='GET'){
     if(!need('admin'))return;

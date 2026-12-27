@@ -380,7 +380,7 @@ function billFileIssues(next,old,user){
  }
  return out;
 }
-function guard(next,old,{strict=false,locks=true,user,onSalesApprovals,archived=null}={}){
+function guard(next,old,{strict=false,locks=true,user,onSalesApprovals,archived=null,storedProblem=null}={}){
  const after=inspect(next);
  // Legacy defects remain visible and may be repaired; a write may never introduce more defects.
  const prior=new Map();
@@ -401,7 +401,7 @@ function guard(next,old,{strict=false,locks=true,user,onSalesApprovals,archived=
   }
  }
  if(old&&!strict&&!eq(next.payRequests||[],old.payRequests||[]))bad.push({code:'legacy_request',ref:'PRQ',detail:'Use Requests & approvals'});
- bad.push(...expenseIssues(next,strict?null:old,user),...attachmentIssues(next,old));
+ bad.push(...expenseIssues(next,strict?null:old,user),...attachmentIssues(next,old,{strict,storedProblem}));
  if(!strict)bad.push(...SalesActivities.issues(next,old));
  if(old&&!strict)bad.push(...billFileIssues(next,old,user));
  bad.push(...timesheetSignatureIssues(next,strict?null:old,user));

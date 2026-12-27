@@ -87,6 +87,7 @@ function project(data,user){
   // Commercial modules need the current print templates even for users without Settings access.
   if(can(user,'sales')){
    if(obj(data.settings.qt))out.settings.qt=Object.fromEntries(Object.entries(data.settings.qt).filter(([k])=>['terms','materialTerms','contacts'].includes(k)));
+   if(obj(data.settings.invoiceFiles))out.settings.invoiceFiles=data.settings.invoiceFiles;
    if(typeof data.settings.terms==='string')out.settings.terms=data.settings.terms;
   }
   if(can(user,'purchase')&&obj(data.settings.poWording))out.settings.poWording=data.settings.poWording;

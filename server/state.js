@@ -24,7 +24,7 @@ function commit(dir,data,previous,user,note,options={}){
  if(!validData(data))throw Error('Invalid company data');
  let salesApprovals=[];
  Integrity.guard(data,options.before??loadState(dir).data,{strict:!!options.strict,locks:options.locks!==false,
-  user:options.guardUser===undefined?user:options.guardUser,archived:options.archived||null,
+  user:options.guardUser===undefined?user:options.guardUser,archived:options.archived||null,storedProblem:options.storedProblem||null,
   onSalesApprovals:records=>{salesApprovals=records;}});
  const f=paths(dir),text=JSON.stringify(data),savedAt=new Date().toISOString(),rev=previous.rev+1;
  const meta={rev,savedBy:user.name||user.username,savedByUser:user.username,savedAt,bytes:Buffer.byteLength(text)};

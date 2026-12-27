@@ -77,6 +77,11 @@ function invoiceEvents(old,next,emit){
   for(const x of allocations(p)){const left=after.get(x.docId)||0;if(r2(num(x.amount)-left)>0.004)add(x.docId,{type:'payment_reversed',voucher:p.no||p.id,payId:p.id,amount:r2(num(x.amount)-left),reason:now?.reversalReason||now?.reason||''});}
  }
  for(const c of arr(next.creditNotes))if(!cna.has(c.id)){const inv=arr(next.invoices).find(i=>i.no===c.origIrn||i.creditedBy===c.id);if(inv)add(inv.id,{type:'credit_note',cn:c.no||c.id,cnId:c.id,amount:r2(c.total),reason:safeValue(c.reason)});}
+ // Files attached to or removed from an invoice, with the slot they belong to.
+ const fa=new Map(arr(old.invAttachments).map(f=>[f?.id,f])),fb=new Map(arr(next.invAttachments).map(f=>[f?.id,f]));
+ const slot=f=>({timesheet:'timesheet',po:'po',invoicePdf:'pdf'})[f?.slot]||'';
+ for(const [id,f] of fb)if(!fa.has(id)&&f?.invId&&ib.has(f.invId))add(f.invId,{type:'file_added',name:attName(f),slot:slot(f)});
+ for(const [id,f] of fa)if(!fb.has(id)&&f?.invId&&ib.has(f.invId))add(f.invId,{type:'file_removed',name:attName(f),slot:slot(f)});
  const ids=new Set([...ia.keys(),...ib.keys(),...touched.keys()]);
  for(const id of ids){
   const a=ia.get(id),b=ib.get(id),links=touched.get(id)||[];
@@ -88,9 +93,11 @@ function invoiceEvents(old,next,emit){
    for(const k of ['date','due','note','terms','custPoNo','customerId'])if(!same(a[k],b[k]))changes.push({f:k,from:safeValue(a[k]),to:safeValue(b[k])});
    if(!same(a.creditedBy,b.creditedBy)&&b.creditedBy)facts.credited=true;
   }
-  const pays=links.filter(x=>x.type==='payment'),revs=links.filter(x=>x.type==='payment_reversed'),cns=links.filter(x=>x.type==='credit_note');
+  const pays=links.filter(x=>x.type==='payment'),revs=links.filter(x=>x.type==='payment_reversed'),cns=links.filter(x=>x.type==='credit_note'),files=links.filter(x=>/^file_/.test(x.type));
+  for(const f of files)changes.push(f.type==='file_added'?{f:'file_added',to:f.name,slot:f.slot}:{f:'file_removed',from:f.name,slot:f.slot});
   if(pays.length||revs.length){facts.act=facts.act||(revs.length?'payment_reversed':due(b)<=0.005?'paid':'payment');facts.before=due(a);facts.after=due(b);facts.payments=[...pays,...revs].map(x=>({...x,amount:r2(x.amount)}));}
   if(cns.length){facts.act=facts.act||'credit_note';facts.creditNotes=cns;}
+  if(files.length&&!facts.act&&changes.length===files.length)facts.act='files';
   if(!facts.act)facts.act=changes.length?'edited':'updated';
   emit('invoices',b||a,a,b,facts,changes);
  }
@@ -332,7 +339,7 @@ function activity(old,next,changed,user,opts={}){
  const at=new Date().toISOString(),events=[],base={at,by:user.username,byName:safeValue(user.name||user.username),rev:opts.rev??null,op:safeValue(opts.op||'')};
  const emit=(section,doc,a,b,facts,changes)=>events.push({...base,id:uuid(),v:2,section,kind:section,docId:String(doc?.id||doc?.code||''),ref:safeValue(doc?.no||doc?.code||doc?.name||doc?.id),
   action:!a?'Created':!b?'Deleted':'Updated',facts,changes:changes.slice(0,200),detail:''});
- const special=new Set(['supplierTimesheets','invoices','items','customerPos','quotations','deliveryNotes','customerTimesheets','purchaseRequests','rfqs','poReceipts']);
+ const special=new Set(['supplierTimesheets','invoices','invAttachments','items','customerPos','quotations','deliveryNotes','customerTimesheets','purchaseRequests','rfqs','poReceipts']);
  for(const section of changed){
   if(['audit','seq','hrNotices','calendarFired','indexedDbVerifiedAt'].includes(section))continue;
   if(section==='supplierTimesheets'||section==='items'){
@@ -367,7 +374,7 @@ function activity(old,next,changed,user,opts={}){
   if(count>100)events.push({...base,id:uuid(),v:2,section,action:'Batch',ref:'',detail:'Additional records: '+(count-100)});
  }
  // Invoices change through their own section and through receipts and credit notes.
- if(changed.some(s=>['invoices','payments','creditNotes'].includes(s)))invoiceEvents(old,next,emit);
+ if(changed.some(s=>['invoices','payments','creditNotes','invAttachments'].includes(s)))invoiceEvents(old,next,emit);
  if(changed.some(s=>s==='customerPos'||s==='salesOrders'))cpoEvents(old,next,emit);
  if(changed.some(s=>['quotations','customerPos','salesOrders'].includes(s)))qtEvents(old,next,emit);
  if(changed.some(s=>s==='deliveryNotes'||s==='invoices'))dnEvents(old,next,emit);

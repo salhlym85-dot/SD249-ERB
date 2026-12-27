@@ -3,6 +3,7 @@
 const {Buffer}=require('node:buffer');
 const {createHash}=require('node:crypto');
 const {validate}=require('../public/js/order-attachment.js');
+const {check}=require('./file-check.js');
 
 const collections={
  invAttachments:['invoices','invId'],
@@ -18,7 +19,25 @@ const rows=(data,key)=>Array.isArray(data?.[key])?data[key]:[];
 const fileDigest=bytes=>createHash('sha256').update(bytes).digest('hex');
 const encodedSize=2*1024*1024;
 
-function attachmentIssues(next,old){
+/* Customer invoice files: a stored file (digest) must have passed the server's checks; a file inside the record is
+   checked the same way. The same file twice on one invoice needs the person's choice (copy). */
+function invoiceFileIssue(file,before,next,old,strict,storedProblem){
+ if(file.digest===undefined&&file.data===undefined&&!before)return 'The attachment has no file.';
+ if(file.digest!==undefined){
+  if(file.data!==undefined)return 'The attachment record is not valid.';
+  if(before&&['digest','mime','name','size'].every(f=>before[f]===file[f]))return '';
+  // A restored backup keeps its records; a file that is not on this server is shown as unavailable.
+  if(strict)return '';
+  const bad=storedProblem?storedProblem(file):'The attached file was not uploaded or has not passed the checks.';
+  if(bad)return bad;
+  if(!before&&file.copy!==true&&rows(next,'invAttachments').some(a=>a&&a!==file&&a.invId===file.invId&&a.digest===file.digest&&a.copy!==true))return 'This file is already attached to this invoice.';
+  return '';
+ }
+ if(before&&['data','mime','name','size'].every(f=>before[f]===file[f])||strict)return '';
+ try{check(Buffer.from(file.data,'base64'),file.name);}catch{return 'The attached file is damaged or did not pass the security checks.';}
+ return '';
+}
+function attachmentIssues(next,old,{strict=false,storedProblem=null}={}){
  const issues=[];
  for(const [key,[parents,link,drafts]] of Object.entries(collections)){
   const previous=new Map(rows(old,key).filter(Boolean).map(row=>[row.id,row]));
@@ -41,6 +60,11 @@ function attachmentIssues(next,old){
     issues.push({code:'attachment_parent',ref,detail:'An attachment must belong to an existing document or employee.'});
    if(drafts&&before&&fromVendor.get(before[link])&&fromVendor.get(before[link])!==toVendor.get(file[link]))
     issues.push({code:'attachment_supplier',ref,detail:'A bill attachment cannot move to another supplier.'});
+   if(key==='invAttachments'){
+    const bad=invoiceFileIssue(file,before,next,old,strict,storedProblem);
+    if(bad)issues.push({code:'attachment_invalid',ref,detail:bad});
+    if(bad||file.digest!==undefined)continue;
+   }
    if(before&&['data','mime','name','size'].every(field=>before[field]===file[field]))continue;
    try{
     validate(file);

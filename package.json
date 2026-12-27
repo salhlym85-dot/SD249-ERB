@@ -75,6 +75,7 @@
     "test:legacy-data-save": "node tests/legacy-data-save.test.cjs",
     "test:vendor-bill-files": "node tests/vendor-bill-files.test.cjs",
     "test:full-edit-permissions": "node tests/full-edit-permissions.test.cjs",
-    "test:quote-terms": "node tests/quote-terms.test.cjs"
+    "test:quote-terms": "node tests/quote-terms.test.cjs",
+    "test:invoice-uploads": "node tests/invoice-uploads.test.mjs && node tests/invoice-uploads-ui.test.cjs"
   }
 }
