@@ -1,7 +1,7 @@
 /* ================= Delivery notes, payment requests, receipt / payment vouchers, manual payment linking ================= */
 const dxSig=(labels)=>`<table class="sig">${'<tr>'+labels.map(l=>`<td><div class="sl"></div>${l}</td>`).join('')+'</tr>'}</table>`;
 function dxPage(title,body){
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${esc(title)}</title><style>
+  return sumouSheet(`<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${esc(title)}</title><style>
   @page{size:A4;margin:10mm} body{font-family:Arial,Tahoma,sans-serif;color:#111;font-size:12.5px;padding:0 4px}
   .lh{width:100%;display:block;margin-bottom:6px} h1{font-size:17px;text-align:center;margin:8px 0 10px;padding:6px;border:1.5px solid #111;border-radius:4px;letter-spacing:.3px}
   table{width:100%;border-collapse:collapse} .kv td{border:1px solid #999;padding:6px 8px;vertical-align:top} .kv td.k{background:#f2f4f6;width:19%;font-weight:bold}
@@ -12,7 +12,7 @@ function dxPage(title,body){
   .stamp{display:inline-block;border:1.5px dashed #888;border-radius:50%;width:84px;height:84px;line-height:84px;color:#999;font-size:11px;text-align:center}
   .note{color:#555;font-size:11px;margin-top:10px} .noprint{margin:6px 0} @media print{.noprint{display:none!important}}
   </style></head><body><div class="noprint"><button onclick="window.print()">${ERPText.markupLabel("Print")}</button></div>
-  <img class="lh" src="${LETTERHEAD}" alt="${ERPText.markupLabel("Company letterhead")}">${body}</body></html>`;
+  <img class="lh" src="${LETTERHEAD}" alt="${ERPText.markupLabel("Company letterhead")}">${body}</body></html>`);
 }
 function dxOpen(title,body,preview=false){return dpOpen(dxPage(title,body),preview);}
 const dxPartner=(kind,id)=>(kind==='in'?S.customers:S.suppliers).find(x=>x.id===id)||{};
@@ -167,7 +167,7 @@ function dnPrint(id,preview=false){
   const rows=d.rows.map((r,i)=>`<tr><td class="c">${i+1}</td><td>${esc(r.desc)}</td><td class="c">${esc(r.unit)}</td><td class="c">${r.qty}</td><td>${esc(r.remarks)}</td></tr>`).join('');
   const total=d.rows.reduce((s,r)=>s+Number(r.qty||0),0);
   const refs=[d.ref,so&&so.no,so&&so.cpoNo&&('PO '+so.cpoNo),inv&&inv.no].filter(Boolean).map(esc).join('<br>');
-  const html=`<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${esc(d.no)}</title><style>
+  const html=sumouSheet(`<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${esc(d.no)}</title><style>
   @page{size:A4;margin:10mm 12mm 18mm;
     @bottom-center{content:"Page " counter(page) " of " counter(pages) "\\A This is a system generated delivery note.";white-space:pre;text-align:center;font-size:8.5px;line-height:1.5;color:#657383;font-family:Calibri,Carlito,Arial,sans-serif}}
   *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
@@ -222,7 +222,7 @@ function dnPrint(id,preview=false){
     <td><div class="h">RECEIVED BY | المستلم</div><div class="line"></div></td>
     <td><div class="h">COMPANY STAMP | الختم</div><div class="stamp">${ERPText.markupLabel("STAMP")}</div></td>
   </tr></table>
-  </body></html>`;
+  </body></html>`);
   dpOpen(html,preview);
 }
 function dnActions(d){

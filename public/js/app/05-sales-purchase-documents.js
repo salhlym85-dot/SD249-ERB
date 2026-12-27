@@ -369,7 +369,7 @@ function poHtml(d,editor,art=null){
   <img class="lh" src="${LETTERHEAD}" alt="${L("Company letterhead")}">
   <div class="top"><h1>${L("Purchase order")}</h1><div class="ref"><span>${L("Order no.")}</span><b>${esc(d.no)}</b><span>${L("Order date")}</span><b>${qtDMY(d.date)}</b></div></div>
   <div class="parties">
-    <div class="box"><h3>${L("To: supplier / vendor")}</h3><div><div class="nm">${esc(su.name||'')}</div><div dir="rtl" style="text-align:left">${esc(su.nameAr||'')}</div>${su.address?`<div>${esc(su.address).replace(/\n/g,'<br>')}</div>`:''}${commercialPartyHtml(su)}</div></div>
+    <div class="box party"><h3>${L("To: supplier / vendor")}</h3><div><div class="nm">${esc(su.name||'')}</div><div dir="rtl" style="text-align:left">${esc(su.nameAr||'')}</div>${su.address?`<div>${esc(su.address).replace(/\n/g,'<br>')}</div>`:''}${commercialPartyHtml(su)}</div></div>
     <div class="box"><h3>${L("Placed by: purchaser")}</h3><div><div class="nm">${esc(s.nameEn||'')}</div><div dir="rtl" style="text-align:left">${esc(s.nameAr||'')}</div>${s.crn?`<div>C.R : ${esc(s.crn)}${s.vatNo?' &nbsp; VAT : '+esc(s.vatNo):''}</div>`:''}${addr?`<div>${esc(addr)}</div>`:''}</div></div>
   </div>
   <div class="intro">${paras(w.intro).map(x=>`<p>${esc(x)}</p>`).join('')}</div>
@@ -397,7 +397,7 @@ function lineRate(l){
   if(basis==='month'&&amount>0)return {monthRate:amount};
   if(Number(l?.monthRate)>0)return {monthRate:r2(Number(l.monthRate))};
   const hours=RENTAL_HOURS[basis]||(basis==='custom'?Number(l.rateHours)||0:0);
-  if(!(amount>0)||!(hours>0)||Math.abs(Number(l.price)-r4(amount/hours))>0.00005)return {};
+  if(!(amount>0)||!(hours>0)||Math.abs(Number(l.price)-amount/hours)>0.000051)return {};
   return {rateBasis:basis,rateAmount:amount,rateHours:hours};
 }
 /* Copies given to a customer or vendor (quotation, orders; print, PDF, Word) show the agreed rate only, such as the
@@ -459,7 +459,7 @@ function createQuotation(d, existing){
     lines=cleanLines((d.lines||[]).map((l,i)=>{
       const out={...l,unit:qtUnitCode(l.unit),price:discs[i]?r2(Number(l.price)*(1-discs[i]/100)):l.price},hours=RENTAL_HOURS[l.rateBasis]||Number(l.rateHours)||0;
       // A discount lowers the monthly, daily, weekly or custom rate itself, so the rate and the hourly price still agree.
-      if(discs[i]&&l.rateBasis&&hours>0){out.rateAmount=r2(Number(l.rateAmount)*(1-discs[i]/100));out.price=r4(out.rateAmount/hours);}
+      if(discs[i]&&l.rateBasis&&hours>0){out.rateAmount=r2(Number(l.rateAmount)*(1-discs[i]/100));out.price=r6(out.rateAmount/hours);}
       return out;}),'revenue',true);
     lines.forEach((l,i)=>{ if(discs[i]){ l.disc=discs[i]; l.listPrice=Number(d.lines[i].price); } });
   }

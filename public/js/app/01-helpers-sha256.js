@@ -5,7 +5,8 @@ const r2=n=>Math.round((Number(n)||0)*100)/100;
 const amt=n=>(Number(n)||0).toFixed(2);
 // An hourly rate is a monthly rate ÷ 260 kept to four decimals for the calculation (owner, 24 Dec 2026). Screens and
 // printouts show two decimals (fmt); the e-invoice XML carries the exact unit price so its amounts agree.
-const amtP=n=>{let t=(Math.round((Number(n)||0)*10000)/10000).toFixed(4);while(/\.\d{2,}0$/.test(t))t=t.slice(0,-1);return t;};
+const amtP=n=>{let t=(Math.round((Number(n)||0)*1000000)/1000000).toFixed(6);while(/\.\d{2,}0$/.test(t))t=t.slice(0,-1);return t;};
+const r6=n=>Math.round((Number(n)||0)*1000000)/1000000;
 const r4=n=>Math.round((Number(n)||0)*10000)/10000;
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const jsAttrString=value=>esc(JSON.stringify(String(value??'')));

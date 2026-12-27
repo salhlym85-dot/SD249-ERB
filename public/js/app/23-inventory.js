@@ -599,13 +599,13 @@ function previewStockDocument(id){
   const movements=S.stockMoves.filter(m=>m.ref===doc.no);
   const details=(doc.lines||[]).map(l=>`<tr><td>${esc(l.itemName||'')}</td><td>${esc(l.qty)} ${esc(l.unit)}</td><td>${fmt(l.value)}</td></tr>`).join('');
   const trace=movements.map(m=>`<tr><td>${esc(itemById(m.itemId)?.name||'')}</td><td>${esc(whLabel(m.whId))}</td><td>${esc(m.qty)}</td><td>${esc((m.serials||[]).join(', '))}</td></tr>`).join('');
-  showErpDocument(`<!doctype html><html lang="${ERPText.language}" dir="${ERPText.direction}"><meta charset="utf-8">
+  showErpDocument(sumouSheet(`<!doctype html><html lang="${ERPText.language}" dir="${ERPText.direction}"><meta charset="utf-8">
   <title>${esc(doc.no)}</title><style>body{font:14px Arial;margin:24px;color:#173b63}table{border-collapse:collapse;width:100%;margin:1em 0}td,th{border:1px solid #dce5ee;padding:8px;text-align:start}@media print{button{display:none}}</style>
   <button onclick="window.print()">${ERPText.markupLabel("Print / Save as PDF")}</button><h1>${esc(ERPText.text(stkTypeLabel(doc.type)))} · ${esc(doc.no)}</h1>
   <p>${esc(doc.date)} · ${esc(whLabel(doc.whId))} ${doc.toWhId?' → '+esc(whLabel(doc.toWhId)):''}</p>
   <p>${esc(doc.memo||'')}</p><p>${ERPText.markupLabel("Journal")} ${esc(doc.jeId||'—')}</p>
   <table><thead><tr><th>${ERPText.markupLabel("Product")}</th><th>${ERPText.markupLabel("Quantity")}</th><th>${ERPText.markupLabel("Value")}</th></tr></thead><tbody>${details}</tbody></table>
-  ${trace?`<h2>${ERPText.markupLabel("Stock movements")}</h2><table><tr><th>${ERPText.markupLabel("Product")}</th><th>${ERPText.markupLabel("Warehouse")}</th><th>${ERPText.markupLabel("Quantity")}</th><th>${ERPText.markupLabel("Serial numbers")}</th></tr>${trace}</table>`:''}</html>`);
+  ${trace?`<h2>${ERPText.markupLabel("Stock movements")}</h2><table><tr><th>${ERPText.markupLabel("Product")}</th><th>${ERPText.markupLabel("Warehouse")}</th><th>${ERPText.markupLabel("Quantity")}</th><th>${ERPText.markupLabel("Serial numbers")}</th></tr>${trace}</table>`:''}</html>`));
 }
 function openStockJournal(id){
   if(!canView('je')||!S.journal.some(j=>j.id===id))return;

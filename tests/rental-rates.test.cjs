@@ -62,13 +62,13 @@ const password='UI-test-Sumou-2026';
   await row(2).locator('[name=rateBasis]').selectOption('custom');
   assert.deepEqual([await val(2,'rateAmount'),await val(2,'price'),await row(2).locator('[name=rateHours]').isEnabled()],['','',true],'the monthly amount is not used for another period');
   await row(2).locator('[name=rateAmount]').fill('10000');await row(2).locator('[name=rateHours]').fill('150');
-  assert.deepEqual([Number(await val(2,'price')),await val(2,'qty')],[66.6667,'150']);
+  assert.deepEqual([Number(await val(2,'price')),await val(2,'qty')],[66.666667,'150']);
   await row(3).locator('select[name=unitId]').selectOption('u4');
   assert.deepEqual([await val(3,'rateBasis'),await val(3,'price')],['hour','95']);await row(3).locator('[name=qty]').fill('40');
   await row(0).locator('[name=qty]').fill('300');await shot('order');
   await of.locator('button[type=submit]').click();assert.equal(await flush(),null,await toast());
   const so=await p.evaluate(()=>{const s=S.salesOrders.at(-1);return {id:s?.id,lines:s?.lines.map(l=>[l.unitId,l.rateBasis||'',l.rateAmount||0,l.rateHours||0,l.price,l.qty,l.net])};});
-  assert.deepEqual(so.lines,[['u1','day',1500,10,150,300,45000],['u2','week',12000,60,200,60,12000],['u3','custom',10000,150,66.6667,150,10000.01],['u4','',0,0,95,40,3800]],await toast());
+  assert.deepEqual(so.lines,[['u1','day',1500,10,150,300,45000],['u2','week',12000,60,200,60,12000],['u3','custom',10000,150,66.666667,150,10000],['u4','',0,0,95,40,3800]],await toast());
 
   /* ---- confirmation: draft vendor orders with the vendor price ---- */
   await p.evaluate(id=>wfTransition('so',id,'confirmed'),so.id);assert.equal(await flush(),null);
@@ -76,7 +76,7 @@ const password='UI-test-Sumou-2026';
   assert.deepEqual(pos,[['s1','draft',110,'day',1100],['s2','draft',0,'',0]],'vendor price ÷ 10 h; default vendor of the product, price still to be entered');
   await p.evaluate(()=>{go('po','purchase');poOpen(S.purchaseOrders.find(o=>o.supplierId==='s1').id);});
   assert.match(await p.locator('#app [data-po-rate]').innerText(),/1,100\.00 \/ day/);await shot('purchase-order');
-  assert.deepEqual(await p.evaluate(()=>S.contracts[0].units.map(u=>[u.unitId,u.rate,rentalRateText(u)])),[['u1',150,'1,500.00 / day (÷ 10)'],['u2',200,'12,000.00 / week (÷ 60)'],['u3',66.6667,'10,000.00 / 150 h'],['u4',95,'']]);
+  assert.deepEqual(await p.evaluate(()=>S.contracts[0].units.map(u=>[u.unitId,u.rate,rentalRateText(u)])),[['u1',150,'1,500.00 / day (÷ 10)'],['u2',200,'12,000.00 / week (÷ 60)'],['u3',66.666667,'10,000.00 / 150 h'],['u4',95,'']]);
   assert.equal(await p.evaluate(()=>{const n=S.rev;save();return rentalSyncContracts();}),0,'the contract settles');
   // The same hourly price under another period still reaches the contract.
   const relabel=x=>p.evaluate(x=>{Object.assign(S.salesOrders[0].lines[0],x);save();return rentalRateText(S.contracts[0].units[0]);},x);

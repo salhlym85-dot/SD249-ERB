@@ -65,7 +65,7 @@ function stPrint(btn){
   if(!t)return;
   const {head,body}=stTableData(t),title=stTitle(t),q=box.querySelector('input')?.value.trim();
   const co=S.company||{},ar=document.documentElement.lang==='ar';
-  const html=`<!doctype html><html lang="${ar?'ar':'en'}" dir="${ar?'rtl':'ltr'}"><head><meta charset="utf-8"><title>${esc(title)}</title><style>
+  const html=sumouSheet(`<!doctype html><html lang="${ar?'ar':'en'}" dir="${ar?'rtl':'ltr'}"><head><meta charset="utf-8"><title>${esc(title)}</title><style>
   @page{size:A4 ${head.length>6?'landscape':'portrait'};margin:10mm}body{font-family:Tahoma,Arial,sans-serif;font-size:11.5px;color:#111}
   img.lh{width:100%;display:block;margin-bottom:8px}h1{font-size:16px;margin:6px 0}.meta{color:#555;margin-bottom:8px}
   table{width:100%;border-collapse:collapse}th,td{border:1px solid #9aa4ae;padding:5px 6px;text-align:start;vertical-align:top}th{background:#eef1f4}
@@ -73,7 +73,7 @@ function stPrint(btn){
   <div class="noprint"><button onclick="window.print()">${ERPText.markupLabel("Print")}</button></div>
   <img class="lh" src="${LETTERHEAD}" alt=""><h1>${esc(title)}</h1>
   <div class="meta">${esc(ar?(co.nameAr||co.nameEn||''):(co.nameEn||co.nameAr||''))} · ${esc(ERPText.text('Printed'))} ${esc(new Date().toLocaleString(ERPText.locale))}${q?' · '+esc(ERPText.text('Filter'))+': '+esc(q):''} · ${body.length} ${esc(ERPText.text('rows'))}</div>
-  <table><thead><tr>${head.map(x=>`<th>${esc(x)}</th>`).join('')}</tr></thead><tbody>${body.map(r=>`<tr>${r.map(x=>`<td>${esc(x)}</td>`).join('')}</tr>`).join('')||`<tr><td colspan="${head.length}">—</td></tr>`}</tbody></table></body></html>`;
+  <table><thead><tr>${head.map(x=>`<th>${esc(x)}</th>`).join('')}</tr></thead><tbody>${body.map(r=>`<tr>${r.map(x=>`<td>${esc(x)}</td>`).join('')}</tr>`).join('')||`<tr><td colspan="${head.length}">—</td></tr>`}</tbody></table></body></html>`);
   dpOpen(html,false);
 }
 function stFilter(input){

@@ -473,7 +473,7 @@ function qtHtml(d){
   const mtRows=d.lines.map((l,i)=>`<tr><td class="c">${i+1}</td><td>${l.descAr?`<span dir="auto">${esc(l.descAr)}</span><br>`:''}${esc(l.desc)}</td><td class="c">${esc(l.brand||'')}</td><td class="c">${esc(l.qty)}</td><td class="c">${esc(commercialUnitLabel(l.unit))}</td><td class="r">${SR}${fmt(l.price)}</td><td class="r">${SR}${fmt(r2(Number(l.qty)*Number(l.price)))}</td></tr>`).join('');
   const tRow=d.transport?`<tr><td class="c"></td><td>${ERPText.markupLabel("Transportation charges")}</td><td class="c"></td><td class="c"></td><td class="c"></td><td class="r"></td><td class="r">${SR}${fmt(d.transport)}</td></tr>`:'';
   const mtTable=`<table class="tbl"><thead><tr><th class="c" style="width:5%">${ERPText.markupLabel("NO.")}</th><th>${ERPText.markupLabel("PRODUCT")}</th><th class="c" style="width:12%">${ERPText.markupLabel("BRAND")}</th><th class="c" style="width:9%">${ERPText.markupLabel("QTY")}</th><th class="c" style="width:10%">${ERPText.markupLabel("UOM")}</th><th class="r" style="width:15%">${ERPText.markupLabel("PRICE")}</th><th class="r" style="width:18%">${ERPText.markupLabel("TOTAL PRICE")}</th></tr></thead><tbody>${mtRows}${tRow}</tbody></table>`;
-  return `<!doctype html><html lang="${ERPText.language}" dir="${ERPText.direction}"><head><meta charset="utf-8"><title>${esc(d.no)}</title><style>
+  return sumouSheet(`<!doctype html><html lang="${ERPText.language}" dir="${ERPText.direction}"><head><meta charset="utf-8"><title>${esc(d.no)}</title><style>
   @page{size:A4;margin:10mm 12mm 18mm;
     @bottom-center{content:"Page " counter(page) " of " counter(pages);white-space:pre;text-align:center;font-size:8.5px;line-height:1.5;color:#657383;font-family:Calibri,Carlito,Arial,sans-serif}}
   *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
@@ -563,12 +563,12 @@ function qtHtml(d){
     const warning=document.getElementById('qtFitWarning');
     // Measure at the actual printable A4 width, using rendered text and image dimensions, not row counts.
     const probe=document.createElement('div');
-    probe.style.cssText='position:absolute;left:-100000px;top:0;visibility:hidden;width:calc(186mm - 12px);box-sizing:border-box;pointer-events:none;';
+    probe.style.cssText='position:absolute;left:-100000px;top:0;visibility:hidden;width:calc('+(document.querySelector('.sl-frame')?188:186)+'mm - 12px);box-sizing:border-box;pointer-events:none;';
     const pricing=commercial.cloneNode(true);pricing.removeAttribute('id');
     const termsPage=section.parentElement.cloneNode(true);
     const clone=termsPage.querySelector('.qt-terms-inner');clone.removeAttribute('id');
     probe.append(pricing,termsPage);document.body.appendChild(probe);
-    const ruler=document.createElement('div');ruler.style.height='265mm';probe.appendChild(ruler);
+    const ruler=document.createElement('div');ruler.style.height=document.querySelector('.sl-frame')?'240mm':'265mm'; /* less room with the Sumou letterhead */ probe.appendChild(ruler);
     const maxHeight=ruler.getBoundingClientRect().height;ruler.remove();
     const pricingHeight=pricing.getBoundingClientRect().height;
     const styles=[[11.5,1.45,4,18],[11.5,1.38,3,14],[11,1.35,2.5,12],[10.5,1.32,2,10]];
@@ -600,7 +600,7 @@ function qtHtml(d){
   if(document.fonts&&document.fonts.ready)document.fonts.ready.then(fitQuotationTerms);
   fitQuotationTerms();
   </script>
-  </body></html>`;
+  </body></html>`);
 }
 function docHtml(kind,id){
   const list={qt:S.quotations,cpo:S.customerPos,so:S.salesOrders,po:S.purchaseOrders,sts:(S.supplierTimesheets||[])}[kind]||[];
@@ -626,7 +626,7 @@ function docHtml(kind,id){
   const extra=kind==='cpo'?`Customer PO no. | رقم أمر الشراء للعميل: <b>${esc(d.custPoNo)}</b><br>Valid | صالح: ${d.validFrom} → ${d.validTo||'open'}`
     :kind==='so'?`Customer PO | أمر شراء العميل: <b>${esc(d.cpoNo)}</b>`
     :kind==='qt'?`Valid until | صالح حتى: ${d.validUntil}`:'';
-  return `<!doctype html><html lang="${ERPText.language}" dir="${ERPText.direction}"><head><meta charset="utf-8"><title>${esc(d.no)}</title><style>
+  return sumouSheet(`<!doctype html><html lang="${ERPText.language}" dir="${ERPText.direction}"><head><meta charset="utf-8"><title>${esc(d.no)}</title><style>
   @page{size:A4;margin:12mm}
   body{font-family:Arial,Tahoma,sans-serif;padding:0 6px;color:#111;font-size:13px}
   h1{font-size:18px;margin:8px 0 10px} .box{border:1px solid #bbb;border-radius:6px;padding:10px;margin-bottom:10px}
@@ -650,7 +650,7 @@ function docHtml(kind,id){
   ${condBlock}
   ${terms}
   <p class="note">This document is not a tax invoice and does not post to the ledger. | هذا المستند ليس فاتورة ضريبية ولا يُرحَّل إلى الدفاتر.</p>
-  </body></html>`;
+  </body></html>`);
 }
 function printAny(kind,id,preview=false){
   if(kind==='po'){

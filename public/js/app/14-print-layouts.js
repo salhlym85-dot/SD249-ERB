@@ -68,7 +68,7 @@ function invPrintHtml(o){
   const bank=o.bank&&Object.values(b).some(Boolean)?`${sec('PAYMENT &amp; BANK DETAILS')}<table class="tbl"><thead><tr><th>${bl('ACCOUNT NAME','اسم الحساب')}</th><th>${bl('ACCOUNT NUMBER','رقم الحساب')}</th><th>${bl('BANK NAME','اسم البنك')}</th><th>${bl('IBAN','رقم الآيبان')}</th></tr></thead><tbody><tr><td>${esc(b.accName)}</td><td>${esc(b.accNo)}</td><td>${esc(b.bank)}</td><td>${esc(b.iban)}</td></tr></tbody></table>`:'';
   const notes=o.note?`${sec('NOTES')}<table class="notes${o.compactNote?' sm':''}"><tr><td>${esc(INV_NOTE_EN)}</td><td dir="rtl">${esc(INV_NOTE_AR)}</td></tr></table>`:'';
   const sign=o.sign?(o.signStamp?`<div class="sigstamp"><div class="sb"><div class="t">${bl('Authorized Signature','التوقيع المعتمد')}</div><div class="row"><div class="sigl"></div><div class="stp">${bl('Company stamp','ختم الشركة')}</div></div></div><div class="sb"><div class="t">${bl('Receiver Signature','توقيع المستلم')}</div><div class="row"><div class="sigl"></div><div class="stp">${bl('Receiver stamp','ختم المستلم')}</div></div></div></div>`:`<div class="sig"><span>Authorized Signature: ______________________</span><span>Receiver Signature: ______________________</span></div>`):'';
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${esc(o.docNo||o.title)}</title><style>
+  return (/INVOICE|CREDIT/i.test(o.title||'')?String:sumouSheet)(`<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${esc(o.docNo||o.title)}</title><style>
   @page{size:A4 portrait;margin:12mm 12mm 18mm;
     @bottom-center{content:"Page " counter(page) " of " counter(pages)${o.bilingual?' " | صفحة " counter(page) " من " counter(pages)':''} "\\A ${o.footer}";white-space:pre;text-align:center;font-size:8.5px;line-height:1.5;color:#657383;font-family:Calibri,Carlito,Arial,sans-serif}}
   *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
@@ -126,7 +126,7 @@ function invPrintHtml(o){
   ${bank}
   ${notes}
   ${sign}
-  </body></html>`;
+  </body></html>`);
 }
 // Draft or proforma (customer invoices) and draft vendor bills; nothing is posted and no tax invoice is created
 function dpHtml(kind,r,mode){

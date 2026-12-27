@@ -738,7 +738,7 @@ function leaveHtml(l){
   const bal=r2((e.leaveDays||0)-leaveCommitted(e.id,year,['approved']));
   const visaWarn=(e.exitReentryExpiry&&e.exitReentryExpiry<l.to)||(e.iqamaExpiry&&e.iqamaExpiry<l.to)
     ?`<p style="color:#b42318"><b>Warning: a document expires before the leave ends. Check the Iqama and exit/re-entry visa before the employee travels.</b></p>`:'';
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${esc(l.no)}</title><style>
+  return sumouSheet(`<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${esc(l.no)}</title><style>
   @page{size:A4;margin:12mm} body{font-family:Arial,Tahoma,sans-serif;padding:0 6px;color:#111;font-size:13px}
   h1{font-size:18px;margin:8px 0 10px} .box{border:1px solid #bbb;border-radius:6px;padding:10px;margin-bottom:10px}
   h3{margin:14px 0 4px} table{width:100%;border-collapse:collapse} th,td{border:1px solid #bbb;padding:6px;text-align:left;vertical-align:top}
@@ -792,7 +792,7 @@ function leaveHtml(l){
   </table>
   ${visaWarn}
   <div class="sig"><div>Employee | الموظف</div><div>HR | الموارد البشرية</div><div>${esc(l.decidedBy||'')}<br>Approved by | المعتمد</div></div>
-  </body></html>`;
+  </body></html>`);
 }
 function printLeave(id,preview=false){
   const l=S.leaves.find(x=>x.id===id);

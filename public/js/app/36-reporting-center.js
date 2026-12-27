@@ -194,7 +194,8 @@ function rcPrint(){
   const w=window.open('','_blank');if(!w)return toast(rcT('Allow pop-ups to print','اسمح بالنوافذ المنبثقة للطباعة'),true);
   const o=soaSeller(),kpis=document.querySelector('#rcResult .rc-kpis'),rtl=document.documentElement.dir==='rtl',notes=RC_ENGINE[rep.type]||RC_OTHER[rep.type]?rcNotes(rep.type,rcState()):[];
   const fonts=SOA_FONTS.map(f=>`@font-face{font-family:'${f[0]}';font-weight:${f[1]};src:url(data:font/woff2;base64,${f[2]}) format('woff2')}`).join('');
-  w.document.write(`<!doctype html><html lang="${rtl?'ar':'en'}" dir="${rtl?'rtl':'ltr'}"><head><meta charset="utf-8"><title>${esc(rcName(rep.type))} ${esc(rcPeriodText())}</title><style>${fonts}
+  w.document.write(sumouSheet(`<!doctype html><html lang="${rtl?'ar':'en'}" dir="${rtl?'rtl':'ltr'}"><head><meta charset="utf-8"><title>${esc(rcName(rep.type))} ${esc(rcPeriodText())}</title><style>${fonts}
+    ${letterheadSource()==='builtin'?'header>div>*{display:none}':''}
     @page{size:A4 landscape;margin:10mm 10mm 14mm;@bottom-right{content:"Page " counter(page) " of " counter(pages);font:9px Roboto,Arial,sans-serif;color:#1b2430}@bottom-left{content:"${String(o.nameEn||'').replace(/["\\<]/g,'')}";font:9px Roboto,Arial,sans-serif;color:#1b2430}}
     *{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}body{margin:0;font:11px/1.4 Roboto,'Noto Sans Arabic',Arial,sans-serif;color:#1b2430}
     header{display:flex;justify-content:space-between;align-items:center;gap:20px;border-bottom:1.5px solid #f47206;padding-bottom:8px;margin-bottom:10px}header>div{display:flex;gap:14px;align-items:center}header img{width:130px}
@@ -205,7 +206,7 @@ function rcPrint(){
     .bar{display:flex;justify-content:center;padding:8px;background:#e8edf4;margin-bottom:10px}.bar button{border:0;background:#062e63;color:#fff;padding:9px 18px;border-radius:5px;cursor:pointer}@media print{.bar{display:none}}
     </style></head><body><div class="bar"><button onclick="window.print()">Print / Save as PDF · طباعة / حفظ PDF</button></div>
     <header><div>${o.logo?`<img alt="" src="${esc(o.logo)}">`:''}<section style="text-align:start"><h2>${esc(o.nameEn||'')}</h2><h2 lang="ar" dir="rtl" style="text-align:left">${esc(o.nameAr||'')}</h2><p>C.R. No.: ${esc(o.cr||'')}${o.email?' · '+esc(o.email):''}</p></section></div><section><h1>${esc(rcName(rep.type))}</h1><p>${esc(rcPeriodText())}</p><p>${notes.map(esc).join(' · ')}</p></section></header>
-    ${kpis?`<div class="rc-kpis">${kpis.innerHTML}</div>`:''}${body.innerHTML}<script>document.fonts.ready.then(function(){window.focus();window.print()})<\/script></body></html>`);
+    ${kpis?`<div class="rc-kpis">${kpis.innerHTML}</div>`:''}${body.innerHTML}<script>document.fonts.ready.then(function(){window.focus();window.print()})<\/script></body></html>`));
   w.document.close();
 }
 /* Export XLSX: the same rows, with amounts as numbers. */
