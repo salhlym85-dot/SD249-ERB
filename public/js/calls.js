@@ -172,8 +172,8 @@ async function poll(c){
  if(!c.incoming&&r.sdp&&!c.pc.remoteDescription)await c.pc.setRemoteDescription({type:'answer',sdp:r.sdp});
  }catch(e){failed(c,e)}finally{checking=false}
 }
-function update({groups,call}){
- window.ERPPopups?.update(groups);
+function update({groups,call,now}){
+ window.ERPPopups?.update(groups,now);
  if(!live&&call?.incoming&&!call.answered)panel(call);
 }
 // The other side answered or ended the call: ask now instead of at the next check.

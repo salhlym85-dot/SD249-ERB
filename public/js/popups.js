@@ -71,10 +71,11 @@ function show(g,mention){
  countdown(c);layout();
 }
 /* Compares the conversations with the previous reading; every message is announced once. */
-function update(groups){
- const seen=last;last=new Map(groups.map(g=>[g.id,g.last]));
+function update(groups,now){
+ // First reading after the page opened: only a message that came in since then is new (the server's clock decides).
+ const age=g=>Date.parse(now)-Date.parse(g.lastMessage?.createdAt);
+ const seen=last||new Map(groups.filter(g=>!(age(g)<performance.now())).map(g=>[g.id,g.last]));last=new Map(groups.map(g=>[g.id,g.last]));
  for(const gid of [...cards.keys()]){const g=groups.find(x=>x.id===gid);if(!g||!g.unread&&!cards.get(gid).form.querySelector('.erp-popup-sent'))close(gid);}
- if(!seen)return;
  const fresh=groups.filter(g=>g.unread&&g.last>(seen.get(g.id)||0)&&g.lastMessage&&!g.lastMessage.removed&&g.lastMessage.author!==me()&&!g.personalArchive&&!g.hidden);
  if(!fresh.length)return;
  const A=window.ERPAlerts,kinds=[];
