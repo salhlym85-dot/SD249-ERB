@@ -133,10 +133,39 @@ function doPay(e,kind,id){
   catch(err){toast(err.message,true);}
   return false;
 }
+/* The credit note window (owner, 27 Dec 2026). It credits the whole invoice; the lines are shown, not yet editable. */
+const cnT=(en,ar)=>ERPText.language==='ar'?ar:en;
+function cnClose(){document.getElementById('cnWindow')?.remove();}
+function cnValues(){const f=document.querySelector('#cnWindow form');return {date:f.date.value,reason:f.reason.value.trim(),note:f.note.value.trim()};}
 function promptCN(id){
-  const reason=prompt('Reason for the credit note (required):');
-  if(reason===null) return;
-  try{createCreditNote(id,reason);save();render();toast('Credit note issued');}catch(err){toast(err.message,true);}
+  const inv=S.invoices.find(i=>i.id===id); if(!inv||inv.creditedBy) return;
+  cnClose();
+  const rows=inv.lines.map((l,i)=>`<tr><td class="c">${i+1}</td><td>${esc(l.desc)}${l.descAr?`<small>${esc(l.descAr)}</small>`:''}</td><td class="c">${l.qty}</td><td class="n">${fmt(l.price)}</td><td class="n">${fmt(l.net)}</td><td class="c">${(CATRATE[l.cat]*100).toFixed(0)}%</td><td class="n">${fmt(l.vat)}</td><td class="n">${fmt(r2(l.net+l.vat))}</td></tr>`).join('');
+  const box=document.createElement('dialog');box.id='cnWindow';box.className='cn-window';
+  box.innerHTML=`<form onsubmit="return cnPost(event,${jsAttrString(id)})">
+    <header><h3>${cnT('Credit note','إشعار دائن')}</h3><button type="button" class="ghost" aria-label="${cnT('Close','إغلاق')}" onclick="cnClose()">✕</button></header>
+    <div class="cn-fields">
+      <label>${cnT('Credit note date','تاريخ الإشعار')}<input type="date" name="date" value="${today()}" min="${inv.date}" max="${today()}" required></label>
+      <label>${cnT('Original invoice','الفاتورة الأصلية')}<input value="${esc(inv.no)}" readonly></label>
+      <label>${cnT('Customer','العميل')}<input value="${esc(custName(inv.customerId))}" readonly></label>
+      <label>${cnT('Reason (required)','السبب (مطلوب)')}<input name="reason" required maxlength="200"></label>
+    </div>
+    <label>${cnT('Description','الوصف')}<textarea name="note" rows="2" maxlength="500"></textarea></label>
+    <div class="cn-scroll"><table class="od-table"><thead><tr><th class="c">#</th><th>${cnT('Description','الوصف')}</th><th class="c">${cnT('Qty','الكمية')}</th><th class="n">${cnT('Unit price','سعر الوحدة')}</th><th class="n">${cnT('Credit amount (excl. VAT)','المبلغ قبل الضريبة')}</th><th class="c">${cnT('VAT rate','نسبة الضريبة')}</th><th class="n">${cnT('VAT amount','مبلغ الضريبة')}</th><th class="n">${cnT('Total amount','الإجمالي')}</th></tr></thead><tbody>${rows}</tbody></table></div>
+    <table class="cn-total"><tr><td>${cnT('Total credit (excl. VAT)','الإشعار قبل الضريبة')}</td><td class="n">${fmt(inv.net)}</td></tr><tr><td>${cnT('VAT','الضريبة')}</td><td class="n">${fmt(inv.vat)}</td></tr><tr class="g"><td>${cnT('Total credit note','إجمالي الإشعار')}</td><td class="n">${fmt(inv.total)}</td></tr></table>
+    <footer><button type="button" class="ghost" onclick="cnClose()">${cnT('Cancel','إلغاء')}</button><button type="button" class="ghost" onclick="cnPreview(${jsAttrString(id)})">${cnT('Preview','معاينة')}</button><button class="cn-post">${cnT('Post credit note','ترحيل الإشعار')}</button></footer>
+  </form>`;
+  document.body.appendChild(box);box.addEventListener('cancel',cnClose);box.showModal();
+}
+// The same printed layout as the issued credit note, marked as not issued and without a number, QR or hash.
+function cnPreview(id){
+  const inv=S.invoices.find(i=>i.id===id),v=cnValues();
+  printDoc({kind:'CN',draft:true,subtype:inv.subtype,irn:'—',origIrn:inv.no,reason:v.reason,note:v.note,issueDate:v.date,issueTime:'',seller:inv.seller,buyer:inv.buyer,lines:inv.lines,net:inv.net,vat:inv.vat,total:inv.total,ret:inv.ret,retPct:inv.retPct},'cn',true);
+}
+function cnPost(e,id){
+  e.preventDefault();const v=cnValues();
+  try{createCreditNote(id,v.reason,{date:v.date,note:v.note});save();cnClose();render();toast('Credit note issued');}catch(err){toast(err.message,true);}
+  return false;
 }
 function invDrafts(){return S.invoiceDrafts||(S.invoiceDrafts=[]);}
 function invDraftPlan(d){

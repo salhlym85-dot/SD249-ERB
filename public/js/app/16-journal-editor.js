@@ -514,7 +514,7 @@ function downloadXml(id,kind){
   a.download=`${d.seller.vatNo}_${d.issueDate}_${d.irn}.xml`; a.click();
 }
 function printDoc(id,kind,preview=false){
-  const d=(kind==='cn'?S.creditNotes:S.invoices).find(x=>x.id===id); if(!d){toast('Document not found',true);return;}
+  const d=typeof id==='object'?id:(kind==='cn'?S.creditNotes:S.invoices).find(x=>x.id===id); if(!d){toast('Document not found',true);return;}
   if(kind!=='cn')return dpOpen(taxInvHtml(d),preview);
   const s=d.seller, cn=d.kind==='CN';
   const title=cn?'Credit Note | إشعار دائن':d.subtype==='standard'?'Tax Invoice | فاتورة ضريبية':'Simplified Tax Invoice | فاتورة ضريبية مبسطة';
@@ -532,13 +532,13 @@ function printDoc(id,kind,preview=false){
   </style></head><body>
   <button class="noprint" onclick="window.print()">${ERPText.language==='ar'?'طباعة / حفظ PDF':'Print / Save as PDF'}</button>
   <img src="${LETTERHEAD}" style="width:100%;margin-bottom:6px">
-  <h1>${title}</h1>
+  <h1>${title}${d.draft?' — DRAFT, not issued | مسودة':''}</h1>
   <div class="row2">
     <div class="box"><b>${esc(s.nameAr)}</b><br>${esc(s.nameEn)}<br>VAT No. | الرقم الضريبي: ${esc(s.vatNo)}<br>CR No. | السجل التجاري: ${esc(s.crn)}<br>${esc(s.street)} ${esc(s.city)} ${esc(s.postal)}, SA</div>
     <div class="box">${buyer}</div>
   </div>
   <div class="box">${cn?'Credit Note No. | رقم الإشعار الدائن':'Invoice No. | رقم الفاتورة'}: <b>${esc(d.irn)}</b> · Issue date | تاريخ الإصدار: ${d.issueDate} ${d.issueTime}
-    ${cn?'':` · Due | الاستحقاق: ${d.due}`}${cn?`<br>Original invoice | الفاتورة الأصلية: <b>${esc(d.origIrn)}</b><br>Reason | السبب: ${esc(d.reason)}`:''}<br>UUID: ${d.uuid} · ICV: ${d.icv}</div>
+    ${cn?'':` · Due | الاستحقاق: ${d.due}`}${cn?`<br>Original invoice | الفاتورة الأصلية: <b>${esc(d.origIrn)}</b><br>Reason | السبب: ${esc(d.reason)}${d.note?`<br>Description | الوصف: ${esc(d.note)}`:''}`:''}${d.draft?'':`<br>UUID: ${d.uuid} · ICV: ${d.icv}`}</div>
   <table><tr><th>#</th><th>Description | الوصف</th><th class="n">Qty | الكمية</th><th class="n">Unit | السعر</th><th class="n">Net | الصافي</th>
     <th class="n">VAT % | النسبة</th><th class="n">VAT | الضريبة</th><th class="n">Total | الإجمالي</th></tr>${rows}
     <tr class="tot"><td colspan="7">Taxable amount | المبلغ الخاضع للضريبة</td><td class="n">${fmt(d.net)}</td></tr>
@@ -546,7 +546,7 @@ function printDoc(id,kind,preview=false){
     <tr class="tot"><td colspan="7">Total incl. VAT | الإجمالي شامل الضريبة</td><td class="n">${fmt(d.total)}</td></tr>
     ${d.ret?`<tr><td colspan="7">Retention withheld (${d.retPct}%) | المبلغ المحتجز</td><td class="n">${fmt(d.ret)}</td></tr>`:''}
   </table>
-  <div class="foot"><div>${invoiceQrSvg(d.qr,140)}</div><div>Electronic tax document | مستند ضريبي إلكتروني<br>Hash: ${esc(d.hash.slice(0,32))}…</div></div>
+  ${d.draft?'':`<div class="foot"><div>${invoiceQrSvg(d.qr,140)}</div><div>Electronic tax document | مستند ضريبي إلكتروني<br>Hash: ${esc(d.hash.slice(0,32))}…</div></div>`}
   </body></html>`;
   return dpOpen(html,preview);
 }

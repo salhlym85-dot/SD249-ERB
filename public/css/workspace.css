@@ -479,3 +479,22 @@
 .erp-workspace #app .qte-quick{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:8px}
 .erp-workspace #app .qte-chip{padding:4px 10px;font-size:12px}
 .erp-workspace #app .qte-print{padding-inline-start:22px;display:grid;gap:6px}
+
+/* credit note window */
+.cn-window{width:min(1450px,95vw);max-height:94vh;padding:22px;border:1px solid #c9d2dc;border-radius:12px;overflow:auto}
+.cn-window::backdrop{background:rgba(15,32,56,.45)}
+.cn-window header,.cn-window footer{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.cn-window header h3{margin:0}
+.cn-window label{display:flex;flex-direction:column;gap:4px;margin-top:12px;font-weight:600}
+.cn-window input,.cn-window textarea{width:100%;box-sizing:border-box}
+.cn-window input[readonly]{background:#f2f4f6}
+.cn-fields{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
+.cn-scroll{overflow-x:auto;margin-top:14px}
+.cn-window .c{text-align:center}.cn-window .n{text-align:end;white-space:nowrap}
+.cn-window td small{display:block}
+.cn-total{width:34%;min-width:280px;margin-inline-start:auto;margin-top:12px}
+.cn-total td{padding:4px 8px}.cn-total .g td{font-weight:700;font-size:1.1em;border-top:2px solid #1b3a5f}
+.cn-window footer{justify-content:flex-start;margin-top:16px}
+.cn-window footer .cn-post{margin-inline-start:auto}
+@media(max-width:900px){.cn-fields{grid-template-columns:repeat(2,1fr)}}
+@media(max-width:560px){.cn-fields{grid-template-columns:1fr}.cn-total{width:100%}}
