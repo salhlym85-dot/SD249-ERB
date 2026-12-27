@@ -21,7 +21,7 @@
     "test:workspaces": "node tests/workspace-navigation.test.cjs",
     "test:timesheet": "node tests/timesheet-workspace.test.cjs",
     "test:integrated": "node tests/integrated-features.test.cjs",
-    "test:discuss": "node tests/discuss-api.test.mjs && node tests/discuss-ui.test.cjs",
+    "test:discuss": "node tests/discuss-api.test.mjs && node tests/discuss-live.test.mjs && node tests/discuss-ui.test.cjs && node tests/discuss-live-ui.test.cjs",
     "test:vat-form": "node tests/vat-return-form.test.cjs",
     "test:sidebar": "node tools/build-single.js && node tests/sidebar-navigation.test.cjs",
     "test:workflow-permissions": "node tests/workflow-permissions.test.mjs && node tests/workflow-permissions-ui.test.cjs",

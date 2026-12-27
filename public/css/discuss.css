@@ -183,3 +183,56 @@
 .disc-options [data-pref=hide],.disc-options [data-pref=clear]{background:#fff2ef;color:#97271e}
 .team-call .call-device-options select{width:100%;max-width:65vw;padding:7px;color:#143451;background:white}
 .team-call:has(.call-device-options){max-height:94dvh;overflow:auto}
+
+/* Presence, message tools, search results */
+.disc-presence{position:relative;display:inline-flex;flex:0 0 auto}
+.disc-presence.online::after{content:'';position:absolute;inset-inline-end:-1px;bottom:-1px;width:11px;height:11px;border-radius:50%;background:#1e9e5a;border:2px solid #fff}
+#discRoot .disc-tabs{grid-template-columns:repeat(5,minmax(0,1fr))}
+.disc-found{align-items:flex-start!important}.disc-found-body{font-size:12px;line-height:1.4;color:#1b3044;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.disc-found-title{padding-inline:9px;margin-top:8px}
+.disc-reactions{display:flex;flex-wrap:wrap;gap:5px;margin-top:7px}
+.erp-workspace #app .disc-reactions button{min-height:26px;padding:2px 8px!important;border-radius:14px;background:#fff!important;border:1px solid #d3e0e8!important;color:#173b63!important;font-size:13px;line-height:1.3}
+.erp-workspace #app .disc-reactions button.mine{background:#e2ecf6!important;border-color:#0b2342!important}
+.disc-reactions b{font-size:11px}
+.disc-forwarded{display:flex;align-items:center;gap:5px;font-size:11px;font-style:italic;color:#5a6f82;margin-bottom:4px}.disc-forwarded .erp-icon{width:13px;height:13px;flex-basis:13px}
+.erp-workspace #app .disc-msg-actions button{min-width:28px;min-height:26px;justify-content:center;color:#4d687d}
+.disc-msg-actions .erp-icon{width:15px;height:15px;flex-basis:15px}
+.erp-workspace #app .disc-msg-actions button.on{color:#0b2342;background:#dbe7f1}.disc-msg-actions button.on .erp-icon{fill:currentColor;fill-opacity:.25}
+.erp-workspace #app .disc-text-actions button{color:#0b2342;font-weight:700;font-size:12px}
+.disc-pending .disc-bubble{opacity:.82}.disc-receipt.failed{color:#a4262c;font-weight:600}
+.disc-emoji{position:fixed;z-index:1100;display:grid;grid-template-columns:repeat(8,34px);gap:2px;padding:7px;background:#fff;border:1px solid #cfdce6;border-radius:13px;box-shadow:0 12px 38px #12314538}
+.erp-workspace #app .disc-emoji button{width:34px;min-width:34px;height:34px;min-height:34px;padding:0!important;font-size:20px;line-height:1;background:transparent!important;border:0!important;border-radius:8px}
+.erp-workspace #app .disc-emoji button:hover,.erp-workspace #app .disc-emoji button:focus-visible{background:#e6eef5!important}
+.disc-emoji-btn .erp-icon{width:19px;height:19px;flex-basis:19px}
+.erp-workspace #app .disc-emoji-btn{min-height:32px;min-width:36px;padding:4px 7px!important;display:inline-grid;place-items:center}
+.disc-forward .disc-member{cursor:pointer;margin:0;flex-direction:row;font-size:14px;font-weight:600;color:#173b63}.disc-forward .disc-member input{width:18px;height:18px;margin:0;flex:0 0 18px;accent-color:#0b2342}
+.disc-form-error{color:#a33142;font-size:13px;margin:10px 0 0}.disc-form-error:empty{display:none}
+@media(max-width:640px){.disc-emoji{grid-template-columns:repeat(7,36px)}.erp-workspace #app .disc-msg-actions button{min-width:32px;min-height:30px}}
+
+/* Floating message notifications */
+.erp-popups{position:fixed;inset-inline-end:16px;bottom:calc(76px + env(safe-area-inset-bottom));z-index:10040;display:flex;flex-direction:column;gap:10px;width:min(350px,calc(100vw - 24px));pointer-events:none}
+body:has(.team-call) .erp-popups{inset-inline-end:auto;inset-inline-start:16px}
+.erp-popups [hidden]{display:none!important}
+.erp-popup{pointer-events:auto;position:relative;background:#fff;color:#172b40;border:1px solid #d3dfe8;border-inline-start:4px solid #0b2342;border-radius:14px;box-shadow:0 14px 40px #0b234233;padding:12px;animation:erp-popup-in .2s ease-out}
+.erp-popup.mention{border-inline-start-color:#c8761b}
+@keyframes erp-popup-in{from{opacity:0;transform:translateY(12px)}}
+.erp-popup button{font:inherit;cursor:pointer}
+.erp-popup .erp-popup-main{display:flex;gap:11px;width:100%;padding:0;padding-inline-end:62px;background:none;border:0;color:inherit;text-align:start;min-height:0;align-items:flex-start}
+.erp-popup-avatar .erp-avatar{width:40px;height:40px;flex-basis:40px}
+.erp-popup-text{min-width:0;flex:1;display:flex;flex-direction:column;gap:2px}
+.erp-popup-text strong{font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.erp-popup-text small{font-size:12px;color:#54697c;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.erp-popup.mention small{color:#935008;font-weight:600}
+.erp-popup-body{font-size:13px;font-weight:400;line-height:1.45;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.erp-popup-side{position:absolute;top:8px;inset-inline-end:8px;display:flex;flex-direction:column;align-items:flex-end;gap:4px}
+.erp-popup-side time{font-size:11px;color:#5d7285;padding-inline-end:4px}
+.erp-popup-count{min-width:21px;text-align:center;background:#0b2342;color:#fff;font-size:11px;border-radius:12px;padding:2px 6px;margin-inline-end:4px}
+.erp-popup .erp-popup-close{width:28px;height:26px;min-height:0;padding:0;border:0;background:none;color:#4d6275;font-size:20px;line-height:1;border-radius:7px}.erp-popup .erp-popup-close:hover{background:#e8eff5}
+.erp-popup-reply{display:flex;gap:6px;margin:10px 0 0}
+.erp-popup-reply input{flex:1;min-width:0;width:auto;height:36px;border:1px solid #cad8e3;border-radius:9px;padding:0 10px;font:inherit;font-size:14px}
+.erp-popup-reply button{height:36px;min-height:0;padding:0 11px;border-radius:9px;border:1px solid #0b2342;background:#0b2342;color:#fff;font-size:13px;font-weight:600}
+.erp-popup-reply .erp-popup-open{background:#fff;color:#0b2342}
+.erp-popup-sent{font-size:13px;font-weight:600;color:#1c6b43}
+.erp-popup-more{pointer-events:auto;align-self:center;border:1px solid #cfdce6;background:#fff;color:#0b2342;border-radius:18px;padding:7px 14px;font-size:12px;font-weight:700;box-shadow:0 6px 18px #0b234222}
+/* On a phone the card stays at the bottom, and moves to the top while replying (keyboard) or inside a chat (message box). */
+@media(max-width:640px){.erp-popups{inset-inline:10px;width:auto}.erp-popups.up,body:has(#discRoot.disc-mobile-chat) .erp-popups{bottom:auto;top:calc(10px + env(safe-area-inset-top))}body:has(.team-call) .erp-popups{inset-inline:10px;bottom:auto;top:calc(10px + env(safe-area-inset-top))}.erp-popup-reply input{font-size:16px}}
+@media(prefers-reduced-motion:reduce){.erp-popup{animation:none}}

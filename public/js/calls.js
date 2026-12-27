@@ -2,7 +2,7 @@
  'use strict';
  if(typeof window.addEventListener!=='function')return;
 const t=(a,b)=>document.documentElement.lang==='ar'?b:a;
-let live,last,checking=false;
+let live,checking=false;
 const icons={
  voice:'M5 3H3v3c0 8 7 15 15 15h3v-5l-5-2-2 2c-3-1-5-3-6-6l2-2-2-5Z',
  video:'M3 5h12v14H3z M15 10l6-4v12l-6-4',
@@ -14,13 +14,12 @@ function control(key,title,fn){
  b.title=title;b.setAttribute('aria-label',title);b.onclick=fn;
  b.innerHTML='<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="'+icons[key]+'"/></svg>';return b;
 }
-function tone(){window.ERPAlerts?.play('calls')}
 function soundButton(){
  const target=document.querySelector('.disc-sidebar-head h2');if(!target||target.querySelector('[data-team]'))return;
  const on=!!window.ERPAlerts?.sound;
  const b=control(on?'bell':'silent',on?t('Mute alerts','كتم الإشعارات'):t('Enable sounds','تفعيل الصوت'),async()=>{
   await window.ERPAlerts?.setSound(!on);
-  if(!on)window.ERPAlerts?.play('test');
+  if(!on)window.ERPAlerts?.test();
  });
  b.setAttribute('aria-pressed',String(on));target.append(b);
 }
@@ -57,7 +56,7 @@ function panel(info){
  c.add=(title,fn)=>{const b=document.createElement('button');b.textContent=title;b.onclick=fn;box.querySelector('footer').prepend(b);return b};
  const hang=c.add(info.incoming?t('Decline','رفض'):t('End','إنهاء'),()=>stop());hang.className='team-end';
  if(info.incoming){
-  window.ERPAlerts?.emit('calls',info.video?t('Incoming video call','مكالمة فيديو واردة'):t('Incoming voice call','مكالمة صوتية واردة'));c.ringer=setInterval(()=>tone(true),3500);
+  window.ERPAlerts?.emit('calls',info.video?t('Incoming video call','مكالمة فيديو واردة'):t('Incoming voice call','مكالمة صوتية واردة'),info.video);c.ringer=setInterval(()=>window.ERPAlerts?.ringtone(info.video),3500);
   const accept=c.add(t('Answer','رد'),()=>{accept.remove();hang.textContent=t("End","إنهاء");clearInterval(c.ringer);c.status.textContent=t('Connecting…','جارٍ الاتصال…');connect(c).catch(e=>failed(c,e))});
  }
  c.deadline=setTimeout(()=>failed(c,Error(t('Call timed out','انتهت مهلة الاتصال'))),73000);
@@ -174,13 +173,13 @@ async function poll(c){
  }catch(e){failed(c,e)}finally{checking=false}
 }
 function update({groups,call}){
- const me=ERPCloud.state.user?.username?.toLowerCase();
- if(last&&groups.some(g=>g.unread&&g.last>(last.get(g.id)||0)&&g.lastMessage?.author!==me))window.ERPAlerts?.emit('messages',t('New message','رسالة جديدة'));
- last=new Map(groups.map(g=>[g.id,g.last]));
+ window.ERPPopups?.update(groups);
  if(!live&&call?.incoming&&!call.answered)panel(call);
 }
+// The other side answered or ended the call: ask now instead of at the next check.
+window.ERPLive?.on(e=>{if(e.type==='call'&&live)poll(live)});
 window.addEventListener('offline',()=>stop(false));
 window.addEventListener('pagehide',()=>stop());
 document.addEventListener('click',e=>{if(e.target.closest?.('#clOut'))stop()},true);
-window.TeamCalls={header,soundButton,redrawSound,stop,update};
+window.TeamCalls={header,soundButton,redrawSound,stop,update,get busy(){return !!live&&(!live.incoming||!!live.pc)}};
 })();

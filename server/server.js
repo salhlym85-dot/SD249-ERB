@@ -51,7 +51,7 @@ const readJSON=State.readJSON;
 let users=readJSON(F.users,[]);
 function saveUsers(){State.atomicWrite(F.users,JSON.stringify(users,null,2));}
 function security(action,actor,target,detail=''){try{fs.appendFileSync(F.security,JSON.stringify({at:new Date().toISOString(),action,actor,target,detail})+'\n',{mode:0o600});}catch(e){console.error('Security audit write failed:',e.message)}}
-function revoke(username,except){for(const [id,s] of sessions)if(s.username===username&&id!==except)sessions.delete(id);}
+function revoke(username,except){for(const [id,s] of sessions)if(s.username===username&&id!==except)sessions.delete(id);liveHub.sweep();}
 const hashPw=Passwords.hashPassword,checkPw=Passwords.verifyPassword;
 const Integrity=require('./integrity');
 const YearArchive=require('./year-archive');
@@ -64,8 +64,12 @@ function discussService(){
  db.exec('PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;');
  const adapter={exec(q,...p){return db.prepare(q).run(...p)},rows(q,...p){return db.prepare(q).all(...p)},one(q,...p){return db.prepare(q).get(...p)||null},tx(fn){db.exec('BEGIN IMMEDIATE');try{const v=fn();db.exec('COMMIT');return v}catch(e){db.exec('ROLLBACK');throw e}}};
  server.once("close",()=>{db.close();discussionStore=null});
- discussionStore=new Discuss.DiscussService(adapter,()=>users,security);return discussionStore;
+ discussionStore=new Discuss.DiscussService(adapter,()=>users,security);liveHub.service=null;discussionStore.connect(liveHub);return discussionStore;
 }
+/* Live connections: the browser is told at once about a new message or call. */
+const {LiveHub}=require('./live');
+let liveSockets=()=>[];
+const liveHub=new LiveHub(()=>liveSockets(),d=>{const s=sessions.get(d.session);if(!s||s.exp<Date.now())return null;const u=users.find(x=>x.username===s.username&&!x.disabled);return u&&Access.discussionRouteEnabled(Access.workspaceUser(u,committed.data),'discuss/live')?u:null;});
 const pub=u=>({username:u.username,name:u.name,role:u.role,disabledWorkspaces:u.disabledWorkspaces||[],permissions:Access.permissions(u),actionPermissions:Access.actionPermissions(u),disabled:!!u.disabled,createdAt:u.createdAt,lastLogin:u.lastLogin||''});
 function validUsername(u){ return typeof u==='string'&&/^[A-Za-z0-9._-]{3,40}$/.test(u); }
 function validPassword(p){ return typeof p==='string'&&p.length>=10&&p.length<=200; }
@@ -160,7 +164,7 @@ async function api(req,res,route){
     fails.delete(accountKey);const fip=fails.get(ipKey);if(fip)fip.n=Math.max(0,fip.n-1);u.lastLogin=new Date().toISOString();try{saveUsers()}catch(e){u.pw=stored;if(previousLogin===undefined)delete u.lastLogin;else u.lastLogin=previousLogin;throw e}security('login',u.username,u.username);
     return send(res,200,{user:pub(u)},{'Set-Cookie':cookie(newSession(u.username),SESSION_MS/1000)});
   }
-  if(route==='logout'&&method==='POST'){ if(sess){sessions.delete(sess.sid);security('logout',me.username,me.username);} return send(res,200,{ok:true},{'Set-Cookie':cookie('',0)}); }
+  if(route==='logout'&&method==='POST'){ if(sess){sessions.delete(sess.sid);liveHub.sweep();security('logout',me.username,me.username);} return send(res,200,{ok:true},{'Set-Cookie':cookie('',0)}); }
   if(route==='me'&&method==='GET'){ if(!me) return send(res,401,{error:'Please sign in'}); return send(res,200,{user:pub(Access.workspaceUser(me,committed.data))}); }
   if(route==='password'&&method==='POST'){ if(!need()) return; const b=await readBody(req,16*1024),stored=me.pw;
     if(!await checkPw(b.current,stored)) return send(res,400,{error:'Current password is wrong'});
@@ -335,6 +339,15 @@ const server=http.createServer(async(req,res)=>{
     if(route==='/login.html'){res.writeHead(302,{Location:'/','Cache-Control':'no-store',...SEC_HEADERS});return res.end();}
     return await serveStatic(req,res,u);
   }catch(e){ if(![400,413,503].includes(e.code))console.error(e); if(!res.headersSent) send(res,e.code===413?413:e.code===400?400:e.code===503?503:500,{error:[400,413,503].includes(e.code)?e.message:'Server error'}); }
+});
+liveSockets=require('./live-node').attach(server,'/api/discuss/live',{
+  authorize(req){
+    if(req.headers.origin!==(PUBLIC_ORIGIN||((SECURE?'https':'http')+'://'+req.headers.host)))return 403;
+    const s=sessionUser(req);if(!s)return 401;
+    if(!Access.discussionRouteEnabled(Access.workspaceUser(s.u,committed.data),'discuss/live'))return 403;
+    discussService();return {username:s.u.username,session:s.sid};
+  },
+  opened:c=>liveHub.opened(c.data),message:(c,text)=>liveHub.message(c,text),closed:c=>{if(discussionStore)liveHub.closed(c.data);}
 });
 server.requestTimeout=120000;server.headersTimeout=15000;server.keepAliveTimeout=5000;
 if(require.main===module&&process.env.NODE_ENV==='production'&&!SECURE){console.error('Production requires SECURE_COOKIES=1 and HTTPS termination.');process.exit(1);}

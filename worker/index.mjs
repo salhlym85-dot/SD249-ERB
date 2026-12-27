@@ -5,8 +5,24 @@ import { routeRequest } from './router.mjs';
 // A single, fixed company object serializes all authoritative data mutations.
 // Never change this name or object class when updating a live deployment.
 export class ErpCompany extends DurableObject {
- constructor(ctx,env){super(ctx,env);this.engine=new ErpEngine(ctx.storage,env,p=>ctx.waitUntil(p));}
- fetch(request){return this.engine.fetch(request)}
+ constructor(ctx,env){
+  super(ctx,env);this.engine=new ErpEngine(ctx.storage,env,p=>ctx.waitUntil(p));
+  // Live connections sleep with the object: an idle, open page costs no running time.
+  this.engine.sockets=()=>ctx.getWebSockets().filter(ws=>ws.readyState===WebSocket.OPEN&&ws!==this.closing).map(ws=>this.wrap(ws));
+  ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping','pong'));
+ }
+ wrap(ws){return {data:ws.deserializeAttachment(),send:t=>ws.send(t),close:(code,reason)=>ws.close(code,reason)}}
+ fetch(request){
+  if(new URL(request.url).pathname==='/api/discuss/live')return this.engine.openLive(request,data=>{
+   const [client,server]=Object.values(new WebSocketPair());
+   this.ctx.acceptWebSocket(server);server.serializeAttachment(data);this.engine.live.opened(data);
+   return new Response(null,{status:101,webSocket:client});
+  });
+  return this.engine.fetch(request);
+ }
+ webSocketMessage(ws,text){this.engine.live.message(this.wrap(ws),text)}
+ webSocketClose(ws){this.closing=ws;try{this.engine.live.closed(ws.deserializeAttachment())}finally{this.closing=null}}
+ webSocketError(ws){this.webSocketClose(ws)}
 }
 export default {
  async fetch(request,env){
