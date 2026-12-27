@@ -442,7 +442,8 @@ function quotationDocumentTerms(d,cfg=qtCfg()){
   const contacts=[d.contact,...cfg.contacts];
   const template=quotationTermsAndClosing(d.kind==='MT'?mtTermsFor(d,cfg):cfg.terms,contacts);
   const special=quotationTermsAndClosing(d.conditions,contacts);
-  const standard=commercialVatItems(commercialTermItems(template.terms),d.vatShow).map(text=>qtDMY(d.validUntil)?text.replace(/^Quotation Validity: This quotation is valid for seven \(7\) calendar days from the date of issue\./i,'Quotation Validity: This quotation is valid until '+qtDMY(d.validUntil)+'.'):text);
+  // A quotation can leave out or change standard clauses for itself (59-quote-terms).
+  const standard=commercialVatItems(typeof qteApply==='function'?qteApply(d,commercialTermItems(template.terms)):commercialTermItems(template.terms),d.vatShow).map(text=>qtDMY(d.validUntil)?text.replace(/^Quotation Validity: This quotation is valid for seven \(7\) calendar days from the date of issue\./i,'Quotation Validity: This quotation is valid until '+qtDMY(d.validUntil)+'.'):text);
   const additional=commercialTermItems(special.terms).filter(text=>!d.vatShow||!vatLine(text));
   const items=commercialApplyPayment([...standard,...additional],d.payTerms);
   return {items,closing:[...new Set([...template.closing,...special.closing])]};

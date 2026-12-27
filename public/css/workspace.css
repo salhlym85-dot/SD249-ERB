@@ -446,3 +446,17 @@
 .erp-workspace #app .inv-extra :is(input,select){width:100%;min-width:0}
 @media(max-width:1100px){.erp-workspace #app .inv-extra{grid-template-columns:repeat(4,minmax(0,1fr))}.erp-workspace #app .inv-extra label:nth-child(-n+2){grid-column:span 2}}
 @media(max-width:700px){.erp-workspace #app .inv-extra{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* Quotation terms per quotation (27 Dec 2026). */
+.erp-workspace #app .qte{margin-top:12px;border:1px solid var(--line,#e3e6ef);border-radius:10px;padding:10px 12px;background:#fff}
+.erp-workspace #app .qte summary{cursor:pointer}
+.erp-workspace #app .qte-list{margin:8px 0;padding-inline-start:22px;display:grid;gap:6px}
+.erp-workspace #app .qte-row{display:flex;gap:8px;align-items:flex-start}
+.erp-workspace #app .qte-body{flex:1;min-width:0}
+.erp-workspace #app .qte-edit{width:100%}
+.erp-workspace #app .qte-off .qte-text{text-decoration:line-through;opacity:.55}
+.erp-workspace #app .qte-changed .qte-text{border-inline-start:3px solid var(--brand,#5a4fd0);padding-inline-start:6px}
+.erp-workspace #app .qte-tools{display:flex;gap:4px;flex-wrap:wrap}
+.erp-workspace #app .qte-quick{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:8px}
+.erp-workspace #app .qte-chip{padding:4px 10px;font-size:12px}
+.erp-workspace #app .qte-print{padding-inline-start:22px;display:grid;gap:6px}
