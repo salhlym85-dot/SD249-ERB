@@ -303,7 +303,7 @@ function commercialPartyHtml(p,documentAttention){
   ).join('');
 }
 function poHtml(d,editor,art=null){
-  d=customerCopy(d);
+  d=vendorCopy(d);
   const w=purchaseDocumentWording(d), s=S.company||{}, su=S.suppliers.find(x=>x.id===d.supplierId)||{};
   const paras=commercialLines;
   const termsLi=commercialList(w.termItems);
@@ -316,7 +316,7 @@ function poHtml(d,editor,art=null){
   }).join('');
   const cond=(w.special.length||editor)?`<div class="cond"><b>${ERPText.markupLabel("Special conditions for this PO")}</b><br><span class="ed" contenteditable="${Boolean(editor)}" data-k="cond">${commercialTermHtml(editor?d.conditions||'':w.special.join('\n'))}</span></div>`:'';
   const cq=x=>String(x||'').replace(/[\\"]/g,'\\$&').replace(/\n/g,' ');
-  const addr=`${s.street||''} ${s.city||''}${s.postal?'-'+s.postal:''}`.trim();
+  const addr=vendorAddress(s,`${s.street||''} ${s.city||''}${s.postal?'-'+s.postal:''}`.trim());
   const L=x=>ERPText.markupLabel(x);
   const sign=(title,name,role,sig,date)=>`<table class="sign"><tr><th colspan="2">${L(title)}</th></tr>
     <tr><td class="lab">${L("Authorized Name")}</td><td>${esc(name)}</td></tr>
@@ -411,6 +411,21 @@ function copyLine(l){
   return {...l,price:amount,qty:q4(Number(l.qty)/r.hours),unit:{day:'DAILY',week:'WEEKLY',month:'MONTHLY'}[r.basis]||q4(r.hours)+' h',net:l.net??r2(Number(l.qty)*price)};
 }
 const customerCopy=d=>({...d,lines:(d.lines||[]).map(copyLine)});
+/* Vendor's purchase order: a monthly price prints its exact total (10,000.00), not the total rebuilt from the
+   4-decimal hourly price (9,999.99). Only the printed copy; the saved order is unchanged (owner, 28 Dec 2026). */
+function vendorCopy(d){
+  let net=0,vat=0,changed=false;
+  for(const l of d.lines||[]){
+    const stored=r2(l.net??Number(l.qty)*Number(l.price)),r=!l.mobRow&&typeof rentalRateOf==='function'?rentalRateOf(l):null;
+    let n=stored;
+    if(r&&r.hours>0){const exact=r2(Number(l.qty)/r.hours*r.amount);
+      if(exact!==stored&&Math.abs(exact-stored)<=Number(l.qty)*0.00005+0.01){n=exact;changed=true;}}
+    net=r2(net+n);vat=r2(vat+r2(n*(CATRATE[l.cat]??0)));
+  }
+  const c=customerCopy(d);
+  return changed?{...c,net,vat,total:r2(net+vat)}:c;
+}
+const vendorAddress=(s,own)=>letterheadSource()==='builtin'?SUMOU_ADDRESS:own;
 function cleanLines(lines,type,optional){
   validateLines(lines,type,optional);
   return lines.map(l=>({desc:String(l.desc).trim(),descAr:String(l.descAr||'').trim(),account:String(l.account||''),

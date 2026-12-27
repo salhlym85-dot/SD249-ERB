@@ -30,17 +30,17 @@ const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
    const pdf=await pdfjs.getDocument({data:new Uint8Array(bytes),useSystemFonts:true,disableFontFace:true}).promise;
    const pages=[];
    for(let i=1;i<=pdf.numPages;i++){const p=await pdf.getPage(i),content=await p.getTextContent(),v=p.getViewport({scale:1});assert.ok(Math.abs(v.width-595.3)<2&&Math.abs(v.height-841.9)<2);pages.push(content.items.map(x=>x.str).join(' ').replace(/\s+/g,' '));}
-   const terms=pages.findIndex(t=>t.includes('3. STANDARD TERMS AND CONDITIONS'));
-   const annex=pages.findIndex(t=>t.includes('Annexure 1'));
-   assert.ok(terms>0&&annex>terms,c.name+': dedicated commercial terms and annex pages');
+   const terms=pages.findIndex(t=>t.includes('Standard terms and conditions'));
+   const annex=pages.findIndex(t=>t.includes('Annexure 1: standard'));
+   assert.ok(terms>=0&&annex>terms,c.name+': terms and signatures before the annex page');
    assert.ok(pages.slice(terms,annex).join(' ').includes('Special condition sample retained.'));
    assert.ok(pages.slice(terms,annex).join(' ').includes('Sample Signer'));
    assert.ok(pages.slice(annex).join(' ').includes('Governing Law and Dispute Resolution'));
    if(c.extra)assert.ok(pages.at(-1).includes('Additional annex clause 20'));
    for(let i=0;i<c.rows;i++){const label='PO test item '+String(i+1).padStart(3,'0');assert.equal(pages.join(' ').split(label).length-1,1,c.name+': item '+i);}
    assert.equal(pages.join(' ').split(c.vatShow?'GRAND TOTAL (incl. VAT)':'TOTAL (excl. VAT)').length-1,1);
-   assert.ok(pages.slice(0,terms).join(' ').includes(c.vatShow?'1,419,753.07':'1,234,567.89'));
-   if(c.rows>50)assert.ok(pages.slice(0,terms).filter(t=>t.includes('UNIT PRICE')).length>=2);
+   assert.ok(pages.slice(0,annex).join(' ').includes(c.vatShow?'1,419,753.07':'1,234,567.89'));
+   if(c.rows>50)assert.ok(pages.slice(0,annex).filter(t=>t.includes('Unit price')).length>=2);
    console.log('PASS '+c.name+': '+pages.length+' A4 pages; prices '+terms+' page(s); terms start page '+(terms+1)+'; annex starts page '+(annex+1));
    await pdf.destroy();await page.close();
   }

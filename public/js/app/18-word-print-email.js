@@ -51,7 +51,7 @@ function wordTermRuns(text,options){
   return text.split('\n').map(line=>wRun(line,options)).join('<w:r><w:br/></w:r>');
 }
 function poDocxBlob(d,art=null){
-  d=customerCopy(d);
+  d=vendorCopy(d);
   const w=purchaseDocumentWording(d);
   const s=S.company||{}, su=S.suppliers.find(x=>x.id===d.supplierId)||{};
   const paras=t=>String(t||'').split('\n').map(x=>x.trim()).filter(Boolean);
@@ -67,7 +67,7 @@ function poDocxBlob(d,art=null){
   // 1. parties and order details
   const W_HALF=[4953,4953];
   const supAddr=su.address?paras(su.address).map(x=>wPara(x,{after:20})).join(''):'';
-  const coAddr=`${s.street||''} ${s.city||''}${s.postal?'-'+s.postal:''}`.trim();
+  const coAddr=vendorAddress(s,`${s.street||''} ${s.city||''}${s.postal?'-'+s.postal:''}`.trim());
   const partyTable=wTable(
     wRow(wCell(wPara(ERPText.text("TO · SUPPLIER / VENDOR"),{b:true,color:NAVY,sz:18}),W_HALF[0],{fill:TINT})+wCell(wPara(ERPText.text("PLACED BY · PURCHASER"),{b:true,color:NAVY,sz:18}),W_HALF[1],{fill:TINT}),true)
    +wRow(wCell(wPara(su.name||'',{b:true,color:NAVY,sz:22,after:20})+wPara(su.nameAr||'',{rtl:true,align:'right',after:20})+supAddr+wordCommercialParty(su),W_HALF[0])
