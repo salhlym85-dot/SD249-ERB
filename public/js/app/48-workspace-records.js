@@ -177,6 +177,8 @@ function recordDetail(root,k,spec,s,row,ids){
  if(k==='fleet'){
   const rates=[['minHours','Minimum hours','الحد الأدنى للساعات'],['opRate','Operator / hr','المشغل بالساعة'],['standbyRate','Standby / hr','الاستعداد بالساعة'],['fuelRate','Fuel / litre','الوقود باللتر'],['mobFee','Mobilisation','النقل'],['serviceInterval','Service interval','فترة الصيانة']];
   for(const [key,en,ar] of rates)if(rec[key]!=null)fields.push([en,ar,esc(fmt(rec[key]))]);
+  if(rec.weekRate>0)fields.push(['Weekly rate','السعر الأسبوعي',esc(fmt(rec.weekRate))]);
+  if(rentalSeesVendorPrice()&&rentalVendorRate(rec))fields.push(['Vendor price','سعر المورد',esc(rentalRateText(rentalVendorRate(rec)))]);
   if(canView('equip'))actions.push('<button class="ghost" data-unit="'+esc(id)+'" onclick="go(\'equip\');eqUi.open=this.dataset.unit;render()">'+esc(avT('Equipment register','سجل المعدات'))+'</button>');
  }
  if(k==='sal'){

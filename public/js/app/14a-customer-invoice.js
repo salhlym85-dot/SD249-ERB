@@ -274,8 +274,9 @@ html,body{margin:0;padding:0;background:white;direction:ltr}
     const source=l=>so?.lines?.find(x=>x.id===l.soLineId)||l;
     const item=l=>(S.items||[]).find(x=>x.id===(source(l).itemId||l.itemId));
     const hours=l=>/^(HR|H|HOUR|HRS|HOURS)$/i.test(l.unit||source(l).unit);
-    const aux=l=>/^MOB \/ DEMOB|^Transportation charges/i.test(l.desc||'');
-    const kinds=unique(d.lines.filter(l=>!aux(l)).map(l=>item(l)?.type==='material'?'material':
+    // An extra line of quantity 1 prints like a mobilization charge, so a rental invoice keeps its hours columns.
+    const aux=l=>/^MOB \/ DEMOB|^Transportation charges/i.test(l.desc||'')||!!l.extra&&Number(l.qty)===1;
+    const kinds=unique(d.lines.filter(l=>!aux(l)&&!l.extra).map(l=>item(l)?.type==='material'?'material':
       hours(l)||source(l).unitId?'rental':so?.kind==='service'?'service':'material'));
     const seller=d.seller||S.company||{};
     let type=kinds[0];

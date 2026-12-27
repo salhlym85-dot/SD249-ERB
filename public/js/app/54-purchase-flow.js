@@ -1,7 +1,8 @@
 /* Sales, purchase and invoice update (24 Dec 2026), stage 4: purchase order and vendor bill.
    - Confirming a sales order creates one draft purchase order per supplier for its equipment lines: the supplier is the
      owner of the machine (owner's rule: material is not tied to a supplier, so material orders are made in Purchase).
-     The price is taken from the last purchase order of the same machine; a supplier price is needed to confirm.
+     The price is the vendor price saved on the machine (27 Dec 2026), else the last purchase price of the same machine;
+     a supplier price is needed to confirm. A sub-hired machine without a supplier uses the product's default vendor.
    - A purchase order made in Purchase can be linked to one sales order (each product needs a free line with the same
      product on the order) and unlinked until a vendor bill is posted, only when it was linked this way.
    - Lines show Quantity, Billed and To bill. On a confirmed order the quantity can be raised by hand; it cannot go below
@@ -29,6 +30,13 @@ function puLastPrice(unitId,supplierId){
   const hits=(S.purchaseOrders||[]).filter(p=>p.supplierId===supplierId&&puLive(p)).flatMap(p=>(p.lines||[]).filter(l=>puUnitOf(l)===unitId&&soNum(l.price)>0).map(l=>({date:p.date||'',price:l.price})));
   return hits.sort((a,b)=>String(a.date).localeCompare(String(b.date))).at(-1)?.price||0;
 }
+// The machine's vendor price for one unit of the line: hours, or the hours of a day, week or month.
+function puVendorPrice(unitId,unit){
+  const v=rentalVendorRate((S.fleet||[]).find(x=>x.id===unitId));if(!v)return {price:0};
+  const u=String(unit||'HR').toUpperCase(),each={DAY:10,D:10,WEEK:60,WK:60,MONTH:260,MO:260,MON:260}[u]||(wfHourly({unit:u})?1:0);if(!each)return {price:0};
+  const price=r4(v.rateAmount/rentalHours(v.rateBasis)*each);
+  return each===1?{price,...v}:{price};
+}
 // Sub-hire cost account for an equipment line: the product's expense account, else "Rental Equipment Cost".
 function puSubhireAccount(itemId){
   const it=itemId&&(S.items||[]).find(x=>x.id===itemId),ok=c=>{const a=c&&acc(c);return a&&a.type==='expense'&&a.active!==false?c:'';};
@@ -39,13 +47,14 @@ function puAutoDrafts(so){
   const groups=new Map();
   for(const l of so.lines||[]){
     if(!l.unitId||(typeof wfAux==='function'&&wfAux(l))||puServed(l.id))continue;
-    const own=typeof ERPEquipment!=='undefined'?ERPEquipment.owner(S,l.unitId):null;if(own?.kind!=='supplier'||!own.supplierId)continue;
-    if(!groups.has(own.supplierId))groups.set(own.supplierId,[]);groups.get(own.supplierId).push(l);
+    const own=typeof ERPEquipment!=='undefined'?ERPEquipment.owner(S,l.unitId):null;if(own?.kind!=='supplier')continue;
+    const vendor=own.supplierId||prodOf(l.itemId)?.defaultVendorId;if(!vendor||!(S.suppliers||[]).some(x=>x.id===vendor))continue;
+    if(!groups.has(vendor))groups.set(vendor,[]);groups.get(vendor).push(l);
   }
   const made=[];
   for(const [supplierId,lines] of groups){
     const po=createPurchaseOrder({supplierId,date:today(),kind:'equipment',note:puT('From sales order ','من أمر البيع ')+so.no,
-      lines:lines.map(l=>({desc:l.desc,descAr:l.descAr||'',itemId:l.itemId||'',unit:l.unit||'HR',qty:soNum(l.qty)||1,price:puLastPrice(l.unitId,supplierId),cat:l.cat||'S',reason:l.reason||'',account:puSubhireAccount(l.itemId),unitId:l.unitId}))});
+      lines:lines.map(l=>({desc:l.desc,descAr:l.descAr||'',itemId:l.itemId||'',unit:l.unit||'HR',qty:soNum(l.qty)||1,...(v=>v.price>0?v:{price:puLastPrice(l.unitId,supplierId)})(puVendorPrice(l.unitId,l.unit)),cat:l.cat||'S',reason:l.reason||'',account:puSubhireAccount(l.itemId),unitId:l.unitId}))});
     po.lines.forEach((pl,i)=>{pl.soLineId=lines[i].id;});
     Object.assign(po,{soId:so.id,kind:'equipment',autoFromSo:true,projectId:so.projectId||'',site:so.site||''});
     puHistory(po,puT(`Draft created when ${so.no} was confirmed`,`أُنشئت المسودة عند اعتماد ${so.no}`));
@@ -77,13 +86,13 @@ function puConfirmButton(p){
 function puSetPrice(poId,lineId,v){
   const p=(S.purchaseOrders||[]).find(x=>x.id===poId),l=p?.lines.find(x=>x.id===lineId);if(!p||!l||!['draft','review'].includes(String(p.status||'')))return;
   const n=Number(v);if(!(n>=0)){toast(puT('Enter a valid price','أدخل سعراً صحيحاً'),true);render();return;}
-  try{atomicRun(()=>{const was=l.price;l.price=r4(n);puRecalc(p);auditLog('purchase order',p.no,`${l.desc}: price ${fmt(was)} → ${fmt(l.price)}`);});render();}catch(e){toast(e.message,true);render();}
+  try{atomicRun(()=>{const was=l.price;l.price=r4(n);if(l.price!==was){delete l.rateBasis;delete l.rateAmount;delete l.rateHours;delete l.monthRate;}puRecalc(p);auditLog('purchase order',p.no,`${l.desc}: price ${fmt(was)} → ${fmt(l.price)}`);});render();}catch(e){toast(e.message,true);render();}
 }
 
 /* ---- quantity on the order line ---- */
 function puQtyCell(p,l){
   const w=erpModuleWrite('purchase')&&puLive(p)&&!l.mobRow,draftPo=['draft','review'].includes(String(p.status||''));
-  const price=draftPo&&w?`<small class="pf-price"><label>${esc(puT('Supplier price','سعر المورد'))} <input type="number" min="0" step="0.0001" data-po-price="${esc(l.id)}" value="${esc(String(l.price??''))}" onchange="puSetPrice('${esc(p.id)}','${esc(l.id)}',this.value)"></label></small>`:'';
+  const price=draftPo&&w?`<small class="pf-price"><label>${esc(puT('Supplier price','سعر المورد'))} <input type="number" min="0" step="0.0001" data-po-price="${esc(l.id)}" value="${esc(String(l.price??''))}" onchange="puSetPrice('${esc(p.id)}','${esc(l.id)}',this.value)"></label>${rentalRateOf(l)?`<span class="muted" data-po-rate>${esc(rentalRateText(l))}</span>`:''}</small>`:'';
   if(!w||!wfConfirmed(p))return fmt(l.qty)+price;
   const monthly=puIsEquipment(p)&&wfHourly(l);
   const month=today().slice(0,7);

@@ -30,20 +30,24 @@ function addUnit(d,existing){
   const unit={...existing,id:existing?.id||uid('unit'),code,category:d.category,
     make:String(d.make||'').trim(),model:String(d.model||'').trim(),capacity:String(d.capacity||'').trim(),
     plate:String(d.plate||'').trim(),serial:String(d.serial||'').trim(),
-    hourRate:n(d.hourRate),dayRate:n(d.dayRate),monthRate:n(d.monthRate),
+    hourRate:n(d.hourRate),dayRate:n(d.dayRate),weekRate:n(d.weekRate??existing?.weekRate),monthRate:n(d.monthRate),
     opRate:n(d.opRate),standbyRate:n(d.standbyRate),fuelRate:n(d.fuelRate),mobFee:n(d.mobFee),
     account:existing?.category===d.category?(existing.account||CAT_ACCOUNT[d.category]):CAT_ACCOUNT[d.category],
     serviceInterval:n(d.serviceInterval),meter:n(d.meter),status:existing?.status||'available',
     // Ownership: company fleet, or sub-hired from one supplier for good (set here or by the first supplier PO).
     ownership:(d.ownership??existing?.ownership)==='subhire'?'subhire':'company',supplierId:(d.ownership??existing?.ownership)==='subhire'?String(d.supplierId??existing?.supplierId??''):''};
   if(unit.supplierId&&!(S.suppliers||[]).some(x=>x.id===unit.supplierId))throw Error('Choose the supplier who owns this machine.');
+  // Vendor price: what the supplier charges us, optional, apart from the customer's rental rates.
+  const vendorRate=unit.ownership==='subhire'?n(d.vendorRate??existing?.vendorRate):0,vendorBasis=d.vendorBasis??existing?.vendorBasis;
+  delete unit.vendorRate;delete unit.vendorBasis;
+  if(vendorRate>0)Object.assign(unit,{vendorRate,vendorBasis:['hour','day','week','month'].includes(vendorBasis)?vendorBasis:'month'});
   if(existing){
     const latest=S.logs.reduce((max,log)=>log.unitId===unit.id&&Number.isFinite(log.meterEnd)?Math.max(max,log.meterEnd):max,0);
     if(unit.meter<latest&&unit.meter!==existing.meter)throw Error('Meter cannot be below an existing usage log reading.');
   }
   unit.nextService=unit.serviceInterval?
     (existing?.serviceInterval===unit.serviceInterval&&existing.nextService>0?existing.nextService:r2(unit.meter+unit.serviceInterval)):0;
-  if(existing)Object.assign(existing,unit);
+  if(existing){delete existing.vendorRate;delete existing.vendorBasis;Object.assign(existing,unit);}
   else S.fleet.push(unit);
   return unit;
 }
@@ -363,7 +367,7 @@ function vFleet(){
     return `<tr data-record-id="${esc(u.id)}"><td><b>${esc(u.code)}</b>${u.plate?` <small class="muted">· <bdi>${esc(u.plate)}</bdi></small>`:''}</td><td>${esc(type)}${svc}</td>
       <td>${esc(sup?sup.name:own?.kind==='company'?t('Company fleet','أسطول الشركة'):t('Supplier not set','المورد غير محدد'))}</td>
       <td>${hire?`${esc(hire.customer)}${hire.to?` <small class="muted">${esc(t('until','حتى'))} <bdi>${esc(hire.to)}</bdi></small>`:''}`:'<span class="muted">—</span>'}</td>
-      <td class="n">${u.monthRate?`${fmt(u.monthRate)} <small class="muted">(${fmt((Number(u.monthRate)||0)/260)}/${esc(t('h','س'))})</small>`:u.hourRate?`${fmt(u.hourRate)}/${esc(t('h','س'))}`:'—'}</td>
+      <td class="n">${u.monthRate?`${fmt(u.monthRate)} <small class="muted">(${fmt((Number(u.monthRate)||0)/260)}/${esc(t('h','س'))})</small>`:u.weekRate?esc(rentalRateText({rateBasis:'week',rateAmount:u.weekRate})):u.dayRate?esc(rentalRateText({rateBasis:'day',rateAmount:u.dayRate})):u.hourRate?`${fmt(u.hourRate)}/${esc(t('h','س'))}`:'—'}</td>
       <td><span class="pill ${FLEET_ST[st][2]}">${esc(t(FLEET_ST[st][0],FLEET_ST[st][1]))}</span></td>
       <td><div class="inline">${actions}</div></td></tr>`;
   }).join('')||("<tr><td colspan=\"7\" class=\"muted\">"+(S.fleet.length?esc(t('No machines match.','لا توجد معدات مطابقة.')):ERPText.markupLabel("No units yet"))+"</td></tr>");
@@ -384,13 +388,17 @@ function vFleet(){
       <label>${ERPText.markupLabel("Make")}<input name="make" value="${val("make")}"></label><label>${ERPText.markupLabel("Model")}<input name="model" value="${val("model")}"></label>
       <label>${ERPText.markupLabel("Capacity")}<input name="capacity" placeholder="150 t" value="${val("capacity")}"></label>
       <label>${ERPText.markupLabel("Plate no.")}<input name="plate" value="${val("plate")}"></label><label>${ERPText.markupLabel("Serial no.")}<input name="serial" value="${val("serial")}"></label>
-      <label>${ERPText.markupLabel("Ownership")}<select name="ownership" onchange="this.form.supplierId.disabled=this.value!=='subhire'"><option value="company" ${edit&&edit.ownership!=='subhire'?'selected':''}>${ERPText.markupLabel("Company fleet")}</option><option value="subhire" ${!edit||edit.ownership==='subhire'?'selected':''}>${ERPText.markupLabel("Sub-hired from a supplier")}</option></select></label>
+      <label>${ERPText.markupLabel("Ownership")}<select name="ownership" onchange="this.form.supplierId.disabled=this.value!=='subhire';this.form.querySelectorAll('[data-vendor-price]').forEach(x=>x.disabled=this.value!=='subhire')"><option value="company" ${edit&&edit.ownership!=='subhire'?'selected':''}>${ERPText.markupLabel("Company fleet")}</option><option value="subhire" ${!edit||edit.ownership==='subhire'?'selected':''}>${ERPText.markupLabel("Sub-hired from a supplier")}</option></select></label>
       <label>${ERPText.markupLabel("Supplier (owner)")}<select name="supplierId" ${!edit||edit.ownership==='subhire'?'':'disabled'}><option value="">${ERPText.markupLabel("Set by the first supplier PO")}</option>${(S.suppliers||[]).map(x=>`<option value="${esc(x.id)}" ${edit?.supplierId===x.id?'selected':''}>${esc(x.name)}</option>`).join('')}</select></label>
       <label>${ERPText.markupLabel("Current hour meter")}<input name="meter" type="number" step=".01" min="0" value="${val("meter", "0")}"></label>
       <h4 class="rentalSection">${rentalText("Rental rates · SAR","أسعار التأجير · ر.س")}</h4>
       <label>${ERPText.markupLabel("Hourly rate")}<input name="hourRate" type="number" step="0.01" min="0" value="${val("hourRate")}"></label>
-      <label>${ERPText.markupLabel("Daily rate")}<input name="dayRate" type="number" step="0.01" min="0" value="${val("dayRate")}"></label>
-      <label>${ERPText.markupLabel("Monthly rate")}<input name="monthRate" type="number" step="0.01" min="0" value="${val("monthRate")}"></label>
+      <label>${esc(rentalText('Daily rate (10 h)','السعر اليومي (10 س)'))}<input name="dayRate" type="number" step="0.01" min="0" value="${val("dayRate")}"></label>
+      <label>${esc(rentalText('Weekly rate (60 h)','السعر الأسبوعي (60 س)'))}<input name="weekRate" type="number" step="0.01" min="0" value="${val("weekRate")}"></label>
+      <label>${esc(rentalText('Monthly rate (260 h)','السعر الشهري (260 س)'))}<input name="monthRate" type="number" step="0.01" min="0" value="${val("monthRate")}"></label>
+      ${rentalSeesVendorPrice()?`<h4 class="rentalSection">${rentalText('Vendor price · SAR (sub-hired machine, optional)','سعر المورد · ر.س (معدة مستأجرة، اختياري)')}</h4>
+      <label>${esc(rentalText('Vendor price','سعر المورد'))}<input name="vendorRate" data-vendor-price type="number" step="0.01" min="0" ${!edit||edit.ownership==='subhire'?'':'disabled'} value="${val('vendorRate')}"></label>
+      <label>${esc(rentalText('Vendor price is','سعر المورد'))}<select name="vendorBasis" data-vendor-price ${!edit||edit.ownership==='subhire'?'':'disabled'}>${rentalBasisOptions(edit?.vendorBasis||'month').replace(/<option value="custom".*?<\/option>/,'')}</select></label>`:''}
 
       <h4 class="rentalSection">${rentalText("Additional charges","الرسوم الإضافية")}</h4>
       <label>${ERPText.markupLabel("Operator rate / hr")}<input name="opRate" type="number" step="0.01" min="0" value="${val("opRate", "0")}"></label>
@@ -463,7 +471,7 @@ function vContracts(){
   const unitOpts=S.fleet.filter(fleetUnitAvailable).map(u=>`<option value="${u.id}">${esc(u.code)} · ${esc(u.category)}</option>`).join('');
   const rows=S.contracts.slice().reverse().map(c=>`<tr data-record-id="${esc(c.id)}"><td>${c.id}</td><td>${esc(custById(c.customerId)?.name||'')}</td><td>${esc(c.site)}</td>
     <td>${esc(c.po)||'—'}</td><td>${c.startDate} → ${c.endDate||ERPText.text("open")}</td><td class="n">${c.retPct==null?'—':esc(c.retPct)+'%'}</td>
-    <td>${c.units.map(cu=>{const u=unitById(cu.unitId);return `${esc(u?.code)}${u?.plate?' · '+esc(u.plate):''} · ${BASIS[cu.basis]} ${fmt(cu.rate)}${cu.monthRate?' ('+fmt(cu.monthRate)+' ÷ 260)':''}${rentalRateEditor(c,cu)}${cu.offHireDate?esc(cu.offHireDate+' · '+cu.returnRef):erpModuleWrite('rental')&&c.status==='active'?`<details><summary>${rentalText('Off-hire','إنهاء التأجير')}</summary><form data-cid="${esc(c.id)}" data-unit="${esc(cu.unitId)}" onsubmit="returnEquipment(event);return false"><label>${rentalText('Return date','تاريخ الإرجاع')}<input name="end" type="date" required></label><label>${rentalText('Return note','سند الإرجاع')}<input name="ref" required></label><button>${rentalText('Confirm return','تأكيد الإرجاع')}</button></form></details>`:''}`;}).join('<br>')||'<span class="muted">no units</span>'}</td>
+    <td>${c.units.map(cu=>{const u=unitById(cu.unitId);return `${esc(u?.code)}${u?.plate?' · '+esc(u.plate):''} · ${BASIS[cu.basis]} ${fmt(cu.rate)}${rentalRateOf(cu)?' ('+esc(rentalRateText(cu))+')':''}${rentalRateEditor(c,cu)}${cu.offHireDate?esc(cu.offHireDate+' · '+cu.returnRef):erpModuleWrite('rental')&&c.status==='active'?`<details><summary>${rentalText('Off-hire','إنهاء التأجير')}</summary><form data-cid="${esc(c.id)}" data-unit="${esc(cu.unitId)}" onsubmit="returnEquipment(event);return false"><label>${rentalText('Return date','تاريخ الإرجاع')}<input name="end" type="date" required></label><label>${rentalText('Return note','سند الإرجاع')}<input name="ref" required></label><button>${rentalText('Confirm return','تأكيد الإرجاع')}</button></form></details>`:''}`;}).join('<br>')||'<span class="muted">no units</span>'}</td>
     <td><span class="pill ${c.status==='active'?'paid':'open'}">${c.status}</span>${canView('hbill')?`<button class="ghost" data-contract="${esc(c.id)}" onclick="openContractBilling(this.dataset.contract)">${rentalText('Billing','الفوترة')}</button>`:''}</td></tr>`).join('')
     ||'<tr><td colspan="8" class="muted">No contracts yet</td></tr>';
   return `<h2>${ERPText.markupLabel("Rental contracts")}</h2>${rentalActions()}

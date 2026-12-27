@@ -326,7 +326,7 @@ function grnEvents(old,next,emit){
 
 // Only scalar business fields; never include uploaded content or personal identifiers.
 const recordAuditSections=new Set('fleet contracts logs assets employeeLoans eosSettlements employeeDocs payrolls leaves employees suppliers customers leads stockDocs warehouses payments salesOrders salesActivities'.split(' '));
-const recordAuditFields='active status date startDate endDate hours rate amount name total terms creditLimit hourRate dayRate monthRate standbyRate fuelRate opRate serviceInterval meter approved balance monthly grossTotal netTotal netPaid gosiPaid from to days stage followUp value cost accum life salesPerson projectName'.split(' ');
+const recordAuditFields='active status date startDate endDate hours rate amount name total terms creditLimit hourRate dayRate weekRate monthRate standbyRate fuelRate opRate serviceInterval meter approved balance monthly grossTotal netTotal netPaid gosiPaid from to days stage followUp value cost accum life salesPerson projectName'.split(' ');
 const salesActivityFields='status type date followUp priority assignedTo subject completedOn'.split(' ');
 function activity(old,next,changed,user,opts={}){
  const at=new Date().toISOString(),events=[],base={at,by:user.username,byName:safeValue(user.name||user.username),rev:opts.rev??null,op:safeValue(opts.op||'')};

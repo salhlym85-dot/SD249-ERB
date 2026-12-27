@@ -17,7 +17,7 @@ function actTime(at){
 const actMoney=v=>fmt(Number(v)||0)+' '+actT('SAR','ر.س');
 const actHours=v=>(v===''||v==null)?'—':(Number(v)||0).toLocaleString('en-US',{maximumFractionDigits:2})+' '+actT('h','س');
 const ACT_FIELDS={
- hourRate:['Hourly rate','سعر الساعة'],dayRate:['Daily rate','السعر اليومي'],monthRate:['Monthly rate','السعر الشهري'],
+ hourRate:['Hourly rate','سعر الساعة'],dayRate:['Daily rate','السعر اليومي'],weekRate:['Weekly rate','السعر الأسبوعي'],monthRate:['Monthly rate','السعر الشهري'],
  standbyRate:['Standby rate','سعر الاستعداد'],fuelRate:['Fuel rate','سعر الوقود'],opRate:['Operator rate','سعر المشغل'],
  meter:['Meter','العداد'],serviceInterval:['Service interval','فترة الصيانة'],approved:['Approved','معتمد'],
  balance:['Balance','الرصيد'],monthly:['Monthly instalment','القسط الشهري'],grossTotal:['Gross','الإجمالي'],

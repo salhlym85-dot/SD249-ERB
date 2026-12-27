@@ -1,7 +1,7 @@
 /* Equipment rental flow (owner's decisions, 24 Dec 2026).
-   - A quotation line names the machine (code and plate) and its monthly rate. The hourly rate is fixed from it:
-     monthly rate ÷ 260 (10 hours × 26 days, as in the standard quotation terms). The machine and the monthly rate
-     travel with the line to the customer PO and the sales order.
+   - A quotation, customer PO or direct sales order line names the machine (code and plate) and its rental rate. The
+     hourly rate is fixed from it: rate ÷ the hours of its period, 10 a day, 60 a week, 260 a month or typed for a
+     custom period (owner, 27 Dec 2026). The machine and the rate travel with the line to the sales order.
    - When a sales order with a machine is confirmed, its rental contract is created automatically from the data already
      entered: customer, customer PO, sales order, rental period (the customer PO validity), site, machine, plate,
      supplier (from the machine or its supplier PO) and rates. Nothing is typed twice.
@@ -14,33 +14,94 @@ const rentalHourRate=month=>r4((Number(month)||0)/RENTAL_MONTH_HOURS);
 const rentalT=(en,ar)=>ERPText.language==='ar'?ar:en;
 const rentalMachineLabel=u=>[u.code,u.plate,u.category].filter(Boolean).join(' · ');
 
-/* ---- quotation line: machine and monthly rate ---- */
+/* ---- document line: machine and rental rate (quotation, customer PO and direct sales order) ---- */
+const RENTAL_BASES=[['hour','per hour','بالساعة'],['day','per day (10 h)','باليوم (10 س)'],['week','per week (60 h)','بالأسبوع (60 س)'],['month','per month (260 h)','بالشهر (260 س)'],['custom','per custom hours','لعدد ساعات محدد']];
+const rentalBasisOptions=sel=>RENTAL_BASES.map(([v,en,ar])=>`<option value="${v}" ${v===sel?'selected':''}>${esc(rentalT(en,ar))}</option>`).join('');
+const rentalHours=(basis,custom)=>basis==='hour'?1:RENTAL_HOURS[basis]||(basis==='custom'?Number(custom)||0:0);
+// The rate of a line, contract machine or vendor price as {basis,amount,hours}, or null when only an hourly price is kept.
+function rentalRateOf(l){
+  if(l?.rateBasis&&Number(l.rateAmount)>0)return {basis:l.rateBasis,amount:Number(l.rateAmount),hours:rentalHours(l.rateBasis,l.rateHours)};
+  return Number(l?.monthRate)>0?{basis:'month',amount:Number(l.monthRate),hours:RENTAL_MONTH_HOURS}:null;
+}
+function rentalRateText(l){
+  const r=rentalRateOf(l);if(!r)return '';
+  const per={hour:rentalT('hour','ساعة'),day:rentalT('day','يوم'),week:rentalT('week','أسبوع'),month:rentalT('month','شهر')}[r.basis];
+  return `${fmt(r.amount)} / ${per||r.hours+' '+rentalT('h','س')}${r.basis==='hour'||!per?'':` (÷ ${r.hours})`}`;
+}
+const rentalUnits=keep=>(S.fleet||[]).filter(u=>u.id===keep||u.active!==false&&u.status!=='retired');
+const rentalUnitOptions=sel=>`<option value="">${esc(rentalT('Not equipment','ليست معدة'))}</option>`+rentalUnits(sel).map(u=>`<option value="${esc(u.id)}" ${u.id===sel?'selected':''}>${esc(rentalMachineLabel(u))}</option>`).join('');
 function rentalMachineField(){
-  const units=(S.fleet||[]).filter(u=>u.active!==false&&u.status!=='retired');
   const f=(cls,label,control)=>`<label class="line-field ${cls}"><span>${esc(label)}</span>${control}</label>`;
   return [
-    f('lf-machine',rentalT('Machine (code · plate)','المعدة (الرمز · اللوحة)'),`<select class="lmc" onchange="rentalPickMachine(this)"><option value="">${esc(rentalT('Not equipment','ليست معدة'))}</option>${units.map(u=>`<option value="${esc(u.id)}">${esc(rentalMachineLabel(u))}</option>`).join('')}</select>`),
-    f('lf-month',rentalT('Monthly rate (SAR)','السعر الشهري (ر.س)'),`<input class="lmr" type="number" min="0" step="0.01" placeholder="0.00" oninput="rentalMonthRate(this)" title="${esc(rentalT('Hourly rate = monthly rate ÷ 260','سعر الساعة = السعر الشهري ÷ 260'))}">`)];
+    f('lf-machine',rentalT('Machine (code · plate)','المعدة (الرمز · اللوحة)'),`<select class="lmc" onchange="rentalPickMachine(this)">${rentalUnitOptions('')}</select>`),
+    f('lf-month',rentalT('Rental rate (SAR)','سعر التأجير (ر.س)'),`<input class="lmr" type="number" min="0" step="0.01" placeholder="0.00" oninput="rentalRate(this)">`),
+    f('lf-basis',rentalT('Rate is','السعر'),`<select class="lrb" onchange="rentalBasis(this)">${rentalBasisOptions('month')}</select>`),
+    f('lf-hours',rentalT('Hours in the period','ساعات الفترة'),`<input class="lrh" type="number" min="0.01" step="any" disabled value="${RENTAL_MONTH_HOURS}" oninput="rentalRate(this)">`)];
 }
+// The same fields on the customer PO and sales order form, under the description. A purchase order keeps them unseen.
+function rentalOrderFields(l,k){
+  const r=rentalRateOf(l)||{basis:'month',amount:'',hours:RENTAL_MONTH_HOURS};
+  if(k==='po')return `<input type="hidden" name="rateAmount" value="${esc(r.amount)}"><input type="hidden" name="rateBasis" value="${esc(r.basis)}"><input type="hidden" name="rateHours" value="${esc(r.hours)}">`;
+  const mc=(S.fleet||[]).find(u=>u.id===l.unitId);
+  return `<span class="rent-line"><label><small>${esc(rentalT('Machine','المعدة'))}</small><select name="unitId" onchange="rentalPickMachine(this)">${rentalUnitOptions(l.unitId)}</select></label>
+    <span class="rent-rate" ${l.unitId||r.amount?'':'hidden'}><label><small>${esc(rentalT('Rental rate (SAR)','سعر التأجير (ر.س)'))}</small><input name="rateAmount" type="number" min="0" step="0.01" value="${esc(r.amount)}" oninput="rentalRate(this)"></label>
+    <label><small>${esc(rentalT('Rate is','السعر'))}</small><select name="rateBasis" onchange="rentalBasis(this)">${rentalBasisOptions(r.basis)}</select></label>
+    <label ${r.basis==='custom'?'':'hidden'}><small>${esc(rentalT('Hours in the period','ساعات الفترة'))}</small><input name="rateHours" type="number" min="0.01" step="any" ${r.basis==='custom'?'':'disabled'} value="${esc(r.hours)}" oninput="rentalRate(this)"></label></span></span>
+    ${mc?`<small class="muted" data-line-machine>${esc([ERPText.text('Machine')+': '+[mc.code,mc.plate].filter(Boolean).join(' · '),rentalRateText(l)].filter(Boolean).join(' · '))}</small>`:''}`;
+}
+const RENTAL_FIELD={desc:'.ld,[name=desc]',descAr:'.lda,[name=descAr]',account:'.la,[name=account]',cat:'.lc,[name=cat]',item:'.li,[name=itemId]',unit:'.lu,[name=unit]',qty:'.lq,[name=qty]',price:'.lp,[name=price]',
+  machine:'.lmc,select[name=unitId]',amount:'.lmr,[name=rateAmount]',basis:'.lrb,[name=rateBasis]',hours:'.lrh,[name=rateHours]'};
+const rentalRow=el=>el.closest('.row,tr'),rentalEl=(row,k)=>row.querySelector(RENTAL_FIELD[k]);
+const rentalSet=(row,k,v)=>{const el=rentalEl(row,k);if(el)el.value=v;};
+const rentalRateCard=u=>({hour:Number(u?.hourRate)||0,day:Number(u?.dayRate)||0,week:Number(u?.weekRate)||0,month:Number(u?.monthRate)||0,custom:0});
 function rentalPickMachine(sel){
-  const row=sel.closest('.row'),u=(S.fleet||[]).find(x=>x.id===sel.value);if(!row||!u)return;
-  const set=(c,v)=>{const el=row.querySelector(c);if(el)el.value=v;};
-  set('.ld',[u.category,[u.make,u.model].filter(Boolean).join(' ')].filter(Boolean).join(' ')+' · '+[u.code,u.plate].filter(Boolean).join(' · '));
-  set('.la',u.account||(typeof CAT_ACCOUNT!=='undefined'?CAT_ACCOUNT[u.category]:'')||'');set('.lc','S');set('.li','');
-  set('.lu',typeof commercialUnitLabel==='function'?commercialUnitLabel('HR'):'HR');
-  const month=Number(u.monthRate)||0;if(month>0){set('.lmr',month);rentalMonthRate(row.querySelector('.lmr'));}
+  const row=rentalRow(sel),u=(S.fleet||[]).find(x=>x.id===sel.value);if(!row)return;
+  const box=row.querySelector('.rent-rate');if(box)box.hidden=!u;
+  if(!u){for(const k of ['amount'])rentalSet(row,k,'');return;}
+  rentalSet(row,'desc',[u.category,[u.make,u.model].filter(Boolean).join(' ')].filter(Boolean).join(' ')+' · '+[u.code,u.plate].filter(Boolean).join(' · '));
+  rentalSet(row,'account',u.account||(typeof CAT_ACCOUNT!=='undefined'?CAT_ACCOUNT[u.category]:'')||'');rentalSet(row,'cat','S');
+  // An equipment type already chosen on an order line stays (its default vendor is used); a material is cleared.
+  const item=rentalEl(row,'item');if(item&&(item.matches('.li')||prodOf(item.value)?.type==='material'))item.value='';
+  rentalSet(row,'unit',typeof commercialUnitLabel==='function'?commercialUnitLabel('HR'):'HR');
+  const card=rentalRateCard(u),basis=['month','week','day','hour'].find(b=>card[b]>0)||'month';
+  rentalSet(row,'basis',basis);rentalSet(row,'amount',card[basis]||'');rentalBasisHours(row);rentalRate(rentalEl(row,'amount'));
 }
-function rentalMonthRate(inp){
-  const row=inp.closest('.row'),m=Number(inp.value)||0;if(!row||!(m>0))return;
-  const set=(c,v)=>{const el=row.querySelector(c);if(el)el.value=v;};
-  set('.lp',rentalHourRate(m));set('.lu',typeof commercialUnitLabel==='function'?commercialUnitLabel('HR'):'HR');
-  const q=row.querySelector('.lq');if(q&&(!Number(q.value)||Number(q.value)===1))q.value=RENTAL_MONTH_HOURS;
+// The hours follow the chosen period and are typed only for a custom one.
+function rentalBasisHours(row){
+  const basis=rentalEl(row,'basis')?.value,h=rentalEl(row,'hours');if(!h)return;
+  h.disabled=basis!=='custom';if(h.name==='rateHours')h.closest('label').hidden=h.disabled;if(basis==='custom')h.value='';else h.value=rentalHours(basis);
+}
+function rentalBasis(sel){
+  const row=rentalRow(sel),u=(S.fleet||[]).find(x=>x.id===rentalEl(row,'machine')?.value);
+  // The amount typed for another period is not this period's rate: take the machine's own rate, or ask for it.
+  rentalSet(row,'amount',rentalRateCard(u)[sel.value]||'');rentalSet(row,'price','');rentalBasisHours(row);rentalRate(rentalEl(row,'amount'));
+}
+function rentalRate(inp){
+  const row=rentalRow(inp);if(!row)return;
+  const amount=Number(rentalEl(row,'amount')?.value)||0,basis=rentalEl(row,'basis')?.value||'month',hours=rentalHours(basis,rentalEl(row,'hours')?.value);
+  if(!(amount>0)||!(hours>0))return;
+  rentalSet(row,'price',r4(amount/hours));rentalSet(row,'unit',typeof commercialUnitLabel==='function'?commercialUnitLabel('HR'):'HR');
+  // The quantity starts at one period of hours and is left alone once another number is typed.
+  const q=rentalEl(row,'qty');if(q&&basis!=='hour'&&(!Number(q.value)||Number(q.value)===1||q.value===q.dataset.period)){q.value=hours;q.dataset.period=String(hours);}
+}
+function rentalReadRate(row){
+  const basis=rentalEl(row,'basis')?.value||'',amount=Number(rentalEl(row,'amount')?.value)||0;
+  if(!(amount>0))return {};
+  if(basis==='custom'&&!(Number(rentalEl(row,'hours')?.value)>0))throw Error(rentalT('Enter the hours of the custom rental period','أدخل عدد ساعات فترة التأجير المحددة'));
+  return basis==='hour'?{}:{rateBasis:basis,rateAmount:amount,rateHours:rentalHours(basis,rentalEl(row,'hours')?.value)};
 }
 function rentalFillMachine(row,l){
-  const m=row.querySelector('.lmc'),r=row.querySelector('.lmr');
+  const m=row.querySelector('.lmc'),r=rentalRateOf(l);
   if(m&&l.unitId){if(!m.querySelector(`option[value="${CSS.escape(l.unitId)}"]`)){const u=(S.fleet||[]).find(x=>x.id===l.unitId);m.insertAdjacentHTML('beforeend',`<option value="${esc(l.unitId)}">${esc(u?rentalMachineLabel(u):l.unitId)}</option>`);}m.value=l.unitId;}
-  if(r&&l.monthRate)r.value=l.monthRate;
+  if(!r)return;
+  rentalSet(row,'basis',r.basis);rentalBasisHours(row);rentalSet(row,'hours',r.hours);
+  // A discounted line is edited from its price before the discount, and so is its rate.
+  const disc=Number(l.disc)||0;rentalSet(row,'amount',disc&&disc<100&&l.rateBasis?r2(r.amount/(1-disc/100)):r.amount);
 }
+/* ---- vendor price of a sub-hired machine (owner, 27 Dec 2026) ---- */
+// Kept on the machine, apart from the customer rate; only users with Purchasing access see it (the server removes it).
+const rentalSeesVendorPrice=()=>canView('po');
+const rentalVendorRate=u=>u?.ownership==='subhire'&&Number(u.vendorRate)>0?{rateBasis:u.vendorBasis||'month',rateAmount:Number(u.vendorRate)}:null;
 
 /* ---- the contract follows the confirmed sales order ---- */
 const rentalLive=d=>!!d&&!['cancelled','closed','rejected','void'].includes(String(d.status||''));
@@ -68,6 +129,7 @@ function rentalSyncContracts(){
       keep.add(l.unitId);
       const owner=ERPEquipment.owner(S,l.unitId),want={unitId:l.unitId,soLineId:l.id,basis:'hour',rate:Number(l.price)||0,monthRate:Number(l.monthRate)||0,supplierId:owner?.supplierId||''};
       const cu=c.units.find(x=>x.unitId===l.unitId);
+      if(l.rateBasis||cu?.rateBasis)Object.assign(want,{rateBasis:l.rateBasis||'',rateAmount:Number(l.rateAmount)||0,rateHours:Number(l.rateHours)||0});
       if(!cu){c.units.push({...want,opRate:0,standbyRate:0,fuelRate:0,mobFee:0,demobFee:0,extraRef:'',overtimeRate:0,breakdownRate:0,mobBilled:true});changed++;}
       else for(const [k,v] of Object.entries(want))if(cu[k]!==v){cu[k]=v;changed++;}
     }
@@ -99,7 +161,7 @@ if(VIEWS.contracts){const rentalContractsBase=VIEWS.contracts;VIEWS.contracts=fu
 // The hourly billing screen is replaced: an old link lands on a short explanation.
 VIEWS.hbill=function(){
   const open=(S.contracts||[]).filter(c=>c.status==='active');
-  return `<h2>${esc(rentalT('Rental billing','فوترة التأجير'))}</h2><div class="card"><p>${esc(rentalT('Rental is billed from customer timesheets: attach the timesheet the customer signed, enter the total hours for the period, and invoice it from the sales order. Hours are billed at the hourly rate (monthly rate ÷ 260).','تُفوتر الإيجارات من تايم شيت العميل: أرفق التايم شيت الذي وقّعه العميل، وأدخل إجمالي الساعات للفترة، ثم أصدر الفاتورة من أمر البيع. تُحسب الساعات بسعر الساعة (السعر الشهري ÷ 260).'))}</p>
+  return `<h2>${esc(rentalT('Rental billing','فوترة التأجير'))}</h2><div class="card"><p>${esc(rentalT('Rental is billed from customer timesheets: attach the timesheet the customer signed, enter the total hours for the period, and invoice it from the sales order. Hours are billed at the hourly rate (rental rate ÷ its hours: 10 a day, 60 a week, 260 a month).','تُفوتر الإيجارات من تايم شيت العميل: أرفق التايم شيت الذي وقّعه العميل، وأدخل إجمالي الساعات للفترة، ثم أصدر الفاتورة من أمر البيع. تُحسب الساعات بسعر الساعة (سعر التأجير ÷ ساعاته: 10 باليوم و60 بالأسبوع و260 بالشهر).'))}</p>
     ${open.length?`<table class="data"><tr><th>${esc(rentalT('Contract','العقد'))}</th><th>${esc(rentalT('Customer','العميل'))}</th><th>${esc(rentalT('Sales order','أمر البيع'))}</th><th></th></tr>${open.map(c=>`<tr><td>${esc(c.id)}</td><td>${esc(custById(c.customerId)?.name||'')}</td><td>${esc(c.soNo||'—')}</td><td>${c.soId&&canView('cts')?`<button class="ghost" data-contract="${esc(c.id)}" onclick="openContractBilling(this.dataset.contract)">${esc(rentalT('Customer timesheet','تايم شيت العميل'))}</button>`:''}</td></tr>`).join('')}</table>`:''}
     ${canView('cts')?`<div class="actions"><button onclick="go('cts','sales')">${esc(rentalT('Customer timesheets','تايم شيت العملاء'))}</button></div>`:''}</div>`;
 };
@@ -109,9 +171,9 @@ if(typeof recordTabs==='function'){const rentalTabsBase=recordTabs;recordTabs=fu
   const tabs=rentalTabsBase.apply(this,arguments);
   if(k!=='contracts'||!r)return tabs;
   const rows=(r.units||[]).map(cu=>{const u=(S.fleet||[]).find(x=>x.id===cu.unitId)||{},sup=(S.suppliers||[]).find(x=>x.id===cu.supplierId);
-    return `<tr><td><b>${esc(u.code||cu.unitId)}</b><small style="display:block">${esc([u.category,[u.make,u.model].filter(Boolean).join(' ')].filter(Boolean).join(' · '))}</small></td><td><bdi>${esc(u.plate||'—')}</bdi></td><td>${esc(sup?.name||(u.ownership==='subhire'?'—':rentalT('Company fleet','أسطول الشركة')))}</td><td class="n">${cu.monthRate?fmt(cu.monthRate):'—'}</td><td class="n">${fmt(cu.rate)}</td></tr>`;}).join('');
+    return `<tr><td><b>${esc(u.code||cu.unitId)}</b><small style="display:block">${esc([u.category,[u.make,u.model].filter(Boolean).join(' ')].filter(Boolean).join(' · '))}</small></td><td><bdi>${esc(u.plate||'—')}</bdi></td><td>${esc(sup?.name||(u.ownership==='subhire'?'—':rentalT('Company fleet','أسطول الشركة')))}</td><td class="n">${esc(rentalRateText(cu)||'—')}</td><td class="n">${fmt(cu.rate)}</td></tr>`;}).join('');
   const so=r.soId&&(S.salesOrders||[]).find(s=>s.id===r.soId),cts=so?(S.customerTimesheets||[]).filter(t=>t.soId===so.id):[];
-  tabs.unshift(['machines','Machines and rates','المعدات والأسعار',()=>`<table class="od-table"><thead><tr><th>${esc(rentalT('Machine','المعدة'))}</th><th>${esc(rentalT('Plate','اللوحة'))}</th><th>${esc(rentalT('Supplier','المورد'))}</th><th class="n">${esc(rentalT('Monthly rate','السعر الشهري'))}</th><th class="n">${esc(rentalT('Hourly rate (÷ 260)','سعر الساعة (÷ 260)'))}</th></tr></thead><tbody>${rows}</tbody></table>
+  tabs.unshift(['machines','Machines and rates','المعدات والأسعار',()=>`<table class="od-table"><thead><tr><th>${esc(rentalT('Machine','المعدة'))}</th><th>${esc(rentalT('Plate','اللوحة'))}</th><th>${esc(rentalT('Supplier','المورد'))}</th><th class="n">${esc(rentalT('Rental rate','سعر التأجير'))}</th><th class="n">${esc(rentalT('Hourly rate','سعر الساعة'))}</th></tr></thead><tbody>${rows}</tbody></table>
     ${so?`<p class="muted">${esc(rentalT('Created from sales order','أُنشئ من أمر البيع'))} <b>${esc(so.no)}</b>${r.po?' · '+esc(rentalT('Customer PO','أمر شراء العميل'))+' <b>'+esc(r.po)+'</b>':''}</p>`:''}`]);
   if(so)tabs.push(['timesheets','Customer timesheets','تايم شيت العميل',()=>cts.length?`<table class="od-table"><thead><tr><th>${esc(rentalT('Timesheet','التايم شيت'))}</th><th>${esc(rentalT('Period','الفترة'))}</th><th class="n">${esc(rentalT('Hours','الساعات'))}</th><th>${esc(rentalT('Status','الحالة'))}</th></tr></thead><tbody>${cts.map(t=>`<tr><td>${esc(t.no)}</td><td><bdi>${esc(t.startDate)} → ${esc(t.endDate)}</bdi></td><td class="n">${fmt((t.rows||[]).reduce((n,x)=>n+(Number(x.qty)||0),0))}</td><td>${esc(ERPText.text(t.status))}</td></tr>`).join('')}</tbody></table>`:`<p class="muted">${esc(rentalT('No customer timesheets yet.','لا يوجد تايم شيت للعميل بعد.'))}</p>`]);
   return tabs;};}
