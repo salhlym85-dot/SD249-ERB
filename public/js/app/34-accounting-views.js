@@ -49,7 +49,7 @@ function avGuard(go){
     if(g==='save'){if(await d.save()===false)return;}else d.discard?.();
     avDirty=null;go();};
 }
-function avOpen(k,id){avGuard(()=>{const s=avState(k);if(!s.open){s.scroll=window.scrollY||0;}s.open=id;s.focus=id;s.tab='';render();window.scrollTo?.(0,0);});}
+function avOpen(k,id){avGuard(()=>{if(typeof ivfReset==='function')ivfReset();const s=avState(k);if(!s.open){s.scroll=window.scrollY||0;}s.open=id;s.focus=id;s.tab='';render();window.scrollTo?.(0,0);});}
 // Back to the list where the user left it: same search, filters, page, scroll position and focused row.
 // The position is applied after drawing, and again if the screen is redrawn in the next moment.
 let avReturn=null;

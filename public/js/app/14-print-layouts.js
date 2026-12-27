@@ -244,8 +244,7 @@ function vInv(){
         <label>${ERPText.markupLabel("Note")}<input name="note"></label>
         <label>${esc(ERPText.language==='ar'?'رقم أمر شراء العميل (اختياري)':'Customer PO number (optional)')}<input name="custPoNo" data-inv-po value="${esc((typeof invLastPo==='function'&&invLastPo(so))||(S.customerPos||[]).find(c=>c.id===so.cpoId)?.custPoNo||so.cpoNo||'')}"></label>
         <label>${esc(ERPText.text('Customer PO date (optional)'))}<input type="date" name="custPoDate" value="${esc((S.invoices||[]).filter(x=>x.soId===so.id&&x.cpoDate).at(-1)?.cpoDate||'')}"></label>
-        <label>${esc(ERPText.text('Customer PO file (optional)'))}<input type="file" name="custPoFile" data-inv-file="po" accept="${ivuAccept()}"${ivuOn()?' multiple':''}></label>
-        <label>${esc(ERPText.text('Customer timesheet file (optional)'))}<input type="file" name="custTsFile" data-inv-file="timesheet" accept="${ivuAccept()}"${ivuOn()?' multiple':''}></label>${ivuHint()}
+        <label>📎 ${esc(ERPText.language==='ar'?'المرفقات (اختياري)':'Attachments (optional)')}<input type="file" name="invFiles" data-inv-file accept="${ivuAccept()}"${ivuOn()?' multiple':''}></label>${ivuHint()}
       </div>
       <div class="grid"><label>${ERPText.markupLabel("Ship from warehouse")}<select name="whId">${whOptions(invCfg().defaultWh)}</select></label></div>
       <h3>${ERPText.markupLabel("Lines from")} ${so.no} (quantity to invoice now, excl. VAT)</h3>${draft.dnInv&&draft.so===so.id?`<p class="muted">Quantities taken from delivery note ${esc(((S.deliveryNotes||[]).find(x=>x.id===draft.dnInv)||{}).no||'')}. It will be marked as invoiced.</p>`:''}

@@ -390,10 +390,14 @@
 /* Customer invoice: the document beside it, two file slots, history below (24 Dec 2026). */
 .erp-workspace #app .av-below{margin-top:16px}
 .erp-workspace #app .av-below>aside{position:static;width:auto;max-width:none;max-height:none}
-.erp-workspace #app .ivf-slots{display:grid;gap:10px;margin:10px 0}
-.erp-workspace #app .ivf-slot{border:1px solid var(--line,#e3e6ef);border-radius:8px;padding:8px 10px}
-.erp-workspace #app .ivf-file{margin-top:4px}
-.erp-workspace #app .ivf-add{display:block;margin-top:6px;font-size:12px}
+.erp-workspace #app .ivf-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:8px}
+.erp-workspace #app .ivf-bar .od-chatter-tabs{margin:0}
+.erp-workspace #app .ivf-pager{display:flex;align-items:center;gap:8px;font-size:13px}
+.erp-workspace #app .ivf-clip{position:relative;display:inline-flex;flex-direction:row;white-space:nowrap;align-items:center;gap:4px;margin:0;margin-inline-start:auto;padding:6px 10px;border:1px solid var(--line,#e3e6ef);border-radius:8px;background:#fff;color:#0050ad;font-size:13px;font-weight:600;cursor:pointer}
+.erp-workspace #app .ivf-clip input{position:absolute;inset:0;opacity:0;width:100%;height:100%;padding:0;cursor:pointer}
+.erp-workspace #app .ivf-clip:focus-within{outline:2px solid #0050ad}
+.erp-workspace #app .ivf-file{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:8px;overflow-wrap:anywhere}
+.erp-workspace #app .ivf-page{max-height:75vh;overflow:auto}.erp-workspace #app .ivf-page img,.erp-workspace #app .ivf-page canvas{max-width:100%}
 .erp-workspace #app .ivu-hint{display:block;margin-top:4px;font-size:12px}
 .erp-workspace #app .ivu-list{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:6px}
 .erp-workspace #app .ivu-list li{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;font-size:13px;border-inline-start:3px solid #9fb3c4;padding-inline-start:8px}
