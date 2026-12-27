@@ -521,7 +521,7 @@ function printDoc(id,kind,preview=false){
   const rows=d.lines.map((l,i)=>`<tr><td>${i+1}</td><td>${l.descAr?esc(l.descAr)+'<br>':''}${esc(l.desc)}</td><td class="n">${l.qty}</td>
     <td class="n">${fmt(l.price)}</td><td class="n">${fmt(l.net)}</td><td class="n">${(CATRATE[l.cat]*100).toFixed(0)}%</td>
     <td class="n">${fmt(l.vat)}</td><td class="n">${fmt(l.net+l.vat)}</td></tr>`).join('');
-  const buyer=cn||d.subtype!=='standard'?'':`<b>${esc(d.buyer.nameAr||'')}</b><br>${esc(d.buyer.name)}<br>VAT No. | الرقم الضريبي: ${esc(d.buyer.vat)}`;
+  const buyer=!cn&&d.subtype!=='standard'?'':`<b>${esc(d.buyer.nameAr||'')}</b><br>${esc(d.buyer.name)}<br>VAT No. | الرقم الضريبي: ${esc(d.buyer.vat)}`;
   const html=`<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${esc(d.irn)}</title><style>
   body{font-family:Arial,Tahoma,sans-serif;padding:28px;color:#111;font-size:13px}
   h1{font-size:18px;margin:0 0 10px} .row2{display:flex;justify-content:space-between;gap:20px;margin-bottom:12px}
@@ -530,15 +530,15 @@ function printDoc(id,kind,preview=false){
   th{background:#f2f4f6} .n{text-align:right;white-space:nowrap} .tot td{font-weight:bold}
   .foot{display:flex;justify-content:space-between;align-items:flex-end;margin-top:16px;font-size:11px}
   </style></head><body>
-  <button class="noprint" onclick="window.print()">${ERPText.markupLabel("Print")}</button>
+  <button class="noprint" onclick="window.print()">${ERPText.language==='ar'?'طباعة / حفظ PDF':'Print / Save as PDF'}</button>
   <img src="${LETTERHEAD}" style="width:100%;margin-bottom:6px">
   <h1>${title}</h1>
   <div class="row2">
     <div class="box"><b>${esc(s.nameAr)}</b><br>${esc(s.nameEn)}<br>VAT No. | الرقم الضريبي: ${esc(s.vatNo)}<br>CR No. | السجل التجاري: ${esc(s.crn)}<br>${esc(s.street)} ${esc(s.city)} ${esc(s.postal)}, SA</div>
-    <div class="box">${cn?`Original invoice | الفاتورة الأصلية: ${esc(d.origIrn)}<br>Reason | السبب: ${esc(d.reason)}<br>`:buyer}</div>
+    <div class="box">${buyer}</div>
   </div>
-  <div class="box">Invoice No. | رقم الفاتورة: <b>${esc(d.irn)}</b> · Issue date | تاريخ الإصدار: ${d.issueDate} ${d.issueTime}
-    ${cn?'':` · Due | الاستحقاق: ${d.due}`}<br>UUID: ${d.uuid} · ICV: ${d.icv}</div>
+  <div class="box">${cn?'Credit Note No. | رقم الإشعار الدائن':'Invoice No. | رقم الفاتورة'}: <b>${esc(d.irn)}</b> · Issue date | تاريخ الإصدار: ${d.issueDate} ${d.issueTime}
+    ${cn?'':` · Due | الاستحقاق: ${d.due}`}${cn?`<br>Original invoice | الفاتورة الأصلية: <b>${esc(d.origIrn)}</b><br>Reason | السبب: ${esc(d.reason)}`:''}<br>UUID: ${d.uuid} · ICV: ${d.icv}</div>
   <table><tr><th>#</th><th>Description | الوصف</th><th class="n">Qty | الكمية</th><th class="n">Unit | السعر</th><th class="n">Net | الصافي</th>
     <th class="n">VAT % | النسبة</th><th class="n">VAT | الضريبة</th><th class="n">Total | الإجمالي</th></tr>${rows}
     <tr class="tot"><td colspan="7">Taxable amount | المبلغ الخاضع للضريبة</td><td class="n">${fmt(d.net)}</td></tr>
