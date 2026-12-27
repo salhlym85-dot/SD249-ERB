@@ -58,7 +58,7 @@ function renderList(){
  state.root.querySelectorAll('[data-filter]').forEach(b=>b.classList.toggle('selected',b.dataset.filter===state.filter));
  if(state.filter==='saved'){renderSaved(q);badge();return;}
  $d('#discGroups',state.root).innerHTML=(list.length?list.map(g=>{
- const status=typingText(g.id)||g.archived?'Archived':!g.permissions.view?'Manage only':g.lastMessage?(g.lastMessage.author===me()?'You: ':g.kind==='group'?g.lastMessage.authorName+': ':'')+g.lastMessage.body:g.kind==='direct'?'Private conversation':g.permissions.write?'Group conversation':'Read only';
+ const status=typingText(g.id)?typingText(g.id):g.archived?'Archived':!g.permissions.view?'Manage only':g.lastMessage?(g.lastMessage.author===me()?'You: ':g.kind==='group'?g.lastMessage.authorName+': ':'')+g.lastMessage.body:g.kind==='direct'?'Private conversation':g.permissions.write?'Group conversation':'Read only';
  return `<button type="button" class="disc-group ${g.id===state.selected?'selected':''}" data-action="select" data-id="${esc(g.id)}" aria-current="${g.id===state.selected?'true':'false'}">${groupAvatar(g)}<span class="disc-group-text"><strong dir="auto">${esc(g.title)}</strong><small dir="auto">${esc(status)}</small></span><span class="disc-list-side">${g.lastMessage?`<time>${esc(time(g.lastMessage.createdAt))}</time>`:''}${g.unread?`<span class="disc-unread">${g.mentioned?'@ ':''}${g.unread>99?'99+':g.unread}</span>`:''}</span></button>`;}).join(''):("<div class=\"disc-list-empty\">No conversations in this view. <button type=\"button\" class=\"ghost\" data-action=\"new-direct\">"+ERPText.markupLabel("New message")+"</button></div>"))+resultsHtml(q);
  P.hydrate(state.root);badge();
 }

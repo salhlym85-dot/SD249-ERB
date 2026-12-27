@@ -63,8 +63,8 @@ const {server}=require('../server/server');const shots=process.env.DISCUSS_TEST_
   /* ---- many messages: one sound; dismissed by itself ---- */
   await sara.locator('#app').click({position:{x:4,y:4}});await sara.waitForTimeout(2100);k=await sara.evaluate(()=>tones.length);
   await sara.evaluate(()=>{ERPAlerts.prefs.popupSeconds=2;});
-  for(let i=0;i<4;i++)await post(dm,'Burst '+i+' <img src=x onerror=alert(1)>',A);await sara.waitForTimeout(1200);assert.equal(await sara.evaluate(()=>tones.length),k+2,'one sound for a burst');
-  assert.equal(await sara.locator('.erp-popup').count(),1);assert.match(await sara.locator('.erp-popup-body').innerText(),/Burst 3 <img src=x/,'text is never read as a page');await sara.mouse.move(5,300);await sara.locator('.erp-popup').waitFor({state:'detached'});
+  for(let i=0;i<4;i++)await post(dm,'Burst '+i,A);await sara.waitForTimeout(1200);assert.equal(await sara.evaluate(()=>tones.length),k+2,'one sound for a burst');
+  assert.equal(await sara.locator('.erp-popup').count(),1);assert.match(await sara.locator('.erp-popup-body').innerText(),/Burst 3/);await sara.mouse.move(5,300);await sara.locator('.erp-popup').waitFor({state:'detached'});
   assert.ok(await sara.evaluate(()=>Number(document.querySelector('.disc-rail-badge').textContent))>0,'unread messages stay available');
   console.log('PASS a burst makes one sound; the card closes by itself and the unread count stays');
   /* ---- open from the pop-up; presence, typing, receipts ---- */
@@ -72,7 +72,7 @@ const {server}=require('../server/server');const shots=process.env.DISCUSS_TEST_
   await sara.locator('#discHeader h3').filter({hasText:'Faisal Rahman'}).waitFor();await sara.locator('.disc-body').filter({hasText:'Open me'}).waitFor();
   const admin=await login('admin');await admin.evaluate(id=>ERPDiscuss.open(id),dm);await admin.locator('#discHeader').getByText('Online').waitFor();
   await sara.locator('#discHeader').getByText('Online').waitFor();
-  await sara.locator('#discText').pressSequentially('On my way');await admin.locator('#discHeader').getByText('Sara Khalid is typing').waitFor();await shot(admin,'typing');
+  await sara.locator('#discText').pressSequentially('On my way');await admin.locator('#discHeader').getByText('Sara Khalid is typing').waitFor();assert.match(await admin.locator('.disc-group.selected small').innerText(),/is typing/);await shot(admin,'typing');
   await sara.locator('#discSend').click();await admin.locator('.disc-body').filter({hasText:'On my way'}).waitFor();await sara.locator('.disc-receipt.read').last().waitFor();
   await admin.locator('#discHeader').getByText('is typing').waitFor({state:'detached'});
   assert.equal(await admin.locator('.erp-popup').count(),0,'no pop-up for the conversation on screen');
@@ -107,6 +107,7 @@ const {server}=require('../server/server');const shots=process.env.DISCUSS_TEST_
   const omar=await login('omar','ar',{width:390,height:844});await post(team,'مرحبا، التريلا وصلت الموقع @omar',A);
   const pop=omar.locator('.erp-popup');await pop.waitFor();assert.match(await pop.innerText(),/أشار إليك/);
   const b=await pop.boundingBox();assert.ok(b.x>=0&&b.x+b.width<=390);assert.ok(await omar.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2));await omar.waitForTimeout(shots?400:0);await shot(omar,'arabic-phone');
+  await post(team,'<img src=x onerror=alert(1)>',A);await pop.locator('.erp-popup-body').filter({hasText:'<img src=x'}).waitFor();assert.equal(await pop.locator('.erp-popup-body img').count(),0,'text is never read as a page');
   await omar.click('[data-alert-settings]');assert.ok(await omar.locator('#erpAlerts').evaluate(p=>p.scrollWidth<=p.clientWidth&&p.dir==='rtl'));await shot(omar,'arabic-settings');await omar.locator('#erpAlerts [data-close]').click();
   await pop.locator('.erp-popup-open').click();await omar.locator('#discText').waitFor();await shot(omar,'arabic-chat');
   /* ---- signing out clears the queue and the pop-ups ---- */
