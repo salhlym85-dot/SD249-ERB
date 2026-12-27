@@ -97,7 +97,7 @@ async function ivuRecord(x,ready){
   atomicRun(()=>{
     const doc=(rule.parents()||[]).find(i=>i.id===ivuDoc(x));if(!doc)throw ivuFail('invoice',{kind:col});
     (S[col]||=[]).push({...keep,...(x.slot?{slot:x.slot}:{}),by:ivfUser(),...ready,...(x.copy?{copy:true}:{}),id,[rule.link]:doc.id,uploadedOn:today()});
-    ivuHistory(col,doc,`${x.slot?ivfSlotLabel(x.slot)+' ':''}${ivuT(col==='invAttachments'?'file attached':'File attached','أُرفق ملف')}: ${ready.name}`);
+    ivuHistory(col,doc,col==='invAttachments'?ivfNote(x.slot,'File attached','أُرفق ملف',ready.name):`${ivuT('File attached','أُرفق ملف')}: ${ready.name}`);
   });
   try{await waitForWorkspaceFileSave(col,id,true);}
   catch{
@@ -214,7 +214,7 @@ async function workspaceFileBytes(file){
 /* ---- a file shown beside its document ---- */
 function ivuPanel(file){
   queueMicrotask(async()=>{
-    if(file.mime==='application/pdf')return ivfRenderOriginal(file);
+    if(file.mime==='application/pdf')return ivfRenderPdf(file);
     const box=document.getElementById('ivf-pdf-'+file.id);if(!box)return;
     try{
       const url=URL.createObjectURL(new Blob([await workspaceFileBytes(file)],{type:file.mime})),img=new Image();

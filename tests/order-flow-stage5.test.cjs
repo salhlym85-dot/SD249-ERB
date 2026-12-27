@@ -1,5 +1,5 @@
 'use strict';
-/* Sales, purchase and invoice update (24 Dec 2026), stage 5: the customer invoice. Two optional file slots (customer
+/* Sales, purchase and invoice update (24 Dec 2026), stage 5: the customer invoice. One paperclip for supporting files (27 Dec 2026). Before that: two file slots (customer
    timesheet, customer PO) from the invoice form and beside the posted invoice, the PO file carried to the next invoice
    of the order, the system's own invoice document beside the posted invoice with the history below, Print / Save as
    PDF prints only the invoice, Send by Post prints and records it in the order history, uploads and removals are
@@ -19,7 +19,7 @@ const PDF=fs.readFileSync(path.join(__dirname,'fixtures/files/timesheet.pdf'));
  const toast=()=>p.evaluate(()=>document.getElementById('toast')?.textContent||'');
  const ready=()=>p.waitForFunction(()=>window.ERPCloud?.state?.lastLocal&&typeof VIEWS!=='undefined');
  const openInv=async id=>{await p.evaluate(id=>{go('inv','accounting');avOpen('inv',id);},id);await p.locator('#app .od-title h1').waitFor();};
- const files=id=>p.evaluate(id=>(S.invAttachments||[]).filter(a=>a.invId===id).map(a=>a.slot+':'+a.name).sort(),id);
+ const files=id=>p.evaluate(id=>(S.invAttachments||[]).filter(a=>a.invId===id).map(a=>a.name).sort(),id);
  try{
   await p.request.fetch('/api/setup',{method:'POST',data:{username:'faisal',name:'Faisal',password},headers:{'X-ERP':'1'}});
   const seed=JSON.parse(fs.readFileSync(repo+'/seed/empty-company.json','utf8'));
@@ -34,20 +34,21 @@ const PDF=fs.readFileSync(path.join(__dirname,'fixtures/files/timesheet.pdf'));
   await p.evaluate(id=>invoiceFrom(id),so);await p.waitForTimeout(200);
   const f=p.locator('form[onsubmit="return saveInv(event)"]');await f.waitFor();
   await f.locator('[name=custPoNo]').fill('EXT-55');await f.locator('[name=custPoDate]').fill('2026-12-01');
-  await f.locator('[data-inv-file=po]').setInputFiles({name:'customer-po.pdf',mimeType:'application/pdf',buffer:PDF});
-  await f.locator('[data-inv-file=timesheet]').setInputFiles({name:'timesheet-dec.png',mimeType:'image/png',buffer:PNG});
+  assert.equal(await f.locator('input[type=file]').count(),1,'one attachment field');
+  await f.locator('[data-inv-file]').setInputFiles([{name:'customer-po.pdf',mimeType:'application/pdf',buffer:PDF},{name:'timesheet-dec.png',mimeType:'image/png',buffer:PNG}]);
   await p.evaluate(()=>{for(const i of document.querySelectorAll('form[onsubmit="return saveInv(event)"] input[name^=q_]'))i.value='1';});
   await f.locator('button[value=finalize]').click();
   await p.waitForFunction(()=>(S.invAttachments||[]).length===2,null,{timeout:15000});
   const inv1=await p.evaluate(()=>S.invoices.at(-1).id);
-  assert.deepEqual(await files(inv1),['po:customer-po.pdf','timesheet:timesheet-dec.png'],'two separate slots');
+  assert.deepEqual(await files(inv1),['customer-po.pdf','timesheet-dec.png'],'both files from the one field');
   assert.equal(await flush(),null,'invoice and files accepted by the server');
 
   /* ---- the posted invoice: document beside it, slots, history below ---- */
   await openInv(inv1);
   assert.equal(await p.locator('#app [data-inv-doc] iframe.av-doc').count(),1,'invoice document beside the invoice');
   const doc=await p.locator('#app [data-inv-doc] iframe.av-doc').getAttribute('srcdoc');assert.match(doc,/TAX INVOICE/);
-  assert.deepEqual((await p.locator('#app [data-inv-slot] > b').allInnerTexts()).map(x=>x.trim()),['Customer timesheet','Customer PO']);
+  assert.equal(await p.locator('#app [data-inv-doc] .ivf-clip input[type=file]').count(),1,'one paperclip');
+  assert.equal(await p.locator('#app [data-inv-doc] [data-inv-page]').innerText(),'1 / 3','the invoice, then one page for each file');
   assert.equal(await p.locator('#app .av-below .od-chatter').count(),1,'messages and history below the document');
   assert.ok(await p.locator('#app .od-btns button',{hasText:'Print / Save as PDF'}).count());
   if(OUT)await p.screenshot({path:path.join(OUT,'invoice-side.png'),fullPage:true});
@@ -61,36 +62,37 @@ const PDF=fs.readFileSync(path.join(__dirname,'fixtures/files/timesheet.pdf'));
   assert.ok(await p.evaluate(so=>S.salesOrders.find(x=>x.id===so).notes.some(n=>/Sent by post/.test(n.text)),so),'in the order history');
   assert.equal(await flush(),null);
   // Remove the timesheet file: recorded; attach a new one beside the invoice.
-  const tsId=await p.evaluate(id=>S.invAttachments.find(a=>a.invId===id&&a.slot==='timesheet').id,inv1);
+  const tsId=await p.evaluate(id=>S.invAttachments.find(a=>a.invId===id&&a.name==='timesheet-dec.png').id,inv1);
+  const next=p.locator('#app [data-inv-turn="1"]');for(let i=0;i<2&&!await p.locator(`#app [data-inv-remove="${tsId}"]`).count();i++)await next.click();
   await p.locator(`#app [data-inv-remove="${tsId}"]`).click();await p.waitForFunction(id=>!(S.invAttachments||[]).some(a=>a.id===id),tsId,{timeout:15000});
   await p.waitForTimeout(200);
-  await p.locator('#app [data-inv-attach=timesheet]').setInputFiles({name:'timesheet-signed.png',mimeType:'image/png',buffer:PNG});
+  await p.locator('#app [data-inv-attach]').setInputFiles({name:'timesheet-signed.png',mimeType:'image/png',buffer:PNG});
   await p.waitForFunction(id=>(S.invAttachments||[]).some(a=>a.invId===id&&a.name==='timesheet-signed.png'),inv1,{timeout:15000});
   await p.waitForTimeout(200);assert.equal(await flush(),null);
   const notes=await p.evaluate(so=>S.salesOrders.find(x=>x.id===so).notes.map(n=>n.text+' · '+n.by),so);
-  assert.ok(notes.some(n=>/Customer timesheet file removed: timesheet-dec\.png · Faisal/.test(n)),'removal recorded with the user '+notes.join(' | '));
-  assert.ok(notes.some(n=>/Customer timesheet file attached: timesheet-signed\.png/.test(n)),'upload recorded');
+  assert.ok(notes.some(n=>/File removed: timesheet-dec\.png · Faisal/.test(n)),'removal recorded with the user '+notes.join(' | '));
+  assert.ok(notes.some(n=>/File attached: timesheet-signed\.png/.test(n)),'upload recorded');
 
   /* ---- sign in again: files stay; the next invoice carries the PO file and number ---- */
   await p.reload();await ready();
-  assert.deepEqual(await files(inv1),['po:customer-po.pdf','timesheet:timesheet-signed.png'],'files after signing in again');
+  assert.deepEqual(await files(inv1),['customer-po.pdf','timesheet-signed.png'],'files after signing in again');
   await p.evaluate(id=>invoiceFrom(id),so);await p.waitForTimeout(200);
   assert.equal(await f.locator('[name=custPoNo]').inputValue(),'EXT-55');assert.equal(await f.locator('[name=custPoDate]').inputValue(),'2026-12-01','PO date filled from the last invoice');
   await p.evaluate(()=>{for(const i of document.querySelectorAll('form[onsubmit="return saveInv(event)"] input[name^=q_]'))i.value='1';});
   await f.locator('button[value=finalize]').click();
-  await p.waitForFunction(()=>S.invoices.length===2&&(S.invAttachments||[]).some(a=>a.invId===S.invoices[1].id),null,{timeout:15000});
+  await p.waitForFunction(()=>S.invoices.length===2,null,{timeout:15000});
   const inv2=await p.evaluate(()=>S.invoices[1].id);
-  assert.deepEqual(await files(inv2),['po:customer-po.pdf'],'PO file carried from the last invoice');
-  assert.equal(await flush(),null,'carried file accepted by the server');
+  assert.deepEqual(await files(inv2),[],'each invoice keeps its own files');
+  assert.equal(await flush(),null);
 
   /* ---- Arabic ---- */
   await p.evaluate(()=>localStorage.setItem('sumou-erp-language','ar'));await p.reload();await ready();
   await openInv(inv2);
-  assert.deepEqual((await p.locator('#app [data-inv-slot] > b').allInnerTexts()).map(x=>x.trim()),['تايم شيت العميل','أمر شراء العميل']);
+  assert.equal(await p.locator('#app [data-inv-doc] .ivf-clip input[type=file]').count(),1);
   assert.ok(await p.locator('#app .od-btns button',{hasText:'إرسال بالبريد'}).count());
   assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+1),'no sideways scroll in Arabic');
   if(OUT)await p.screenshot({path:path.join(OUT,'invoice-side-ar.png'),fullPage:true});
   assert.deepEqual(errors,[]);
-  console.log('PASS stage 5: two file slots, document beside the invoice, history below, print only the invoice, send by post recorded, uploads and removals recorded, files after sign-in, PO file carried, Arabic');
+  console.log('PASS stage 5: one paperclip, document beside the invoice, history below, print only the invoice, send by post recorded, uploads and removals recorded, files after sign-in, Arabic');
  }finally{await b.close();server.close();}
 })().catch(e=>{console.error(e);process.exit(1);});
