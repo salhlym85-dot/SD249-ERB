@@ -327,5 +327,22 @@ html,body{margin:0;padding:0;background:white;direction:ltr}
         pages.map((p,i)=>pageHtml(inv,p,i+1,pages.length)).join('')+'</main></body></html>';
     }finally{frame.remove();}
   }
-  window.SumouInvoicePrint={config:CONFIG,adapt,html,ownSeller};
+  /* A document that is not laid out page by page (the credit note) on the invoice's letterhead. In print the
+     letterhead is fixed, so it repeats on every page, and the empty table head and foot keep the text clear of it. */
+  const SHEET_CSS=`
+.cn-sheet{position:relative;isolation:isolate;width:794px;min-height:1123px;margin:0 auto}
+.cn-brand{position:absolute;top:0;left:0;width:794px;height:1123px;z-index:-1}
+.cn-frame{width:794px;border-collapse:collapse}
+.cn-frame>thead td{height:146px}
+.cn-frame>tfoot td{height:56px}
+.cn-frame>tbody>tr>td{padding:0 28px;vertical-align:top}
+@media print{.inv-print{display:none}.cn-sheet{width:210mm;min-height:0;margin:0}.cn-brand{position:fixed}}
+`;
+  function sheet(title,seller,body,bodyCss){
+    return '<!doctype html><html lang="en" dir="ltr"><head><meta charset="utf-8"><title>'+esc(title)+'</title><style>'+css+SHEET_CSS+bodyCss+'</style></head><body>'+
+      '<div class="inv-print"><button onclick="window.print()">Print / Save as PDF · طباعة / حفظ PDF</button></div>'+
+      '<main class="cn-sheet"><div class="cn-brand">'+branding(seller)+'</div>'+
+      '<table class="cn-frame"><thead><tr><td></td></tr></thead><tbody><tr><td><div class="cn-body">'+body+'</div></td></tr></tbody><tfoot><tr><td></td></tr></tfoot></table></main></body></html>';
+  }
+  window.SumouInvoicePrint={config:CONFIG,adapt,html,ownSeller,sheet};
 })();

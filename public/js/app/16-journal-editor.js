@@ -522,16 +522,16 @@ function printDoc(id,kind,preview=false){
     <td class="n">${fmt(l.price)}</td><td class="n">${fmt(l.net)}</td><td class="n">${(CATRATE[l.cat]*100).toFixed(0)}%</td>
     <td class="n">${fmt(l.vat)}</td><td class="n">${fmt(l.net+l.vat)}</td></tr>`).join('');
   const buyer=!cn&&d.subtype!=='standard'?'':`<b>${esc(d.buyer.nameAr||'')}</b><br>${esc(d.buyer.name)}<br>VAT No. | الرقم الضريبي: ${esc(d.buyer.vat)}`;
-  const html=`<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${esc(d.irn)}</title><style>
-  body{font-family:Arial,Tahoma,sans-serif;padding:28px;color:#111;font-size:13px}
-  h1{font-size:18px;margin:0 0 10px} .row2{display:flex;justify-content:space-between;gap:20px;margin-bottom:12px}
-  .box{border:1px solid #bbb;border-radius:6px;padding:10px;flex:1}
-  table{width:100%;border-collapse:collapse;margin-top:10px} th,td{border:1px solid #bbb;padding:5px;text-align:left;vertical-align:top}
-  th{background:#f2f4f6} .n{text-align:right;white-space:nowrap} .tot td{font-weight:bold}
-  .foot{display:flex;justify-content:space-between;align-items:flex-end;margin-top:16px;font-size:11px}
-  </style></head><body>
-  <button class="noprint" onclick="window.print()">${ERPText.language==='ar'?'طباعة / حفظ PDF':'Print / Save as PDF'}</button>
-  <img src="${LETTERHEAD}" style="width:100%;margin-bottom:6px">
+  const css=`
+  .cn-body{font-family:Arial,Tahoma,sans-serif;color:#111;font-size:13px}
+  .cn-body h1{font-size:18px;margin:0 0 10px} .cn-body .row2{display:flex;justify-content:space-between;gap:20px;margin-bottom:12px}
+  .cn-body .box{border:1px solid #bbb;border-radius:6px;padding:10px;flex:1}
+  .cn-body table{width:100%;border-collapse:collapse;margin-top:10px} .cn-body th,.cn-body td{border:1px solid #bbb;padding:5px;text-align:left;vertical-align:top}
+  .cn-body th{background:#f2f4f6} .cn-body .n{text-align:right;white-space:nowrap} .cn-body .tot td{font-weight:bold}
+  .cn-body tr{break-inside:avoid}
+  .cn-body .foot{display:flex;justify-content:space-between;align-items:flex-end;margin-top:16px;font-size:11px;break-inside:avoid}
+  `;
+  const body=`
   <h1>${title}${d.draft?' — DRAFT, not issued | مسودة':''}</h1>
   <div class="row2">
     <div class="box"><b>${esc(s.nameAr)}</b><br>${esc(s.nameEn)}<br>VAT No. | الرقم الضريبي: ${esc(s.vatNo)}<br>CR No. | السجل التجاري: ${esc(s.crn)}<br>${esc(s.street)} ${esc(s.city)} ${esc(s.postal)}, SA</div>
@@ -547,7 +547,8 @@ function printDoc(id,kind,preview=false){
     ${d.ret?`<tr><td colspan="7">Retention withheld (${d.retPct}%) | المبلغ المحتجز</td><td class="n">${fmt(d.ret)}</td></tr>`:''}
   </table>
   ${d.draft?'':`<div class="foot"><div>${invoiceQrSvg(d.qr,140)}</div><div>Electronic tax document | مستند ضريبي إلكتروني<br>Hash: ${esc(d.hash.slice(0,32))}…</div></div>`}
-  </body></html>`;
+  `;
+  const html=window.SumouInvoicePrint.sheet(d.irn,s,body,css);
   return dpOpen(html,preview);
 }
 
