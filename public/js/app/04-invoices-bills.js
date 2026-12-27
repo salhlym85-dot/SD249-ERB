@@ -162,20 +162,22 @@ function receivePayment(id,{amount,date,account,kind='trade'}){
   const rec={id:je.id,no:je.id,kind:'in',date,partnerId:inv.customerId,amount:amt_,account,journal:jr?.code||je.journal,memo:'',jeId:je.id,allocations:applied>0?[{docId:inv.id,docNo:inv.no,amount:applied,allocationKind:kind}]:[],advance:excess,allocationKind:kind,directInvoice:true};
   S.payments.push(rec); return rec;
 }
-function createCreditNote(invId,reason){
+function createCreditNote(invId,reason,opts={}){
   requireCompany();
   const inv=S.invoices.find(i=>i.id===invId); if(!inv) throw new Error('Invoice not found');
   if(inv.creditedBy) throw new Error(`${inv.no} is already credited by ${inv.creditedBy}`);
   // a paid invoice can be credited: its receipts become a customer credit, which is refunded with refundCredit()
   const why=String(reason||'').trim(); if(!why) throw new Error('A reason is required for a credit note');
-  const day=today();
+  const day=opts.date||today();
+  if(day>today()||day<inv.date) throw new Error('The credit note date must be between the invoice date and today');
+  const note=String(opts.note||'').trim();
   const orig=S.journal.find(j=>j.id===inv.jeId);
   const cnJe=post(day,`Credit note against ${inv.no}`,orig.lines.map(l=>({account:l.account,debit:l.credit,credit:l.debit,partner:l.partner})),'CN');
   let cnCogsJe=null;if(inv.cogsJeId){const cj=S.journal.find(j=>j.id===inv.cogsJeId); if(cj) cnCogsJe=post(day,`Credit note – cost of sales reversal ${inv.no}`,cj.lines.map(l=>({account:l.account,debit:l.credit,credit:l.debit,partner:l.partner})),'CN');}
   const irn=nextNo('CN');
   const doc=finalizeDoc({kind:'CN',subtype:inv.subtype,irn,origIrn:inv.no,reason:why,uuid:newUuid(),
     icv:S.icv+1,pih:S.lastHash,issueDate:day,issueTime:nowTime(),seller:inv.seller,buyer:inv.buyer,
-    lines:inv.lines,net:inv.net,vat:inv.vat,total:inv.total,byCat:inv.byCat,ret:inv.ret,retPct:inv.retPct});
+    lines:inv.lines,net:inv.net,vat:inv.vat,total:inv.total,byCat:inv.byCat,ret:inv.ret,retPct:inv.retPct,...(note?{note}:{})});
   S.icv=doc.icv; S.lastHash=doc.hash;
   inv.lines.forEach(l=>{const sl=findSOLine(l.soLineId); if(sl) sl.invoicedQty=q4(Math.max(0,(sl.invoicedQty||0)-l.qty));});
   applyCreditStock(inv,day,irn);
