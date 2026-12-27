@@ -352,7 +352,7 @@ html,body{margin:0;padding:0;background:white;direction:ltr}
   function creditNote(d,orig){
     const seller=d.seller||S.company||{},buyer=d.buyer||{};
     const row=(en,value,arabic)=>'<div><span>'+en+'</span><b>'+esc(value)+'</b>'+ar(arabic)+'</div>';
-    const meta=row('Credit note no.',d.irn,'رقم الإشعار')+row('Issue date, time',[date(d.issueDate),d.issueTime].filter(Boolean).join(' '),'تاريخ الإصدار')+
+    const meta=row('Issue date, time',[date(d.issueDate),d.issueTime].filter(Boolean).join(' '),'تاريخ الإصدار')+
       row('Original invoice',d.origIrn,'الفاتورة الأصلية')+(orig?.issueDate?row('Invoice date',date(orig.issueDate),'تاريخ الفاتورة'):'')+
       (orig?.cpoNo?row('Customer PO no.',orig.cpoNo,'رقم أمر الشراء'):'');
     const party=(en,arabic,name,nameAr,facts)=>'<section class="inv-party"><header><span>'+en+'</span>'+ar(arabic)+'</header><div>'+
