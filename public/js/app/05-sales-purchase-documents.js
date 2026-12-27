@@ -307,7 +307,7 @@ function poHtml(d,editor,art=null){
   const w=purchaseDocumentWording(d), s=S.company||{}, su=S.suppliers.find(x=>x.id===d.supplierId)||{};
   const paras=commercialLines;
   const termsLi=commercialList(w.termItems);
-  const annex=w.annexRows.map(x=>commercialNumber.test(x)?`<h4>${esc(x)}</h4>`:`<p class="ap">${esc(x)}</p>`).join('');
+  const annex=w.annexRows.map(x=>commercialNumber.test(x)?`<h4>${esc(x)}</h4>`:`<p class="ap${/^By accepting/i.test(x)?' accept':''}">${esc(x)}</p>`).join('');
   const rows=d.lines.map((l,i)=>{
     const desc=(l.descAr?`<span dir="auto">${esc(l.descAr)}</span><br>`:'')+esc(l.desc);
     return l.mobRow
@@ -315,101 +315,75 @@ function poHtml(d,editor,art=null){
       : `<tr><td class="c">${i+1}</td><td>${desc}</td><td class="c">${esc(commercialUnitLabel(l.unit))}</td><td class="c">${l.qty}</td><td class="r">${SR}${fmt(l.price)}</td><td class="r dim">–</td></tr>`;
   }).join('');
   const cond=(w.special.length||editor)?`<div class="cond"><b>${ERPText.markupLabel("Special conditions for this PO")}</b><br><span class="ed" contenteditable="${Boolean(editor)}" data-k="cond">${commercialTermHtml(editor?d.conditions||'':w.special.join('\n'))}</span></div>`:'';
-  const lh=`<img class="lh" src="${LETTERHEAD}" alt="${ERPText.markupLabel("Company letterhead")}">`;
-  const payLbl=commercialPaymentLabel(d.payTerms);
   const cq=x=>String(x||'').replace(/[\\"]/g,'\\$&').replace(/\n/g,' ');
   const addr=`${s.street||''} ${s.city||''}${s.postal?'-'+s.postal:''}`.trim();
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${esc(d.no)}</title><style>
+  const L=x=>ERPText.markupLabel(x);
+  const sign=(title,name,role,sig,date)=>`<table class="sign"><tr><th colspan="2">${L(title)}</th></tr>
+    <tr><td class="lab">${L("Authorized Name")}</td><td>${esc(name)}</td></tr>
+    <tr><td class="lab">${L("Title / Capacity")}</td><td>${esc(role)}</td></tr>
+    <tr><td class="lab">${L("Signature &amp; Stamp")}</td><td class="tall">${sig}</td></tr>
+    <tr><td class="lab">${L("Date")}</td><td>${date}</td></tr></table>`;
+  return sumouSheet(`<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${esc(d.no)}</title><style>
   @page{size:A4 portrait;margin:12mm 12mm 18mm;
-    @bottom-center{content:"Page " counter(page) " of " counter(pages) "\\A This is a system generated purchase order.";white-space:pre;text-align:center;font-size:8.5px;line-height:1.5;color:#657383;font-family:Calibri,Carlito,Arial,sans-serif}}
-  *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
-  body{font-family:Calibri,Carlito,Arial,sans-serif;color:#263442;font-size:12px;margin:0;padding:0 6px}
-  input,select,textarea,button{font-family:inherit}
-  .bar{display:flex;gap:12px;align-items:center;margin:8px 0;padding:8px 10px;background:#f2f5f8;border-radius:6px;font-size:12px;color:#5b6876}
-  .bar button{padding:6px 14px;background:#173B63;color:#fff;border:0;border-radius:4px;cursor:pointer}
-  .ed{cursor:text} .ed:focus{outline:1px dashed #f39a1e;background:#fffdf5}
+    @bottom-center{content:"Page " counter(page) " of " counter(pages) " · This is a system generated purchase order.";font-size:8.5px;color:#657383;font-family:Roboto,Arial,sans-serif;vertical-align:top}}
+  *{-webkit-print-color-adjust:exact;print-color-adjust:exact;box-sizing:border-box}
+  body{font-family:Roboto,'Noto Sans Arabic',Calibri,Carlito,Arial,sans-serif;color:#1d2b3a;font-size:11.5px;line-height:1.45;margin:0;padding:0 6px}
+  .noprint{margin:0;padding:8px}.noprint button{padding:6px 14px;background:#062E63;color:#fff;border:0;border-radius:4px;cursor:pointer}
+  .ed{cursor:text}.ed:focus{outline:1px dashed #f39a1e;background:#fffdf5}
   .lh{width:100%;display:block}
-  .rule{height:3px;background:#173B63;margin-top:6px}
-  .ptitle{text-align:right;font-size:26px;font-weight:bold;color:#173B63;letter-spacing:.4px;margin-top:12px}
+  .top{display:flex;justify-content:space-between;align-items:flex-start;margin:2px 0 8px}
+  h1{font-size:17px;color:#062E63;margin:0}
+  .ref{display:grid;grid-template-columns:auto auto;gap:1px 14px;align-items:baseline;color:#4A5566}.ref b{font-size:13px;color:#062E63}
+  .parties{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .box{border:1px solid #C9D4E3;overflow-wrap:anywhere}.box h3{margin:0;padding:5px 9px;background:#DCE5F1;color:#062E63;font-size:10.5px}
+  .box>div{padding:6px 9px}.nm{font-weight:700;color:#062E63}
+  .intro p{margin:6px 0 0;font-size:10.8px}
   table{border-collapse:collapse;width:100%}
-  table.meta{margin-top:8px}
-  table.meta td{border:1px solid #DCE5EE;padding:5px 8px;font-size:11.5px;vertical-align:middle;width:50%}
-  td.lab{background:#EEF2F6;color:#173B63;font-weight:bold;font-size:10.5px;letter-spacing:.4px}
-  .sec{background:#173B63;color:#fff;font-weight:bold;font-size:12px;letter-spacing:.4px;padding:6px 10px;margin-top:16px;break-after:avoid}
-  table.party th{background:#DCE5EE;color:#173B63;font-size:11px;text-align:left;padding:6px 8px;border:1px solid #DCE5EE;width:50%}
-  table.party td{border:1px solid #DCE5EE;padding:7px 9px;vertical-align:top;font-size:11.5px;line-height:1.45}
-  .nm{font-weight:bold;color:#173B63;font-size:12.5px}
-  .intro p{margin:8px 0 0;font-size:11.5px;line-height:1.5}
-  table.tbl{margin-top:0}
-  table.tbl th{background:#DCE5EE;color:#173B63;font-size:11px;padding:6px;border:1px solid #DCE5EE}
-  table.tbl td{padding:6px;border-bottom:1px solid #DCE5EE;vertical-align:middle;font-size:11.5px}
-  table.tbl tbody tr:nth-child(even) td{background:#F8FAFC}
-  table.tbl tr.tot td{font-weight:bold;color:#173B63;border-top:2px solid #173B63;font-size:12.5px}
-  thead{display:table-header-group} tr{break-inside:avoid}
-  .c{text-align:center} .r{text-align:right;white-space:nowrap} .dim{color:#657383}
-  .terms{border:1px solid #DCE5EE;border-top:0;background:#F8FAFC;padding:8px 12px}
-  ol.pt{list-style:none;margin:0;padding:0;counter-reset:t}
-  ol.pt li{counter-increment:t;position:relative;padding-left:30px;margin:4px 0;font-size:11.5px;line-height:1.45}
-  ol.pt li::before{content:counter(t,decimal-leading-zero);position:absolute;left:4px;top:0;color:#173B63;font-weight:bold}
-  .witness{margin-top:10px;font-size:11px;color:#5b6876;line-height:1.5} .witness p{margin:3px 0}
-  .cond{border-left:3px solid #f39a1e;background:#fff8ec;padding:8px 11px;margin-top:10px;font-size:11.5px}
-  table.sign th{background:#DCE5EE;color:#173B63;font-size:11px;text-align:left;padding:6px 8px;border:1px solid #DCE5EE;width:50%}
-  table.sign td{border:1px solid #DCE5EE;padding:6px 8px;font-size:11.5px;vertical-align:middle}
-  table.sign td.lab{width:18%}
-  table.sign td.ln{width:32%}
-  table.sign td.tall{height:56px;position:relative}
-  .stampbox{position:absolute;right:8px;bottom:6px;width:90px;height:44px;border:1px dashed #9aa6b2;border-radius:4px;color:#9aa6b2;font-size:10px;text-align:center;line-height:44px}
-  .annex h4{font-size:12px;margin:10px 0 2px;color:#173B63} .ap{margin:2px 0;font-size:11.5px;line-height:1.5}
-  .note{font-size:10px;color:#657383;margin-top:12px}
+  table.tbl{margin-top:6px}
+  table.tbl th{background:#062E63;color:#fff;font-size:11px;padding:6px 8px}
+  table.tbl td{padding:6px 8px;border-bottom:1px solid #C9D4E3;vertical-align:middle;overflow-wrap:anywhere}
+  thead{display:table-header-group}tr{break-inside:avoid}
+  .c{text-align:center}.r{text-align:right;white-space:nowrap}
+  table.doc-summary{width:52%;margin:7px 0 0 auto;break-inside:avoid}
+  .doc-summary td{padding:5px 10px;border:1px solid #C9D4E3}.doc-summary td:last-child{text-align:right}
+  .doc-summary tr.grand td{background:#062E63;border-color:#062E63;color:#fff;font-weight:700;font-size:13px}
+  .block{border:1px solid #C9D4E3;margin-top:8px}.block h3,.annexh{margin:0;padding:6px 10px;background:#EEF2F8;color:#062E63;font-size:12px}
+  ol.pt{list-style:none;margin:0;padding:6px 10px;counter-reset:t}
+  ol.pt li{counter-increment:t;position:relative;padding-left:30px}
+  ol.pt li::before{content:counter(t,decimal-leading-zero);position:absolute;left:0;color:#062E63;font-weight:700}
+  .cond{border-left:3px solid #F47206;background:#fff8ec;padding:6px 10px;margin-top:8px;break-inside:avoid}
+  .witness{margin-top:6px;font-size:10.2px;color:#4A5566}.witness p{margin:0}
+  .signs{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:8px;break-inside:avoid}
+  table.sign{table-layout:fixed}table.sign th{background:#DCE5F1;color:#062E63;text-align:left;padding:5px 9px;border:1px solid #C9D4E3;font-size:10.5px}
+  table.sign td{border:1px solid #C9D4E3;padding:4px 9px;overflow-wrap:anywhere}
+  table.sign td.lab{width:38%;background:#EEF2F8;color:#062E63;font-weight:700;font-size:10.8px;vertical-align:top}
+  table.sign td.tall{height:112px}
+  .annexh{margin-bottom:6px}
+  .annex{columns:2;column-gap:20px;font-size:10.8px;text-align:justify}
+  .annex h4{margin:7px 0 2px;color:#062E63;font-size:11px;break-after:avoid;text-align:left}.annex .ap{margin:0 0 3px}.annex .accept{font-weight:700;color:#062E63;margin-top:12px;text-align:left}
+  .note{font-size:9px;color:#657383;margin-top:10px}
+  .annexpage{break-before:page}
   @media print{.noprint{display:none!important}.ed:focus{outline:none;background:none}}
-  ${commercialDocumentCss()}
-  table.party{border-collapse:separate;border-spacing:0;table-layout:fixed;border:1px solid var(--line);border-radius:5px;overflow:hidden}
-  table.party th{background:#F3F6FA;color:var(--ink);border:0;border-bottom:1px solid var(--line);padding:9px 10px}
-  table.party td{border:0;vertical-align:top;padding:10px;line-height:1.5;overflow-wrap:anywhere}
-  table.party td+td,table.party th+th{border-left:1px solid var(--line)}
-  .intro{margin:11px 0 0}.intro p{line-height:1.5;margin:5px 0}
-  table.sign{table-layout:fixed;break-inside:avoid-page;page-break-inside:avoid}
-  table.sign th{background:var(--ink);color:white;padding:8px 6px;border:1px solid var(--ink);font-size:10px}
-  table.sign td{overflow-wrap:anywhere;padding:7px 6px;font-size:11px}.stampbox{width:72px;height:38px;line-height:38px}
-  ol.pt li{margin:5px 0;padding-left:27px}
-  .annex .ap{line-height:1.5;margin:3px 0}.annex h4{font-size:12px;margin-top:12px}
-  .cond{break-inside:avoid-page;overflow-wrap:anywhere}
   </style></head><body>
-  ${editor?'':("<div class=\"noprint doc-toolbar\"><button onclick=\"window.print()\">"+ERPText.markupLabel("Print / Save as PDF")+"</button></div>")}
-  ${lh}
-  <div class="rule"></div>
-  <div class="doc-heading"><div><div class="doc-kicker">${ERPText.markupLabel("Procurement document")}</div><h1 class="doc-title">${ERPText.markupLabel("PURCHASE ORDER")}</h1></div><div class="doc-ref"><div class="doc-label">${ERPText.markupLabel("Order no.")}</div><strong>${esc(d.no)}</strong></div></div>
-  <div class="doc-meta"><div><div class="doc-label">${ERPText.markupLabel("Order date")}</div><strong>${qtDMY(d.date)}</strong></div><div><div class="doc-label">${ERPText.markupLabel("Currency")}</div><strong>SAR</strong></div><div><div class="doc-label">${ERPText.markupLabel("Payment terms")}</div><strong>${esc(payLbl||'—')}</strong></div></div>
-  <div class="sec">1. PARTIES TO THE AGREEMENT</div>
-  <table class="party"><tr><th>${ERPText.markupLabel("TO · SUPPLIER / VENDOR")}</th><th>${ERPText.markupLabel("PLACED BY · PURCHASER")}</th></tr>
-    <tr><td><div class="nm">${esc(su.name||'')}</div><div dir="rtl" style="text-align:left">${esc(su.nameAr||'')}</div>${su.address?`<div>${esc(su.address).replace(/\n/g,'<br>')}</div>`:''}${commercialPartyHtml(su)}</td>
-    <td><div class="nm">${esc(s.nameEn||'')}</div><div dir="rtl" style="text-align:left">${esc(s.nameAr||'')}</div>${s.crn?`<div>C.R : ${esc(s.crn)}</div>`:''}${s.vatNo?`<div>VAT : ${esc(s.vatNo)}</div>`:''}${addr?`<div>${esc(addr)}</div>`:''}${s.phone?`<div>${esc(s.phone)}</div>`:''}</td></tr>
-  </table>
+  ${editor?'':("<div class=\"noprint\"><button onclick=\"window.print()\">"+L("Print / Save as PDF")+"</button></div>")}
+  <img class="lh" src="${LETTERHEAD}" alt="${L("Company letterhead")}">
+  <div class="top"><h1>${L("Purchase order")}</h1><div class="ref"><span>${L("Order no.")}</span><b>${esc(d.no)}</b><span>${L("Order date")}</span><b>${qtDMY(d.date)}</b></div></div>
+  <div class="parties">
+    <div class="box"><h3>${L("To: supplier / vendor")}</h3><div><div class="nm">${esc(su.name||'')}</div><div dir="rtl" style="text-align:left">${esc(su.nameAr||'')}</div>${su.address?`<div>${esc(su.address).replace(/\n/g,'<br>')}</div>`:''}${commercialPartyHtml(su)}</div></div>
+    <div class="box"><h3>${L("Placed by: purchaser")}</h3><div><div class="nm">${esc(s.nameEn||'')}</div><div dir="rtl" style="text-align:left">${esc(s.nameAr||'')}</div>${s.crn?`<div>C.R : ${esc(s.crn)}${s.vatNo?' &nbsp; VAT : '+esc(s.vatNo):''}</div>`:''}${addr?`<div>${esc(addr)}</div>`:''}</div></div>
+  </div>
   <div class="intro">${paras(w.intro).map(x=>`<p>${esc(x)}</p>`).join('')}</div>
-  <div class="sec">2. DESCRIPTION OF GOODS &amp; DELIVERY</div>
-  <table class="tbl"><thead><tr><th class="c" style="width:4%">#</th><th>${ERPText.markupLabel("DESCRIPTION")}</th><th class="c" style="width:10%">${ERPText.markupLabel("UOM")}</th><th class="c" style="width:8%">${ERPText.markupLabel("QTY")}</th><th class="r" style="width:18%">${ERPText.markupLabel("UNIT PRICE")}</th><th class="r" style="width:18%">MOB / DEMOB</th></tr></thead>
-    <tbody>${rows}
-    </tbody></table>
+  <table class="tbl"><thead><tr><th class="c" style="width:5%">#</th><th style="text-align:left">${L("Description")}</th><th class="c" style="width:11%">${L("UOM")}</th><th class="c" style="width:8%">${L("Qty")}</th><th class="r" style="width:19%">${L("Unit price")} ${SR}</th><th class="r" style="width:17%">Mob demob ${SR}</th></tr></thead>
+    <tbody>${rows}</tbody></table>
   ${commercialTotals(d,true)}
-  <section class="doc-break"><div class="doc-cont"><span>PURCHASE ORDER · TERMS &amp; AUTHORIZATION</span><span>${esc(d.no)}</span></div>
-  <div class="sec">3. STANDARD TERMS AND CONDITIONS</div>
-  <div class="terms ed" contenteditable="${Boolean(editor)}" data-k="terms"><ol class="pt">${termsLi}</ol></div>
+  <div class="block"><h3>${L("Standard terms and conditions")}</h3><div class="ed" contenteditable="${Boolean(editor)}" data-k="terms"><ol class="pt">${termsLi}</ol></div></div>
   ${cond}
   <div class="witness">${paras(w.witness).map(x=>`<p>${esc(x)}</p>`).join('')}</div>
-  <div class="sec">4. AUTHORIZATION &amp; SIGNATURES</div>
-  <table class="sign">
-    <tr><th colspan="2">${ERPText.markupLabel("FOR AND ON BEHALF OF SELLER / OWNER")}</th><th colspan="2">${ERPText.markupLabel("FOR AND ON BEHALF OF BUYER / HIRER")}</th></tr>
-    <tr><td class="lab">${ERPText.markupLabel("Authorized Name")}</td><td class="ln"></td><td class="lab">${ERPText.markupLabel("Authorized Name")}</td><td class="ln">${esc(w.sigName||'')}</td></tr>
-    <tr><td class="lab">${ERPText.markupLabel("Title / Capacity")}</td><td class="ln"></td><td class="lab">${ERPText.markupLabel("Title / Capacity")}</td><td class="ln">${esc(w.sigTitle||'')}</td></tr>
-    <tr><td class="lab">${ERPText.markupLabel("Mobile no")}</td><td class="ln"></td><td class="lab">${ERPText.markupLabel("Company")}</td><td class="ln">${esc(s.nameEn||'')}</td></tr>
-    <tr><td class="lab">${ERPText.markupLabel("Signature &amp; Stamp")}</td><td class="ln tall"><span class="stampbox">${ERPText.markupLabel("STAMP")}</span></td><td class="lab">${ERPText.markupLabel("Signature &amp; Stamp")}</td><td class="ln tall">${(!editor&&purchaseApprovalArt(art))||("<span class=\"stampbox\">"+ERPText.markupLabel("STAMP")+"</span>")}</td></tr>
-    <tr><td class="lab">${ERPText.markupLabel("Date")}</td><td class="ln"></td><td class="lab">${ERPText.markupLabel("Date")}</td><td class="ln">${qtDMY(d.date)}</td></tr>
-  </table>
-  </section><section class="doc-break"><div class="doc-cont"><span>PURCHASE ORDER · ANNEXURE</span><span>${esc(d.no)}</span></div>
-  <div class="sec">${ERPText.markupLabel("Annexure 1 · Standard terms and conditions")}</div>
+  <div class="signs">${sign("For and on behalf of seller / owner",'','','','')}${sign("For and on behalf of buyer / hirer",w.sigName||'',w.sigTitle||'',(!editor&&purchaseApprovalArt(art))||'',qtDMY(d.date))}</div>
+  <section class="annexpage"><h3 class="annexh">${L("Annexure 1: standard terms and conditions")}</h3>
   <div class="annex ed" contenteditable="${Boolean(editor)}" data-k="annex">${annex}</div>
   <p class="note">This document is not a tax invoice and does not post to the ledger. | هذا المستند ليس فاتورة ضريبية ولا يُرحَّل إلى الدفاتر.</p>
-  </section></body></html>`;
+  </section></body></html>`);
 }
 const termsRef=t=>sha256Hex(enc(t)).slice(0,16);
 const custName=id=>custById(id)?.name||'';
