@@ -405,7 +405,7 @@ function forwardDialog(g,m){
   e.preventDefault();const to=[...form.querySelectorAll('[name=to]:checked')].map(x=>x.value);
   if(!to.length||to.length>5){error.textContent=tr('Choose 1 to 5 conversations.','اختر من محادثة إلى 5 محادثات.');return;}
   const button=$d('[type=submit]',form);button.disabled=true;
-  try{await api(groupPath(g.id)+'/messages/'+m.id+'/forward','POST',{to,nonce});closeDialog();notice(tr('Message forwarded.','تمت إعادة توجيه الرسالة.'));await refresh(true);}
+  try{await api(groupPath(g.id)+'/messages/'+m.id+'/forward','POST',{to,nonce});closeDialog();toast(tr('Message forwarded.','تمت إعادة توجيه الرسالة.'));await refresh(true);}
   catch(err){error.textContent=err.message;button.disabled=false;}
  });
 }
