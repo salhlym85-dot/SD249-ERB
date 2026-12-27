@@ -107,10 +107,21 @@ const rentalVendorRate=u=>u?.ownership==='subhire'&&Number(u.vendorRate)>0?{rate
 const rentalLive=d=>!!d&&!['cancelled','closed','rejected','void'].includes(String(d.status||''));
 const rentalAux=l=>/^MOB \/ DEMOB|^Transportation charges/.test(l?.desc||'');
 function rentalContractFor(so){return (S.contracts||[]).find(c=>c.soId===so.id);}
-function rentalSyncContracts(){
+// A contract is only made or changed when the machine is free for the order's period: a machine also on another
+// live order or contract in an overlapping period (old data) is left for the user to resolve, so the server never
+// receives a change it refuses (27 Dec 2026: such a change blocked every later save of users with rental rights).
+function rentalMachineFree(so,unitId,period){
+  const p={from:period.from||so.date||'',to:period.to||''};
+  const ov=(a,b)=>typeof ERPEquipment!=='undefined'?ERPEquipment.overlap(a,b):true;
+  if((S.contracts||[]).some(c=>c.status==='active'&&c.soId!==so.id&&(c.units||[]).some(u=>u.unitId===unitId&&!(u.offHireDate&&u.offHireDate<p.from))&&ov(p,{from:c.startDate||'',to:c.endDate||''})))return false;
+  if(typeof ERPEquipment!=='undefined'&&ERPEquipment.bookings(S).some(b=>b.unitId===unitId&&b.soId!==so.id&&ov(p,b)))return false;
+  return true;
+}
+function rentalSyncContracts(only){
   if(!Array.isArray(S.contracts)||!Array.isArray(S.salesOrders))return 0;
   let changed=0;
   for(const so of S.salesOrders){
+    if(only&&!only.has(so.id))continue;
     const machines=(so.lines||[]).filter(l=>l.unitId&&!rentalAux(l));
     const ct=rentalContractFor(so);
     if(!machines.length||!rentalLive(so)||!wfConfirmed(so)){
@@ -119,6 +130,7 @@ function rentalSyncContracts(){
       continue;
     }
     const cpo=(S.customerPos||[]).find(c=>c.id===so.cpoId),period=ERPEquipment.period(S,so);
+    if(machines.some(l=>!rentalMachineFree(so,l.unitId,period))){if(!ct)console.warn('rental contract not created: a machine of '+so.no+' is booked elsewhere');continue;}
     const head={customerId:so.customerId,site:so.site||cpo?.site||'',po:cpo?.custPoNo||so.cpoNo||'',cpoId:so.cpoId||'',soId:so.id,soNo:so.no,
       startDate:period.from||so.date,endDate:period.to||'',auto:true};
     let c=ct;
@@ -140,9 +152,27 @@ function rentalSyncContracts(){
 // Every change (an atomic change or a save) brings the contracts in line with the sales orders, inside the same
 // commit. Contracts belong to Equipment rental, so only a user who may edit them does this; the contracts screen does
 // it for anyone else who can.
-const rentalSyncSafe=()=>{if(erpModuleWrite('rental')){try{rentalSyncContracts();}catch(e){console.warn('rental contracts',e);}}};
+// Only the sales orders changed since the last look are brought in line, so an unrelated save (a supplier, a
+// timesheet) never carries contract changes with it.
+// The rental rate counts as a change of the order, and so does the supplier of its machine, which can come from a
+// purchase order made after the order was confirmed.
+let rentalSeen=null;
+const rentalSnap=()=>{
+  const owners=new Map(),supplier=id=>{if(!owners.has(id))owners.set(id,ERPEquipment.owner(S,id)?.supplierId||'');return owners.get(id);};
+  return new Map((S.salesOrders||[]).map(so=>[so.id,JSON.stringify([so.status,so.date,so.customerId,so.cpoId,so.site,(so.lines||[]).map(l=>[l.id,l.unitId,l.price,l.monthRate,l.desc,l.rateBasis,l.rateAmount,l.rateHours,l.unitId?supplier(l.unitId):''])])]));
+};
+function rentalChanged(){
+  const now=rentalSnap();
+  if(!rentalSeen){rentalSeen=now;return null;}
+  const ids=new Set();for(const [id,v] of now)if(rentalSeen.get(id)!==v)ids.add(id);
+  for(const id of rentalSeen.keys())if(!now.has(id))ids.add(id);
+  rentalSeen=now;return ids;
+}
+// The first screen after the data loads sets the starting point.
+if(typeof render==='function'){const rentalRenderBase=render;render=function(){if(!rentalSeen&&Array.isArray(S?.salesOrders))rentalChanged();return rentalRenderBase.apply(this,arguments);};}
+const rentalSyncSafe=()=>{const ids=rentalChanged();if(!ids||!ids.size||!erpModuleWrite('rental'))return;try{rentalSyncContracts(ids);}catch(e){console.warn('rental contracts',e);}};
 if(typeof atomicFn==='function'){const rentalAtomicBase=atomicFn;atomicFn=function(fn){
-  return rentalAtomicBase(function(...args){const out=fn.apply(this,args);if(typeof txDepth!=='undefined'&&txDepth===1)rentalSyncSafe();return out;});};}
+  return rentalAtomicBase(function(...args){if(typeof txDepth!=='undefined'&&txDepth===1&&!rentalSeen)rentalChanged();const out=fn.apply(this,args);if(typeof txDepth!=='undefined'&&txDepth===1)rentalSyncSafe();return out;});};}
 if(typeof save==='function'){const rentalSaveBase=save;save=function(){
   if(typeof txDepth==='undefined'||txDepth===0)rentalSyncSafe();
   return rentalSaveBase.apply(this,arguments);};}

@@ -20,6 +20,7 @@ const password='UI-test-Sumou-2026';
  const ready=x=>x.waitForFunction(()=>window.ERPCloud?.state?.lastLocal&&typeof VIEWS!=='undefined');
  const flush=(x=p)=>x.evaluate(async()=>{await new Promise(r=>{const t=setInterval(()=>{if(!ERPCloud.state.pending&&!ERPCloud.state.sending){clearInterval(t);r();}},30);});return ERPCloud.state.conflict?.error||null;});
  const toast=()=>p.evaluate(()=>document.getElementById('toast')?.textContent||'');
+ const said=re=>p.waitForFunction(x=>new RegExp(x,'i').test(document.getElementById('toast')?.textContent||''),re.source,{timeout:10000});
  const shot=async n=>{if(!OUT)return;await p.setViewportSize({width:1440,height:1500});await p.evaluate(()=>{scrollTo(0,0);const t=document.getElementById('toast');if(t)t.style.display='none';});await p.waitForTimeout(250);await p.screenshot({path:path.join(OUT,n+'.png')});await p.setViewportSize({width:1440,height:1000});};
  const api=(m,u,data)=>p.request.fetch(u,{method:m,data,headers:{'X-ERP':'1'}});
  try{
@@ -77,12 +78,16 @@ const password='UI-test-Sumou-2026';
   assert.match(await p.locator('#app [data-po-rate]').innerText(),/1,100\.00 \/ day/);await shot('purchase-order');
   assert.deepEqual(await p.evaluate(()=>S.contracts[0].units.map(u=>[u.unitId,u.rate,rentalRateText(u)])),[['u1',150,'1,500.00 / day (÷ 10)'],['u2',200,'12,000.00 / week (÷ 60)'],['u3',66.6667,'10,000.00 / 150 h'],['u4',95,'']]);
   assert.equal(await p.evaluate(()=>{const n=S.rev;save();return rentalSyncContracts();}),0,'the contract settles');
+  // The same hourly price under another period still reaches the contract.
+  const relabel=x=>p.evaluate(x=>{Object.assign(S.salesOrders[0].lines[0],x);save();return rentalRateText(S.contracts[0].units[0]);},x);
+  assert.equal(await relabel({rateBasis:'week',rateAmount:9000,rateHours:60}),'9,000.00 / week (÷ 60)');
+  assert.equal(await relabel({rateBasis:'day',rateAmount:1500,rateHours:10}),'1,500.00 / day (÷ 10)');assert.equal(await flush(),null);
 
   /* ---- a machine already on hire is refused before saving ---- */
   await p.evaluate(()=>{go('so','sales');wfDirectSO();});
   await of.locator('[name=customerId]').selectOption('c1');await of.locator('[name=kind]').selectOption('service');
-  await row(0).locator('select[name=unitId]').selectOption('u1');await of.locator('button[type=submit]').click();await p.waitForTimeout(100);
-  assert.match(await toast(),/already on/);assert.equal(await p.evaluate(()=>S.salesOrders.length),1);assert.equal(await flush(),null);
+  await row(0).locator('select[name=unitId]').selectOption('u1');await of.locator('button[type=submit]').click();await said(/already on/);
+  assert.equal(await p.evaluate(()=>S.salesOrders.length),1);assert.equal(await flush(),null);
   await p.evaluate(()=>wfClose());
 
   /* ---- quotation: basis, discount, price typed by hand ---- */
@@ -112,7 +117,7 @@ const password='UI-test-Sumou-2026';
   await xl.nth(0).locator('[data-x=desc]').fill('Extra transport');await xl.nth(0).locator('[data-x=price]').fill('750');
   await xl.nth(1).locator('[data-x=desc]').fill('Diesel supply');await xl.nth(1).locator('[data-x=unit]').fill('LTR');await xl.nth(1).locator('[data-x=qty]').fill('200');await xl.nth(1).locator('[data-x=price]').fill('1.5');
   await shot('invoice');
-  accept=false;dialogs.length=0;await inf.locator('button[value=finalize]').click();await p.waitForTimeout(150);
+  accept=false;dialogs.length=0;await inf.locator('button[value=finalize]').click();for(let i=0;i<100&&!dialogs.length;i++)await p.waitForTimeout(50);
   assert.match(dialogs.join(),/no customer PO number/);assert.equal(await p.evaluate(()=>S.invoices.length),0,'nothing issued when the warning is refused');
   assert.equal(await xl.nth(0).locator('[data-x=price]').inputValue(),'750','the form keeps what was typed');
   accept=true;await inf.locator('button[value=finalize]').click();await p.waitForFunction(()=>S.invoices.length===1);assert.equal(await flush(),null,'accepted by the server');
@@ -128,7 +133,7 @@ const password='UI-test-Sumou-2026';
   /* ---- draft with an extra line: kept, edited, printed, issued; credit note ---- */
   await p.evaluate(id=>invoiceFrom(id),so.id);await qtys([50]);await inf.locator('[name=custPoNo]').fill('EXT-1');
   await inf.locator('[data-inv-extra-add]').click();await xl.nth(0).locator('[data-x=desc]').fill('Night shift');
-  await inf.locator('button[value=draft]').click();await p.waitForTimeout(100);assert.match(await toast(),/enter the price/i);assert.equal(await p.evaluate(()=>S.invoiceDrafts?.length||0),0);
+  await inf.locator('button[value=draft]').click();await said(/enter the price/);assert.equal(await p.evaluate(()=>S.invoiceDrafts?.length||0),0);
   await xl.nth(0).locator('[data-x=price]').fill('500');await inf.locator('button[value=draft]').click();assert.equal(await flush(),null);
   const did=await p.evaluate(()=>S.invoiceDrafts[0].id);assert.match(await p.evaluate(id=>dpHtml('so',S.invoiceDrafts.find(d=>d.id===id),'draft'),did),/Night shift/);
   await p.evaluate(id=>{go('inv','sales');editInvDraft(id);},did);assert.equal(await xl.nth(0).locator('[data-x=price]').inputValue(),'500');assert.equal(await inf.locator('[name=custPoNo]').inputValue(),'EXT-1');

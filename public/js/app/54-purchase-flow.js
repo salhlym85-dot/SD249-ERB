@@ -110,18 +110,29 @@ function puSetQty(poId,lineId,v,month){
   catch(e){toast(e.message,true);render();}
 }
 // Approved supplier hours raise the quantity to at least those hours (they replace typed hours, never add to them).
-function puSyncQty(){
+function puSyncQty(only){
   let n=0;
-  for(const p of S.purchaseOrders||[]){if(!wfConfirmed(p))continue;let changed=false;
+  for(const p of S.purchaseOrders||[]){if(!wfConfirmed(p)||only&&!only.has(p.id))continue;let changed=false;
     for(const l of p.lines||[]){const monthly=!!l.manualHoursByMonth;
-      const need=monthly?puMonthTotal(p,l):q4((typeof g1PoLineReceived==='function'?g1PoLineReceived(l.id):0)+puApproved(p,l));
+      // Never below what is already billed: the server refuses a bill above its order.
+      const need=Math.max(soNum(l.billedQty),monthly?puMonthTotal(p,l):q4((typeof g1PoLineReceived==='function'?g1PoLineReceived(l.id):0)+puApproved(p,l)));
       if(monthly?need>0&&Math.abs(need-soNum(l.qty))>1e-9:need>soNum(l.qty)+1e-9){l.qty=need;changed=true;}}
     if(changed){puRecalc(p);n++;}}
   return n;
 }
-const puSyncSafe=()=>{if(erpModuleWrite('purchase')){try{puSyncQty();}catch(e){console.warn('purchase quantities',e);}}};
+// Only purchase orders whose timesheets, receipts or lines changed since the last look are brought in line, so an
+// unrelated save never carries purchase order changes with it (27 Dec 2026).
+let puSeen=null;
+const puSnap=()=>{const m=new Map();const put=(id,x)=>{if(id)m.set(id,(m.get(id)||'')+x);};
+  for(const p of S.purchaseOrders||[])put(p.id,JSON.stringify([p.status,(p.lines||[]).map(l=>[l.id,l.manualHoursByMonth||null])]));
+  for(const t of S.supplierTimesheets||[])put(t.poId,JSON.stringify([t.id,t.status,t.poAllocations||[]]));
+  for(const g of S.poReceipts||[])put(g.poId,JSON.stringify([g.id,g.status,(g.lines||[]).map(l=>[l.poLineId,l.qty])]));
+  return m;};
+function puChanged(){const now=puSnap();if(!puSeen){puSeen=now;return null;}const ids=new Set();for(const [id,v] of now)if(puSeen.get(id)!==v)ids.add(id);puSeen=now;return ids;}
+if(typeof render==='function'){const puRenderBase=render;render=function(){if(!puSeen&&Array.isArray(S?.purchaseOrders))puChanged();return puRenderBase.apply(this,arguments);};}
+const puSyncSafe=()=>{const ids=puChanged();if(!ids||!ids.size||!erpModuleWrite('purchase'))return;try{puSyncQty(ids);}catch(e){console.warn('purchase quantities',e);}};
 if(typeof atomicFn==='function'){const puAtomicBase=atomicFn;atomicFn=function(fn){
-  return puAtomicBase(function(...args){const out=fn.apply(this,args);if(typeof txDepth!=='undefined'&&txDepth===1)puSyncSafe();return out;});};}
+  return puAtomicBase(function(...args){if(typeof txDepth!=='undefined'&&txDepth===1&&!puSeen)puChanged();const out=fn.apply(this,args);if(typeof txDepth!=='undefined'&&txDepth===1)puSyncSafe();return out;});};}
 if(typeof save==='function'){const puSaveBase=save;save=function(){if(typeof txDepth==='undefined'||txDepth===0)puSyncSafe();return puSaveBase.apply(this,arguments);};}
 // Allocating an approved timesheet beyond the typed quantity raises the quantity first.
 if(typeof wfSaveSTSPo==='function'){const puStsBase=wfSaveSTSPo;wfSaveSTSPo=function(e){
