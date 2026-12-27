@@ -91,18 +91,18 @@ function printLetter(e){
   e.preventDefault(); const f=Object.fromEntries(new FormData(e.target));
   const w=window.open('','_blank'); if(!w){toast('Pop-up blocked – allow pop-ups to print',true);return false;}
   const paras=String(f.body||'').split(/\n{2,}/).map(p=>`<p>${esc(p).replace(/\n/g,'<br>')}</p>`).join('');
-  w.document.write(`<!doctype html><html lang="${ERPText.language}" dir="${ERPText.direction}"><head><meta charset="utf-8"><title>${esc(f.subject)}</title><style>
+  w.document.write(sumouSheet(`<!doctype html><html lang="${ERPText.language}" dir="${ERPText.direction}"><head><meta charset="utf-8"><title>${esc(f.subject)}</title><style>
     body{font-family:Arial,Tahoma,sans-serif;padding:24px;color:#111;font-size:14px;line-height:1.6}
     .noprint{margin-bottom:10px} @media print{.noprint{display:none}}
   </style></head><body>
   <button class="noprint" onclick="window.print()">${ERPText.markupLabel("Print")}</button>
-  <img src="${LETTERHEAD}" style="width:100%">
+  <img class="lh" src="${LETTERHEAD}" alt="">
   <p style="margin-top:20px">Date | التاريخ: ${esc(f.date)}</p>
   <p><b>To | إلى:</b> ${esc(f.to)}</p>
   <p><b>Subject | الموضوع:</b> ${esc(f.subject)}</p>
   ${paras}
   <p style="margin-top:36px">${esc(f.signer)}<br>${esc(f.title)}<br>${esc(S.company.nameEn)}</p>
-  </body></html>`);
+  </body></html>`));
   w.document.close(); return false;
 }
 

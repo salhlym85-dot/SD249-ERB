@@ -590,7 +590,7 @@ function salarySlipHtml(s){
   const R=(en,ar)=>`<div class="row2"><span>${en}</span><span class="ar2" dir="rtl">${ar}</span></div>`;
   const loanRows=(s.deductions||[]).map(p=>{ const L=S.employeeLoans.find(l=>l.id===p.loanId)||{};
     return `<tr><td>${esc(L.kind||'Advance')}${L.reference?' · '+esc(L.reference):''}</td><td class="r">${fmt(L.amount||0)}</td><td class="r">${fmt(p.amount)}</td><td class="r">${fmt(L.balance||0)}</td></tr>`; }).join('');
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Salary receipt ${recNo} ${esc(e.name||'')}</title><style>
+  return sumouSheet(`<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Salary receipt ${recNo} ${esc(e.name||'')}</title><style>
   @page{size:A4 portrait;margin:12mm 12mm 16mm;@bottom-center{content:"This is a system generated salary receipt. | إيصال راتب صادر من النظام.";font-size:8.5px;color:#657383;font-family:Calibri,Arial,sans-serif}}
   *{box-sizing:border-box} body{font-family:Calibri,Carlito,Arial,sans-serif;color:#263442;font-size:12px;margin:0;padding:0 6px;-webkit-print-color-adjust:exact;print-color-adjust:exact}
   .bar{display:flex;justify-content:space-between;align-items:center;margin:8px 0;padding:8px 10px;background:#f2f5f8;border-radius:6px;font-size:12px;color:#5b6876}
@@ -656,7 +656,7 @@ function salarySlipHtml(s){
     <div class="sb"><div class="t">${B('Employee signature','توقيع الموظف')}</div><div class="ln"></div><div class="nm">${esc(e.name||'')}</div></div>
     <div class="sb"><div class="t">${B('Company stamp','ختم الشركة')}</div><div class="stp">${ERPText.markupLabel("Stamp")}</div></div>
   </div>
-  </body></html>`;
+  </body></html>`);
 }
 function salarySlipsInstall(){
   slipInit();

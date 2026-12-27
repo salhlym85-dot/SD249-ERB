@@ -675,8 +675,9 @@ const deny=()=>toast('Not permitted. Contact your administrator.',true);
     .slip td{border:1px solid #9fb3d6;padding:7px 8px;font-size:10.5px;line-height:1.55;vertical-align:top} .ck{margin-top:4px} .lb{display:flex;justify-content:space-between;gap:8px} .fl{border-bottom:1px solid #8a99b3;height:16px}
     .soa table{margin-top:6px} .soa th,.soa td{border:1px solid #c8d3e6;padding:5px 6px;text-align:left;font-size:10.5px} .soa th{background:#eef2f8} .soa .n{text-align:right;white-space:nowrap} .soa .tot td{font-weight:700} .soa h3{font-size:12px;margin:12px 0 4px}
     .noprint{position:sticky;top:0;background:#fff;padding:6px 0;margin-bottom:6px} @media print{.noprint{display:none}}`;
+  const bcHead=()=>letterheadSource()==='builtin'?'.hd .cn,.hd .ci{display:none}':'';
   function bcOpen(title,body){ const w=window.open('','_blank'); if(!w){ get('toast')('Pop-up blocked – allow pop-ups to print',true); return; }
-    w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${pesc(title)}</title><style>${BC_CSS}</style></head><body><div class="noprint"><button onclick="window.print()">${ERPText.markupLabel("Print / Save as PDF")}</button></div>${body}</body></html>`); w.document.close(); }
+    w.document.write(sumouSheet(`<!doctype html><html><head><meta charset="utf-8"><title>${pesc(title)}</title><style>${BC_CSS}${bcHead()}</style></head><body><div class="noprint"><button onclick="window.print()">${ERPText.markupLabel("Print / Save as PDF")}</button></div>${body}</body></html>`)); w.document.close(); }
   window.erpBcPrint=function(id){if(!allRead()||!allowed('accounting',true))return deny();
     const S=get('S'), cfg=bcCfg(), ids=id?[id]:Object.keys(BC.sel), date=get('today')(), list=(BC.kind==='cust'?S.customers:S.suppliers)||[];
     if(!ids.length){ get('toast')('Select at least one '+(BC.kind==='cust'?'customer':'vendor'),true); return; }

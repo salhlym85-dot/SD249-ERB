@@ -29,13 +29,14 @@ const puFloor=(p,l)=>q4(Math.max(soNum(l.billedQty),typeof wfUsage==='function'?
 // The last price of a machine from this supplier, with its monthly or other rate when it had one.
 function puLastPrice(unitId,supplierId){
   const hits=(S.purchaseOrders||[]).filter(p=>p.supplierId===supplierId&&puLive(p)).flatMap(p=>(p.lines||[]).filter(l=>puUnitOf(l)===unitId&&soNum(l.price)>0).map(l=>({date:p.date||'',price:l.price,...lineRate(l)})));
-  const {date,...last}=hits.sort((a,b)=>String(a.date).localeCompare(String(b.date))).at(-1)||{price:0};return last;
+  const {date,...last}=hits.sort((a,b)=>String(a.date).localeCompare(String(b.date))).at(-1)||{price:0};if(last.monthRate)last.price=r6(last.monthRate/RENTAL_MONTH_HOURS);else if(last.rateAmount)last.price=r6(last.rateAmount/last.rateHours);
+  return last;
 }
 // The machine's vendor price for one unit of the line: hours, or the hours of a day, week or month.
 function puVendorPrice(unitId,unit){
   const v=rentalVendorRate((S.fleet||[]).find(x=>x.id===unitId));if(!v)return {price:0};
   const u=String(unit||'HR').toUpperCase(),each={DAY:10,D:10,WEEK:60,WK:60,MONTH:260,MO:260,MON:260}[u]||(wfHourly({unit:u})?1:0);if(!each)return {price:0};
-  const price=r4(v.rateAmount/rentalHours(v.rateBasis)*each);
+  const price=r6(v.rateAmount/rentalHours(v.rateBasis)*each);
   return each===1?{price,...v}:{price};
 }
 // Sub-hire cost account for an equipment line: the product's expense account, else "Rental Equipment Cost".
@@ -87,7 +88,7 @@ function puConfirmButton(p){
 function puSetPrice(poId,lineId,v,basis='hour'){
   const p=(S.purchaseOrders||[]).find(x=>x.id===poId),l=p?.lines.find(x=>x.id===lineId);if(!p||!l||!['draft','review'].includes(String(p.status||'')))return;
   const n=Number(v);if(!(n>=0)){toast(puT('Enter a valid price','أدخل سعراً صحيحاً'),true);render();return;}
-  try{atomicRun(()=>{const was=l.price,hours=rentalHours(basis,l.rateHours)||1;l.price=r4(n/hours);
+  try{atomicRun(()=>{const was=l.price,hours=rentalHours(basis,l.rateHours)||1;l.price=r6(n/hours);
     for(const k of ['rateBasis','rateAmount','rateHours','monthRate'])delete l[k];
     if(basis!=='hour'&&n>0)Object.assign(l,lineRate({price:l.price,rateBasis:basis,rateAmount:n,rateHours:hours}));puRecalc(p);auditLog('purchase order',p.no,`${l.desc}: price ${fmt(was)} → ${fmt(l.price)}`);});render();}catch(e){toast(e.message,true);render();}
 }

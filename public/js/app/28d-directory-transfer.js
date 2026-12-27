@@ -319,9 +319,9 @@ function printDirectory(kind) {
   const popup=window.open('','_blank');
   if (!popup) return toast('Pop-up blocked – allow pop-ups to print',true);
   const company=ERPText.language==='ar'?(S.company?.nameAr||S.company?.nameEn):(S.company?.nameEn||S.company?.nameAr);
-  popup.document.write(`<!doctype html><html lang="${ERPText.language}" dir="${ERPText.direction}"><head><meta charset="utf-8"><title>${esc(title)}</title>
+  popup.document.write(sumouSheet(`<!doctype html><html lang="${ERPText.language}" dir="${ERPText.direction}"><head><meta charset="utf-8"><title>${esc(title)}</title>
     <style>@page{size:A4 landscape;margin:12mm}*{box-sizing:border-box}body{font:13px Arial,Tahoma,sans-serif;color:#172d40;margin:18px}h1{margin:6px 0}header{border-bottom:2px solid #0a556b;margin-bottom:16px;padding-bottom:8px;text-align:start}table{width:100%;border-collapse:collapse;table-layout:fixed}thead{display:table-header-group}tr{break-inside:avoid}th,td{padding:7px;border:1px solid #cdd9e2;text-align:start;overflow-wrap:anywhere}th{background:#e9f1f5;color:#163e50;print-color-adjust:exact}button{padding:8px 12px;margin-bottom:12px}@media print{button{display:none}body{margin:0}}</style></head>
     <body><button type="button" onclick="print()">${directoryText('Print / Save as PDF')}</button><header><strong dir="auto">${esc(company||'')}</strong>
-    <h1>${esc(title)}</h1><span dir="ltr">${esc(today())}</span></header>${rows.length?directoryTable(fields,rows):`<p>${directoryText('No records to display.')}</p>`}</body></html>`);
+    <h1>${esc(title)}</h1><span dir="ltr">${esc(today())}</span></header>${rows.length?directoryTable(fields,rows):`<p>${directoryText('No records to display.')}</p>`}</body></html>`));
   popup.document.close();
 }

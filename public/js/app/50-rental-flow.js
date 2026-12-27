@@ -9,8 +9,8 @@
      month's total hours are entered, and the invoice is hours × hourly rate. The hourly billing screen is gone.
    - Equipment lives in the equipment screens; inventory products are materials. */
 const RENTAL_MONTH_HOURS=260;
-// Four decimals, so a full month of 260 hours comes back to the monthly rate (owner, 24 Dec 2026): 30,000 ÷ 260 = 115.3846.
-const rentalHourRate=month=>r4((Number(month)||0)/RENTAL_MONTH_HOURS);
+// Six decimals, so a full month of 260 hours is exactly the monthly rate (owner, 28 Dec 2026): 10,000 ÷ 260 = 38.461538.
+const rentalHourRate=month=>r6((Number(month)||0)/RENTAL_MONTH_HOURS);
 const rentalT=(en,ar)=>ERPText.language==='ar'?ar:en;
 const rentalMachineLabel=u=>[u.code,u.plate,u.category].filter(Boolean).join(' · ');
 
@@ -97,7 +97,7 @@ function rentalRate(inp){
   const row=rentalRow(inp);if(!row)return;
   const amount=Number(rentalEl(row,'amount')?.value)||0,basis=rentalEl(row,'basis')?.value||'month',hours=rentalHours(basis,rentalEl(row,'hours')?.value);
   if(!(amount>0)||!(hours>0))return;
-  rentalSet(row,'price',r4(amount/hours));rentalSet(row,'unit',typeof commercialUnitLabel==='function'?commercialUnitLabel('HR'):'HR');
+  rentalSet(row,'price',r6(amount/hours));rentalSet(row,'unit',typeof commercialUnitLabel==='function'?commercialUnitLabel('HR'):'HR');
   // The quantity starts at one period of hours and is left alone once another number is typed.
   const q=rentalEl(row,'qty');if(q&&basis!=='hour'&&(!Number(q.value)||Number(q.value)===1||q.value===q.dataset.period)){q.value=hours;q.dataset.period=String(hours);}
 }

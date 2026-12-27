@@ -79,9 +79,9 @@ async function main(){
     assert.equal(matrix[0][0],'رمز المعدة');
     assert.equal(matrix[1][5],'00123');
     const [pdf]=await Promise.all([page.waitForEvent('popup'),page.locator('[data-transfer-directory=fleet] button').nth(2).click()]);
-    await pdf.locator('table').waitFor();
+    await pdf.locator('table:not(.sl-frame)').waitFor();
     assert.equal(await pdf.locator('html').getAttribute('dir'),'rtl');
-    assert.match(await pdf.locator('tbody').innerText(),/CR-TEST/);
+    assert.match(await pdf.locator('table:not(.sl-frame) tbody').innerText(),/CR-TEST/);
     await pdf.close();
     console.log('PASS Arabic fleet form, upload preview, duplicate protection, XLSX export and RTL print');
 

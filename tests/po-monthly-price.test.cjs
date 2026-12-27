@@ -1,6 +1,6 @@
 'use strict';
 /* Equipment purchase order with a monthly price (owner, 27 Dec 2026). Isolated server, synthetic data.
-   - 15,000 a month ÷ 260 = 57.6923 an hour on the new order form, on Edit order and on the order itself; or per hour.
+   - 15,000 a month ÷ 260 = 57.692308 an hour on the new order form, on Edit order and on the order itself; or per hour.
    - Vendor bills take the timesheet hours at the hourly price: 280 hours, then 240 hours, both accepted by the server.
    - Copies for the vendor or customer (order, quotation; print and Word) show the monthly price, never the hourly one;
      a discounted quotation prints the discounted monthly price. */
@@ -35,31 +35,31 @@ const password='UI-test-Sumou-2026',PNG=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAE
   assert.equal(await ln.locator('.lf-buy').isHidden(),true,'a material order has no monthly price');
   await nf.locator('[name=supplierId]').selectOption('s1');await nf.locator('[name=kind]').selectOption('equipment');
   await ln.locator('.lmr').fill('15000');
-  assert.deepEqual([await v('.lrb'),await v('.lp'),await v('.lq'),await v('.lu')],['month','57.6923','260','HR'],'15,000 ÷ 260');
-  await ln.locator('.li').selectOption('r1');assert.deepEqual([await v('.lp'),await v('.lq'),await v('.lmr')],['57.6923','260','15000'],'choosing the product keeps the price');
+  assert.deepEqual([await v('.lrb'),await v('.lp'),await v('.lq'),await v('.lu')],['month','57.692308','260','HR'],'15,000 ÷ 260');
+  await ln.locator('.li').selectOption('r1');assert.deepEqual([await v('.lp'),await v('.lq'),await v('.lmr')],['57.692308','260','15000'],'choosing the product keeps the price');
   await ln.locator('.lrb').selectOption('hour');assert.deepEqual([await v('.lmr'),await v('.lp')],['15000','15000']);
   await ln.locator('.lmr').fill('60');assert.equal(await v('.lp'),'60','hourly option');
-  await ln.locator('.lrb').selectOption('month');await ln.locator('.lmr').fill('15000');assert.equal(await v('.lp'),'57.6923');
+  await ln.locator('.lrb').selectOption('month');await ln.locator('.lmr').fill('15000');assert.equal(await v('.lp'),'57.692308');
   await ln.locator('.lp').fill('58');assert.deepEqual([await v('.lrb'),await v('.lmr')],['hour','58'],'a typed hourly price replaces the monthly one');
   await ln.locator('.lrb').selectOption('month');await ln.locator('.lmr').fill('15000');
   await ln.locator('.ld').fill('Excavator EX-20');await shot('po-new');
   await nf.locator('button[value=draft]').click();assert.equal(await flush(),null,await toast());
   const po=await p.evaluate(()=>{const o=S.purchaseOrders[0],l=o.lines[0];return {id:o.id,lid:l.id,kind:o.kind,l:[l.price,l.monthRate,l.qty,l.unit],net:o.net};});
-  assert.deepEqual([po.kind,po.l,po.net],['equipment',[57.6923,15000,260,'HR'],15000]);
+  assert.deepEqual([po.kind,po.l,po.net],['equipment',[57.692308,15000,260,'HR'],15000]);
 
   /* ---- the order itself: monthly or hourly ---- */
   await openPo(po.id);const price=p.locator('#app [data-po-price]'),basis=p.locator('#app [data-po-basis]');
-  assert.deepEqual([await price.inputValue(),await basis.inputValue()],['15000','month']);assert.match(await p.locator('#app [data-po-rate]').innerText(),/57\.6923 \/ hour/);
+  assert.deepEqual([await price.inputValue(),await basis.inputValue()],['15000','month']);assert.match(await p.locator('#app [data-po-rate]').innerText(),/57\.692308 \/ hour/);
   await shot('po-draft');
   const set=async(sel,x)=>{if(sel==='basis')await basis.selectOption(x);else{await price.fill(x);await price.dispatchEvent('change');}await p.waitForTimeout(120);return p.evaluate(()=>{const l=S.purchaseOrders[0].lines[0];return [l.price,l.monthRate||0,l.qty];});};
   assert.deepEqual(await set('price','18200'),[70,18200,260]);assert.deepEqual(await set('basis','hour'),[18200,0,260]);assert.deepEqual(await set('price','70'),[70,0,260]);
-  assert.deepEqual(await set('basis','month'),[0.2692,70,260]);assert.deepEqual(await set('price','15000'),[57.6923,15000,260]);assert.equal(await flush(),null);
+  assert.deepEqual(await set('basis','month'),[0.269231,70,260]);assert.deepEqual(await set('price','15000'),[57.692308,15000,260]);assert.equal(await flush(),null);
 
   /* ---- Edit order keeps type and price ---- */
   await p.evaluate(id=>wfEdit('po',id),po.id);const ef=p.locator('#wfOrderForm');await ef.waitFor();
   assert.deepEqual([await ef.locator('[name=kind]').inputValue(),await ef.locator('[name=rateAmount]').inputValue(),await ef.locator('[name=rateBasis]').inputValue()],['service','15000','month']);
   await shot('po-edit');await ef.locator('button[type=submit]').click();assert.equal(await flush(),null,await toast());
-  assert.deepEqual(await p.evaluate(()=>{const o=S.purchaseOrders[0];return [o.kind,o.lines[0].price,o.lines[0].monthRate];}),['equipment',57.6923,15000]);
+  assert.deepEqual(await p.evaluate(()=>{const o=S.purchaseOrders[0];return [o.kind,o.lines[0].price,o.lines[0].monthRate];}),['equipment',57.692308,15000]);
 
   /* ---- copies: monthly price only ---- */
   const bad=/57\.69|HR\b|Hourly/;
@@ -72,7 +72,7 @@ const password='UI-test-Sumou-2026',PNG=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAE
   assert.match(poWord,/SAR 15,000\.00/);assert.doesNotMatch(poWord,/57\.69/);
   if(OUT){const w=await p.context().newPage();await w.setViewportSize({width:860,height:900});await w.setContent(await p.evaluate(id=>poHtml(S.purchaseOrders.find(x=>x.id===id)),po.id));await w.screenshot({path:path.join(OUT,'po-print.png')});await w.close();}
   const qid=await p.evaluate(()=>{const L=x=>({desc:'Excavator',account:'4010',cat:'S',unit:'HR',qty:260,...x});
-    const q=createQuotation({customerId:'c1',date:today(),qkind:'EQ',lines:[L({price:115.3846,rateBasis:'month',rateAmount:30000}),L({price:115.3846,rateBasis:'month',rateAmount:30000,disc:10}),L({price:150,rateBasis:'day',rateAmount:1500}),L({price:95})]});save();return q.id;});
+    const q=createQuotation({customerId:'c1',date:today(),qkind:'EQ',lines:[L({price:115.384615,rateBasis:'month',rateAmount:30000}),L({price:115.384615,rateBasis:'month',rateAmount:30000,disc:10}),L({price:150,rateBasis:'day',rateAmount:1500}),L({price:95})]});save();return q.id;});
   assert.equal(await flush(),null);
   const qText=text(await p.evaluate(id=>qtHtml(S.quotations.find(x=>x.id===id)),qid));
   for(const re of [/Monthly\s+30,000\.00/,/Monthly\s+27,000\.00/,/Daily\s+1,500\.00/,/95\.00/])assert.match(qText,re);
@@ -83,7 +83,7 @@ const password='UI-test-Sumou-2026',PNG=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAE
   // Older quotations kept the monthly rate before the discount beside the discounted hourly price.
   assert.deepEqual(await p.evaluate(()=>[copyLine({price:103.85,monthRate:30000,disc:10,qty:260,unit:'HR'}),copyLine({price:120,monthRate:30000,qty:260,unit:'HR'}),copyLine({price:80,qty:5,unit:'HR'})].map(l=>[l.unit,l.price,l.qty])),[['MONTHLY',27000,1],['MONTHLY',31200,1],['HR',80,5]]);
   // The sales order copy: monthly price, true amount.
-  const soText=text(await p.evaluate(()=>{const l={desc:'Excavator',unit:'HR',qty:280,price:115.3846,monthRate:30000,cat:'S',net:32307.69};S.salesOrders.push({id:'T',no:'T',customerId:'c1',date:today(),lines:[l],net:32307.69,vat:0,total:32307.69});const h=docHtml('so','T');S.salesOrders.pop();return h;}));
+  const soText=text(await p.evaluate(()=>{const l={desc:'Excavator',unit:'HR',qty:280,price:115.384615,monthRate:30000,cat:'S',net:32307.69};S.salesOrders.push({id:'T',no:'T',customerId:'c1',date:today(),lines:[l],net:32307.69,vat:0,total:32307.69});const h=docHtml('so','T');S.salesOrders.pop();return h;}));
   assert.match(soText,/Monthly\s+1\.0769\s+30,000\.00\s+32,307\.69/);assert.doesNotMatch(soText,/115\.38/);
 
   /* ---- two months: 280 hours, then 240 hours ---- */
@@ -101,8 +101,8 @@ const password='UI-test-Sumou-2026',PNG=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAE
    await bf.locator('[name=supplierInvNo]').fill(inv);await bf.locator('[data-bill-file]').setInputFiles({name:inv+'.png',mimeType:'image/png',buffer:PNG});
    const count=await p.evaluate(()=>S.bills.length);await bf.locator('button[value=finalize]').click();
    await p.waitForFunction(c=>S.bills.length===c+1,count,{timeout:15000}).catch(async()=>{throw Error('not billed: '+await toast());});assert.equal(await flush(),null,'bill accepted by the server');
-   assert.deepEqual(await p.evaluate(()=>{const x=S.bills.at(-1);return [x.lines[0].qty,x.lines[0].price,x.net];}),[hours,57.6923,net]);};
-  await month(1,280,'GH-1',16153.84);await month(2,240,'GH-2',13846.15);
+   assert.deepEqual(await p.evaluate(()=>{const x=S.bills.at(-1);return [x.lines[0].qty,x.lines[0].price,x.net];}),[hours,57.692308,net]);};
+  await month(1,280,'GH-1',16153.85);await month(2,240,'GH-2',13846.15);
   assert.deepEqual(await p.evaluate(()=>{const l=S.purchaseOrders[0].lines[0];return [l.qty,l.billedQty,l.monthRate];}),[520,520,15000]);
   // The unit "Hourly" from the list counts hours like HR.
   assert.equal(await p.evaluate(()=>wfHourly({unit:qtUnitCode('Hourly')})),true);
