@@ -5,11 +5,12 @@
 // or clearance through this foundation.
 const {createHash,randomUUID}=require('node:crypto');
 const {Buffer}=require('node:buffer');
+const {calculate,decimal,rounded}=require('./zatca-money');
 const ENVIRONMENTS=Object.freeze(['sandbox','simulation','production']);
 const COMPANY='sumou-company-v1',INITIAL_PIH='NWZlY2ViNjZmZmM4NmYzOGQ5NTI3ODZjNmQ2OTZjNzljMmRiYzIzOWRkNGU5MWI0NjcyOWQ3M2EyN2ZiNTdlOQ==';
 const UUID4=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const envCheck="CHECK(environment IN ('sandbox','simulation','production'))";
-const SCHEMA_VERSION=1;
+const SCHEMA_VERSION=2;
 const DDL=[
  "CREATE TABLE IF NOT EXISTS zatca_schema_version (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)",
  `CREATE TABLE IF NOT EXISTS zatca_settings(company_id TEXT NOT NULL, environment TEXT NOT NULL ${envCheck}, production_enabled INTEGER NOT NULL DEFAULT 0 CHECK(production_enabled=0),created_at TEXT NOT NULL, PRIMARY KEY(company_id,environment))`,
@@ -37,6 +38,25 @@ const blob=v=>v.buffer.slice(v.byteOffset,v.byteOffset+v.byteLength);
 const invoiceHash=h=>typeof h==='string'&&/^[A-Za-z0-9+/]{43}=$/.test(h)&&Buffer.from(h,'base64').length===32&&Buffer.from(h,'base64').toString('base64')===h;
 function scope(environment){if(!ENVIRONMENTS.includes(environment))throw issue('Unknown ZATCA environment');return [COMPANY,environment];}
 function actor(x){const a=text(x,100);if(!a)throw issue('Authenticated actor required',403);return a;}
+// Local standard correction guard. This is conservative business protection,
+// not a claim that every ZATCA correction scenario is mapped. Uncertain and
+// pending credit notes reserve their amounts until an explicit rejection.
+function correctionBreakdown(snapshot){
+ if(!snapshot?.financial||!snapshot.calculation)throw issue('Verified fiscal calculation required for a correction');
+ const c=calculate(snapshot.financial);if(JSON.stringify(c)!==JSON.stringify(snapshot.calculation))throw issue('Correction calculation differs from immutable financial source');
+ if(rounded(decimal(c.total,'total',2))<=0n)throw issue('A fiscal correction must have a positive amount');
+ const values=new Map();
+ for(const b of c.breakdown){
+  const k=b.category+'|'+b.rate+'|'+b.reasonCode;
+  values.set(k,{net:rounded(decimal(b.taxable,'taxable',2)),vat:rounded(decimal(b.vat,'vat',2))});
+ }
+ return values;
+}
+function fiscalPartyIdentity(p){
+ if(!p||typeof p!=='object')throw issue('Immutable correction party identity required');
+ return [p.country||'',p.vatNo||'',p.idScheme||'',p.idNumber||''].map(x=>String(x).trim()).join('|');
+}
+
 class FiscalStore{
  constructor(db){this.db=db;this.migrate();}
  migrate(){
@@ -58,6 +78,23 @@ class FiscalStore{
     this.db.exec("CREATE TRIGGER IF NOT EXISTS zatca_document_chain BEFORE INSERT ON zatca_documents WHEN NOT EXISTS(SELECT 1 FROM zatca_document_sequences s WHERE s.company_id=NEW.company_id AND s.environment=NEW.environment AND s.egs_id=NEW.egs_id AND NEW.icv=s.icv+1 AND NEW.pih=s.last_hash) BEGIN SELECT RAISE(ABORT,'Invalid fiscal hash chain'); END");
     for(const env of ENVIRONMENTS)this.db.exec('INSERT OR IGNORE INTO zatca_settings VALUES(?,?,0,?)',COMPANY,env,stamp());
     this.db.exec('INSERT INTO zatca_schema_version VALUES(?,?)',1,stamp());
+   }
+   if(current<2){
+    // Harden identity and initial status even when SQL is used below the API.
+    // No previous fiscal record is rewritten by this additive migration.
+    for(const table of ['zatca_egs_units','zatca_certificates','zatca_document_sequences','zatca_documents']){
+     this.db.exec(`CREATE TRIGGER IF NOT EXISTS ${table}_production_insert_v2 BEFORE INSERT ON ${table} WHEN NEW.environment='production' BEGIN SELECT RAISE(ABORT,'Production fiscal operations disabled'); END`);
+     this.db.exec(`CREATE TRIGGER IF NOT EXISTS ${table}_production_update_v2 BEFORE UPDATE ON ${table} WHEN NEW.environment='production' OR OLD.environment='production' BEGIN SELECT RAISE(ABORT,'Production fiscal operations disabled'); END`);
+    }
+    this.db.exec(`CREATE TRIGGER IF NOT EXISTS zatca_state_initial_v2 BEFORE INSERT ON zatca_document_state WHEN NEW.status<>'READY_FOR_CLEARANCE' OR NEW.accounting_state<>'UNPOSTED' OR NEW.artifact_state<>'PENDING' BEGIN SELECT RAISE(ABORT,'Invalid initial fiscal state'); END`);
+    this.db.exec(`CREATE TRIGGER IF NOT EXISTS zatca_state_identity_v2 BEFORE UPDATE ON zatca_document_state WHEN NEW.document_id<>OLD.document_id BEGIN SELECT RAISE(ABORT,'Fiscal state identity immutable'); END`);
+    this.db.exec(`CREATE TRIGGER IF NOT EXISTS zatca_outbox_initial_v2 BEFORE INSERT ON zatca_outbox WHEN NEW.state<>'DISABLED' OR NEW.attempts<>0 OR NEW.not_before IS NOT NULL BEGIN SELECT RAISE(ABORT,'Invalid initial submission job'); END`);
+    this.db.exec(`CREATE TRIGGER IF NOT EXISTS zatca_outbox_identity_v2 BEFORE UPDATE ON zatca_outbox WHEN NEW.document_id<>OLD.document_id OR NEW.attempts<OLD.attempts OR NEW.attempts>OLD.attempts+1 BEGIN SELECT RAISE(ABORT,'Invalid submission job identity/count'); END`);
+    this.db.exec(`CREATE TRIGGER IF NOT EXISTS zatca_outbox_no_delete_v2 BEFORE DELETE ON zatca_outbox BEGIN SELECT RAISE(ABORT,'Submission job cannot be deleted'); END`);
+    this.db.exec(`CREATE TRIGGER IF NOT EXISTS zatca_attempt_initial_v2 BEFORE INSERT ON zatca_submission_attempts WHEN NEW.outcome<>'STARTED' OR NEW.finished_at IS NOT NULL OR NEW.response_json IS NOT NULL OR NOT EXISTS(SELECT 1 FROM zatca_outbox o WHERE o.document_id=NEW.document_id AND NEW.attempt_number=o.attempts+1 AND o.state IN ('QUEUED','RECONCILIATION')) BEGIN SELECT RAISE(ABORT,'Invalid initial submission attempt'); END`);
+    this.db.exec(`CREATE TRIGGER IF NOT EXISTS zatca_sequence_initial_v2 BEFORE INSERT ON zatca_document_sequences WHEN NEW.icv<>0 OR NEW.last_hash<>'${INITIAL_PIH}' BEGIN SELECT RAISE(ABORT,'Invalid initial fiscal counter'); END`);
+    this.db.exec(`CREATE TRIGGER IF NOT EXISTS zatca_egs_identity_v2 BEFORE UPDATE ON zatca_egs_units WHEN NEW.company_id<>OLD.company_id OR NEW.environment<>OLD.environment OR NEW.egs_id<>OLD.egs_id OR NEW.serial<>OLD.serial OR NEW.capability<>OLD.capability OR NEW.created_at<>OLD.created_at OR NEW.created_by<>OLD.created_by BEGIN SELECT RAISE(ABORT,'EGS fiscal identity immutable'); END`);
+    this.db.exec('INSERT INTO zatca_schema_version VALUES(?,?)',2,stamp());
    }
   });
  }
@@ -105,8 +142,21 @@ class FiscalStore{
    if(prior.length&&(prior[0].id!==input.replacesId||prior.some(x=>x.egs_id!==egs)||prior[0].status!=='REJECTED'))throw issue('A corrected rejection requires its preceding rejected reference',409);
    if(!prior.length&&input.replacesId)throw issue('There is no rejected document to replace');
    if(kind!=='388'){
-    const original=this.db.one('SELECT d.id,d.document_type,s.status FROM zatca_documents d JOIN zatca_document_state s ON s.document_id=d.id WHERE d.id=? AND d.company_id=? AND d.environment=?',input.originalId||'',company,env);
+    const original=this.db.one('SELECT d.id,d.document_type,d.business_number,d.snapshot_json,s.status FROM zatca_documents d JOIN zatca_document_state s ON s.document_id=d.id WHERE d.id=? AND d.company_id=? AND d.environment=?',input.originalId||'',company,env);
     if(!original||original.document_type!=='388'||original.status!=='CLEARED')throw issue('A cleared original standard invoice is required for a correction',409);
+    const oldSnapshot=JSON.parse(original.snapshot_json),note=input.snapshot;
+    if(note.originalNumber!==original.business_number||!text(note.correctionReason,2000))throw issue('Correction reason and exact original invoice number required');
+    if(fiscalPartyIdentity(note.buyer)!==fiscalPartyIdentity(oldSnapshot.buyer)||fiscalPartyIdentity(note.seller)!==fiscalPartyIdentity(oldSnapshot.seller))throw issue('Correction fiscal parties must match the original invoice');
+    const remaining=correctionBreakdown(oldSnapshot),amounts=correctionBreakdown(note);
+    for(const key of amounts.keys())if(!remaining.has(key))throw issue('Correction VAT treatment differs from original invoice');
+    if(kind==='381'){
+     const credits=this.db.rows("SELECT d.snapshot_json FROM zatca_documents d JOIN zatca_document_state s ON s.document_id=d.id WHERE d.original_id=? AND d.company_id=? AND d.environment=? AND d.document_type='381' AND s.status<>'REJECTED'",original.id,company,env);
+     for(const previous of credits)for(const [key,used] of correctionBreakdown(JSON.parse(previous.snapshot_json))){
+      const bucket=remaining.get(key);if(!bucket)throw issue('Unsupported historical credit-note tax treatment');
+      bucket.net-=used.net;bucket.vat-=used.vat;
+     }
+     for(const [key,amount] of amounts){const left=remaining.get(key);if(amount.net>left.net||amount.vat>left.vat)throw issue('Credit note exceeds unadjusted original taxable amount or VAT',409);}
+    }
    }else if(input.originalId)throw issue('Unexpected original invoice reference');
    const id=randomUUID(),at=stamp(),icv=expected+1;
    this.db.exec('INSERT INTO zatca_documents VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',id,company,env,egs,business,number,kind,uuid,icv,pih,hash,input.issuedAt,input.issueDate,input.issueTime,snapshot,blob(xml),hashBytes(xml),input.replacesId||null,input.originalId||null,input.accountingRef||null,who);
