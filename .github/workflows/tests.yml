@@ -24,14 +24,19 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      # The app itself has no packages. The tests drive Chromium with Playwright and read the generated PDFs.
+      # Install locked fiscal XML dependencies; tests drive Chromium and read PDFs.
       - name: Install test tools
         run: |
+          npm ci --no-audit --no-fund
           npm install --no-save --no-package-lock --no-audit --no-fund playwright@1.63.0 pdf-lib@1.17.1 pdfjs-dist@4.10.38
           npx playwright install --with-deps chromium
           # Run the tests on full Chromium, as on a developer machine; the default headless shell lacks calls,
           # service workers and alerts that some tests use.
           echo "CHROME_PATH=$(node -e "console.log(require('playwright').chromium.executablePath())")" >> "$GITHUB_ENV"
+      - name: Prepare pinned official UBL schemas
+        run: |
+          unzip -q third_party/oasis-ubl-2.1-invoice-xsd.zip -d "$RUNNER_TEMP/ubl-2.1"
+          echo "ZATCA_UBL_XSD_DIR=$RUNNER_TEMP/ubl-2.1" >> "$GITHUB_ENV"
       # The sidebar test opens the single-file build.
       - name: Build the single-file version
         run: node tools/build-single.js
