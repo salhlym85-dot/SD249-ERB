@@ -394,6 +394,11 @@ async function zatcaCheckSavedDraft(button){
    n.textContent=a.status==='LOCAL_JOURNAL_CANDIDATE_MATCH'?L('Local journal candidate balances to the fiscal totals; not posted.','مسودة القيد المحلي متوازنة مع إجمالي الفاتورة؛ لم تُرحّل.')+(a.stockAccountingRequired?' '+L('Stock and cost-of-sales validation is still required.','يتبقى التحقق من المخزون وتكلفة المبيعات.'):''):L('Accounting candidate needs review: ','مسودة القيد تحتاج مراجعة: ')+(reason[a.rule]||L('Review the invoice and ledger mapping.','راجع الفاتورة وربط الحسابات.'));
    dlg.append(n);
   }
+  if(result.fulfillmentValidation&&['LOCAL_FULFILLMENT_CANDIDATE','LOCAL_FULFILLMENT_FAILED'].includes(result.fulfillmentValidation.status)){
+   const f=result.fulfillmentValidation,n=document.createElement('p');
+   n.textContent=f.status==='LOCAL_FULFILLMENT_CANDIDATE'?L('Order fulfillment checked locally; quantities are not reserved.','تم فحص تنفيذ أمر البيع محليًا؛ لم تُحجز الكميات.')+(f.newStockIssueRequired?' '+L('New stock issue still needs validation.','يتبقى التحقق من صرف المخزون.'):f.existingDeliveryCostCalculated?' '+L('Existing physical delivery cost is reconciled locally.','تمت مطابقة تكلفة التسليم الفعلي محليًا.'):''):L('Review order quantities, confirmed deliveries or timesheets, and stock evidence.','راجع كميات الأمر وأذونات التسليم أو كشوف الساعات المعتمدة ودليل المخزون.');
+   dlg.append(n);
+  }
   const issues=document.createElement('ul');for(const e of result.errors){const li=document.createElement('li');li.textContent=(ar?e.ar:e.en)+' ('+e.rule+')';issues.append(li);}if(result.errors.length)dlg.append(issues);
   const close=document.createElement('button');close.type='button';close.textContent=L('Close','إغلاق');close.addEventListener('click',()=>dlg.close());dlg.append(close);dlg.addEventListener('close',()=>dlg.remove(),{once:true});document.body.append(dlg);dlg.showModal();
  }catch(e){dlg?.remove();toast(e.message,true);}finally{button.disabled=false;}

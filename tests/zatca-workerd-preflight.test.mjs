@@ -43,7 +43,7 @@ try{
 
 
  const cold=await api('zatca/preflight/so/rental','GET',undefined,admin);
- assert.equal(cold.status,200,JSON.stringify(cold.body));assert.equal(cold.body.structuralValidation,'PASS',JSON.stringify(cold.body));assert.equal(cold.body.canonicalization,'PASS');assert.equal(cold.body.calculation.total,'97750.00');assert.equal(cold.body.accountingValidation.status,'LOCAL_JOURNAL_CANDIDATE_MATCH',JSON.stringify(cold.body));assert.equal(cold.body.accountingValidation.postingEnabled,false);
+ assert.equal(cold.status,200,JSON.stringify(cold.body));assert.equal(cold.body.structuralValidation,'PASS',JSON.stringify(cold.body));assert.equal(cold.body.canonicalization,'PASS');assert.equal(cold.body.calculation.total,'97750.00');assert.equal(cold.body.accountingValidation.status,'LOCAL_JOURNAL_CANDIDATE_MATCH',JSON.stringify(cold.body));assert.equal(cold.body.accountingValidation.postingEnabled,false);assert.equal(cold.body.fulfillmentValidation.status,'LOCAL_FULFILLMENT_CANDIDATE',JSON.stringify(cold.body));assert.equal(cold.body.fulfillmentValidation.reservationsPersisted,false);assert.ok(!('allocations'in cold.body.fulfillmentValidation)&&!('existingDeliveryCost'in cold.body.fulfillmentValidation));
  const results=await Promise.all(Array.from({length:100},(_,i)=>api('zatca/preflight/direct/draft-'+i,'GET',undefined,admin)));
  for(const [i,r] of results.entries()){
   assert.equal(r.status,200,JSON.stringify(r.body));assert.equal(r.body.status,'LOCAL_PREFLIGHT_PASS_NOT_CLEARANCE',JSON.stringify(r.body));

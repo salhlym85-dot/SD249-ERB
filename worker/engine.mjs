@@ -18,6 +18,7 @@ import ZatcaStore from '../server/zatca-store.js';
 import ZatcaPreflight from '../server/zatca-erp-preflight.js';
 import ZatcaPreflightXml from '../server/zatca-preflight-xml.js';
 import ZatcaAccounting from '../server/zatca-accounting-plan.js';
+import ZatcaFulfillment from '../server/zatca-fulfillment-candidate.js';
 import ZatcaOnboarding from '../server/zatca-onboarding-profile.js';
 import FiscalPostingReceipt from '../server/zatca-posting-receipt.js';
 
@@ -342,6 +343,7 @@ export class ErpEngine{
     try{
      const prepared=ZatcaPreflight.prepare(company.data,zDraft[1],zDraft[2],company.meta.rev);
      prepared.output.accountingValidation=ZatcaAccounting.diagnostic(company.data,prepared);
+     prepared.output.fulfillmentValidation=ZatcaFulfillment.diagnostic(company.data,prepared);
      const out=await ZatcaPreflightXml.validate(prepared,this.zatcaVerifier);
      const latest=S.current();if(!Access.can(Access.workspaceUser(recheck(),latest.data),'sales'))return fail(403,'Sales access required');
      if(latest.meta.rev!==out.revision)return fail(409,'Draft changed during validation; check again');
