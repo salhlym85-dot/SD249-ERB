@@ -193,6 +193,12 @@ try{
  const profileState=State.loadState(folder),profileInput={environment:'simulation',commonName:'RESTORE-LOCAL-EGS',manufacturer:'Synthetic',model:'ERP-TEST',serial:'RESTORE-001',organizationalUnit:'Synthetic branch',location:'Synthetic address',industry:'Equipment',baseRev:profileState.meta.rev};
  const profileResult=store.saveLocalProfile(profileState.data,profileInput,profileState.meta.rev,actor);assert.equal(profileResult.status,'LOCAL_PROFILE_SAVED_NOT_ONBOARDED');assert.equal(profileResult.officialOnboardingVerified,false);
  assert.equal(store.sequence('simulation','RESTORE-LOCAL-EGS').icv,0);
+ const fallbackDoc=await issue({environment,egsId,businessId:'TEST-FALLBACK-BACKUP',snapshot:{...source,businessNumber:'TEST-FALLBACK-BACKUP'}},actor);
+ lost.queue(environment,fallbackDoc.id,actor);const fc=lost.claim(environment,fallbackDoc.id,actor);
+ lost.finish(environment,fallbackDoc.id,fc.attemptId,{testOnly:true,outcome:'OFFICIAL_FALLBACK',code:'SYNTHETIC_303',httpStatus:303,explicitClearanceDisabled:true},actor);
+ const fr=lost.claimFallback(environment,fallbackDoc.id,actor);assert.deepEqual(fr.xml,fc.xml);
+ lost.finishFallback(environment,fallbackDoc.id,fr.attemptId,{testOnly:true,outcome:'REPORTED',code:'SYNTHETIC_REPORT',httpStatus:200,response:{reportingStatus:'REPORTED',validationResults:{status:'PASS',infoMessages:[],warningMessages:[],errorMessages:[]}}},actor);
+ assert.equal(State.loadState(folder).meta.rev,profileState.meta.rev);
  const latest=await exportBackup({store,db,erpDirectory:folder,output:latestFile,key:backupKey,options:recoveryOptions});
  assert.notEqual(latest.anchor,oldAnchor);
  const current=Recovery.checkpoint(store,State.loadState(folder),recoveryOptions);assert.equal(current.anchor,latest.anchor);assert.equal(current.requiresReconciliation,1);
@@ -216,6 +222,10 @@ try{
  console.log('PASS local simulation EGS profile recovered exactly with zero counter, immutable profile and tamper rejection, no credentials.');
 
  assert.equal(copy.db.one('SELECT status FROM zatca_document_state WHERE document_id=?',candidate.id).status,'CLEARANCE_UNKNOWN');
+ assert.equal(copy.db.one('SELECT status FROM zatca_document_state WHERE document_id=?',fallbackDoc.id).status,'REPORTED_UNDER_OFFICIAL_FALLBACK');
+ assert.deepEqual(copy.db.rows('SELECT * FROM zatca_submission_attempts WHERE document_id=? ORDER BY attempt_number',fallbackDoc.id),store.db.rows('SELECT * FROM zatca_submission_attempts WHERE document_id=? ORDER BY attempt_number',fallbackDoc.id));
+ assert.equal(copy.db.one('SELECT COUNT(*) AS n FROM zatca_document_artifacts WHERE document_id=?',fallbackDoc.id).n,0);
+
  assert.equal(copy.db.one('SELECT COUNT(*) AS n FROM zatca_submission_attempts WHERE document_id=?',candidate.id).n,1);
  assert.equal(Receipt.hash(State.loadState(dest).data),Receipt.hash(State.loadState(folder).data));
  // Tamper only the independent replica, never the original store.

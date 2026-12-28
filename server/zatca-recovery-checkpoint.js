@@ -18,7 +18,7 @@ const tables={
  zatca_outbox:'document_id',zatca_posting_intents:'document_id',zatca_posting_receipts:'document_id',
  zatca_fulfillment_reservations:'document_id',zatca_note_reservations:'document_id',zatca_onboarding_profiles:'company_id,environment,egs_id',zatca_local_pdf_attempts:'document_id,attempt_number',zatca_local_pdf_parts:'document_id,part_number'
 };
-const expectedStates={READY_FOR_CLEARANCE:'DISABLED',PENDING_CLEARANCE:'QUEUED',SUBMITTING:'CLAIMED',CLEARED:'DONE',REJECTED:'DONE',RETRY_PENDING:'QUEUED',CLEARANCE_UNKNOWN:'RECONCILIATION',OFFICIAL_FALLBACK_PENDING:'RECONCILIATION'};
+const expectedStates={READY_FOR_CLEARANCE:'DISABLED',PENDING_CLEARANCE:'QUEUED',SUBMITTING:'CLAIMED',CLEARED:'DONE',REJECTED:'DONE',RETRY_PENDING:'QUEUED',CLEARANCE_UNKNOWN:'RECONCILIATION',OFFICIAL_FALLBACK_PENDING:'RECONCILIATION',REPORTED_UNDER_OFFICIAL_FALLBACK:'DONE'};
 const scoped=d=>JSON.stringify([d.company_id,d.environment,d.egs_id]);
 const envOK=e=>['sandbox','simulation'].includes(e);
 function requireTest(options){if(process.env.NODE_ENV!=='test'||options?.isolatedTest!==true||typeof options?.canonicalHash!=='function')fail('Recovery checkpoint is restricted to isolated tests with verified canonicalization');}
@@ -57,6 +57,7 @@ function inspectInside(db,erp,canonicalHash){
  const intents=unique(t.zatca_posting_intents,'document_id','Duplicate posting intent'),receipts=unique(t.zatca_posting_receipts,'document_id','Duplicate posting receipt'),markers=unique(Receipt.rows(erp.data),'documentId','Duplicate ERP fiscal marker');
  // Every sequence must have a registered EGS; an EGS with no documents has the documented first PIH.
  if(seqs.size!==t.zatca_egs_units.length||t.zatca_egs_units.some(e=>!seqs.has(scoped(e))))fail('EGS or sequence scope differs');
+ const reportedSynthetic=new Set(t.zatca_validation_results.filter(v=>v.validator==='SYNTHETIC_REPORTING_TEST_ONLY'&&JSON.parse(v.result_json).officialReportingVerified===false).map(v=>v.document_id));
  const attempts=new Map(),artifacts=new Map(),uuid=new Set(),synthetic=new Set(t.zatca_validation_results.filter(v=>v.validator==='SYNTHETIC_CONTRACT_TEST_ONLY'&&JSON.parse(v.result_json).officialClearanceVerified===false).map(v=>v.document_id));
  const append=(m,k,v)=>{if(!m.has(k))m.set(k,[]);m.get(k).push(v);};
  for(const a of t.zatca_submission_attempts)append(attempts,a.document_id,a);
@@ -71,9 +72,17 @@ function inspectInside(db,erp,canonicalHash){
   inspectSubmitted(d,buf(d.submitted_xml),canonicalHash);
   tips.set(s,{icv:d.icv,last_hash:d.invoice_hash});
   const state=stateById.get(d.id),job=outById.get(d.id),a=attempts.get(d.id)||[],files=artifacts.get(d.id)||[];
-  if(!state||!job||expectedStates[state.status]!==job.state||job.attempts!==a.length||a.some((item,i)=>item.attempt_number!==i+1))fail('Fiscal lifecycle/outbox or attempt count differs');
-  const last=a.at(-1),lastOutcomes={SUBMITTING:'STARTED',CLEARED:'CLEARED',REJECTED:'REJECTED',RETRY_PENDING:'RETRY_PENDING',CLEARANCE_UNKNOWN:'UNKNOWN',OFFICIAL_FALLBACK_PENDING:'OFFICIAL_FALLBACK'};
+  if(!state||!job||expectedStates[state.status]!==job.state&&!(state.status==='OFFICIAL_FALLBACK_PENDING'&&job.state==='CLAIMED')||job.attempts!==a.length||a.some((item,i)=>item.attempt_number!==i+1))fail('Fiscal lifecycle/outbox or attempt count differs');
+  const last=a.at(-1),lastOutcomes={SUBMITTING:'STARTED',CLEARED:'CLEARED',REJECTED:'REJECTED',RETRY_PENDING:'RETRY_PENDING',CLEARANCE_UNKNOWN:'UNKNOWN',REPORTED_UNDER_OFFICIAL_FALLBACK:'REPORTED'};
   if(lastOutcomes[state.status]&&last?.outcome!==lastOutcomes[state.status]||['READY_FOR_CLEARANCE','PENDING_CLEARANCE'].includes(state.status)&&a.length||a.some((x,i)=>x.outcome==='STARTED'?(i!==a.length-1||x.finished_at!==null):!x.finished_at))fail('Fiscal state lacks matching last attempt');
+  const fallback=a.find(x=>x.outcome==='OFFICIAL_FALLBACK'&&JSON.parse(x.response_json||'{}').httpStatus===303);
+  if(state.status==='OFFICIAL_FALLBACK_PENDING'&&(!fallback||(job.state==='CLAIMED'?last?.outcome!=='STARTED':!['OFFICIAL_FALLBACK','RETRY_PENDING'].includes(last?.outcome))))fail('Fallback claim lacks explicit 303 or matching attempt');
+  if(fallback&&state.status==='CLEARED')fail('Fallback reporting cannot become ordinary clearance');
+  if(state.status==='REPORTED_UNDER_OFFICIAL_FALLBACK'){
+   const result=JSON.parse(last.response_json||'{}');
+   if(!fallback||fallback.attempt_number>=last.attempt_number||result.route!=='REPORTING'||![200,202].includes(result.httpStatus)||result.testOnly!==true||!reportedSynthetic.has(d.id)||files.some(x=>['CLEARED_XML','RETURNED_QR','PDF_A3'].includes(x.kind)))fail('Reported local fallback lacks 303 and reporting evidence or contains false clearance artifacts');
+  }
+
   if(state.status==='CLEARED'){
    const by=new Map(files.map(x=>[x.kind,x]));
    if(!by.has('CLEARED_XML')||!by.has('RETURNED_QR')||!by.has('OFFICIAL_RESPONSE'))fail('Cleared document lacks complete preserved artifacts');

@@ -8,6 +8,7 @@ const {randomUUID,createHash}=require('node:crypto');
 const {Buffer}=require('node:buffer');
 const {COMPANY}=require('./zatca-store');
 const {inspect}=require('./zatca-returned-artifact');
+const {parseValidation}=require('./zatca-api-contract');
 const fail=(message,code=409)=>{throw Object.assign(Error(message),{code});};
 const at=()=>new Date().toISOString();
 const validActor=x=>typeof x==='string'&&x.trim()&&x.length<=100;
@@ -61,7 +62,7 @@ class LocalFiscalLifecycle{
   const summary={testOnly:true,outcome,code:code||null,httpStatus};
   if(outcome==='UNKNOWN')return {status:'CLEARANCE_UNKNOWN',job:'RECONCILIATION',attempt:'UNKNOWN',summary};
   if(outcome==='REJECTED'){
-   if(!code||result.explicitRejection!==true)fail('Explicit rejection evidence required');
+   if(!code||result.explicitRejection!==true||httpStatus!==400)fail('Explicit rejection evidence required');
    return {status:'REJECTED',job:'DONE',attempt:'REJECTED',summary};
   }
   if(outcome==='RETRY_PENDING'){
@@ -73,7 +74,7 @@ class LocalFiscalLifecycle{
    return {status:'OFFICIAL_FALLBACK_PENDING',job:'RECONCILIATION',attempt:'OFFICIAL_FALLBACK',summary};
   }
   if(outcome==='CLEARED'){
-   if(result.mockAuthorityConfirmed!==true||!code)fail('Synthetic authority result missing');
+   if(result.mockAuthorityConfirmed!==true||!code||httpStatus!==null&&![200,202].includes(httpStatus))fail('Synthetic authority result missing');
    const associated=inspect(result.clearedXml,d,this.canonicalHash);
    // The test-only adapter can prove structural association, not official signature trust.
    return {status:'CLEARED',job:'DONE',attempt:'CLEARED',summary,associated};
@@ -97,11 +98,12 @@ class LocalFiscalLifecycle{
    // Evidence explicitly identifies the synthetic fixture, not ZATCA verification.
    this.db.exec('INSERT INTO zatca_validation_results VALUES(?,?,?,?,?)',randomUUID(),d.id,'SYNTHETIC_CONTRACT_TEST_ONLY',JSON.stringify({status:'PASS',structuralAssociation:'PASS',officialClearanceVerified:false,signatureVerified:false}),t);
   }
+  if(decision.localReporting)this.db.exec('INSERT INTO zatca_validation_results VALUES(?,?,?,?,?)',randomUUID(),d.id,'SYNTHETIC_REPORTING_TEST_ONLY',JSON.stringify({status:'PASS',officialReportingVerified:false,officialClearanceVerified:false}),t);
   this.db.exec('UPDATE zatca_submission_attempts SET outcome=?,finished_at=?,response_json=? WHERE id=?',decision.attempt,t,JSON.stringify(decision.summary),attempt.id);
   this.db.exec('UPDATE zatca_document_state SET status=?,updated_at=? WHERE document_id=?',decision.status,t,d.id);
   this.db.exec('UPDATE zatca_outbox SET state=?,not_before=?,updated_at=? WHERE document_id=?',decision.job,decision.notBefore||null,t,d.id);
   this.audit(d,'local_test_attempt_finished',who,{attemptId:attempt.id,outcome:decision.attempt});
-  return {status:decision.status,accountingState:d.accounting_state,artifactState:d.artifact_state,testOnly:true,officialClearanceVerified:false};
+  return {status:decision.status,accountingState:d.accounting_state,artifactState:d.artifact_state,testOnly:true,officialClearanceVerified:false,officialReportingVerified:false};
  }
  // Explicit reconciliation observation after a lost response. No new fiscal
  // document, UUID, ICV or XML is created. A distinct evidence attempt is kept.
@@ -109,6 +111,7 @@ class LocalFiscalLifecycle{
   this.checkWho(who);return this.db.tx(()=>{
    const d=this.row(environment,id);
    if(d.status!=='CLEARANCE_UNKNOWN'||d.job_state!=='RECONCILIATION')fail('Document has no uncertain result to reconcile');
+   if(this.hasFallbackEvidence(d))fail('Use separate reporting reconciliation after explicit 303');
    const decision=this.classify(d,result);
    if(!['CLEARED','REJECTED','RETRY_PENDING'].includes(decision.status))fail('Definitive or retry-authorizing reconciliation evidence required');
    if(result.reconciliationEvidence!==true)fail('Reconciliation evidence required');
@@ -119,14 +122,73 @@ class LocalFiscalLifecycle{
    return this.apply(d,attempt,decision,who);
   });
  }
+
+ // The authority's explicit 303 allows the same standard document to enter
+ // reporting. A separate local claim and attempt never creates a replacement
+ // UUID/ICV/hash and never manufactures clearance stamps or a QR.
+ hasFallbackEvidence(d){
+  return !!this.db.one("SELECT id FROM zatca_submission_attempts WHERE document_id=? AND outcome='OFFICIAL_FALLBACK' AND finished_at IS NOT NULL AND json_extract(response_json,'$.httpStatus')=303 LIMIT 1",d.id);
+ }
+ claimFallback(environment,id,who){
+  this.checkWho(who);return this.db.tx(()=>{
+   const d=this.row(environment,id),t=at();
+   if(d.status!=='OFFICIAL_FALLBACK_PENDING'||d.job_state!=='RECONCILIATION'||d.not_before&&d.not_before>t)return null;
+   if(!this.hasFallbackEvidence(d))fail('Explicit 303 evidence required');
+   const bytes=bcopy(d.submitted_xml);if(sha(bytes)!==d.xml_integrity_hash)fail('Submitted artifact integrity failed');
+   const attemptId=randomUUID(),correlationId=randomUUID(),number=d.attempts+1;
+   this.db.exec("INSERT INTO zatca_submission_attempts VALUES(?,?,?,?,?,?,?,?)",attemptId,id,number,t,null,correlationId,'STARTED',null);
+   this.db.exec("UPDATE zatca_outbox SET state='CLAIMED',attempts=?,updated_at=? WHERE document_id=?",number,t,id);
+   this.audit(d,'local_test_reporting_started',who,{attemptId,number});
+   return {attemptId,correlationId,number,documentId:id,uuid:d.uuid,icv:d.icv,invoiceHash:d.invoice_hash,xml:bytes,testOnly:true,route:'REPORTING'};
+  });
+ }
+ classifyFallback(d,result){
+  if(!this.hasFallbackEvidence(d)||!result||result.testOnly!==true)fail('Explicit isolated reporting evidence required');
+  const outcome=String(result.outcome||''),code=cleanCode(result.code),httpStatus=Number.isInteger(result.httpStatus)&&result.httpStatus>=100&&result.httpStatus<=599?result.httpStatus:null;
+  const summary={testOnly:true,outcome,code:code||null,httpStatus,route:'REPORTING'};
+  if(outcome==='UNKNOWN')return {status:'CLEARANCE_UNKNOWN',job:'RECONCILIATION',attempt:'UNKNOWN',summary};
+  if(outcome==='RETRY_PENDING'){
+   if(!code||result.safeToRetry!==true||!Number.isInteger(result.delaySeconds)||result.delaySeconds<1||result.delaySeconds>3600)fail('Safe reporting retry evidence required');
+   return {status:'OFFICIAL_FALLBACK_PENDING',job:'RECONCILIATION',attempt:'RETRY_PENDING',notBefore:new Date(Date.now()+result.delaySeconds*1000).toISOString(),summary};
+  }
+  const validation=parseValidation(result.response);
+  if(outcome==='REPORTED'&&code&&[200,202].includes(httpStatus)&&result.response?.reportingStatus==='REPORTED'&&validation&&['PASS','WARNING'].includes(validation.status)&&!validation.errors.length&&(validation.status==='WARNING')===Boolean(validation.warnings.length)&&(httpStatus===202)===(validation.status==='WARNING')){
+   summary.status=validation.status;summary.warningCount=validation.warnings.length;
+   return {status:'REPORTED_UNDER_OFFICIAL_FALLBACK',job:'DONE',attempt:'REPORTED',summary,localReporting:true};
+  }
+  if(outcome==='REJECTED'&&code&&httpStatus===400&&result.explicitRejection===true&&validation?.status==='ERROR'&&validation.errors.length&&result.response?.reportingStatus!=='REPORTED'){
+   summary.errorCount=validation.errors.length;
+   return {status:'REJECTED',job:'DONE',attempt:'REJECTED',summary};
+  }
+  fail('Unverified or inconsistent synthetic reporting outcome');
+ }
+ finishFallback(environment,id,attemptId,result,who){
+  this.checkWho(who);return this.db.tx(()=>{
+   const d=this.row(environment,id),attempt=this.db.one('SELECT * FROM zatca_submission_attempts WHERE document_id=? AND id=?',id,attemptId);
+   if(!attempt||attempt.outcome!=='STARTED'||d.status!=='OFFICIAL_FALLBACK_PENDING'||d.job_state!=='CLAIMED'||attempt.attempt_number!==d.attempts)fail('Reporting attempt is no longer eligible');
+   return this.apply(d,attempt,this.classifyFallback(d,result),who);
+  });
+ }
+ reconcileFallback(environment,id,result,who){
+  this.checkWho(who);return this.db.tx(()=>{
+   const d=this.row(environment,id);
+   if(d.status!=='CLEARANCE_UNKNOWN'||d.job_state!=='RECONCILIATION'||result?.reconciliationEvidence!==true)fail('Explicit reporting reconciliation evidence required');
+   const decision=this.classifyFallback(d,result);if(decision.status==='CLEARANCE_UNKNOWN')fail('Reporting reconciliation must reach a definite or safe-retry outcome');
+   const attempt={id:randomUUID(),attempt_number:d.attempts+1},t=at();
+   this.db.exec("INSERT INTO zatca_submission_attempts VALUES(?,?,?,?,?,?,?,?)",attempt.id,id,attempt.attempt_number,t,null,randomUUID(),'STARTED',null);
+   this.db.exec("UPDATE zatca_outbox SET attempts=?,updated_at=? WHERE document_id=?",attempt.attempt_number,t,id);
+   this.audit(d,'local_test_reporting_reconciled',who,{attemptId:attempt.id});
+   return this.apply(d,attempt,decision,who);
+  });
+ }
  // A crash after claim represents an unknown external result, not rejection
  // and never a licence to issue another document. Recovery is idempotent.
  recover(environment,{olderThanSeconds=120}={},who){
   this.checkWho(who);if(!testEnv(environment)||!Number.isInteger(olderThanSeconds)||olderThanSeconds<1)fail('Invalid recovery scope');
   const cutoff=new Date(Date.now()-olderThanSeconds*1000).toISOString();
   return this.db.tx(()=>{
-   const claims=this.db.rows(`SELECT a.id,a.document_id FROM zatca_submission_attempts a JOIN zatca_documents d ON d.id=a.document_id JOIN zatca_outbox o ON o.document_id=d.id JOIN zatca_document_state s ON s.document_id=d.id WHERE d.company_id=? AND d.environment=? AND a.outcome='STARTED' AND a.started_at<=? AND o.state='CLAIMED' AND s.status='SUBMITTING' AND a.attempt_number=o.attempts`,COMPANY,environment,cutoff);
-   for(const claim of claims){const d=this.row(environment,claim.document_id);this.apply(d,claim,{status:'CLEARANCE_UNKNOWN',job:'RECONCILIATION',attempt:'UNKNOWN',summary:{testOnly:true,outcome:'UNKNOWN',code:'ABANDONED_CLAIM'}},who);}
+   const claims=this.db.rows(`SELECT a.id,a.document_id FROM zatca_submission_attempts a JOIN zatca_documents d ON d.id=a.document_id JOIN zatca_outbox o ON o.document_id=d.id JOIN zatca_document_state s ON s.document_id=d.id WHERE d.company_id=? AND d.environment=? AND a.outcome='STARTED' AND a.started_at<=? AND o.state='CLAIMED' AND s.status IN ('SUBMITTING','OFFICIAL_FALLBACK_PENDING') AND a.attempt_number=o.attempts`,COMPANY,environment,cutoff);
+   for(const claim of claims){const d=this.row(environment,claim.document_id);this.apply(d,claim,{status:'CLEARANCE_UNKNOWN',job:'RECONCILIATION',attempt:'UNKNOWN',summary:{testOnly:true,outcome:'UNKNOWN',code:'ABANDONED_CLAIM',...(d.status==='OFFICIAL_FALLBACK_PENDING'?{route:'REPORTING'}:{})}},who);}
    return claims.length;
   });
  }
