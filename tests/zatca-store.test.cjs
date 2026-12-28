@@ -49,6 +49,20 @@ const make=(environment,egsId,businessId,seq,other={})=>{const issuedAt=new Date
  assert.ok(history.documents.every(d=>!('submitted_xml'in d)&&!('snapshot_json'in d)&&!('uuid'in d)));
  assert.ok(history.audits.every(a=>!('detail_json'in a)));
  assert.equal(store.history('sandbox',{status:'REJECTED'}).count,0);
+ // No documents match REJECTED, but audit history remains independently reachable.
+ const auditSecond=store.history('sandbox',{page:1,auditPage:2,status:'REJECTED'});
+ assert.equal(auditSecond.count,0);assert.equal(auditSecond.documents.length,0);assert.equal(auditSecond.auditPage,2);
+ assert.equal(auditSecond.auditCount,103);assert.equal(auditSecond.audits.length,25);
+ assert.deepEqual(auditSecond.audits,secondPage.audits);
+ assert.equal(store.history('simulation').auditCount,1);assert.equal(store.history('production').auditCount,0);
+ const currentDate=new Date().toISOString();
+ for(let i=0;i<106;i++)adapter.exec('INSERT INTO zatca_certificates VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',randomUUID(),COMPANY,'sandbox','A','COMPLIANCE','synthetic-fingerprint-'+i,'private-handle-'+i,'secret-handle-'+i,currentDate,currentDate,'LOCAL_TEST_ONLY',currentDate);
+ const cert=store.history('sandbox',{certificatePage:5,auditPage:2});
+ assert.equal(cert.certificateCount,106);assert.equal(cert.certificatePage,5);assert.equal(cert.certificates.length,6);
+ assert.ok(cert.certificates.every(c=>c.officialCsidVerified===false&&!('key_handle'in c)&&!('credential_handle'in c)));
+ assert.equal(store.history('simulation').certificateCount,0);
+ assert.throws(()=>store.history('sandbox',{auditPage:0}),/filter/);assert.throws(()=>store.history('sandbox',{certificatePage:1.5}),/filter/);
+
  assert.throws(()=>store.history('sandbox',{page:0}),/filter/);assert.throws(()=>store.history('sandbox',{status:"' OR 1=1"}),/filter/);
  assert.throws(()=>store.customerArtifact('sandbox',first.id,'CLEARED_XML'),/Customer delivery disabled/);
  assert.throws(()=>store.customerArtifact('simulation',first.id,'CLEARED_XML'),/not found/);

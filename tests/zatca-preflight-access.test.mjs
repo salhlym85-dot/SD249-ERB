@@ -26,6 +26,7 @@ const tests=async(raw,label,expectedSchema)=>{
  assert.equal((await api(onboarding,'POST',egs)).status,401);assert.equal((await api(onboarding,'POST',egs,sales)).status,403);
  const on=await api(onboarding,'POST',egs,admin);assert.equal(on.status,200,JSON.stringify(on.body));assert.equal(on.body.status,'LOCAL_PROFILE_VALID_NOT_ONBOARDED',JSON.stringify(on.body));assert.equal(on.body.officialOnboardingVerified,false);
  const onBad=await api(onboarding,'POST',{...egs,serial:'bad|separator'},admin);assert.equal(onBad.body.status,'LOCAL_PROFILE_VALIDATION_FAILED');assert.ok(onBad.body.errors.some(e=>e.field==='serial'));
+ assert.equal((await api('zatca/status')).status,401);assert.equal((await api('zatca/status','GET',undefined,sales)).status,403);
  const status=await api('zatca/status','GET',undefined,admin);assert.ok(status.body.environments.every(e=>e.units.length===0&&e.documentCount===0));
  const saveProfile='zatca/onboarding/profile',profile={...egs,baseRev:saved.body.rev};
  assert.equal((await api(saveProfile,'POST',profile)).status,401);assert.equal((await api(saveProfile,'POST',profile,sales)).status,403);
@@ -47,6 +48,11 @@ const tests=async(raw,label,expectedSchema)=>{
  const h=await api(history,'GET',undefined,admin);assert.equal(h.status,200);assert.equal(h.body.count,0);assert.equal(h.body.customerDeliveryEnabled,false);
  assert.equal((await api('zatca/history?environment=unknown','GET',undefined,admin)).status,422);
  assert.equal((await api(history+'&page=0','GET',undefined,admin)).status,400);
+ const emptyPage=await api(history+'&status=SUBMITTING&auditPage=2&certificatePage=2','GET',undefined,admin);
+ assert.equal(emptyPage.status,200);assert.equal(emptyPage.body.auditPage,2);assert.equal(emptyPage.body.certificatePage,2);assert.equal(emptyPage.body.auditCount,2);assert.equal(emptyPage.body.certificateCount,0);
+ assert.equal((await api(history+'&auditPage=0','GET',undefined,admin)).status,400);
+ assert.equal((await api(history+'&certificatePage=abc','GET',undefined,admin)).status,400);
+
  const artifact='zatca/documents/simulation/unknown/CLEARED_XML';assert.equal((await api(artifact,'GET',undefined,sales)).status,403);assert.equal((await api(artifact,'GET',undefined,admin)).status,404);
 
  const route='zatca/preflight/direct/pfdraft';

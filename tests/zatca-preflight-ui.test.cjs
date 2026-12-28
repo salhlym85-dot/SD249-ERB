@@ -33,6 +33,27 @@ const {server}=require('../server/server');
  await onboard.locator('[name=serial]').fill('TEST-01');await onboard.getByRole('button',{name:'Save local EGS profile (not ZATCA registration)',exact:true}).click();
  await onboard.locator('[data-zatca-onboarding-result]').getByText('Local unit profile saved; NOT registered with ZATCA: TEST-EGS',{exact:true}).waitFor();
  const status=(await api('zatca/status','GET',undefined,admin)).body;assert.equal(status.environments.find(x=>x.environment==='sandbox').units[0].id,'TEST-EGS');assert.ok(status.environments.every(x=>x.documentCount===0));
+ // A profile creates audit entries without any fiscal documents. The original
+ // paginator used document count and hid all audit entries beyond page one.
+ const profileBase={environment:'sandbox',manufacturer:'Synthetic manufacturer',model:'test',organizationalUnit:'Khobar',location:'Synthetic address',industry:'Rental',baseRev:(await api('data','GET',undefined,admin)).body.rev};
+ for(let i=2;i<=15;i++){const r=await api('zatca/onboarding/profile','POST',{...profileBase,commonName:'TEST-EGS-'+i,serial:'TEST-'+i},admin);assert.equal(r.status,200,JSON.stringify(r.body));}
+ const diagnostics=page.getByText('Fiscal history and diagnostics',{exact:true});await diagnostics.click();
+ await page.locator('[data-zatca-history-status]').selectOption('REJECTED');
+ await page.getByRole('button',{name:'View fiscal history',exact:true}).click();
+ const auditNext=page.locator('[data-zatca-history-page=audit]').filter({hasText:'Next'});
+ await auditNext.waitFor();assert.equal(await auditNext.isEnabled(),true);
+ assert.equal(await page.locator('[data-zatca-history-page=documents]').filter({hasText:'Next'}).isEnabled(),false);
+ await auditNext.click();await page.locator('[data-zatca-history-output]').getByText('Page 2 / 2 · 30 records',{exact:true}).waitFor();
+ const audit=(await api('zatca/history?environment=sandbox&status=REJECTED&auditPage=2','GET',undefined,admin)).body;
+ assert.equal(audit.count,0);assert.equal(audit.auditCount,30);assert.equal(audit.audits.length,5);
+ await page.locator('[data-zatca-history-page=audit]').filter({hasText:'Previous'}).click();await page.locator('[data-zatca-history-output]').getByText('Page 1 / 2 · 30 records',{exact:true}).waitFor();
+ await page.locator('[data-zatca-history-env]').selectOption('simulation');
+ await page.locator('[data-zatca-history-output]').getByText('Filters changed; load again.',{exact:true}).waitFor();
+ assert.equal(await page.locator('[data-zatca-history-page=audit]').count(),0);
+ await page.getByRole('button',{name:'View fiscal history',exact:true}).click();
+ await page.locator('[data-zatca-history-output]').getByText('Page 1 / 1 · 0 records',{exact:true}).first().waitFor();
+
+
 
 
  await go('parties');await page.evaluate(()=>openPartyForm('cust',S.customers[0].id));const form=page.locator('#party-form-cust');await form.waitFor();

@@ -312,17 +312,19 @@ class FiscalStore{
  // Read-only administration metadata. Never return raw fiscal XML, QR,
  // snapshots, response bodies, credential handles or key handles here.
  // No local lifecycle outcome represents an actual authority decision.
- history(environment,{page=1,status='ALL'}={}){
+ history(environment,{page=1,auditPage=page,certificatePage=1,status='ALL'}={}){
   const [c,e]=scope(environment);
   const states=['ALL','READY_FOR_CLEARANCE','PENDING_CLEARANCE','SUBMITTING','CLEARED','REJECTED','RETRY_PENDING','CLEARANCE_UNKNOWN','OFFICIAL_FALLBACK_PENDING','REPORTED_UNDER_OFFICIAL_FALLBACK'];
-  if(!Number.isSafeInteger(page)||page<1||page>10000||!states.includes(status))throw issue('Invalid history filter',400);
+  if([page,auditPage,certificatePage].some(n=>!Number.isSafeInteger(n)||n<1||n>10000)||!states.includes(status))throw issue('Invalid history filter',400);
   const where='d.company_id=? AND d.environment=?'+(status==='ALL'?'':' AND s.status=?'),bindings=status==='ALL'?[c,e]:[c,e,status];
   const summary=this.db.rows('SELECT s.status,COUNT(*) AS n FROM zatca_documents d JOIN zatca_document_state s ON s.document_id=d.id WHERE d.company_id=? AND d.environment=? GROUP BY s.status',c,e);
   const count=Number(this.db.one('SELECT COUNT(*) AS n FROM zatca_documents d JOIN zatca_document_state s ON s.document_id=d.id WHERE '+where,...bindings).n);
   const documents=this.db.rows('SELECT d.id,d.business_number AS number,d.document_type AS type,d.egs_id AS unitId,d.icv,d.issued_at AS issuedAt,s.status,s.accounting_state AS accountingState,s.artifact_state AS artifactState,s.updated_at AS updatedAt, o.attempts FROM zatca_documents d JOIN zatca_document_state s ON s.document_id=d.id LEFT JOIN zatca_outbox o ON o.document_id=d.id WHERE '+where+' ORDER BY d.issued_at DESC,d.id DESC LIMIT 25 OFFSET ?',...bindings,(page-1)*25);
-  const certificates=this.db.rows('SELECT id,egs_id AS unitId,certificate_kind AS kind,certificate_fingerprint AS fingerprint,not_before AS notBefore,not_after AS notAfter,status FROM zatca_certificates WHERE company_id=? AND environment=? ORDER BY created_at DESC,id DESC LIMIT 100',c,e).map(x=>({...x,officialCsidVerified:false}));
-  const audits=this.db.rows('SELECT action,actor,at,egs_id AS unitId,document_id AS documentId FROM zatca_audit_logs WHERE company_id=? AND environment=? ORDER BY at DESC,id DESC LIMIT 25 OFFSET ?',c,e,(page-1)*25);
-  return {environment,page,pageSize:25,status,count,summary,documents,certificates,audits,officialClearanceVerified:false,transmissionEnabled:false,productionEnabled:false,customerDeliveryEnabled:false};
+  const certificateCount=Number(this.db.one('SELECT COUNT(*) AS n FROM zatca_certificates WHERE company_id=? AND environment=?',c,e).n);
+  const certificates=this.db.rows('SELECT id,egs_id AS unitId,certificate_kind AS kind,certificate_fingerprint AS fingerprint,not_before AS notBefore,not_after AS notAfter,status FROM zatca_certificates WHERE company_id=? AND environment=? ORDER BY created_at DESC,id DESC LIMIT 25 OFFSET ?',c,e,(certificatePage-1)*25).map(x=>({...x,officialCsidVerified:false}));
+  const auditCount=Number(this.db.one('SELECT COUNT(*) AS n FROM zatca_audit_logs WHERE company_id=? AND environment=?',c,e).n);
+  const audits=this.db.rows('SELECT action,actor,at,egs_id AS unitId,document_id AS documentId FROM zatca_audit_logs WHERE company_id=? AND environment=? ORDER BY at DESC,id DESC LIMIT 25 OFFSET ?',c,e,(auditPage-1)*25);
+  return {environment,page,pageSize:25,auditPage,auditCount,certificatePage,certificateCount,status,count,summary,documents,certificates,audits,officialClearanceVerified:false,transmissionEnabled:false,productionEnabled:false,customerDeliveryEnabled:false};
  }
  // No fiscal artifact is deliverable while official integration is disabled.
  // DO NOT expose this via a legacy invoice's downloadable XML or print route.

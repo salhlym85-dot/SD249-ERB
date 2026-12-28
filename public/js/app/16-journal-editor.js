@@ -523,18 +523,22 @@ function zatcaReadinessCard(){
 function zatcaHistoryPanel(ar){
  const L=(en,aa)=>ar?aa:en;
  return `<details class="card"><summary>${L('Fiscal history and diagnostics','سجل المستندات والتشخيص')}</summary><p class="muted">${L('Local records are not ZATCA approvals. Customer delivery and transmission are disabled.','السجلات المحلية ليست اعتمادًا من الهيئة. التسليم للعملاء والإرسال معطلان.')}</p>
- <div class="grid"><label>${L('Environment','البيئة')}<select data-zatca-history-env><option value="sandbox">${L('Developer sandbox','بيئة المطور')}</option><option value="simulation">${L('Simulation','المحاكاة')}</option><option value="production">${L('Production','الإنتاج')}</option></select></label>
- <label>${L('Status','الحالة')}<select data-zatca-history-status><option value="ALL">${L('All','الكل')}</option><option value="READY_FOR_CLEARANCE">${L('Ready — local','جاهز محليًا')}</option><option value="PENDING_CLEARANCE">${L('Pending — local','بانتظار المعالجة محليًا')}</option><option value="CLEARED">${L('Cleared — local test only','معتمد في الاختبار المحلي فقط')}</option><option value="REJECTED">${L('Rejected — local','مرفوض محليًا')}</option><option value="CLEARANCE_UNKNOWN">${L('Unknown — local','غير مؤكد محليًا')}</option><option value="RETRY_PENDING">${L('Retry pending — local','بانتظار إعادة المحاولة محليًا')}</option></select></label></div>
+ <div class="grid"><label>${L('Environment','البيئة')}<select data-zatca-history-env onchange="zatcaClearHistory(this)"><option value="sandbox">${L('Developer sandbox','بيئة المطور')}</option><option value="simulation">${L('Simulation','المحاكاة')}</option><option value="production">${L('Production','الإنتاج')}</option></select></label>
+ <label>${L('Status','الحالة')}<select data-zatca-history-status onchange="zatcaClearHistory(this)"><option value="ALL">${L('All','الكل')}</option><option value="READY_FOR_CLEARANCE">${L('Ready — local','جاهز محليًا')}</option><option value="PENDING_CLEARANCE">${L('Pending — local','بانتظار المعالجة محليًا')}</option><option value="SUBMITTING">${L('Submitting — local','جارٍ المعالجة محليًا')}</option><option value="CLEARED">${L('Cleared — local test only','معتمد في الاختبار المحلي فقط')}</option><option value="REJECTED">${L('Rejected — local','مرفوض محليًا')}</option><option value="CLEARANCE_UNKNOWN">${L('Unknown — local','غير مؤكد محليًا')}</option><option value="RETRY_PENDING">${L('Retry pending — local','بانتظار إعادة المحاولة محليًا')}</option><option value="OFFICIAL_FALLBACK_PENDING">${L('Fallback pending — local','مسار الاستثناء قيد الانتظار محليًا')}</option><option value="REPORTED_UNDER_OFFICIAL_FALLBACK">${L('Reported — local test only','مبلّغ في الاختبار المحلي فقط')}</option></select></label></div>
  <div class="actions"><button type="button" onclick="zatcaFetchHistory(this,1)">${L('View fiscal history','عرض سجل الفوترة')}</button></div><div data-zatca-history-output aria-live="polite"></div></details>`;
 }
-async function zatcaFetchHistory(button,page){
+function zatcaClearHistory(select){
+ const output=select.closest('details')?.querySelector('[data-zatca-history-output]');
+ if(output)output.textContent=document.documentElement?.lang==='ar'?'تغيرت الفلاتر؛ أعد التحميل.':'Filters changed; load again.';
+}
+async function zatcaFetchHistory(button,page,auditPage=1,certificatePage=1){
  const panel=button.closest('details'),out=panel?.querySelector('[data-zatca-history-output]'),ar=document.documentElement?.lang==='ar',L=(en,aa)=>ar?aa:en;
- if(!out||button.disabled)return;const env=panel.querySelector('[data-zatca-history-env]').value,status=panel.querySelector('[data-zatca-history-status]').value;
- button.disabled=true;out.textContent=L('Reading fiscal history…','جارٍ قراءة السجل…');
+ if(!out||button.disabled||panel.dataset.zatcaHistoryLoading==='1')return;const env=panel.querySelector('[data-zatca-history-env]').value,status=panel.querySelector('[data-zatca-history-status]').value;
+ panel.dataset.zatcaHistoryLoading='1';button.disabled=true;out.textContent=L('Reading fiscal history…','جارٍ قراءة السجل…');
  try{
-  const response=await fetch('/api/zatca/history?'+new URLSearchParams({environment:env,status,page:String(page)}),{credentials:'same-origin',headers:{'X-ERP':'1'},cache:'no-store'});
+  const response=await fetch('/api/zatca/history?'+new URLSearchParams({environment:env,status,page:String(page),auditPage:String(auditPage),certificatePage:String(certificatePage)}),{credentials:'same-origin',headers:{'X-ERP':'1'},cache:'no-store'});
   if(!response.ok)throw Error('History unavailable');
-  const r=await response.json();if(r.environment!==env||r.status!==status||r.page!==page||r.transmissionEnabled!==false||r.officialClearanceVerified!==false||r.customerDeliveryEnabled!==false||!Array.isArray(r.documents)||!Array.isArray(r.audits)||!Array.isArray(r.certificates))throw Error('Unexpected fiscal history response');
+  const r=await response.json();if(r.environment!==env||r.status!==status||r.page!==page||r.auditPage!==auditPage||r.certificatePage!==certificatePage||r.pageSize!==25||![r.count,r.auditCount,r.certificateCount].every(n=>Number.isSafeInteger(n)&&n>=0)||!Array.isArray(r.summary)||r.transmissionEnabled!==false||r.officialClearanceVerified!==false||r.customerDeliveryEnabled!==false||!Array.isArray(r.documents)||!Array.isArray(r.audits)||!Array.isArray(r.certificates))throw Error('Unexpected fiscal history response');
   if(panel.querySelector('[data-zatca-history-env]').value!==env||panel.querySelector('[data-zatca-history-status]').value!==status){out.textContent=L('Filters changed; load again.','تغيرت الفلاتر؛ أعد التحميل.');return;}
   out.textContent='';
   const label={READY_FOR_CLEARANCE:L('Ready','جاهز'),PENDING_CLEARANCE:L('Pending','قيد الانتظار'),SUBMITTING:L('Submitting','جارٍ الإرسال'),CLEARED:L('Cleared — synthetic test only','معتمد في الاختبار فقط'),REJECTED:L('Rejected','مرفوض'),RETRY_PENDING:L('Retry pending','بانتظار إعادة المحاولة'),CLEARANCE_UNKNOWN:L('Unknown','غير مؤكد'),OFFICIAL_FALLBACK_PENDING:L('Fallback pending','مسار الاستثناء قيد الانتظار'),REPORTED_UNDER_OFFICIAL_FALLBACK:L('Reported — local test','مبلّغ في الاختبار المحلي')};
@@ -545,13 +549,24 @@ async function zatcaFetchHistory(button,page){
    const t=document.createElement('table');t.className='data';const head=t.createTHead().insertRow();for(const title of headers){const th=document.createElement('th');th.textContent=title;head.append(th);}const body=t.createTBody();
    for(const values of rows){const tr=body.insertRow();for(const value of values)tr.insertCell().textContent=String(value??'—');}out.append(t);
   }
+  const totals=document.createElement('p');totals.textContent=L('Status totals: ','إجماليات الحالات: ')+r.summary.map(x=>(label[x.status]||L('Unknown','غير معروف'))+': '+x.n).join(' | ');out.append(totals);
+  function paging(section,current,total){
+   const pages=Math.max(1,Math.ceil(total/r.pageSize)),controls=document.createElement('div');controls.className='actions';
+   const n=document.createElement('span');n.textContent=L('Page ','الصفحة ')+current+' / '+pages+' · '+total+' '+L('records','سجل');controls.append(n);
+   for(const [target,title] of [[current-1,L('Previous','السابق')],[current+1,L('Next','التالي')]]){
+    const b=document.createElement('button');b.type='button';b.textContent=title;b.dataset.zatcaHistoryPage=section;b.disabled=target<1||target>pages;
+    b.addEventListener('click',()=>zatcaFetchHistory(b,section==='documents'?target:page,section==='audit'?target:auditPage,section==='certificates'?target:certificatePage));controls.append(b);
+   }out.append(controls);
+  }
   table(L('Local documents','المستندات المحلية'),[L('Number','الرقم'),L('Type','النوع'),L('Unit','الوحدة'),L('Local status','الحالة المحلية'),L('Attempts','المحاولات'),L('Accounting','المحاسبة'),L('Artifact','المرفق')],
    r.documents.map(d=>[d.number,d.type,d.unitId,label[d.status]||L('Unknown','غير معروف'),d.attempts,d.accountingState,d.artifactState]));
+  paging('documents',page,r.count);
   table(L('Certificate metadata — no official verification','بيانات الشهادات — دون تحقق رسمي'),[L('Unit','الوحدة'),L('Kind','النوع'),L('Expiry','الانتهاء'),L('Local status','الحالة المحلية')],r.certificates.map(c=>[c.unitId,c.kind,c.notAfter,c.status]));
-  table(L('Recent local audit events','أحداث التدقيق المحلية الأخيرة'),[L('Action','الإجراء'),L('Actor','المستخدم'),L('Time','الوقت')],r.audits.map(a=>[a.action,a.actor,a.at]));
-  const controls=document.createElement('div');controls.className='actions';
-  for(const [n,t] of [[page-1,L('Previous','السابق')],[page+1,L('Next','التالي')]]){const b=document.createElement('button');b.type='button';b.textContent=t;b.disabled=n<1||n>Math.ceil(Math.max(r.count,1)/25);b.addEventListener('click',()=>zatcaFetchHistory(b,n));controls.append(b);}out.append(controls);
- }catch(_){out.textContent=L('History could not be read. No official status confirmed.','تعذر قراءة السجل. لا يوجد تأكيد رسمي.');}finally{button.disabled=false;}
+  paging('certificates',certificatePage,r.certificateCount);
+  table(L('Local audit events','أحداث التدقيق المحلية'),[L('Action','الإجراء'),L('Actor','المستخدم'),L('Time','الوقت'),L('Unit','الوحدة')],r.audits.map(a=>[a.action,a.actor,a.at,a.unitId]));
+  paging('audit',auditPage,r.auditCount);
+ }catch(_){out.textContent=L('History could not be read. No official status confirmed.','تعذر قراءة السجل. لا يوجد تأكيد رسمي.');}finally{button.disabled=false;delete panel.dataset.zatcaHistoryLoading;}
+
 }
 function zatcaOnboardingCheckForm(ar){
  const L=(en,aa)=>ar?aa:en,field=(name,en,aa)=>`<label>${L(en,aa)}<input name="${name}" maxlength="1000" required dir="auto"></label>`;

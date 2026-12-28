@@ -72,7 +72,7 @@ const {server}=require('../server/server');
  await history.getByText('Local records: 0 | Customer delivery disabled.',{exact:true}).waitFor();
  assert.match(await history.innerText(),/Local documents/);
  assert.match(await history.innerText(),/Certificate metadata/);
- assert.match(await history.innerText(),/Recent local audit events/);
+ assert.match(await history.innerText(),/Local audit events/);
 
  await page.locator('#erpLanguage').click();
  await page.getByRole('button',{name:'فحص الجاهزية'}).click();
