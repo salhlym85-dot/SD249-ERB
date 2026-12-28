@@ -290,6 +290,7 @@ function directoryFilters(label){
 }
 function filterDirectory(input){
   const section=input.closest('.directory-section');
+  if(section.dataset.party)return partyApply(section,1);
   const query=section.querySelector('[data-directory-search]').value.trim().toLowerCase();
   const status=section.querySelector('[data-directory-status]').value;
   let visible=0;
@@ -323,6 +324,7 @@ function manageParty(button,action){
     list.splice(list.indexOf(p),1);
     if(draft['partyEdit_'+kind]===id)delete draft['partyEdit_'+kind];
   }else if(action==='toggle'){
+    if(p.active!==false&&!confirm(ERPText.language==='ar'?`إيقاف ${p.name}؟ لا يمكن استخدامه في معاملات جديدة.`:`Deactivate ${p.name}? It cannot be used on new transactions until reactivated.`))return;
     p.active=p.active===false;
   }else return;
   const message=action==='delete'?'Contact deleted':p.active?'Contact reactivated':'Contact deactivated';
@@ -421,36 +423,6 @@ function partyForm(kind,p={},title){
     ${kind==='cust'?zatcaProfileFields(p):''}
     <div class="actions"><button>${p.id?ERPText.text("Save changes"):ERPText.text("Add")}</button><button type="button" class="ghost" onclick="closePartyForm('${kind}')">${ERPText.markupLabel("Cancel")}</button></div>
   </form>`;
-}
-function partyDirectory(kind,label,linked){
-  const module=kind==='cust'?'sales':'purchase';
-  if(window.ERPCloud?.active&&!ERPAccess.can(ERPCloud.state.user,module))return '';
-  const list=partyList(kind),writable=erpModuleWrite(module),editId=draft['partyEdit_'+kind];
-  const editing=editId?list.find(p=>p.id===editId):undefined;
-  const singular=kind==='cust'?'customer':'supplier';
-  return `<section class="card directory-section" id="sec-${kind}">
-    <header class="directory-section-head"><h3>${esc(ERPText.text(label))}</h3>${writable?`<button type="button" onclick="openPartyForm('${kind}')">${esc(ERPText.text("Add "+singular))}</button>`:''}</header>
-    ${writable&&editId!==undefined?partyForm(kind,editing,`${editing?'Edit':'Add'} ${singular}`):''}
-    ${directoryTransferBar(kind==='cust'?'customers':'suppliers')}
-    ${directoryFilters(label.toLowerCase())}
-    <div class="directory-grid">${list.map(p=>{
-      const active=p.active!==false;
-      return `<article class="directory-record" data-kind="${kind}" data-id="${esc(p.id)}" data-status="${active?'active':'inactive'}">
-        <header class="directory-record-head"><div><h4 dir="auto">${esc(p.name)}</h4>${p.nameAr?`<p class="muted" dir="auto">${esc(p.nameAr)}</p>`:''}</div><span class="pill ${active?'paid':'credited'}">${active?ERPText.text("Active"):ERPText.text("Inactive")}</span></header>
-        ${directoryDetails([['Commercial registration',p.crn],['Unified number',p.unifiedNo],['VAT number',p.vatNo],['City',p.city],['Payment terms',p.terms==null?'':p.terms+' days'],['Contact person',p.attention],...(kind==='cust'?[['Credit limit',p.creditLimit?'SAR '+fmt(p.creditLimit):'No limit']]:[]),['Address',p.address]])}
-        ${writable?`<footer class="directory-record-actions">
-          <button type="button" class="ghost" onclick="manageParty(this,'edit')">${ERPText.markupLabel("Edit")}</button>
-          <button type="button" class="ghost" onclick="manageParty(this,'toggle')">${active?ERPText.text("Deactivate"):ERPText.text("Reactivate")}</button>
-          ${linked.has(p.id)?'':`<button type="button" class="ghost btn-danger" onclick="manageParty(this,'delete')">${ERPText.markupLabel("Delete")}</button>`}
-        </footer>`:''}
-      </article>`;
-    }).join('')}</div>
-    <p class="muted" data-directory-empty ${list.length?'hidden':''}>${esc(ERPText.text("No "+label.toLowerCase()+" to display."))}</p>
-  </section>`;
-}
-function vParties(){
-  const linked=ERPAccess.referencedPartyIds(S,[...S.customers,...S.suppliers].map(p=>p.id));
-  return `<h2>${ERPText.markupLabel("Customers &amp; suppliers")}</h2>${partyDirectory('cust','Customers',linked)}${partyDirectory('sup','Suppliers',linked)}`;
 }
 function vRep(){
   const R=rep, asOf=R.to||today(), f=R.from||null, to=R.to||null;
