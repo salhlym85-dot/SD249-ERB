@@ -192,6 +192,19 @@ try{
   assert.equal(w.zatca.activeStockReservations(environment).length,0);
   const altered=structuredClone(posted);altered.stockMoves[1].value=-79;
   assert.throws(()=>w.commit(altered,w.current(),user,'tamper stock'),/altered/);
+  const forgedIssue=structuredClone(posted);forgedIssue.stockMoves.push({...forgedIssue.stockMoves[1],id:'FORGED-ISSUE',seq:++forgedIssue.stockSeq});
+  assert.throws(()=>w.commit(forgedIssue,w.current(),user,'duplicate fiscal issue'),/Fiscal stock evidence/);
+  const forgedSerial=structuredClone(posted);forgedSerial.stockSerials[0].status='in';delete forgedSerial.stockSerials[0].moveOutId;
+  assert.throws(()=>w.commit(forgedSerial,w.current(),user,'re-enable sold serial'),/Fiscal stock evidence/);
+  const forgedReturn=structuredClone(posted);forgedReturn.stockMoves.push({...forgedReturn.stockMoves[1],id:'FORGED-RETURN',seq:++forgedReturn.stockSeq,qty:1,value:80,type:'reversal',src:'MANUAL',ref:'',reversalOf:posted.stockMoves[1].id});
+  assert.throws(()=>w.commit(forgedReturn,w.current(),user,'return without verified procedure'),/Fiscal stock evidence/);
+  const legitimate=structuredClone(posted);legitimate.stockLots.push({id:'LOT2',itemId:'MAT',whId:'WH1',receivedOn:date,unitCost:90});
+  legitimate.stockMoves.push({id:'MV-NEW-RECEIPT',seq:++legitimate.stockSeq,itemId:'MAT',whId:'WH1',lotId:'LOT2',date,qty:1,value:90,unitCost:90,type:'opening'});
+  legitimate.stockSerials.push({id:'SERIAL2',serial:'SYNTHETIC-2',itemId:'MAT',whId:'WH1',lotId:'LOT2',status:'in'});
+  w.commit(legitimate,w.current(),user,'independent serial stock receipt');assert.equal(w.current().data.stockSerials.length,2);
+  const oldMarker=structuredClone(posted.fiscalPostingReceipts[0]);delete oldMarker.stockEvidenceHash;
+  assert.equal(Receipt.confirmLinked(posted,oldMarker),true);
+  console.log('PASS blocked duplicate fiscal stock issue, sold serial reactivation, unverified reversal; unrelated receipt allowed, older receipt remains readable.');
   console.log('PASS serialized direct material allocation, atomic rollback, 100 posting retries, 1150 receivable, 80 cost of sales and single issue; immutable stock movement.');
  }finally{ss.close();}
  const rentalData=fixture();
@@ -210,6 +223,10 @@ try{
   assert.equal(posted.invoices[0].soId,'SO1');assert.equal(posted.invoices[0].fulfillment[0].id,'CTS1');assert.equal(posted.invoices[0].fulfillment[0].qty,1);
   assert.equal(posted.salesOrders[0].lines[0].invoicedQty,1);assert.equal(posted.invoiceDrafts.length,0);assert.equal(posted.journal.length,1);
   assert.equal(w.zatca.activeFulfillmentReservations(environment,'SO1').length,0);
+  const changedTimesheet=structuredClone(posted);changedTimesheet.customerTimesheets[0].rows[0].qty=2;
+  assert.throws(()=>w.commit(changedTimesheet,w.current(),user,'alter billed service evidence'),/Fiscal stock evidence|Fiscal fulfillment evidence|Invoiced evidence/);
+  const resetOrder=structuredClone(posted);resetOrder.salesOrders[0].lines[0].invoicedQty=0;
+  assert.throws(()=>w.commit(resetOrder,w.current(),user,'reset billed quantity'),/Fiscal stock evidence|Fiscal fulfillment evidence|Posted quantity does not agree/);
   console.log('PASS linked equipment rental posting, approved timesheet and order counters reconciled; no duplicate stock/ledger movement.');
  }finally{rs.close();}
  const delivered=structuredClone(stockData);
@@ -232,6 +249,11 @@ try{
   assert.equal(posted.invoices.length,1);assert.equal(posted.invoices[0].total,1150);assert.equal(posted.invoices[0].fulfillment[0].id,'DN1');
   assert.equal(posted.salesOrders[0].lines[0].invoicedQty,1);assert.equal(posted.stockMoves.length,2);
   assert.equal(posted.journal.length,2);const c=posted.journal.find(x=>x.source==='COGS');assert.equal(c.lines.reduce((s,l)=>s+l.debit,0),33.33);assert.equal(c.lines.reduce((s,l)=>s+l.credit,0),33.33);
+  const changedPhysical=structuredClone(posted);changedPhysical.stockMoves[1].value=-99;changedPhysical.stockDocs[0].lines[0].value=99;changedPhysical.stockDocs[0].value=99;
+  assert.throws(()=>w.commit(changedPhysical,w.current(),user,'alter original physical evidence and totals'),/Fiscal stock evidence/);
+  const evidenceReceipt=posted.fiscalPostingReceipts[0];assert.ok(evidenceReceipt.stockEvidenceHash);
+  assert.throws(()=>Receipt.confirmLinked(changedPhysical,evidenceReceipt),/Fiscal stock evidence/);
+  console.log('PASS altered pre-existing delivery quantity/cost evidence rejected even if document and movement totals match.');
   console.log('PASS delivered material invoice with 33.33 cost of sales and no duplicated physical issue.');
  }finally{ds.close();}
  console.log('PASS actual isolated Node JSON pointer + fiscal SQLite restart reconciliation, DO SQLite atomic rollback, 100 overlapping scheduled posting retries each, immutable server receipt, balanced 97,750 / retention, NO official clearance or production posting.');
