@@ -362,14 +362,14 @@ export class ErpEngine{
    }
    if(route==='zatca/history'&&method==='GET'){
     const denied=need('admin');if(denied)return denied;if(recheck().role!=='admin')return fail(403,'Administrator only');
-    try{return response(200,S.zatca.history(url.searchParams.get('environment'),{page:Number(url.searchParams.get('page')||1),status:url.searchParams.get('status')||'ALL'}));}catch(e){if([400,422].includes(e.code))return fail(e.code,e.message);throw e;}
+    try{return response(200,S.zatca.history(url.searchParams.get('environment'),{page:Number(url.searchParams.get('page')||1),auditPage:Number(url.searchParams.get('auditPage')||url.searchParams.get('page')||1),certificatePage:Number(url.searchParams.get('certificatePage')||1),status:url.searchParams.get('status')||'ALL'}));}catch(e){if([400,422].includes(e.code))return fail(e.code,e.message);throw e;}
    }
    const fiscalArtifact=/^zatca\/documents\/(sandbox|simulation|production)\/([A-Za-z0-9_.-]{1,100})\/(CLEARED_XML|PDF_A3)$/.exec(route);
    if(fiscalArtifact&&method==='GET'){
     const denied=need('admin');if(denied)return denied;if(recheck().role!=='admin')return fail(403,'Administrator only');
     try{return response(409,S.zatca.customerArtifact(fiscalArtifact[1],fiscalArtifact[2],fiscalArtifact[3]));}catch(e){if([400,404,409,422].includes(e.code))return fail(e.code,e.message);throw e;}
    }
-   if(route==='zatca/status'&&method==='GET'){const x=need('admin');if(x)return x;return response(200,S.zatca.diagnostics());}
+   if(route==='zatca/status'&&method==='GET'){const x=need('admin');if(x)return x;if(recheck().role!=='admin')return fail(403,'Administrator only');return response(200,S.zatca.diagnostics());}
    if(route==='status'&&method==='GET')return response(200,{cloud:true,version:2,needsSetup:S.countUsers()===0,setupTokenRequired:true,freeHosting:true,authKdf:'scrypt-32768-8-3',pollAfterMs:45000,maxDataBytes:LIMITS.dataBytes});
    if(route==='setup'&&method==='POST'){
     phase='setup.check-existing';

@@ -41,6 +41,10 @@ try{
  assert.equal((await api('zatca/onboarding/profile','POST',{...egsInputs,baseRev:put.body.rev},admin)).body.alreadySaved,true);assert.equal((await api('zatca/onboarding/profile','POST',{...egsInputs,environment:'production',baseRev:put.body.rev},admin)).status,409);
  const h=await api('zatca/history?environment=sandbox','GET',undefined,admin);assert.equal(h.status,200);assert.equal(h.body.count,0);assert.equal(h.body.customerDeliveryEnabled,false);
  assert.equal((await api('zatca/history?environment=sandbox')).status,401);
+ const independent=await api('zatca/history?environment=simulation&status=SUBMITTING&auditPage=2&certificatePage=2','GET',undefined,admin);
+ assert.equal(independent.status,200);assert.equal(independent.body.count,0);assert.equal(independent.body.auditCount,2);assert.equal(independent.body.auditPage,2);assert.equal(independent.body.certificatePage,2);
+ assert.equal((await api('zatca/history?environment=sandbox&auditPage=0','GET',undefined,admin)).status,400);
+
  const a=await api('zatca/documents/sandbox/unknown/PDF_A3','GET',undefined,admin);assert.equal(a.status,404);
 
 
