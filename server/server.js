@@ -196,6 +196,15 @@ async function api(req,res,route){
     const fresh=sessionUser(req);if(!fresh)return send(res,401,{error:'Session expired'});if(fresh.u.role!=='admin')return send(res,403,{error:'Administrator only'});
     return send(res,200,ZatcaOnboarding.validateSavedCompany(committed.data,draft));
   }
+  if(route==='zatca/history'&&method==='GET'){
+    if(!need('admin'))return;await writing;const fresh=sessionUser(req);if(!fresh)return send(res,401,{error:'Session expired'});if(fresh.u.role!=='admin')return send(res,403,{error:'Administrator only'});
+    try{const q=new URL(req.url,'http://localhost').searchParams;return send(res,200,zatcaFiscalStore().history(q.get('environment'),{page:Number(q.get('page')||1),status:q.get('status')||'ALL'}));}catch(e){if([400,422].includes(e.code))return send(res,e.code,{error:e.message});throw e;}
+  }
+  const fiscalArtifact=/^zatca\/documents\/(sandbox|simulation|production)\/([A-Za-z0-9_.-]{1,100})\/(CLEARED_XML|PDF_A3)$/.exec(route);
+  if(fiscalArtifact&&method==='GET'){
+    if(!need('admin'))return;await writing;const fresh=sessionUser(req);if(!fresh)return send(res,401,{error:'Session expired'});if(fresh.u.role!=='admin')return send(res,403,{error:'Administrator only'});
+    try{return send(res,409,zatcaFiscalStore().customerArtifact(fiscalArtifact[1],fiscalArtifact[2],fiscalArtifact[3]));}catch(e){if([400,404,409,422].includes(e.code))return send(res,e.code,{error:e.message});throw e;}
+  }
   if(route==='zatca/status'&&method==='GET'){if(!need('admin'))return;await writing;if(!sessionUser(req))return send(res,401,{error:'Session expired'});return send(res,200,zatcaFiscalStore().diagnostics());}
   if(route==='status'&&method==='GET') return send(res,200,{cloud:true,needsSetup:users.length===0,version:2,setupTokenRequired:PROD});
 

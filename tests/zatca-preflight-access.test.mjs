@@ -22,6 +22,13 @@ const tests=async(raw,label,expectedSchema)=>{
  const on=await api(onboarding,'POST',egs,admin);assert.equal(on.status,200,JSON.stringify(on.body));assert.equal(on.body.status,'LOCAL_PROFILE_VALID_NOT_ONBOARDED',JSON.stringify(on.body));assert.equal(on.body.officialOnboardingVerified,false);
  const onBad=await api(onboarding,'POST',{...egs,serial:'bad|separator'},admin);assert.equal(onBad.body.status,'LOCAL_PROFILE_VALIDATION_FAILED');assert.ok(onBad.body.errors.some(e=>e.field==='serial'));
  const status=await api('zatca/status','GET',undefined,admin);assert.ok(status.body.environments.every(e=>e.units.length===0&&e.documentCount===0));
+ const history='zatca/history?environment=simulation';
+ assert.equal((await api(history)).status,401);assert.equal((await api(history,'GET',undefined,sales)).status,403);
+ const h=await api(history,'GET',undefined,admin);assert.equal(h.status,200);assert.equal(h.body.count,0);assert.equal(h.body.customerDeliveryEnabled,false);
+ assert.equal((await api('zatca/history?environment=unknown','GET',undefined,admin)).status,422);
+ assert.equal((await api(history+'&page=0','GET',undefined,admin)).status,400);
+ const artifact='zatca/documents/simulation/unknown/CLEARED_XML';assert.equal((await api(artifact,'GET',undefined,sales)).status,403);assert.equal((await api(artifact,'GET',undefined,admin)).status,404);
+
  const route='zatca/preflight/direct/pfdraft';
  assert.equal((await api(route)).status,401);assert.equal((await api(route,'GET',undefined,hr)).status,403);
  const first=await api(route,'GET',undefined,sales);assert.equal(first.status,200,JSON.stringify(first.body));assert.equal(first.body.status,'LOCAL_PREFLIGHT_PASS_NOT_CLEARANCE');assert.equal(first.body.calculation.total,'1150.00');assert.equal(first.body.revision,saved.body.rev);assert.equal(first.body.transmissionEnabled,false);assert.equal(first.body.accountingValidation.status,'LOCAL_JOURNAL_CANDIDATE_MATCH',JSON.stringify(first.body));assert.equal(first.body.accountingValidation.postingEnabled,false);assert.ok(!('journalLines'in first.body.accountingValidation));assert.equal(first.body.structuralValidation,expectedSchema);assert.equal(first.body.canonicalization,expectedSchema);

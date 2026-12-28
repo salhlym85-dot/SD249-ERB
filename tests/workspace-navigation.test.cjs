@@ -65,6 +65,15 @@ const {server}=require('../server/server');
  await page.waitForFunction(()=>document.querySelector('[data-zatca-readiness]')?.textContent.includes('Developer sandbox'));
  const ready=page.locator('[data-zatca-readiness]');assert.match(await ready.innerText(),/transmission disabled/i);
  assert.match(await ready.innerText(),/Simulation/);assert.match(await ready.innerText(),/Production/);
+ await page.getByText('Fiscal history and diagnostics',{exact:true}).click();
+ await page.locator('[data-zatca-history-env]').selectOption('simulation');
+ await page.getByRole('button',{name:'View fiscal history',exact:true}).click();
+ const history=page.locator('[data-zatca-history-output]');
+ await history.getByText('Local records: 0 | Customer delivery disabled.',{exact:true}).waitFor();
+ assert.match(await history.innerText(),/Local documents/);
+ assert.match(await history.innerText(),/Certificate metadata/);
+ assert.match(await history.innerText(),/Recent local audit events/);
+
  await page.locator('#erpLanguage').click();
  await page.getByRole('button',{name:'فحص الجاهزية'}).click();
  await page.waitForFunction(()=>document.querySelector('[data-zatca-readiness]')?.textContent.includes('بيئة المطور'));

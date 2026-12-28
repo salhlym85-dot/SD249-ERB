@@ -38,6 +38,18 @@ const make=(environment,egsId,businessId,seq,other={})=>{const issuedAt=new Date
  const out=await Promise.all(concurrent);assert.equal(new Set(out.map(x=>x.uuid)).size,100);assert.equal(new Set(out.map(x=>x.icv)).size,100);
  const rows=adapter.rows("SELECT * FROM zatca_documents WHERE company_id=? AND environment='sandbox' AND egs_id='A' ORDER BY icv",COMPANY);
  assert.equal(rows.length,101);let prev=INITIAL_PIH;for(const [i,d] of rows.entries()){assert.equal(d.icv,i+1);assert.equal(d.pih,prev);prev=d.invoice_hash;assert.equal(createHash('sha256').update(d.submitted_xml).digest('hex'),d.xml_integrity_hash);}
+ const history=store.history('sandbox'),secondPage=store.history('sandbox',{page:2});
+ assert.equal(history.count,101);assert.equal(history.documents.length,25);assert.equal(secondPage.documents.length,25);
+ assert.equal(new Set([...history.documents,...secondPage.documents].map(d=>d.id)).size,50);
+ assert.equal(history.customerDeliveryEnabled,false);assert.equal(history.officialClearanceVerified,false);
+ assert.equal(history.summary.find(x=>x.status==='READY_FOR_CLEARANCE').n,101);
+ assert.equal(store.history('simulation').count,0);assert.equal(store.history('production').count,0);
+ assert.ok(history.documents.every(d=>!('submitted_xml'in d)&&!('snapshot_json'in d)&&!('uuid'in d)));
+ assert.ok(history.audits.every(a=>!('detail_json'in a)));
+ assert.equal(store.history('sandbox',{status:'REJECTED'}).count,0);
+ assert.throws(()=>store.history('sandbox',{page:0}),/filter/);assert.throws(()=>store.history('sandbox',{status:"' OR 1=1"}),/filter/);
+ assert.throws(()=>store.customerArtifact('sandbox',first.id,'CLEARED_XML'),/Customer delivery disabled/);
+ assert.throws(()=>store.customerArtifact('simulation',first.id,'CLEARED_XML'),/not found/);
  assert.equal(store.sequence('sandbox','A').pih,prev);assert.equal(store.sequence('sandbox','B').icv,0);assert.equal(store.sequence('simulation','A').icv,0);
  const restored=new FiscalStore(adapter);assert.equal(restored.sequence('sandbox','A').icv,101,'migration is idempotent and does not reset the counter');assert.equal(restored.diagnostics().productionEnabled,false);
  assert.equal(adapter.one("SELECT COUNT(*) AS n FROM zatca_outbox WHERE state='DISABLED'").n,101);

@@ -37,6 +37,10 @@ try{
  const egsInputs={environment:'simulation',commonName:'TEST-EGS',manufacturer:'Synthetic maker',model:'test',serial:'01',organizationalUnit:'Khobar',location:'Synthetic address',industry:'Rental'};
  const on=await api('zatca/onboarding/validate','POST',egsInputs,admin);assert.equal(on.status,200);assert.equal(on.body.status,'LOCAL_PROFILE_VALID_NOT_ONBOARDED',JSON.stringify(on.body));assert.equal(on.body.transmissionEnabled,false);
  assert.equal((await api('zatca/onboarding/validate','POST',egsInputs)).status,401);
+ const h=await api('zatca/history?environment=sandbox','GET',undefined,admin);assert.equal(h.status,200);assert.equal(h.body.count,0);assert.equal(h.body.customerDeliveryEnabled,false);
+ assert.equal((await api('zatca/history?environment=sandbox')).status,401);
+ const a=await api('zatca/documents/sandbox/unknown/PDF_A3','GET',undefined,admin);assert.equal(a.status,404);
+
 
  const cold=await api('zatca/preflight/so/rental','GET',undefined,admin);
  assert.equal(cold.status,200,JSON.stringify(cold.body));assert.equal(cold.body.structuralValidation,'PASS',JSON.stringify(cold.body));assert.equal(cold.body.canonicalization,'PASS');assert.equal(cold.body.calculation.total,'97750.00');assert.equal(cold.body.accountingValidation.status,'LOCAL_JOURNAL_CANDIDATE_MATCH',JSON.stringify(cold.body));assert.equal(cold.body.accountingValidation.postingEnabled,false);
