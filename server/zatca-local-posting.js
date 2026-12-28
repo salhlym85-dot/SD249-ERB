@@ -67,12 +67,12 @@ function prepare(store,environment,id,erp,actor,authorization){
   }
   const cogs=reservation?.cogsJournalLines?.length?{id:cogsId,date:p.date,source:'COGS',memo:'ISOLATED COST OF SALES EXERCISE',lines:reservation.cogsJournalLines.map(l=>({...l,debit:Number(l.debit),credit:Number(l.credit)}))}:null;
   const fulfillment=(reservation?.allocations||[]).map(a=>({...a,qty:Number(a.quantity),...(a.stockCost!==undefined?{stockCost:Number(a.stockCost)}:{})}));
-  const invoice={id:invoiceId,no:d.business_number,date:p.date,customerId:p.customerId,jeId:journalId,net:Number(p.net),vat:Number(p.vat),total:Number(p.total),ret:Number(p.retention),paidTrade:0,paidRet:0,payments:[],lines,localFiscalTestOnly:true,
+  const invoice={id:invoiceId,no:d.business_number,date:p.date,customerId:p.customerId,jeId:journalId,net:Number(p.net),vat:Number(p.vat),total:Number(p.total),ret:Number(p.retention),paidTrade:0,paidRet:0,payments:[],lines,subtype:'standard',fiscalIssueDate:d.issue_date,localFiscalTestOnly:true,
    ...(order?{soId:order.id,soNo:order.no||'',billingBasis:erp.data.settings?.g1?.deliveredOnly===true?'evidence':'order',fulfillment,dnIds:[...new Set(fulfillment.filter(x=>x.kind==='dn').map(x=>x.id))],timesheetIds:[...new Set(fulfillment.filter(x=>x.kind==='cts').map(x=>x.id))],issuedLines}:{}),
    ...(moves.length?{stockMoveIds:moves.map(m=>m.id),whId:moves[0].whId}:{}),...(cogs?{cogsJeId:cogs.id}:{})};
   const journal={id:journalId,date:p.date,source:'INV',memo:'ISOLATED FISCAL POSTING EXERCISE',lines:p.journalLines.map(l=>({...l,debit:Number(l.debit),credit:Number(l.credit)}))};
   reconcileCandidate(p,invoice,journal,erp.data);
-  const payload={plan:p,invoice,journal,cogs,moves,serialUpdates,stockSeq:seq,orderClaims:reservation?.orderClaims||[],issuedLines,kind,orderId:order?.id||null,draftId:d.business_id},planHash=Receipt.hash(payload);
+  const payload={plan:p,invoice,journal,cogs,moves,serialUpdates,stockSeq:seq,invoiceHashScope:Receipt.CORE_SCOPE,orderClaims:reservation?.orderClaims||[],issuedLines,kind,orderId:order?.id||null,draftId:d.business_id},planHash=Receipt.hash(payload);
   store.db.exec('INSERT INTO zatca_posting_intents VALUES(?,?,?,?,?,?,?,?)',id,mode,planHash,erp.meta.rev,invoiceId,journalId,JSON.stringify(payload),at());
   store.audit(environment,d.egs_id,id,'local_test_posting_intent',actor,{planHash});
   return {documentId:id,planHash,mode,officialClearanceVerified:false};
@@ -87,7 +87,7 @@ function prepareNoteInside(store,d,erp,actor){
  if(markers.length!==1||markers[0].invoiceId!==p.originalId)fail('Correction origin receipt missing');Receipt.confirmLinked(erp.data,markers[0]);
  const invoiceId='NOTE-'+d.uuid.replace(/-/g,'').slice(0,24),journalId='JE-'+d.uuid.replace(/-/g,'').slice(0,24);
  if(Receipt.noteRows(erp.data).some(n=>n.no===d.business_number||n.id===invoiceId)||erp.data.journal.some(j=>j.id===journalId))fail('Duplicate correction accounting identity');
- const invoice={id:invoiceId,no:d.business_number,documentType:d.document_type,originalInvoiceId:p.originalId,originalNumber:p.originalNumber,customerId:p.customerId,date:p.date,jeId:journalId,net:Number(p.net),vat:Number(p.vat),total:Number(p.total),ret:Number(p.retention),claims:p.claims,correctionReason:immutable.correctionReason,localFiscalTestOnly:true};
+ const invoice={id:invoiceId,no:d.business_number,documentType:d.document_type,originalInvoiceId:p.originalId,originalNumber:p.originalNumber,customerId:p.customerId,date:p.date,jeId:journalId,net:Number(p.net),vat:Number(p.vat),total:Number(p.total),ret:Number(p.retention),claims:p.claims,taxBreakdown:p.taxBreakdown,correctionReason:immutable.correctionReason,localFiscalTestOnly:true};
  const journal={id:journalId,date:p.date,source:d.document_type==='381'?'CN':'DN',memo:'ISOLATED FISCAL CORRECTION EXERCISE',lines:p.journalLines.map(l=>({...l,debit:Number(l.debit),credit:Number(l.credit)}))};
  const payload={plan:p,invoice,journal,kind:'note',draftId:null},planHash=Receipt.hash(payload);
  store.db.exec('INSERT INTO zatca_posting_intents VALUES(?,?,?,?,?,?,?,?)',d.id,mode,planHash,erp.meta.rev,invoiceId,journalId,JSON.stringify(payload),at());
@@ -96,7 +96,7 @@ function prepareNoteInside(store,d,erp,actor){
 }
 function receiptFor(intent,payload){
  const related={cogsJournalId:payload.cogs?.id||null,cogsJournalHash:payload.cogs?Receipt.hash(payload.cogs):null,stockMovements:(payload.moves||[]).map(m=>({id:m.id,hash:Receipt.hash(m)}))};
- const base={documentId:intent.document_id,mode,planHash:intent.plan_hash,erpRevision:intent.expected_rev+1,invoiceId:intent.invoice_id,journalId:intent.journal_id,invoiceHash:Receipt.hash(payload.invoice),journalHash:Receipt.hash(payload.journal)};
+ const base={documentId:intent.document_id,mode,planHash:intent.plan_hash,erpRevision:intent.expected_rev+1,invoiceId:intent.invoice_id,journalId:intent.journal_id,invoiceHash:Receipt.invoiceFingerprint(payload.invoice,payload.invoiceHashScope),journalHash:Receipt.hash(payload.journal),...(payload.invoiceHashScope?{invoiceHashScope:payload.invoiceHashScope}:{})};
  // Version 3 intents had no related records. Keep their durable marker exact.
  return payload.kind?{...base,...related,relatedHash:Receipt.hash(related),...(payload.kind==='note'?{documentType:payload.invoice.documentType,originalInvoiceId:payload.invoice.originalInvoiceId}:{})}:base;
 }

@@ -140,6 +140,7 @@ function cnClose(){document.getElementById('cnWindow')?.remove();}
 function cnValues(){const f=document.querySelector('#cnWindow form');return {date:f.date.value,reason:f.reason.value.trim(),note:f.note.value.trim()};}
 function promptCN(id){
   const inv=S.invoices.find(i=>i.id===id); if(!inv||inv.creditedBy) return;
+  if(inv.localFiscalTestOnly)return toast('Fiscal invoices require the controlled correction workflow.',true);
   cnClose();
   const rows=inv.lines.map((l,i)=>`<tr><td class="c">${i+1}</td><td>${esc(l.desc)}${l.descAr?`<small>${esc(l.descAr)}</small>`:''}</td><td class="c">${l.qty}</td><td class="n">${fmt(l.price)}</td><td class="n">${fmt(l.net)}</td><td class="c">${(CATRATE[l.cat]*100).toFixed(0)}%</td><td class="n">${fmt(l.vat)}</td><td class="n">${fmt(r2(l.net+l.vat))}</td></tr>`).join('');
   const box=document.createElement('dialog');box.id='cnWindow';box.className='cn-window';

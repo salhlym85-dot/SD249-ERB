@@ -118,8 +118,8 @@ function auditBooks(){
   add('Balance sheet: assets = liabilities + equity + profit', Math.abs(assets-rhs)<0.005, `${fmt(assets)} vs ${fmt(rhs)}`);
   const invBad=[];
   S.invoices.forEach(i=>{
-    const pt=r2(i.payments.filter(p=>p.kind!=='ret').reduce((s,p)=>s+p.amount,0));
-    const pr=r2(i.payments.filter(p=>p.kind==='ret').reduce((s,p)=>s+p.amount,0));
+    const pt=r2(i.payments.filter(p=>p.kind!=='ret').reduce((s,p)=>s+(p.applied??p.amount),0));
+    const pr=r2(i.payments.filter(p=>p.kind==='ret').reduce((s,p)=>s+(p.applied??p.amount),0));
     const vat=calcLines(i.lines.map(l=>({...l}))).vat;
     if(Math.abs(pt-i.paidTrade)>0.005||Math.abs(pr-i.paidRet)>0.005||Math.abs(vat-i.vat)>0.005||(!i.creditedBy&&(i.paidTrade+i.paidRet)>i.total+0.005)) invBad.push(i.no);
   });
@@ -150,7 +150,7 @@ function auditBooks(){
     if(Math.abs(exp-led)>0.005) supBad.push(`${s.name} (ledger ${fmt(-led)}, bills ${fmt(-exp)})`);
   });
   add('Supplier ledgers agree with bills and payments', !supBad.length, supBad.slice(0,5).join('; '));
-  const outV=r2(S.invoices.filter(i=>!i.creditedBy).reduce((s,i)=>s+i.vat,0)), inV=r2(S.bills.reduce((s,b)=>s+b.vat,0));
+  const outV=r2(S.invoices.filter(i=>!i.creditedBy).reduce((s,i)=>s+i.vat+FiscalNoteReport.delta(S,i).vat,0)), inV=r2(S.bills.reduce((s,b)=>s+b.vat,0));
   const total=kind=>r2(vatLedgerCodes(kind).reduce((v,c)=>v+balOf(m,c),0)),ledOut=total('output'),ledIn=total('input');
   add('VAT return reconciles to the VAT ledger (configured accounts)',
       Math.abs(outV-ledOut)<0.005&&Math.abs(inV-ledIn)<0.005, `output ${fmt(outV)} / ledger ${fmt(ledOut)}; input ${fmt(inV)} / ledger ${fmt(ledIn)}`);
@@ -191,6 +191,8 @@ createBill=atomicFn(createBill);
 receivePayment=atomicFn(receivePayment);
 payBill=atomicFn(payBill);
 recordPartnerPayment=atomicFn(recordPartnerPayment);
+applyPartnerAdvance=atomicFn(applyPartnerAdvance);
+refundPartnerAdvance=atomicFn(refundPartnerAdvance);
 createCreditNote=atomicFn(createCreditNote);
 refundCredit=atomicFn(refundCredit);
 createPayroll=atomicFn(createPayroll);

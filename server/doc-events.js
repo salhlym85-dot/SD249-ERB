@@ -14,7 +14,9 @@ function build(b,user,data,Access){
  if(!ACTS.has(b?.act))fail(400,'Unknown document event');
  if(!/^[A-Za-z0-9-]{8,64}$/.test(attempt))fail(400,'Attempt id required');
  const visible=Access.project(data,user)?.[section];
- if(!Array.isArray(visible)||!visible.some(r=>r&&String(r.id)===docId))fail(404,'Document not found');
+ const record=Array.isArray(visible)?visible.find(r=>r&&String(r.id)===docId):null;
+ if(!record)fail(404,'Document not found');
+ if(record.localFiscalTestOnly===true)fail(409,'Fiscal test documents cannot be delivered.');
  const m=b.meta&&typeof b.meta==='object'?b.meta:{};
  const meta={channel:['email','post'].includes(m.channel)?m.channel:'',to:emails(m.to),cc:emails(m.cc),subject:clean(m.subject,200),
   attachment:clean(m.attachment,120),version:clean(m.version,40),copy:m.copy==='signed'?'signed':'normal',document:clean(m.document,60)};

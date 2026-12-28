@@ -1,10 +1,10 @@
 /* ---------- sales invoices (B2B standard / B2C simplified) ---------- */
 function invCalc(inv){
   if(inv.creditedBy) return {outTrade:0,outRet:0,out:0,status:'credited'};
-  const trade=r2(inv.total-inv.ret);
-  const outTrade=r2(trade-inv.paidTrade), outRet=r2(inv.ret-inv.paidRet);
+  const adjustment=FiscalNoteReport.delta(S,inv),trade=r2(inv.total-inv.ret+adjustment.trade);
+  const outTrade=r2(trade-inv.paidTrade), outRet=r2(inv.ret+adjustment.retention-inv.paidRet);
   const out=r2(outTrade+outRet);
-  return {outTrade,outRet,out,status:out<=0.005?'paid':(inv.paidTrade+inv.paidRet>0?'partial':'open')};
+  return {outTrade,outRet,out,status:out<-.005&&adjustment.total!==0?'credit':out<=0.005?'paid':(inv.paidTrade+inv.paidRet>0?'partial':'open')};
 }
 // direct posting: the typed lines become an in-memory order, so the same checks and posting run
 function directSO(customerId,lines){
@@ -147,7 +147,7 @@ function ensureAdvanceAccounts(){
 function receivePayment(id,{amount,date,account,kind='trade'}){
   const inv=S.invoices.find(i=>i.id===id); if(!inv) throw new Error('Invoice not found');
   const amt_=r2(Number(amount)); if(!(amt_>0)) throw new Error('Enter a positive amount');
-  const c=invCalc(inv), max=kind==='ret'?c.outRet:c.outTrade;
+  const c=invCalc(inv), max=Math.max(0,kind==='ret'?c.outRet:c.outTrade);
   if(!bankJournals().some(j=>j.account===String(account))) throw new Error('Choose a bank or cash journal');
   ensureAdvanceAccounts();
   const applied=r2(Math.min(amt_,max)), excess=r2(amt_-applied);
@@ -165,6 +165,7 @@ function receivePayment(id,{amount,date,account,kind='trade'}){
 function createCreditNote(invId,reason,opts={}){
   requireCompany();
   const inv=S.invoices.find(i=>i.id===invId); if(!inv) throw new Error('Invoice not found');
+  if(inv.localFiscalTestOnly||FiscalNoteReport.forInvoice(S,inv).length)throw new Error('Fiscal invoices require the controlled correction workflow.');
   if(inv.creditedBy) throw new Error(`${inv.no} is already credited by ${inv.creditedBy}`);
   // a paid invoice can be credited: its receipts become a customer credit, which is refunded with refundCredit()
   const why=String(reason||'').trim(); if(!why) throw new Error('A reason is required for a credit note');
