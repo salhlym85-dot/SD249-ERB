@@ -37,6 +37,8 @@ try{
  const egsInputs={environment:'simulation',commonName:'TEST-EGS',manufacturer:'Synthetic maker',model:'test',serial:'01',organizationalUnit:'Khobar',location:'Synthetic address',industry:'Rental'};
  const on=await api('zatca/onboarding/validate','POST',egsInputs,admin);assert.equal(on.status,200);assert.equal(on.body.status,'LOCAL_PROFILE_VALID_NOT_ONBOARDED',JSON.stringify(on.body));assert.equal(on.body.transmissionEnabled,false);
  assert.equal((await api('zatca/onboarding/validate','POST',egsInputs)).status,401);
+ const local=await api('zatca/onboarding/profile','POST',{...egsInputs,baseRev:put.body.rev},admin);assert.equal(local.status,200,JSON.stringify(local.body));assert.equal(local.body.status,'LOCAL_PROFILE_SAVED_NOT_ONBOARDED');assert.equal(local.body.officialOnboardingVerified,false);
+ assert.equal((await api('zatca/onboarding/profile','POST',{...egsInputs,baseRev:put.body.rev},admin)).body.alreadySaved,true);assert.equal((await api('zatca/onboarding/profile','POST',{...egsInputs,environment:'production',baseRev:put.body.rev},admin)).status,409);
  const h=await api('zatca/history?environment=sandbox','GET',undefined,admin);assert.equal(h.status,200);assert.equal(h.body.count,0);assert.equal(h.body.customerDeliveryEnabled,false);
  assert.equal((await api('zatca/history?environment=sandbox')).status,401);
  const a=await api('zatca/documents/sandbox/unknown/PDF_A3','GET',undefined,admin);assert.equal(a.status,404);
@@ -51,7 +53,7 @@ try{
   assert.equal(r.body.accountingValidation.status,'LOCAL_JOURNAL_CANDIDATE_MATCH',JSON.stringify(r.body));assert.equal(r.body.accountingValidation.postingEnabled,false);assert.ok(!('journalLines'in r.body.accountingValidation));assert.equal(r.body.productionEnabled,false);assert.equal(r.body.transmissionEnabled,false);assert.equal(r.body.officialSdkVerified,false);assert.equal(r.body.revision,put.body.rev);assert.ok(!('xml'in r.body)&&!('uuid'in r.body)&&!('snapshot'in r.body));
  }
  const d=await api('data','GET',undefined,admin);assert.equal(d.body.rev,put.body.rev);assert.equal(d.body.data.invoices.length,0);assert.equal(d.body.data.journal.length,0);
- const fiscal=await api('zatca/status','GET',undefined,admin);assert.equal(fiscal.body.environments.reduce((n,e)=>n+e.documentCount,0),0);assert.equal(fiscal.body.productionEnabled,false);
+ const fiscal=await api('zatca/status','GET',undefined,admin);assert.equal(fiscal.body.environments.reduce((n,e)=>n+e.documentCount,0),0);assert.equal(fiscal.body.productionEnabled,false);assert.equal(fiscal.body.environments.find(x=>x.environment==='simulation').units[0].id,'TEST-EGS');assert.equal(fiscal.body.environments.find(x=>x.environment==='simulation').units[0].profileRevision,put.body.rev);
  console.log('PASS actual Wrangler/workerd SQLite DO: 101 saved rental/material draft preflights, OASIS XSD and C14N hash PASS, 100 concurrent requests, authorized and anonymous denied, unchanged ERP revision/ledger/ICV, no XML exposed, no ZATCA submissions.');
 }catch(e){console.error(log);throw e;}finally{
  if(!exited)try{process.platform==='win32'?child.kill():process.kill(-child.pid,'SIGTERM');}catch(_){}
