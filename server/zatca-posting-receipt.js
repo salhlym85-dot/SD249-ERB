@@ -2,10 +2,17 @@
 // Server-owned immutable receipt marker for the isolated accounting recovery
 // exercise. Browser/API JSON cannot create the out-of-band local test permit.
 const {createHash}=require('node:crypto');
+const Payments=require('./zatca-payment-control');
 const permits=new WeakMap(),KEY='fiscalPostingReceipts',NOTE_KEY='fiscalNoteAdjustments';
 const fail=m=>{throw Object.assign(Error(m),{code:422,rule:'FISCAL_POSTING_RECEIPT'});};
 const canonical=v=>Array.isArray(v)?v.map(canonical):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).sort().map(k=>[k,canonical(v[k])])):v;
 const hash=v=>createHash('sha256').update(JSON.stringify(canonical(v))).digest('hex');
+const CORE_SCOPE='FISCAL_CORE_V1';
+function invoiceFingerprint(invoice,scope){
+ if(scope===undefined)return hash(invoice);
+ if(scope!==CORE_SCOPE)fail('Unknown fiscal invoice fingerprint scope');
+ const {paidTrade,paidRet,payments,...core}=invoice||{};return hash(core);
+}
 const rows=data=>{const r=data?.[KEY];if(r===undefined)return [];if(!Array.isArray(r))fail('Fiscal posting receipt collection must be an array');return r;};
 const isPermit=p=>p&&typeof p==='object'&&permits.has(p)&&process.env.NODE_ENV==='test';
 function localPermit(receipt){
@@ -17,7 +24,8 @@ function confirmLinked(data,r){
  if(!r||r.mode!=='LOCAL_TEST_ONLY'||typeof r.documentId!=='string'||!r.documentId||!Number.isSafeInteger(r.erpRevision)||r.erpRevision<1)fail('Invalid fiscal posting receipt identity');
  const isNote=['381','383'].includes(r.documentType);
  const invoices=(isNote?noteRows(data):(data.invoices||[])).filter(i=>i?.id===r.invoiceId),journals=(data.journal||[]).filter(j=>j?.id===r.journalId);
- if(invoices.length!==1||journals.length!==1||invoices[0].jeId!==r.journalId||hash(invoices[0])!==r.invoiceHash||hash(journals[0])!==r.journalHash)fail('Fiscal receipt invoice/journal missing, mismatched or altered');
+ if(invoices.length!==1||journals.length!==1||invoices[0].jeId!==r.journalId||invoiceFingerprint(invoices[0],r.invoiceHashScope)!==r.invoiceHash||hash(journals[0])!==r.journalHash)fail('Fiscal receipt invoice/journal missing, mismatched or altered');
+ if(r.invoiceHashScope===CORE_SCOPE){if(isNote)fail('Fiscal note fingerprint scope cannot exclude payment fields');Payments.validate(data,invoices[0]);}
  if(isNote&&(invoices[0].documentType!==r.documentType||invoices[0].originalInvoiceId!==r.originalInvoiceId||!(data.invoices||[]).some(i=>i.id===r.originalInvoiceId)))fail('Fiscal correction original association differs');
  if(r.cogsJournalId){const c=(data.journal||[]).filter(j=>j?.id===r.cogsJournalId);if(c.length!==1||invoices[0].cogsJeId!==r.cogsJournalId||hash(c[0])!==r.cogsJournalHash)fail('Fiscal cost-of-sales journal missing or altered');}
  if(Array.isArray(r.stockMovements))for(const move of r.stockMovements){const m=(data.stockMoves||[]).filter(x=>x?.id===move.id);if(m.length!==1||!(invoices[0].stockMoveIds||[]).includes(move.id)||hash(m[0])!==move.hash)fail('Fiscal stock movement missing or altered');}
@@ -34,6 +42,6 @@ function guard(next,old,permit){
  if(notes.length<prevNotes.length||prevNotes.some((r,i)=>hash(r)!==hash(notes[i])))fail('Fiscal note adjustments cannot be deleted or modified');
  if(notes.length!==prevNotes.length&&(notes.length!==prevNotes.length+1||!isPermit(permit)||!b.some(r=>r.invoiceId===notes.at(-1).id&&['381','383'].includes(r.documentType)&&permits.get(permit)===hash(r))))fail('Fiscal note adjustment is server-owned');
  const seen=new Set();
- for(const r of b){if(!r||seen.has(r.documentId))fail('Duplicate fiscal posting receipt');seen.add(r.documentId);confirmLinked(next,r);}
+ for(const r of b){if(!r||seen.has(r.documentId))fail('Duplicate fiscal posting receipt');seen.add(r.documentId);confirmLinked(next,r);if(r.invoiceHashScope===CORE_SCOPE)Payments.guardTransition(next,old,(next.invoices||[]).find(i=>i.id===r.invoiceId));}
 }
-module.exports={KEY,NOTE_KEY,hash,rows,noteRows,guard,confirmLinked,localPermit,isPermit};
+module.exports={KEY,NOTE_KEY,CORE_SCOPE,invoiceFingerprint,hash,rows,noteRows,guard,confirmLinked,localPermit,isPermit};

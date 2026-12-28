@@ -12,6 +12,8 @@ import preflight from '../server/zatca-erp-preflight.js';
 import State from '../server/state.js';
 import Access from '../public/js/access-policy.js';
 import Report from '../public/js/fiscal-note-report.js';
+import Receipt from '../server/zatca-posting-receipt.js';
+import Payments from '../server/zatca-payment-control.js';
 import {localIssuer} from '../server/zatca-local-issue.mjs';
 import {invoiceHash} from '../server/zatca-hash-node.mjs';
 const require=createRequire(import.meta.url);
@@ -107,5 +109,51 @@ try{
  for(const x of [cn,dn,pending]){const r=await page.request.get('/api/zatca/documents/sandbox/'+x.id+'/CLEARED_XML');assert.equal(r.status(),409);}
  const attempt=await page.request.post('/api/activity',{data:{section:'invoices',docId:inv.id,attempt:'TEST-SYNTHETIC-PRINT',act:'print_requested'},headers:{'X-ERP':'1'}});assert.equal(attempt.status(),409);
  assert.deepEqual(errors,[]);
+ // Record real receipts through the normal authenticated UI functions and
+ // wait for each revision to save before proceeding.
+ const persist=async action=>{
+  const old=State.loadState(folder).meta.rev;await page.evaluate(action);
+  await page.waitForFunction(rev=>ERPCloud.state.rev>rev&&!ERPCloud.state.pending&&!ERPCloud.state.sending,old,{timeout:15000});
+  const saved=State.loadState(folder);assert.ok(saved.meta.rev>old);assert.equal(await page.evaluate(()=>ERPCloud.state.conflict?.error||null),null);return saved;
+ };
+ const core=Receipt.invoiceFingerprint(inv,Receipt.CORE_SCOPE);
+ await persist(()=>{receivePayment(S.invoices[0].id,{amount:10000,date:today(),account:'1100',kind:'trade'});save();});
+ await persist(()=>{const i=S.invoices[0];recordPartnerPayment('in',{partnerId:i.customerId,date:today(),amount:26225,journal:bankJournals().find(j=>j.account==='1100').code,['al_'+i.id]:12225,memo:'Synthetic receipt with surplus'});save();});
+ await persist(()=>{const i=S.invoices[0];applyPartnerAdvance('in',i.customerId,i.id,14000,today());save();});
+ const paid=await persist(()=>{receivePayment(S.invoices[0].id,{amount:4025,date:today(),account:'1100',kind:'ret'});save();});
+ const valid=Payments.validate(paid.data,paid.data.invoices[0]);assert.equal(valid.trade,3622500n);assert.equal(valid.retention,402500n);
+ assert.equal(paid.data.invoices[0].payments.length,4);assert.equal(Receipt.invoiceFingerprint(paid.data.invoices[0],Receipt.CORE_SCOPE),core);
+ assert.equal(await page.evaluate(()=>invCalc(S.invoices[0]).out),0);
+ assert.equal(await page.evaluate(()=>foPartyLedgerBalance('cust','C1',today())),0);
+ const forged=structuredClone(paid.data.invoices);forged[0].paidTrade+=1;
+ const missing=structuredClone(paid.data.invoices);delete missing[0].paidTrade;assert.throws(()=>Payments.validate({...paid.data,invoices:missing},missing[0]),/counters/);
+ const deny=await page.request.patch('/api/data',{data:{baseRev:paid.meta.rev,changes:{invoices:forged},remove:[]},headers:{'X-ERP':'1'}});assert.equal(deny.status(),422);
+ const forgedJ=structuredClone(paid.data.journal);const rj=forgedJ.find(j=>j.id===paid.data.invoices[0].payments[0].jeId);rj.lines.find(l=>l.account==='1200').account='1300';
+ const denyJ=await page.request.patch('/api/data',{data:{baseRev:paid.meta.rev,changes:{journal:forgedJ},remove:[]},headers:{'X-ERP':'1'}});assert.equal(denyJ.status(),422);
+ // Close API to release its cached company snapshot. Then the private
+ // isolated worker issues a credit against the actual fully paid invoice.
+ await browser.close();browser=null;await new Promise(r=>server.close(r));server=null;
+ const flow=new lifecycle.LocalFiscalLifecycle(store,{canonicalHash:invoiceHash,isolatedTest:true});flow.queue(environment,pending.id,actor);const pc=flow.claim(environment,pending.id,actor);flow.finish(environment,pending.id,pc.attemptId,{testOnly:true,outcome:'REJECTED',code:'SYNTHETIC_REJECTED',explicitRejection:true,httpStatus:400},actor);
+ const paidCredit=await note('381',10,850,'TEST-PAID-CREDIT',true);
+ const creditState=State.loadState(folder),ci=creditState.data.invoices[0],credit=creditState.data.fiscalNoteAdjustments.at(-1);
+ assert.equal(credit.total,9775);assert.equal(credit.ret,977.5);assert.equal(Receipt.invoiceFingerprint(ci,Receipt.CORE_SCOPE),core);
+ const final=creditState.data.journal.flatMap(j=>j.lines),bal=code=>final.filter(l=>l.account===code).reduce((n,l)=>n+l.debit-l.credit,0);
+ assert.equal(bal('1200'),-8797.5);assert.equal(bal('1210'),-977.5);assert.equal(bal('2290'),0);
+ assert.equal(Payments.validate(creditState.data,ci).trade,3622500n);
+ // A fabricated but internally balanced new receipt must still fail the
+ // outstanding-control guard; it is not a legitimate advance.
+ const over=structuredClone(creditState.data),oi=over.invoices[0],jid='FAKE-OVER-1',bank=over.journals.find(j=>j.account==='1100');
+ oi.paidTrade+=1;oi.payments.push({jeId:jid,paymentNo:jid,date,amount:1,applied:1,advance:0,account:'1100',kind:'trade'});
+ over.payments.push({id:jid,no:jid,jeId:jid,date,kind:'in',partnerId:oi.customerId,amount:1,advance:0,account:'1100',journal:bank.code,allocations:[{docId:oi.id,docNo:oi.no,amount:1,allocationKind:'trade'}]});
+ over.journal.push({id:jid,date,source:'RCPT',journal:bank.code,lines:[{account:'1100',debit:1,credit:0},{account:'1200',debit:0,credit:1,partner:oi.customerId}]});
+ assert.throws(()=>State.commit(folder,over,creditState.meta,user,'overpayment forge'),/exceeds the verified outstanding/);
+ const orphan=structuredClone(creditState.data);orphan.invoices[0].payments.shift();orphan.invoices[0].paidTrade-=10000;
+ assert.throws(()=>State.commit(folder,orphan,creditState.meta,user,'orphan forge'),/orphaned|cannot be changed/);
+ const oldMarker=structuredClone(state.data.fiscalPostingReceipts.find(r=>r.documentId===original.id));delete oldMarker.invoiceHashScope;oldMarker.invoiceHash=Receipt.hash(inv);
+ assert.equal(Receipt.confirmLinked(state.data,oldMarker),true);assert.throws(()=>Receipt.confirmLinked(paid.data,oldMarker),/altered/);
+ assert.equal(State.loadState(folder).meta.rev,creditState.meta.rev);
+
+ assert.equal(store.db.one('SELECT accounting_state FROM zatca_document_state WHERE document_id=?',paidCredit.id).accounting_state,'POSTED');
+ console.log('PASS actual authorized direct trade and retention receipts, multi/advance receipt and advance application persisted via API, immutable fiscal core, counterfeit counter/journal denied, fully paid original partial credit creates exact separate 9,775 exposure.');
  console.log('PASS actual persisted original and 381/383 through Node SQLite, authenticated Chromium UI AR/retention/as-of/customer ledger/subledger/all/open statements/VAT and dated profit reports, read-only role scoping, pending ignored, delivery blocked.');
 }finally{if(browser)await browser.close();if(server)await new Promise(r=>server.close(r));db?.close();rmSync(folder,{recursive:true,force:true});}
