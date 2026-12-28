@@ -2,7 +2,7 @@
   "name": "finance-erp-cloud",
   "version": "5.3.6",
   "private": true,
-  "description": "Finance / HR / sales ERP — web app plus a small Node.js server for cloud use (no external packages)",
+  "description": "Finance / HR / sales ERP — web app plus a small Node.js server for cloud use with pinned fiscal XML tools",
   "engines": {
     "node": ">=22.13.0"
   },

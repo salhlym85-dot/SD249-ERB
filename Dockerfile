@@ -2,7 +2,8 @@ FROM node:22-alpine
 WORKDIR /app
 COPY server ./server
 COPY public ./public
-COPY package.json ./
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev --no-audit --no-fund
 ENV PORT=8080 HOST=0.0.0.0 DATA_DIR=/data NODE_ENV=production SECURE_COOKIES=1
 RUN mkdir -p /data && chown -R node:node /data
 USER node
