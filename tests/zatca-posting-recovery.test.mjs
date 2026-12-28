@@ -11,6 +11,7 @@ import preflight from '../server/zatca-erp-preflight.js';
 import State from '../server/state.js';
 import Receipt from '../server/zatca-posting-receipt.js';
 import Recovery from '../server/zatca-recovery-checkpoint.js';
+import StockReturn from '../server/zatca-stock-return-candidate.js';
 import {localIssuer} from '../server/zatca-local-issue.mjs';
 import {invoiceHash} from '../server/zatca-hash-node.mjs';
 import {ErpStore} from '../worker/engine.mjs';
@@ -205,6 +206,17 @@ try{
   const oldMarker=structuredClone(posted.fiscalPostingReceipts[0]);delete oldMarker.stockEvidenceHash;
   assert.equal(Receipt.confirmLinked(posted,oldMarker),true);
   console.log('PASS blocked duplicate fiscal stock issue, sold serial reactivation, unverified reversal; unrelated receipt allowed, older receipt remains readable.');
+  const stockOriginal=JSON.parse(w.zatca.db.one('SELECT snapshot_json FROM zatca_documents WHERE id=?',sid).snapshot_json),returnSnapshot={...stockOriginal,documentType:'381',businessNumber:'TEST-RETURN-001',originalNumber:stockOriginal.businessNumber,correctionReason:'Synthetic inspected material return',paymentMeans:'30'};
+  delete returnSnapshot.fulfillmentReservationHash;
+  const credit=await localIssuer(w.zatca,schemas)({environment,egsId,businessId:'return-credit-1',originalId:sid,snapshot:returnSnapshot,linkedReservation:{note:true,data:w.current().data,revision:w.current().meta.rev,accountingDate:date,isolatedTest:true,allocations:[{originalLineIndex:0,basis:'quantity'}]}},actor);
+  markClear(w.zatca,credit.id,stockOriginal);posting.prepare(w.zatca,environment,credit.id,w.current(),actor,auth);posting.applyWorker(w.zatca,environment,credit.id,actor,auth,w,user);
+  const returnData=w.current().data,postedCredit=Receipt.noteRows(returnData)[0],returnInput={noteId:postedCredit.id,returnDate:date,inspectionId:'WH-INSPECT-001',today:date,allocations:[{movementId:posted.stockMoves[1].id,warehouseId:'WH1',quantity:'1',inspected:true,condition:'resalable',serialIds:['SERIAL1']}]};
+  const returnPlan=StockReturn.plan(returnData,returnInput);assert.equal(returnPlan.totalCost,'80.00');assert.equal(returnPlan.postingEnabled,false);assert.deepEqual(returnPlan.journalLines,[{account:'1400',debit:'80.00',credit:'0.00'},{account:'5100',debit:'0.00',credit:'80.00'}]);
+  assert.equal(returnData.stockMoves.length,3);assert.equal(returnData.stockSerials[0].status,'out');assert.equal(returnData.journal.length,3);
+  for(const change of [{quantity:'2'},{serialIds:['SERIAL2']},{inspected:false},{warehouseId:'OTHER'},{condition:'damaged'}])assert.throws(()=>StockReturn.plan(returnData,{...returnInput,allocations:[{...returnInput.allocations[0],...change}]}),/return|serial|warehouse/i);
+  assert.throws(()=>StockReturn.plan(returnData,{...returnInput,inspectionId:''}),/inspection/);
+  assert.throws(()=>StockReturn.plan(returnData,{...returnInput,returnDate:'2026-12-29'}),/date/);
+  console.log('PASS actual posted material credit alone does not restock; explicit inspected original serial candidate returns 80 COGS only, wrong serial/quantity/date and damaged material denied; no physical posting.');
   console.log('PASS serialized direct material allocation, atomic rollback, 100 posting retries, 1150 receivable, 80 cost of sales and single issue; immutable stock movement.');
  }finally{ss.close();}
  const rentalData=fixture();
