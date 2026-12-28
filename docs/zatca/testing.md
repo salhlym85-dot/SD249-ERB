@@ -15,3 +15,5 @@ Run `node tests/access.test.cjs`, `node tests/free-engine.test.mjs`, `node tests
 
 ### Local lifecycle and document association
 Run `node tests/zatca-store.test.cjs`, `ZATCA_UBL_XSD_DIR=generated/zatca-runtime/schemas node tests/zatca-local-lifecycle.test.mjs`, `node tests/zatca-returned-artifact.test.mjs`, `node tests/zatca-api-contract.test.mjs`. Tests use synthetic isolated data and explicitly test unknown outcomes, rejection, retry, duplicate claim, crash/restart, corrected PIH with an intervening document, original/cumulative credit notes, and exact XML/QR integrity. All API outcomes are local contract candidates; no SDK/network success asserted. PDF/A-3b results and independent evidence: [PDF/A validation](pdfa-validation.md).
+
+`node tests/zatca-accounting-plan.test.cjs`: 97,750 SAR rental with 9,775 retention; 1,150 SAR material; correct planned sales journal; balanced misclassified VAT/revenue, wrong customer, shifted retention cents, duplicate candidate, future/locked dates and invalid account configuration rejected. Existing Node, SQLite adapter, real Workerd and bilingual UI preflight exercise diagnostic without posting.
