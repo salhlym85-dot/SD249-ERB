@@ -270,7 +270,7 @@ function applyPartnerAdvance(kind,partnerId,docId,amount,date){
   const adv=isIn?'2290':'1450', control=isIn?'1200':'2000';
   const lines=isIn?[{account:adv,debit:amt,partner:partnerId},{account:control,credit:amt,partner:partnerId}]
     :[...payableLines(doc,amt),{account:adv,credit:amt,partner:partnerId}];
-  const je=post(date,`${isIn?'Apply customer advance':'Apply supplier advance'} – ${doc.no}`,lines,'ADJ');
+  const je=post(date,`${isIn?'Apply customer advance':'Apply supplier advance'} – ${doc.no}`,lines,'ADJ','',docJournalId(date,doc.no,'ADV'));
   if(isIn){doc.paidTrade=r2(doc.paidTrade+amt);doc.payments=doc.payments||[];doc.payments.push({date,amount:amt,applied:amt,advance:0,account:'ADVANCE',kind:'trade',advanceApplication:true,jeId:je.id});}
   else {doc.paid=r2(doc.paid+amt);doc.payments=doc.payments||[];doc.payments.push({date,amount:amt,applied:amt,advance:0,account:'ADVANCE',advanceApplication:true,jeId:je.id});}
   S.advanceApplications=S.advanceApplications||[];
@@ -387,7 +387,7 @@ function savePayEdit(e,kind){
     const memo=`${kind==='in'?'Customer receipt':'Supplier payment'} ${p.no} – ${partnerNameForPayment(kind,p.partnerId)}${String(f.memo||'').trim()?' – '+String(f.memo||'').trim():''}`;
     atomicRun(()=>{
       // Reverse original posted entry, then post corrected cash, control and advance balances.
-      const reversal=post(oldJe.date,`Reversal of ${p.no} – ${oldJe.memo}`,oldJe.lines.map(l=>({account:l.account,debit:l.credit,credit:l.debit,partner:l.partner})),'REV');
+      const reversal=post(oldJe.date,`Reversal of ${p.no} – ${oldJe.memo}`,oldJe.lines.map(l=>({account:l.account,debit:l.credit,credit:l.debit,partner:l.partner})),'REV','',docJournalId(oldJe.date,p.no,'REV'));
       oldJe.reversedBy=reversal.id; reversal.reversalOf=oldJe.id;
       const isRetention=kind==='in'&&p.allocationKind==='ret';
       const control=kind==='in'?(isRetention?'1210':'1200'):'2000';
@@ -395,8 +395,9 @@ function savePayEdit(e,kind){
       const lines=kind==='in'
         ? [{account:jr.account,debit:amount},...(newAllocated>0?[{account:control,credit:newAllocated,partner:p.partnerId}]:[]),...(newAdvance>0?[{account:adv,credit:newAdvance,partner:p.partnerId}]:[])]
         : [...allocations.flatMap(a=>{if(!(a.amount>0)) return []; const b=S.bills.find(x=>x.id===a.docId); return b?payableLines(b,a.amount):[{account:control,debit:a.amount,partner:p.partnerId}];}),...(newAdvance>0?[{account:adv,debit:newAdvance,partner:p.partnerId}]:[]),{account:jr.account,credit:amount}];
-      const next=post(f.date,memo,lines,oldSource,jr.code);
-      const previousNo=p.no; p.no=next.id; p.id=next.id; next.memo=next.memo.split(previousNo).join(next.id);
+      const next=post(f.date,memo,lines,oldSource,jr.code,docJournalId(f.date,p.no,'EDIT'));
+      // From 2027 an edited payment keeps its number.
+      const previousNo=p.no; if(!newNumbering(f.date)){p.no=next.id; p.id=next.id; next.memo=next.memo.split(previousNo).join(next.id);}
       // Reconcile document paid totals and their payment-history rows to the revised allocations.
       const docs=kind==='in'?S.invoices:S.bills;
       allocations.forEach(a=>{
@@ -406,7 +407,7 @@ function savePayEdit(e,kind){
         if(kind==='in'){if(isRetention) doc.paidRet=r2(Math.max(0,doc.paidRet+delta)); else doc.paidTrade=r2(Math.max(0,doc.paidTrade+delta));}
         else doc.paid=r2(Math.max(0,doc.paid+delta));
         const hist=(doc.payments||[]).find(x=>x.paymentNo===previousNo||x.jeId===oldJe.id);
-        if(hist){hist.date=f.date;hist.amount=(p.directInvoice||p.directBill)?amount:newV;hist.applied=newV;hist.advance=(p.directInvoice||p.directBill)?newAdvance:0;hist.account=jr.account;hist.paymentNo=next.id;hist.jeId=next.id;}
+        if(hist){hist.date=f.date;hist.amount=(p.directInvoice||p.directBill)?amount:newV;hist.applied=newV;hist.advance=(p.directInvoice||p.directBill)?newAdvance:0;hist.account=jr.account;hist.paymentNo=p.no;hist.jeId=next.id;}
       });
       p.allocations=allocations.filter(a=>a.amount>0.005); p.date=f.date;p.amount=amount;p.account=jr.account;p.journal=jr.code;p.memo=String(f.memo||'').trim();p.advance=newAdvance;p.jeId=next.id;
       auditLog('edit payment',p.no,`Updated ${kind==='in'?'customer receipt':'vendor payment'} from ${fmt(oldJe.lines.reduce((n,l)=>n+Math.max(l.debit,l.credit),0))} to ${fmt(amount)}; allocations ${fmt(oldAllocated)} to ${fmt(newAllocated)}`);

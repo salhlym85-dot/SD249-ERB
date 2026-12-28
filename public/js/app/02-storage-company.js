@@ -228,7 +228,31 @@ function folderButtons(){
 }
 let S=location.protocol==='file:'?load():blank(), view='home', rep={type:'tb',from:'',to:'',acc:'1100'};
 let txDepth=0, loadedRev=S.rev||0;
+// Numbering from 1 January 2027: TYPE-YYYY-0001, restarting each year. Earlier dates keep the old formats.
+const NUMBERING_2027='2027-01-01';
+const newNumbering=date=>String(date||today())>=NUMBERING_2027;
+function yearlyTop(stem,rows){
+  return (rows||[]).reduce((max,row)=>{const id=String(row.no||row.id||''),n=id.startsWith(stem)?Number(id.slice(stem.length)):0;return Number.isInteger(n)&&n>max?n:max;},0);
+}
+const yearlyText=(stem,n)=>stem+String(n).padStart(4,'0');
+// For documents that can be deleted: the counter stops a number being used twice.
+function yearlyCounterNo(prefix,date,rows){
+  const year=String(date||today()).slice(0,4),key=`Y-${prefix}-${year}`,stem=`${prefix}-${year}-`;
+  S.seq[key]=Math.max(S.seq[key]||0,yearlyTop(stem,rows))+1;return yearlyText(stem,S.seq[key]);
+}
+// A journal entry made by a document carries that document's number (with a tag for a second entry).
+function docJournalId(date,number,tag=''){
+  if(!newNumbering(date)||!number)return '';
+  const base=tag?`${number}-${tag}`:String(number);let id=base,n=2;
+  while((S.journal||[]).some(j=>j.id===id))id=`${base}-${n++}`;
+  return id;
+}
 function nextNo(p,date=today()){
+  if(newNumbering(date)){
+    if(p==='SO')return yearlyCounterNo('SO',date,S.salesOrders);
+    if(p==='CN')return yearlyCounterNo('CN',date,S.creditNotes);
+    if(p==='INV'||p==='BILL'){const stem=`${p}-${String(date||today()).slice(0,4)}-`;return yearlyText(stem,yearlyTop(stem,p==='INV'?S.invoices:S.bills)+1);}
+  }
   if(p==='JE') return nextJournalId('JE',date,'MISC');
   // New customer invoice and vendor bill numbers use independent monthly sequences.
   // Existing issued customer invoice numbers are never rewritten by this function.
@@ -252,6 +276,12 @@ function nextNo(p,date=today()){
 function nextJournalId(source,date,journalCode){
   const dt=String(date||today()), year=dt.slice(0,4), month=dt.slice(5,7);
   const jr=(S.journals||[]).find(x=>x.code===journalCode);
+  if(newNumbering(dt)){
+    const money=source==='RCPT'?'RCV':source==='PAY'||source==='REF'?'PAY':'';
+    const prefix=money?`${money}-${jr?.type==='cash'?'CSH':'BNK'}`:source==='INV'||source==='BILL'?source:'JE';
+    const stem=`${prefix}-${year}-`;
+    return yearlyText(stem,yearlyTop(stem,[...(S.journal||[]),...(prefix==='INV'?S.invoices||[]:prefix==='BILL'?S.bills||[]:[])])+1);
+  }
   const channel=jr?.type==='cash'?'CASH':jr?.type==='bank'?'BANK':(journalCode==='MISC'?'MISC':'MISC');
   const base=source==='RCPT'?'RCV':source==='PAY'?'PAY':source==='BILL'?'BILL':source==='INV'?'INV':source==='JE'?'JE':'JE';
   const prefix=(source==='INV'||source==='BILL')?`${base}-${year}/${month}`:`${base}-${channel}-${year}/${month}`;
@@ -295,7 +325,7 @@ function migrateJournalReferences(){
 // transaction-number format used for new receipts, payments, bills and misc journals.
 function migrateAllJournalNumbers(){
   if((S.controlsVersion||0)>=6) return 0;
-  const entries=(S.journal||[]).slice().sort((a,b)=>String(a.date||'').localeCompare(String(b.date||''))||String(a.id||'').localeCompare(String(b.id||'')));
+  const entries=(S.journal||[]).filter(j=>!newNumbering(j.date)).sort((a,b)=>String(a.date||'').localeCompare(String(b.date||''))||String(a.id||'').localeCompare(String(b.id||'')));
   const counters={}, idMap={};
   const channelFor=j=>{
     const jr=(S.journals||[]).find(x=>x.code===j.journal);
@@ -332,9 +362,9 @@ function migrateAllJournalNumbers(){
   if(Object.keys(idMap).length) auditLog('journal numbering migration','v6',`${Object.keys(idMap).length} posted journal references aligned to current transaction numbering`);
   return Object.keys(idMap).length;
 }
-function nextPONo(date){const dt=String(date||today()), yyyy=dt.slice(0,4), mm=dt.slice(5,7), k=`POM-${yyyy}-${mm}`;
+function nextPONo(date){if(newNumbering(date))return yearlyCounterNo('PO',date,S.purchaseOrders);const dt=String(date||today()), yyyy=dt.slice(0,4), mm=dt.slice(5,7), k=`POM-${yyyy}-${mm}`;
   S.seq[k]=(S.seq[k]||0)+1; return `PO-${yyyy}/${mm}-${String(S.seq[k]).padStart(4,'0')}`;}
-function nextQuoteNo(kind,date){const dt=String(date||today()), yyyy=dt.slice(0,4), mm=dt.slice(5,7), kd=kind==='MT'?'MT':'EQ', k=`QTM-${kd}-${yyyy}-${mm}`;
+function nextQuoteNo(kind,date){if(newNumbering(date))return yearlyCounterNo(`QT-${kind==='MT'?'MT':'EQ'}`,date,S.quotations);const dt=String(date||today()), yyyy=dt.slice(0,4), mm=dt.slice(5,7), kd=kind==='MT'?'MT':'EQ', k=`QTM-${kd}-${yyyy}-${mm}`;
   S.seq[k]=(S.seq[k]||0)+1; return `QT-${kd}-${yyyy}/${mm}-${String(S.seq[k]).padStart(4,'0')}`;}
 const acc=c=>S.coa.find(a=>a.code===String(c));
 
