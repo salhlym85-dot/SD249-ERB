@@ -90,6 +90,15 @@ const deny=()=>toast('Not permitted. Contact your administrator.',true);
       }
       r.rev+=rev; r.cogs+=cogs; r.invs.push({no:inv.no,date:inv.date,rev:pr2(rev),cogs:pr2(cogs),credited:inv.creditedBy||''});
     });
+    // Record an independent signed revenue adjustment in the period of the
+    // note, even when the original invoice predates the selected period.
+    for(const n of FiscalNoteReport.rows(S)){if(!inR(n.date))continue;
+      const inv=(S.invoices||[]).find(i=>i.id===n.originalInvoiceId);if(!inv)continue;
+      let so=inv.soId&&orders.find(o=>o.id===inv.soId);
+      if(!so)so=direct[inv.id]||(direct[inv.id]={id:'inv:'+inv.id,no:inv.no,date:inv.date,customerId:inv.customerId,cpoNo:'Direct invoice',projectId:inv.projectId||'',direct:true,lines:[]});
+      const r=row(so),rev=FiscalNoteReport.sign(n)*Number(n.net);r.rev+=rev;if(n.jeId)used.add(n.jeId);
+      r.invs.push({no:n.no,date:n.date,rev:pr2(rev),cogs:0,credited:n.documentType==='381'?'Credit note':'Debit note'});
+    }
     (S.bills||[]).forEach(b=>{ if(!inR(b.date)) return; const by={};
       (b.lines||[]).forEach(l=>{ const soId=(l.soLineId&&lineToSo[l.soLineId])||(l.poLineId&&poLineToSo[l.poLineId]); if(!soId) return;
         if(!isExp(prAccType(l.account))) return; by[soId]=(by[soId]||0)+(Number(l.net)||0); });

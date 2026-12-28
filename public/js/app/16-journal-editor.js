@@ -659,12 +659,14 @@ async function importData(e){
 }
 function downloadXml(id,kind){
   const d=(kind==='cn'?S.creditNotes:S.invoices).find(x=>x.id===id); if(!d) return;
+  if(d.localFiscalTestOnly)return toast('Fiscal test documents cannot be delivered.',true);
   const a=document.createElement('a');
   a.href=URL.createObjectURL(new Blob([d.xml],{type:'application/xml'}));
   a.download=`${d.seller.vatNo}_${d.issueDate}_${d.irn}.xml`; a.click();
 }
 function printDoc(id,kind,preview=false){
   const d=typeof id==='object'?id:(kind==='cn'?S.creditNotes:S.invoices).find(x=>x.id===id); if(!d){toast('Document not found',true);return;}
+  if(d.localFiscalTestOnly)return toast('Fiscal test documents cannot be delivered.',true);
   if(kind!=='cn')return dpOpen(taxInvHtml(d),preview);
   const orig=S.invoices.find(x=>x.id===d.origId||x.irn===d.origIrn);
   const html=window.SumouInvoicePrint.creditNote(d,orig);

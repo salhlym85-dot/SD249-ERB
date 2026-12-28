@@ -737,6 +737,7 @@ function emailDocInfo(kind,id,mode){
   }[kind];
   if(!spec) throw new Error('This document cannot be emailed yet');
   const d=(spec.list()||[]).find(x=>x.id===id); if(!d) throw new Error('Document not found');
+  if(d.localFiscalTestOnly)throw Error('Fiscal test documents cannot be delivered.');
   const no=spec.no?spec.no(d):(d.no||d.id);
   return emailCompose({label:spec.label,no:String(no),date:d.date||d.issueDate||d.from||'',due:d.due||d.dueDate||'',
     amt:Number(d.total??d.amount),party:spec.party(d)||{},print:spec.print,sentence:spec.sentence});

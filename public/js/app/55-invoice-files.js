@@ -45,6 +45,7 @@ function ivfTurn(invId,step){
   ivfAt={id:invId,page:(ivfAt.id===invId?ivfAt.page:0)+step};aside.outerHTML=invDocAside(inv);
 }
 function ivfInvoicePage(inv){
+  if(inv?.localFiscalTestOnly)return `<p class="muted">${esc(ivfT('Internal fiscal test. Customer delivery is disabled.','اختبار مالي داخلي. التسليم للعملاء معطل.'))}</p>`;
   // The A4 page is scaled to the width of the side panel (preview only; printing uses the full page).
   const html=ivfDocHtml(inv).replace('</head>','<style>@media screen{html{zoom:.62}}</style></head>');
   return html?`<iframe class="av-doc" sandbox="allow-same-origin" title="${esc(inv.no)}" srcdoc="${esc(html)}"></iframe>`:`<p class="muted">${esc(ivfT('The invoice document could not be shown. Use Print / Save as PDF.','تعذّر عرض مستند الفاتورة. استخدم طباعة / حفظ PDF.'))}</p>`;
@@ -80,6 +81,7 @@ function invDocAside(inv){
 /* ---- Send by Post ---- */
 function invSendByPost(id){
   const inv=(S.invoices||[]).find(x=>x.id===id);if(!inv)return;
+  if(inv.localFiscalTestOnly)return toast(ivfT('Fiscal test documents cannot be delivered.','لا يمكن تسليم مستندات الاختبار المالي.'),true);
   printDoc(id,'inv');
   try{atomicRun(()=>ivfHistory(inv,ivfT('Sent by post (printed copy)','أُرسلت بالبريد (نسخة مطبوعة)')));render();toast(ivfT('Recorded: sent by post','سُجّل: أُرسلت بالبريد'));}
   catch(e){toast(e.message,true);}

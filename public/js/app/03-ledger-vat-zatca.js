@@ -214,6 +214,8 @@ function taxDocumentTotals(from,to){
   }
   collect(S.invoices,sales,1);
   collect(S.creditNotes,sales,-1);
+  const fiscal=FiscalNoteReport.taxRows(S,from,to);
+  fiscal.valid.forEach(n=>addCats(sales,n.byCat,n.sign));unclassified+=fiscal.invalid.length;
   collect(S.bills,purch,1);
   const posted=new Map(S.journal.map(j=>[j.id,j]));
   for(const claim of S.employeeExpenses||[]){
