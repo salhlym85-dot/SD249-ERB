@@ -266,7 +266,7 @@ const soaParties=kind=>(kind==='sup'?S.suppliers:S.customers)||[];
 function partyJournalEvents(kind,id){
   const cust=kind==='cust',dir=cust?'in':'out',accounts=cust?['1200','1210','2290']:[...payableCodes(),'1450'];
   const known=new Set(),add=(...v)=>v.forEach(x=>x&&known.add(String(x)));
-  ((cust?S.invoices:S.bills)||[]).forEach(i=>{if((cust?i.customerId:i.supplierId)!==id)return;add(i.jeId,i.id);(i.payments||[]).forEach(p=>add(p.jeId,p.paymentNo));});
+  ((cust?S.invoices:S.bills)||[]).forEach(i=>{if((cust?i.customerId:i.supplierId)!==id)return;add(i.jeId,i.id);(i.payments||[]).forEach(p=>add(p.jeId,p.paymentNo));if(cust)(i.fiscalRefunds||[]).forEach(r=>add(r.jeId));});
   if(cust){(S.creditNotes||[]).forEach(n=>n.customerId===id&&add(n.jeId));FiscalNoteReport.statement(S,id).forEach(n=>add(n.jeId));}
   (S.payments||[]).forEach(p=>p.kind===dir&&p.partnerId===id&&add(p.jeId,p.id));
   [...(S.advanceApplications||[]),...(S.advanceRefunds||[])].forEach(a=>a.kind===dir&&a.partnerId===id&&add(a.jeId));

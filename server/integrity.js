@@ -238,9 +238,11 @@ function issuedDocumentChanges(next,old,strict,archived=null){
    // An explicit backup restore may replace legacy non-fiscal records.
    if(strict&&!doc.irn&&!doc.hash&&!doc.icv)continue;
    const current=nextDocs.get(doc.id);
-   const protectedFields=Object.keys(doc).filter(field=>!mutable.has(field));
+   const refundScope=doc.localFiscalTestOnly===true&&FiscalPostingReceipt.rows(old).some(r=>r.invoiceId===doc.id&&r.invoiceHashScope===FiscalPostingReceipt.REFUND_SCOPE);
+   const mutableField=f=>mutable.has(f)||refundScope&&['fiscalRefunds','fiscalRefundedTrade','fiscalRefundedRet'].includes(f);
+   const protectedFields=Object.keys(doc).filter(field=>!mutableField(field));
    if(!current||protectedFields.some(field=>!eq(doc[field],current[field]))||
-    Object.keys(current).some(field=>!mutable.has(field)&&!Object.hasOwn(doc,field))){
+    Object.keys(current).some(field=>!mutableField(field)&&!Object.hasOwn(doc,field))){
     bad.push({code:'issued_document_immutable',ref:doc.id,detail:'Issued tax documents cannot be deleted or amended. Correct invoices with a credit note.'});
     continue;
    }
