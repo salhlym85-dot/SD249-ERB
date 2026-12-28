@@ -1,13 +1,15 @@
 'use strict';
 // Real durable commit/recovery mechanics exercised ONLY in isolated test
 // storage; there is no API route or production posting capability. This
-// restricted exercise supports direct, non-stock standard invoice candidates.
-// Linked sales/fulfillment, inventory, notes and actual official trust remain
-// separately blocked. Never use a synthetic clearance in a live ERP.
+// restricted exercise supports saved direct and linked standard invoices with
+// immutable local fulfillment reservations. Notes, real trust and production
+// are separately blocked. Never use a synthetic clearance in a live ERP.
 const {plan,reconcileCandidate}=require('./zatca-accounting-plan');
 const {prepare:preflight}=require('./zatca-erp-preflight');
 const Receipt=require('./zatca-posting-receipt');
 const {COMPANY}=require('./zatca-store');
+const {createHash}=require('node:crypto');
+const {decimal,rounded,money}=require('./zatca-money');
 const fail=(message,code=409)=>{throw Object.assign(Error(message),{code});};
 const mode='LOCAL_TEST_ONLY',at=()=>new Date().toISOString();
 function requireTest(authorization){
@@ -29,35 +31,66 @@ function prepare(store,environment,id,erp,actor,authorization){
   const d=doc(store,environment,id),old=readIntent(store,id);
   if(old)return {documentId:id,planHash:old.plan_hash,mode,officialClearanceVerified:false};
   if(!erp?.data||!Number.isSafeInteger(erp.meta?.rev)||erp.meta.rev<1)fail('Persisted ERP snapshot required');
-  const p=plan(erp.data,'direct',d.business_id,erp.meta.rev);
-  if(p.stockAccountingRequired)fail('Stock/COGS posting mapping not enabled for the isolated exercise');
+  const reservationRow=store.db.one('SELECT * FROM zatca_fulfillment_reservations WHERE document_id=?',id);
+  let reservation=null;
+  if(reservationRow){
+   if(createHash('sha256').update(reservationRow.plan_json).digest('hex')!==reservationRow.plan_hash||reservationRow.source_revision!==erp.meta.rev)fail('Fulfillment reservation source changed; reconciliation required');
+   reservation=JSON.parse(reservationRow.plan_json);
+  }
+  const kind=reservation&&!reservation.orderId.startsWith('DIRECT:')?'so':'direct';
+  const p=plan(erp.data,kind,d.business_id,erp.meta.rev);
+  if(p.stockAccountingRequired&&!reservation)fail('Stock/COGS posting requires a validated isolated reservation');
   const immutable=JSON.parse(d.snapshot_json);
   for(const k of ['net','vat','total'])if(String(immutable.calculation?.[k])!==p[k])fail('Fiscal document totals differ from persisted ERP plan');
+  if(reservation&&immutable.fulfillmentReservationHash!==reservation.integrityHash)fail('Fiscal document reservation hash differs');
   // Keep the origin binding even when two different drafts have equal totals.
-  const direct=erp.data.directInvoiceDrafts.find(x=>x.id===d.business_id);
-  const source=preflight(erp.data,'direct',d.business_id,erp.meta.rev).snapshot;
-  if(!direct||!source||['buyer','seller','financial','flags','supplyDate','supplyEndDate'].some(k=>Receipt.hash({v:immutable[k]})!==Receipt.hash({v:source[k]})))fail('Fiscal snapshot differs from saved ERP source');
-  const invoiceId='TEST-'+d.uuid.replace(/-/g,'').slice(0,24),journalId='JE-'+d.uuid.replace(/-/g,'').slice(0,24);
-  const invoice={id:invoiceId,no:d.business_number,date:p.date,customerId:p.customerId,jeId:journalId,net:Number(p.net),vat:Number(p.vat),total:Number(p.total),ret:Number(p.retention),paidTrade:0,paidRet:0,payments:[],lines:direct.lines.map((l,i)=>({...l,net:Number(immutable.calculation.lines[i].net),vat:Number(immutable.calculation.lines[i].vat),total:Number(immutable.calculation.lines[i].total)})),localFiscalTestOnly:true};
+  const drafts=kind==='so'?erp.data.invoiceDrafts:erp.data.directInvoiceDrafts;
+  const draft=drafts.find(x=>x.id===d.business_id),prepared=preflight(erp.data,kind,d.business_id,erp.meta.rev),source=prepared.snapshot;
+  if(!draft||!source||['buyer','seller','financial','flags','supplyDate','supplyEndDate'].some(k=>Receipt.hash({v:immutable[k]})!==Receipt.hash({v:source[k]})))fail('Fiscal snapshot differs from saved ERP source');
+  const invoiceId='TEST-'+d.uuid.replace(/-/g,'').slice(0,24),journalId='JE-'+d.uuid.replace(/-/g,'').slice(0,24),cogsId='COGS-'+d.uuid.replace(/-/g,'').slice(0,24);
+  const order=kind==='so'?erp.data.salesOrders.find(o=>o.id===prepared.source.orderId):null;
+  let extras=0;
+  const lines=prepared.source.lines.map((mapped,i)=>{
+   const l=kind==='direct'?draft.lines[i]:mapped.isOrderLine?order.lines.find(x=>x.id===mapped.orderLineId):draft.extraLines[extras++];
+   if(!l)fail('Fiscal posting source line missing');
+   return {...l,...(mapped.isOrderLine?{soLineId:mapped.orderLineId}:{}),qty:Number(source.financial.lines[i].quantity),net:Number(immutable.calculation.lines[i].net),vat:Number(immutable.calculation.lines[i].vat),total:Number(immutable.calculation.lines[i].total)};
+  });
+  const moves=[],serialUpdates=[],issuedLines={};let seq=Number(erp.data.stockSeq)||0;
+  for(const stockPlan of reservation?.stockPlans||[]){
+   if(stockPlan.orderLineId)issuedLines[stockPlan.orderLineId]=Number(stockPlan.orderQuantity);
+   for(const alloc of stockPlan.allocations){
+    const moveId='MV-'+d.uuid.replace(/-/g,'').slice(0,20)+'-'+(moves.length+1);
+    const serials=alloc.serialIds.map(id=>{const s=(erp.data.stockSerials||[]).find(x=>x.id===id);if(!s||s.status!=='in'||s.itemId!==alloc.itemId||s.whId!==alloc.warehouseId||serialUpdates.some(x=>x.id===id))fail('Reserved serial not available; reconciliation required');serialUpdates.push({id,moveOutId:moveId});return s.serial;});
+    moves.push({id:moveId,seq:++seq,date:p.date,itemId:alloc.itemId,whId:alloc.warehouseId,lotId:alloc.lotId,qty:-Number(alloc.quantity),unitCost:Number(alloc.unitCost),value:-Number(alloc.value),type:'sale',src:'INV:'+invoiceId,ref:invoiceId,serials,serialIds:alloc.serialIds});
+   }
+  }
+  const cogs=reservation?.cogsJournalLines?.length?{id:cogsId,date:p.date,source:'COGS',memo:'ISOLATED COST OF SALES EXERCISE',lines:reservation.cogsJournalLines.map(l=>({...l,debit:Number(l.debit),credit:Number(l.credit)}))}:null;
+  const fulfillment=(reservation?.allocations||[]).map(a=>({...a,qty:Number(a.quantity),...(a.stockCost!==undefined?{stockCost:Number(a.stockCost)}:{})}));
+  const invoice={id:invoiceId,no:d.business_number,date:p.date,customerId:p.customerId,jeId:journalId,net:Number(p.net),vat:Number(p.vat),total:Number(p.total),ret:Number(p.retention),paidTrade:0,paidRet:0,payments:[],lines,localFiscalTestOnly:true,
+   ...(order?{soId:order.id,soNo:order.no||'',billingBasis:erp.data.settings?.g1?.deliveredOnly===true?'evidence':'order',fulfillment,dnIds:[...new Set(fulfillment.filter(x=>x.kind==='dn').map(x=>x.id))],timesheetIds:[...new Set(fulfillment.filter(x=>x.kind==='cts').map(x=>x.id))],issuedLines}:{}),
+   ...(moves.length?{stockMoveIds:moves.map(m=>m.id),whId:moves[0].whId}:{}),...(cogs?{cogsJeId:cogs.id}:{})};
   const journal={id:journalId,date:p.date,source:'INV',memo:'ISOLATED FISCAL POSTING EXERCISE',lines:p.journalLines.map(l=>({...l,debit:Number(l.debit),credit:Number(l.credit)}))};
   reconcileCandidate(p,invoice,journal,erp.data);
-  const payload={plan:p,invoice,journal,draftId:d.business_id},planHash=Receipt.hash(payload);
+  const payload={plan:p,invoice,journal,cogs,moves,serialUpdates,stockSeq:seq,orderClaims:reservation?.orderClaims||[],issuedLines,kind,orderId:order?.id||null,draftId:d.business_id},planHash=Receipt.hash(payload);
   store.db.exec('INSERT INTO zatca_posting_intents VALUES(?,?,?,?,?,?,?,?)',id,mode,planHash,erp.meta.rev,invoiceId,journalId,JSON.stringify(payload),at());
   store.audit(environment,d.egs_id,id,'local_test_posting_intent',actor,{planHash});
   return {documentId:id,planHash,mode,officialClearanceVerified:false};
  });
 }
 function receiptFor(intent,payload){
- return {documentId:intent.document_id,mode,planHash:intent.plan_hash,erpRevision:intent.expected_rev+1,invoiceId:intent.invoice_id,journalId:intent.journal_id,invoiceHash:Receipt.hash(payload.invoice),journalHash:Receipt.hash(payload.journal)};
+ const related={cogsJournalId:payload.cogs?.id||null,cogsJournalHash:payload.cogs?Receipt.hash(payload.cogs):null,stockMovements:(payload.moves||[]).map(m=>({id:m.id,hash:Receipt.hash(m)}))};
+ const base={documentId:intent.document_id,mode,planHash:intent.plan_hash,erpRevision:intent.expected_rev+1,invoiceId:intent.invoice_id,journalId:intent.journal_id,invoiceHash:Receipt.hash(payload.invoice),journalHash:Receipt.hash(payload.journal)};
+ // Version 3 intents had no related records. Keep their durable marker exact.
+ return payload.kind?{...base,...related,relatedHash:Receipt.hash(related)}:base;
 }
 function finalizeInside(store,d,intent,receipt,actor){
  const prior=readReceipt(store,d.id);
  if(prior){
-  if(prior.plan_hash!==receipt.planHash||prior.erp_rev!==receipt.erpRevision||prior.invoice_hash!==receipt.invoiceHash||prior.journal_hash!==receipt.journalHash)fail('Posting receipt differs from durable marker');
+  if(prior.plan_hash!==receipt.planHash||prior.erp_rev!==receipt.erpRevision||prior.invoice_hash!==receipt.invoiceHash||prior.journal_hash!==receipt.journalHash||prior.related_hash!==(receipt.relatedHash||''))fail('Posting receipt differs from durable marker');
   if(doc(store,d.environment,d.id).accounting_state!=='POSTED')fail('Receipt/state mismatch requires reconciliation');
   return;
  }
- store.db.exec('INSERT INTO zatca_posting_receipts VALUES(?,?,?,?,?,?,?)',d.id,mode,receipt.planHash,receipt.erpRevision,receipt.invoiceHash,receipt.journalHash,at());
+ store.db.exec('INSERT INTO zatca_posting_receipts VALUES(?,?,?,?,?,?,?,?)',d.id,mode,receipt.planHash,receipt.erpRevision,receipt.invoiceHash,receipt.journalHash,at(),receipt.relatedHash||'');
  store.db.exec("UPDATE zatca_document_state SET accounting_state='POSTED',updated_at=? WHERE document_id=?",at(),d.id);
  store.audit(d.environment,d.egs_id,d.id,'local_test_posting_receipt',actor,{erpRevision:receipt.erpRevision,planHash:receipt.planHash});
 }
@@ -81,7 +114,15 @@ function apply(store,environment,id,actor,authorization,erp){
  reconcileCandidate(payload.plan,payload.invoice,payload.journal,current.data);
  const next=structuredClone(current.data);
  next.invoices.push(payload.invoice);next.journal.push(payload.journal);
- next.directInvoiceDrafts=next.directInvoiceDrafts.filter(x=>x.id!==payload.draftId);
+ if(payload.cogs)next.journal.push(payload.cogs);
+ if(payload.moves?.length){next.stockMoves.push(...payload.moves);next.stockSeq=payload.stockSeq;}
+ for(const update of payload.serialUpdates||[]){const serial=next.stockSerials.find(s=>s.id===update.id);if(!serial||serial.status!=='in')fail('Reserved serial changed; reconciliation required');serial.status='out';serial.moveOutId=update.moveOutId;}
+ if(payload.kind==='so'){
+  const order=next.salesOrders.find(o=>o.id===payload.orderId);if(!order)fail('Reserved sales order missing');
+  const addQuantity=(a,b)=>Number(rounded(decimal(a??0,'order quantity',4),4)+rounded(decimal(b,'order quantity',4),4))/10000;
+  for(const claim of payload.orderClaims){const l=order.lines.find(x=>x.id===claim.lineId);if(!l)fail('Reserved order line missing');l.invoicedQty=addQuantity(l.invoicedQty,claim.quantity);if(payload.issuedLines[l.id])l.invoiceIssued=addQuantity(l.invoiceIssued,payload.issuedLines[l.id]);}
+  next.invoiceDrafts=next.invoiceDrafts.filter(x=>x.id!==payload.draftId);
+ }else next.directInvoiceDrafts=next.directInvoiceDrafts.filter(x=>x.id!==payload.draftId);
  next[Receipt.KEY]=[...Receipt.rows(next),receipt];
  const permit=Receipt.localPermit(receipt);
  if(erp.atomic){

@@ -16,6 +16,9 @@ function confirmLinked(data,r){
  if(!r||r.mode!=='LOCAL_TEST_ONLY'||typeof r.documentId!=='string'||!r.documentId||!Number.isSafeInteger(r.erpRevision)||r.erpRevision<1)fail('Invalid fiscal posting receipt identity');
  const invoices=(data.invoices||[]).filter(i=>i?.id===r.invoiceId),journals=(data.journal||[]).filter(j=>j?.id===r.journalId);
  if(invoices.length!==1||journals.length!==1||invoices[0].jeId!==r.journalId||hash(invoices[0])!==r.invoiceHash||hash(journals[0])!==r.journalHash)fail('Fiscal receipt invoice/journal missing, mismatched or altered');
+ if(r.cogsJournalId){const c=(data.journal||[]).filter(j=>j?.id===r.cogsJournalId);if(c.length!==1||invoices[0].cogsJeId!==r.cogsJournalId||hash(c[0])!==r.cogsJournalHash)fail('Fiscal cost-of-sales journal missing or altered');}
+ if(Array.isArray(r.stockMovements))for(const move of r.stockMovements){const m=(data.stockMoves||[]).filter(x=>x?.id===move.id);if(m.length!==1||!(invoices[0].stockMoveIds||[]).includes(move.id)||hash(m[0])!==move.hash)fail('Fiscal stock movement missing or altered');}
+
  return true;
 }
 function guard(next,old,permit){

@@ -6,6 +6,7 @@
 const {prepare}=require('./zatca-erp-preflight');
 const {decimal,rounded,money}=require('./zatca-money');
 const {createHash}=require('node:crypto');
+const Stock=require('./zatca-stock-candidate');
 const fail=(rule,msg)=>{throw Object.assign(Error(msg),{rule});};
 const rows=x=>Array.isArray(x)?x:[];
 const q=(x,f='quantity',negative=false)=>rounded(decimal(x,f,4,negative),4);
@@ -53,14 +54,39 @@ function physicalCost(data,d,orderLine,quantity,used,invoiceDate){
  const prorated=n=>rounded({n:value*n,d:orderQuantity*100n});
  return {stockDocId:stock.id,stockCost:money(prorated(used+quantity)-prorated(used))};
 }
-function plan(data,kind,id,revision,{reserved=[]}={}){
- const prepared=prepare(data,kind,id,revision);
- return planPrepared(data,prepared,reserved);
+function cogsAdd(data,itemId,lineCost,cogsAccounts){
+ const item=rows(data.items).find(x=>x.id===itemId);
+ const expense=item?.expenseAccount||(rows(data.coa).some(a=>a.code===item?.account&&a.type==='expense')?item.account:'');
+ const inventory=item?.inventoryAccount;
+ if(!expense||!inventory||!rows(data.coa).some(a=>a.code===expense&&a.type==='expense'&&a.active!==false)||!rows(data.coa).some(a=>a.code===inventory&&a.type==='asset'&&a.active!==false))fail('ERP_COGS_ACCOUNT','Active cost of sales and inventory accounts required');
+ const key=JSON.stringify([expense,inventory]);cogsAccounts.set(key,(cogsAccounts.get(key)||0n)+lineCost);
 }
-function planPrepared(data,prepared,reserved=[]){
+function cogsLines(cogsAccounts){
+ const out=[];for(const [key,value] of cogsAccounts){if(value){const [expense,inventory]=JSON.parse(key);out.push({account:expense,debit:money(value),credit:'0.00'},{account:inventory,debit:'0.00',credit:money(value)});}}return out;
+}
+function createStock(data,mapped,quantity,date,warehouseId,stockReserved,stockPlans,cogsAccounts){
+ const pending=[...rows(stockReserved),...stockPlans].flatMap(p=>rows(p.allocations));
+ const p=Stock.plan(data,{itemId:mapped.itemId,warehouseId,quantity,unit:mapped.unit,date,pending});
+ stockPlans.push({...p,orderLineId:mapped.orderLineId||null,orderQuantity:qty(q(quantity))});const cost=cents(p.totalCost);cogsAdd(data,mapped.itemId,cost,cogsAccounts);return cost;
+}
+function finish(result){return {...result,integrityHash:createHash('sha256').update(JSON.stringify(result)).digest('hex')};}
+function plan(data,kind,id,revision,{reserved=[],stockReserved=[]}={}){
+ const prepared=prepare(data,kind,id,revision);
+ return planPrepared(data,prepared,reserved,stockReserved);
+}
+function planPrepared(data,prepared,reserved=[],stockReserved=[]){
  if(!prepared.snapshot||!prepared.source)fail('ERP_FISCAL_DRAFT','Saved draft must pass local fiscal validation');
  const source=prepared.source,{kind,draftId,orderId,accountingDate}=source;
- if(kind==='direct')return {status:'DIRECT_NOT_APPLICABLE',postingEnabled:false,reservationsPersisted:false};
+ if(kind==='direct'){
+  if(data.invSettings?.nonStock!==false)return {status:'DIRECT_NOT_APPLICABLE',postingEnabled:false,reservationsPersisted:false};
+  const draft=rows(data.directInvoiceDrafts).find(d=>d?.id===draftId);
+  const stockPlans=[],cogsAccounts=new Map();let newCost=0n;
+  for(const [i,mapped] of source.lines.entries())if(rows(data.items).find(x=>x.id===mapped.itemId)?.type==='material'){
+   newCost+=createStock(data,mapped,prepared.snapshot.financial.lines[i].quantity,accountingDate,draft?.whId||data.invSettings?.defaultWh||'wh-main',stockReserved,stockPlans,cogsAccounts);
+  }
+  if(!stockPlans.length)return {status:'DIRECT_NOT_APPLICABLE',postingEnabled:false,reservationsPersisted:false};
+  return finish({status:'LOCAL_FULFILLMENT_CANDIDATE',orderId:'DIRECT:'+draftId,draftId,revision:prepared.output.revision,orderClaims:[],allocations:[],cogsJournalLines:cogsLines(cogsAccounts),stockPlans,existingDeliveryCost:'0.00',newStockCost:money(newCost),newStockIssueRequired:true,postingEnabled:false,reservationsPersisted:false});
+ }
  if(!dateOk(accountingDate))fail('ERP_EVIDENCE_DATE','Accounting date required');
  const order=rows(data.salesOrders).find(x=>x?.id===orderId);
  const draft=rows(data.invoiceDrafts).find(x=>x?.id===draftId);
@@ -68,8 +94,8 @@ function planPrepared(data,prepared,reserved=[]){
  const strict=data.settings?.g1?.deliveredOnly===true,selected=new Set(rows(draft.dnIds));
  if(selected.size!==rows(draft.dnIds).length)fail('ERP_EVIDENCE','Duplicate selected delivery note');
  for(const id of selected){const d=rows(data.deliveryNotes).find(x=>x?.id===id);if(!d||d.soId!==order.id||d.customerId!==order.customerId||!['delivered','pod'].includes(d.status)||d.invId||!dateOk(d.deliveredOn||d.date)||(d.deliveredOn||d.date)>accountingDate)fail('ERP_EVIDENCE','Selected delivery note does not belong to this available order or date');}
- const invoices=activeInvoices(data,order),allocations=[],orderClaims=[],cogsAccounts=new Map();
- let stockCost=0n,needsStockIssue=false;
+ const invoices=activeInvoices(data,order),allocations=[],orderClaims=[],stockPlans=[],cogsAccounts=new Map();
+ let stockCost=0n,newStockCost=0n,needsStockIssue=false;
  const reservations=rows(reserved).filter(r=>r?.orderId===order.id);
  for(const [i,mapped] of source.lines.entries()){
   const line=rows(order.lines).find(l=>l?.id===mapped.orderLineId);
@@ -101,18 +127,14 @@ function planPrepared(data,prepared,reserved=[]){
   }
   if(remaining>0n&&(strict||selected.size))fail('ERP_EVIDENCE_LIMIT','Insufficient confirmed unbilled fulfillment');
   if(physical>0n&&physical!==requested)fail('ERP_STOCK_EVIDENCE','Legacy and physical delivery quantities must be invoiced separately');
-  if(physical>0n){
-   const item=rows(data.items).find(x=>x.id===line.itemId);
-   const expense=item?.expenseAccount||(rows(data.coa).some(a=>a.code===item?.account&&a.type==='expense')?item.account:'');
-   const inventory=item?.inventoryAccount;
-   if(!expense||!inventory||!rows(data.coa).some(a=>a.code===expense&&a.type==='expense'&&a.active!==false)||!rows(data.coa).some(a=>a.code===inventory&&a.type==='asset'&&a.active!==false))fail('ERP_COGS_ACCOUNT','Active cost of sales and inventory accounts required');
-   const key=JSON.stringify([expense,inventory]);cogsAccounts.set(key,(cogsAccounts.get(key)||0n)+lineCost);
+  if(physical>0n)cogsAdd(data,line.itemId,lineCost,cogsAccounts);
+  if(!service&&rows(data.items).find(x=>x.id===line.itemId)?.type==='material'&&data.invSettings?.nonStock===false&&physical!==requested){
+   if(remaining!==requested)fail('ERP_STOCK_EVIDENCE','Delivered legacy evidence requires physical stock reconciliation before a new issue');
+   newStockCost+=createStock(data,mapped,qty(requested),accountingDate,draft.whId||data.invSettings?.defaultWh||'wh-main',stockReserved,stockPlans,cogsAccounts);
+   needsStockIssue=true;
   }
-  if(!service&&rows(data.items).find(x=>x.id===line.itemId)?.type==='material'&&data.invSettings?.nonStock===false&&physical!==requested)needsStockIssue=true;
  }
- const cogsJournalLines=[];for(const [key,value] of cogsAccounts){if(value){const [expense,inventory]=JSON.parse(key);cogsJournalLines.push({account:expense,debit:money(value),credit:'0.00'},{account:inventory,debit:'0.00',credit:money(value)});}}
- const result={status:'LOCAL_FULFILLMENT_CANDIDATE',orderId,draftId,revision:prepared.output.revision,orderClaims,allocations,cogsJournalLines,existingDeliveryCost:money(stockCost),newStockIssueRequired:needsStockIssue,postingEnabled:false,reservationsPersisted:false};
- return {...result,integrityHash:createHash('sha256').update(JSON.stringify(result)).digest('hex')};
+ return finish({status:'LOCAL_FULFILLMENT_CANDIDATE',orderId,draftId,revision:prepared.output.revision,orderClaims,allocations,cogsJournalLines:cogsLines(cogsAccounts),stockPlans,existingDeliveryCost:money(stockCost),newStockCost:money(newStockCost),newStockIssueRequired:needsStockIssue,postingEnabled:false,reservationsPersisted:false});
 }
 function diagnostic(data,prepared){
  if(!prepared.snapshot)return {status:'NOT_APPLICABLE'};

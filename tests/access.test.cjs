@@ -19,7 +19,7 @@ const A=require('../public/js/access-policy'),{server}=require('../server/server
  const login=async username=>(await api('login','POST',{username,password:pw})).cookie;
  const sales=await login('sales01'),hr=await login('hr01'),viewer=await login('viewer01'),editor=await login('editor01'),none=await login('none01');
  const fiscal=await api('zatca/status','GET',undefined,admin);
- check(fiscal.status===200&&fiscal.body.schemaVersion===3&&fiscal.body.productionEnabled===false&&fiscal.body.transmissionEnabled===false&&fiscal.body.environments.length===3,'Administrator reads isolated fiscal readiness with transmission disabled');
+ check(fiscal.status===200&&fiscal.body.schemaVersion===4&&fiscal.body.productionEnabled===false&&fiscal.body.transmissionEnabled===false&&fiscal.body.environments.length===3,'Administrator reads isolated fiscal readiness with transmission disabled');
  check((await api('zatca/status')).status===401&&(await api('zatca/status','GET',undefined,sales)).status===403&&(await api('zatca/status','GET',undefined,viewer)).status===403,'Fiscal diagnostics require administrator authorization');
  const s=await api('data','GET',undefined,sales);
  check(s.status===200&&s.body.data.customers.length===1&&!('employees'in s.body.data)&&!('journal'in s.body.data)&&!('suppliers'in s.body.data)&&!('payrolls'in s.body.data)&&!('private'in s.body.data.settings)&&!('EMP'in s.body.data.seq),'Sales data projection excludes finance, HR, purchasing and private settings');

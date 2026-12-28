@@ -19,7 +19,7 @@ export function localIssuer(store,verifiedSchemaDir){
    const {xml,calculation}=ubl.generate(snapshot,identity);
    const check=validate(xml),hash=invoiceHash(xml);
    const envelope={environment:input.environment,egsId:input.egsId,businessId:input.businessId,businessNumber:snapshot.businessNumber,documentType:snapshot.documentType,expectedCounter:icv,pih,uuid:identity.uuid,issuedAt,issueDate:identity.issueDate,issueTime:identity.issueTime,invoiceHash:hash,xml,snapshot:{...snapshot,calculation},originalId:input.originalId,replacesId:input.replacesId,validations:[{validator:'local-party-finance-ubl',status:'PASS'},check]};
-   try{return store.commitGenerated(envelope,actor);}catch(e){if(e.code!==409||!/sequence advanced/.test(e.message))throw e;}
+   try{return store.commitGenerated(envelope,actor,input.linkedReservation??null);}catch(e){if(e.code!==409||!/sequence advanced/.test(e.message))throw e;}
    await new Promise(resolve=>setImmediate(resolve));
   }
   throw Error('Fiscal sequence busy; retry the unchanged draft');

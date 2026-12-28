@@ -1,0 +1,18 @@
+'use strict';
+const assert=require('node:assert/strict'),{plan}=require('../server/zatca-stock-candidate');
+const item={id:'MAT',name:'Material',type:'material',unit:'EA',cost:10,uoms:[{unit:'BOX',factor:2}]};
+const date='2026-12-28',warehouseId='WH1',data={items:[item],warehouses:[{id:'WH1',active:true}],invSettings:{costing:'fifo',nonStock:false,allowNegative:false},stockLots:[{id:'A',itemId:'MAT',whId:'WH1',receivedOn:'2026-12-01',unitCost:10,expiry:'2027-12-31'},{id:'B',itemId:'MAT',whId:'WH1',receivedOn:'2026-12-02',unitCost:20,expiry:'2027-01-01'}],stockMoves:[{itemId:'MAT',whId:'WH1',lotId:'A',date:'2026-12-01',qty:2,value:20,unitCost:10},{itemId:'MAT',whId:'WH1',lotId:'B',date:'2026-12-02',qty:2,value:40,unitCost:20}],stockSerials:[]};
+const input={itemId:'MAT',warehouseId,quantity:'1.5',unit:'BOX',date},before=JSON.stringify(data);
+const fifo=plan(data,input);assert.equal(fifo.baseQuantity,'3.0000');assert.equal(fifo.totalCost,'40.00');assert.deepEqual(fifo.allocations.map(a=>[a.lotId,a.quantity,a.value]),[['A','2.0000','20.00'],['B','1.0000','20.00']]);assert.equal(JSON.stringify(data),before);
+const wac=plan({...data,invSettings:{...data.invSettings,costing:'wac'}},input);assert.equal(wac.totalCost,'45.00');assert.equal(wac.allocations[0].lotId,'B');
+const shortage=plan(data,{...input,quantity:5,unit:'EA'});assert.equal(shortage.shortfall,'1.0000');assert.equal(shortage.allocations.at(-1).lotId,null);assert.equal(shortage.allocations.at(-1).value,'15.00');
+const after=plan(data,{...input,quantity:1,unit:'EA',pending:[{itemId:'MAT',warehouseId,lotId:'A',quantity:'2.0000',serialIds:[]}]});assert.equal(after.allocations[0].lotId,'B');
+assert.throws(()=>plan(data,{...input,unit:'CRATE'}),/conversion/);
+assert.throws(()=>plan(data,{...input,date:'2026-12-01'}),/last item movement/);
+assert.throws(()=>plan(data,{...input,warehouseId:'missing'}),/warehouse/);
+const serial={...data,items:[{...item,trackSerial:true}],stockSerials:[{id:'A1',serial:'1001',itemId:'MAT',whId:'WH1',lotId:'A',status:'in'},{id:'A2',serial:'1002',itemId:'MAT',whId:'WH1',lotId:'A',status:'in'},{id:'B1',serial:'1003',itemId:'MAT',whId:'WH1',lotId:'B',status:'in'},{id:'B2',serial:'1004',itemId:'MAT',whId:'WH1',lotId:'B',status:'in'}]};
+const ser=plan(serial,{...input,quantity:1,unit:'EA',pending:[{itemId:'MAT',warehouseId,lotId:'A',quantity:'1.0000',serialIds:['A1']}]});
+assert.deepEqual(ser.allocations[0].serialIds,['A2']);
+assert.throws(()=>plan(serial,{...input,quantity:5,unit:'EA'}),/serialized/);
+assert.throws(()=>plan(serial,{...input,quantity:0.5,unit:'EA'}),/whole/);
+console.log('PASS exact FIFO, WAC, explicit UOM, nonserial shortage, pending allocation/serial exclusion, invalid warehouse/date and serialized shortage; no inventory mutation.');
