@@ -4,6 +4,7 @@
 const {DOMImplementation,XMLSerializer}=require('@xmldom/xmldom');
 const {calculate,compareTotals}=require('./zatca-money');
 const {checkSeller,checkBuyer,normalizeParty}=require('./zatca-validation');
+const {xmlExemptionText}=require('./zatca-exemption-text');
 const NS=Object.freeze({ubl:'urn:oasis:names:specification:ubl:schema:xsd:Invoice-2',cbc:'urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2',cac:'urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2',ext:'urn:oasis:names:specification:ubl:schema:xsd:CommonExtensionComponents-2'});
 const fail=(rule,field,message)=>{throw Object.assign(Error(message),{rule,field});};
 const required=(x,field,max=1000)=>{if(typeof x!=='string'||!x.trim()||[...x].length>max||/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/u.test(x))fail('FIELD',field,'Missing or invalid '+field);return x.trim();};
@@ -31,7 +32,7 @@ function generate(input,identity){
  if(input.supplyEndDate&&(!input.supplyDate||day(input.supplyEndDate,'supplyEndDate')<input.supplyDate))fail('SUPPLY_DATE','supplyEndDate','Supply period end precedes start');
  if(type!=='388'){required(input.originalNumber,'originalNumber',127);required(input.correctionReason,'correctionReason');if(!input.paymentMeans)fail('BR-49','paymentMeans','Payment means code required on a note');}
  // These are explicitly supported common ERP payment means, not the entire UN list.
- if(input.paymentMeans&&!['10','30','42','48','49','54','55','57','58','59','97','ZZZ'].includes(input.paymentMeans))fail('BR-KSA-16','paymentMeans','Unsupported payment means code');
+ if(input.paymentMeans&&!['1','10','30','42','48','49','54','55','57','58','59','97','ZZZ'].includes(input.paymentMeans))fail('BR-KSA-16','paymentMeans','Unsupported payment means code');
  const doc=new DOMImplementation().createDocument(NS.ubl,'Invoice',null),root=doc.documentElement;
  for(const p of ['cbc','cac','ext'])root.setAttributeNS('http://www.w3.org/2000/xmlns/','xmlns:'+p,NS[p]);
  const add=(parent,p,name,value,attrs={})=>{const el=doc.createElementNS(NS[p],p+':'+name);for(const [k,v] of Object.entries(attrs))el.setAttribute(k,String(v));if(value!==undefined)el.appendChild(doc.createTextNode(String(value)));parent.appendChild(el);return el;};
@@ -51,7 +52,7 @@ function generate(input,identity){
  function category(parent,name,t,reason=false){
   const cat=a(parent,name);c(cat,'ID',t.category);
   if(t.category!=='O')c(cat,'Percent',t.rate); // BR-KSA-11/12/13: if supplied, O rate must be zero
-  if(reason){optional(cat,'TaxExemptionReasonCode',t.reasonCode);optional(cat,'TaxExemptionReason',t.reason);}
+  if(reason){optional(cat,'TaxExemptionReasonCode',t.reasonCode);optional(cat,'TaxExemptionReason',xmlExemptionText(t));}
   c(a(cat,'TaxScheme'),'ID','VAT');
  }
  function allowance(parent,x,docLevel){

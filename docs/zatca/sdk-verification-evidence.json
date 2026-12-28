@@ -1,0 +1,318 @@
+{
+  "sdkVersion": "3.0.8",
+  "ksaRules": "2021-08-19",
+  "javaVersion": "openjdk version \"11.0.24\" 2024-07-16\nOpenJDK Runtime Environment (build 11.0.24+8-post-Debian-2deb11u1)\nOpenJDK 64-Bit Server VM (build 11.0.24+8-post-Debian-2deb11u1, mixed mode)",
+  "officialCurrentComplianceVerified": false,
+  "productionActivated": false,
+  "results": [
+    {
+      "name": "rental",
+      "type": "388",
+      "net": "85000.00",
+      "vat": "12750.00",
+      "total": "97750.00",
+      "hash": "9Ca9ZHBYxbd4NMNVP/d/Lanf2+fo7YQU+lSI9uo8dmc=",
+      "pih": "NWZlY2ViNjZmZmM4NmYzOGQ5NTI3ODZjNmQ2OTZjNzljMmRiYzIzOWRkNGU5MWI0NjcyOWQ3M2EyN2ZiNTdlOQ==",
+      "status": "PASSED",
+      "stages": {
+        "XSD": "PASSED",
+        "EN": "PASSED",
+        "KSA": "PASSED",
+        "PIH": "PASSED"
+      },
+      "errors": []
+    },
+    {
+      "name": "material",
+      "type": "388",
+      "net": "1000.00",
+      "vat": "150.00",
+      "total": "1150.00",
+      "hash": "nOuq0kiZEKQDJ6T/PlvUHQwaETreOmPi/uNiidT3tfI=",
+      "pih": "9Ca9ZHBYxbd4NMNVP/d/Lanf2+fo7YQU+lSI9uo8dmc=",
+      "status": "PASSED",
+      "stages": {
+        "XSD": "PASSED",
+        "EN": "PASSED",
+        "KSA": "PASSED",
+        "PIH": "PASSED"
+      },
+      "errors": []
+    },
+    {
+      "name": "credit",
+      "type": "381",
+      "net": "8500.00",
+      "vat": "1275.00",
+      "total": "9775.00",
+      "hash": "fc11XQS9Wc7YTmO8W2zoKpwiTERWhxhgEgbC+W2aP5o=",
+      "pih": "nOuq0kiZEKQDJ6T/PlvUHQwaETreOmPi/uNiidT3tfI=",
+      "status": "PASSED",
+      "stages": {
+        "XSD": "PASSED",
+        "EN": "PASSED",
+        "KSA": "PASSED",
+        "PIH": "PASSED"
+      },
+      "errors": []
+    },
+    {
+      "name": "debit",
+      "type": "383",
+      "net": "1000.00",
+      "vat": "150.00",
+      "total": "1150.00",
+      "hash": "vwqNBOesMY5By15+/XVvfy3Uryid8OOUtbTMzgr9Zeg=",
+      "pih": "fc11XQS9Wc7YTmO8W2zoKpwiTERWhxhgEgbC+W2aP5o=",
+      "status": "PASSED",
+      "stages": {
+        "XSD": "PASSED",
+        "EN": "PASSED",
+        "KSA": "PASSED",
+        "PIH": "PASSED"
+      },
+      "errors": []
+    },
+    {
+      "name": "fraction-discount",
+      "type": "388",
+      "net": "516.75",
+      "vat": "77.51",
+      "total": "594.26",
+      "hash": "OcmGTUVd0ZYGSdjMwWm7Bd26OgtMUVh+Ckx9p0BEU5I=",
+      "pih": "vwqNBOesMY5By15+/XVvfy3Uryid8OOUtbTMzgr9Zeg=",
+      "status": "FAILED",
+      "stages": {
+        "XSD": "PASSED",
+        "EN": "PASSED",
+        "KSA": "FAILED"
+      },
+      "errors": [
+        {
+          "code": "BR-KSA-DEC-05",
+          "message": "[BR-KSA-DEC-05]-Item net price (BT-146) must have a maximum two decimals."
+        }
+      ],
+      "classification": "LEGACY_LIMITATION_NOT_CURRENT_VALIDATION"
+    },
+    {
+      "name": "fraction-two-decimal",
+      "type": "388",
+      "net": "329.24",
+      "vat": "49.39",
+      "total": "378.63",
+      "hash": "F3z0SWgSiyEz2Lc7sn+RtW4qoUspENONuNcINfgEZ5A=",
+      "pih": "OcmGTUVd0ZYGSdjMwWm7Bd26OgtMUVh+Ckx9p0BEU5I=",
+      "status": "PASSED",
+      "stages": {
+        "XSD": "PASSED",
+        "EN": "PASSED",
+        "KSA": "PASSED",
+        "PIH": "PASSED"
+      },
+      "errors": []
+    },
+    {
+      "name": "tax-inclusive",
+      "type": "388",
+      "net": "200.00",
+      "vat": "30.00",
+      "total": "230.00",
+      "hash": "vOeMQY7Gi0+5wn2jO+yxjDxdLltiuyvKzDQZ1qOrQ2Q=",
+      "pih": "F3z0SWgSiyEz2Lc7sn+RtW4qoUspENONuNcINfgEZ5A=",
+      "status": "PASSED",
+      "stages": {
+        "XSD": "PASSED",
+        "EN": "PASSED",
+        "KSA": "PASSED",
+        "PIH": "PASSED"
+      },
+      "errors": []
+    },
+    {
+      "name": "exempt",
+      "type": "388",
+      "net": "500.00",
+      "vat": "0.00",
+      "total": "500.00",
+      "hash": "hlEuQo9tXZY3F2vrOQwslRhAXjaLKjXAYqLaPbAvAUg=",
+      "pih": "vOeMQY7Gi0+5wn2jO+yxjDxdLltiuyvKzDQZ1qOrQ2Q=",
+      "status": "PASSED",
+      "stages": {
+        "XSD": "PASSED",
+        "EN": "PASSED",
+        "KSA": "PASSED",
+        "PIH": "PASSED"
+      },
+      "errors": []
+    },
+    {
+      "name": "zero-rated",
+      "type": "388",
+      "net": "500.00",
+      "vat": "0.00",
+      "total": "500.00",
+      "hash": "PlZHeXii5ABBI/FVla6CZWpJ2rX7Fc2t+g2HnWLcUEE=",
+      "pih": "hlEuQo9tXZY3F2vrOQwslRhAXjaLKjXAYqLaPbAvAUg=",
+      "status": "PASSED",
+      "stages": {
+        "XSD": "PASSED",
+        "EN": "PASSED",
+        "KSA": "PASSED",
+        "PIH": "PASSED"
+      },
+      "errors": []
+    },
+    {
+      "name": "out-of-scope",
+      "type": "388",
+      "net": "500.00",
+      "vat": "0.00",
+      "total": "500.00",
+      "hash": "DiyaMYzxi384Tkgt0qgKaAF77TCUPSMH/DqORoJD7JQ=",
+      "pih": "PlZHeXii5ABBI/FVla6CZWpJ2rX7Fc2t+g2HnWLcUEE=",
+      "status": "FAILED",
+      "stages": {
+        "XSD": "PASSED",
+        "EN": "FAILED"
+      },
+      "errors": [
+        {
+          "code": "BR-O-02",
+          "message": "[BR-O-02]-An Invoice that contains an Invoice line (BG-25) where the Invoiced item VAT category code (BT-151) is \"Not subject to VAT\"\" shall not contain the Seller VAT registration number (BT-31), or the Buyer VAT registration number (BT-48)."
+        }
+      ],
+      "classification": "LEGACY_LIMITATION_NOT_CURRENT_VALIDATION"
+    },
+    {
+      "name": "document-adjustment",
+      "type": "388",
+      "net": "756.80",
+      "vat": "113.52",
+      "total": "870.32",
+      "hash": "GdglWuE8VlJ52ejHB173jZYohoSHmwOWfuZwmFBEHOU=",
+      "pih": "DiyaMYzxi384Tkgt0qgKaAF77TCUPSMH/DqORoJD7JQ=",
+      "status": "FAILED",
+      "stages": {
+        "XSD": "PASSED",
+        "EN": "FAILED"
+      },
+      "errors": [
+        {
+          "code": "SaxonApiException",
+          "message": "A sequence of more than one item is not allowed as the first argument of fn:string-length() (\"false\", \"true\")"
+        }
+      ],
+      "classification": "LEGACY_LIMITATION_NOT_CURRENT_VALIDATION"
+    },
+    {
+      "name": "document-allowance",
+      "type": "388",
+      "net": "744.80",
+      "vat": "111.72",
+      "total": "856.52",
+      "hash": "g3csWBNPq91/NaQDSW2wB8YAx8EWH2X+ZRHnYcD+Pbc=",
+      "pih": "GdglWuE8VlJ52ejHB173jZYohoSHmwOWfuZwmFBEHOU=",
+      "status": "PASSED",
+      "stages": {
+        "XSD": "PASSED",
+        "EN": "PASSED",
+        "KSA": "PASSED",
+        "PIH": "PASSED"
+      },
+      "errors": []
+    },
+    {
+      "name": "document-charge",
+      "type": "388",
+      "net": "762.00",
+      "vat": "114.30",
+      "total": "876.30",
+      "hash": "oGIZqbpPHPqvzMu/AnWbmo7eTz28JUFJ4h6OTk+h0yY=",
+      "pih": "g3csWBNPq91/NaQDSW2wB8YAx8EWH2X+ZRHnYcD+Pbc=",
+      "status": "FAILED",
+      "stages": {
+        "XSD": "PASSED",
+        "EN": "PASSED",
+        "KSA": "FAILED"
+      },
+      "errors": [
+        {
+          "code": "BR-KSA-F-02",
+          "message": "[BR-KSA-F-02]-Allowance Indicator value MUST equal to 'false'."
+        }
+      ],
+      "classification": "LEGACY_LIMITATION_NOT_CURRENT_VALIDATION"
+    },
+    {
+      "name": "export",
+      "type": "388",
+      "net": "1000.00",
+      "vat": "0.00",
+      "total": "1000.00",
+      "hash": "Sz2nFd4fiqWVud3BAIVpuV5kut5vNLl5hVvT1qVWuHs=",
+      "pih": "oGIZqbpPHPqvzMu/AnWbmo7eTz28JUFJ4h6OTk+h0yY=",
+      "status": "PASSED",
+      "stages": {
+        "XSD": "PASSED",
+        "EN": "PASSED",
+        "KSA": "PASSED",
+        "PIH": "PASSED"
+      },
+      "errors": []
+    },
+    {
+      "name": "hash-exclusions-only",
+      "expected": "HASH_MATCH",
+      "status": "HASH_MATCH",
+      "hash": "9Ca9ZHBYxbd4NMNVP/d/Lanf2+fo7YQU+lSI9uo8dmc="
+    },
+    {
+      "name": "wrong-pih",
+      "expected": "FAILED",
+      "status": "FAILED",
+      "stages": {
+        "XSD": "PASSED",
+        "EN": "PASSED",
+        "KSA": "PASSED",
+        "PIH": "FAILED"
+      },
+      "errors": [
+        {
+          "code": "KSA-13",
+          "message": "PIH is inValid"
+        }
+      ]
+    },
+    {
+      "name": "missing-postal",
+      "expected": "FAILED",
+      "status": "FAILED",
+      "stages": {
+        "XSD": "PASSED",
+        "EN": "FAILED"
+      },
+      "errors": [
+        {
+          "code": "BR-10",
+          "message": "[BR-10]-An Invoice shall contain the Buyer postal address (BG-8). Not applicable for simplified tax invoices and associated credit notes and debit notes (KSA-2, position 1 and 2 = 02)."
+        }
+      ]
+    },
+    {
+      "name": "wrong-payable",
+      "expected": "FAILED",
+      "status": "FAILED",
+      "stages": {
+        "XSD": "PASSED",
+        "EN": "FAILED"
+      },
+      "errors": [
+        {
+          "code": "BR-CO-16",
+          "message": "[BR-CO-16]-Amount due for payment (BT-115) = Invoice total amount with VAT (BT-112) -Paid amount (BT-113) +Rounding amount (BT-114)."
+        }
+      ]
+    }
+  ]
+}
