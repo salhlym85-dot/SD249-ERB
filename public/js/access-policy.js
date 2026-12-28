@@ -124,7 +124,7 @@ const statusCancel=new Set(['void','voided','cancelled','canceled','rejected','r
 const workflowDefaults=new Set(['quotations','customerPos','salesOrders','purchaseOrders','supplierTimesheets','purchaseRequests']);
 const financialStatus=new Set(['posted','issued','paid']);
 const sourceModule={INV:'sales',CN:'sales',COGS:'sales',RCPT:'sales',REF:'sales',BILL:'purchase',PAYROLL:'hr',PR:'hr'};
-const linkFields=new Set(['paid','paidTrade','paidRet','netPaid','gosiPaid','payments','creditedBy','refunded','refunds','dnIds','updatedOn','paymentStatus','status','paymentNo','paymentJeId']);
+const linkFields=new Set(['paid','paidTrade','paidRet','netPaid','gosiPaid','payments','creditedBy','refunded','refunds','fiscalRefundedTrade','fiscalRefundedRet','fiscalRefunds','dnIds','updatedOn','paymentStatus','status','paymentNo','paymentJeId']);
 const dnWorkflow=new Set(['','issued','planned','loaded','transit','delivered','pod','cancelled']);
 function deliveryChange(before,after,p,q,user,changed){
  // Legacy 'issued' means a prepared delivery note, not a posted invoice.

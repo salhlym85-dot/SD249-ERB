@@ -60,5 +60,12 @@
   }
   return {valid,invalid};
  }
- return Object.freeze({rows,forInvoice,delta,statement,taxRows,sign,cents});
+ function refundDelta(invoice,asOf='9999-12-31'){
+  if(!invoice?.localFiscalTestOnly)return {trade:0,retention:0,total:0};
+  let trade=0,retention=0;
+  for(const r of arr(invoice?.fiscalRefunds)){if(!date(r.date)||cents(r.trade)+cents(r.retention)!==cents(r.amount))throw Error('Fiscal credit refund totals differ');
+   if(r.date<=asOf){trade=safe(trade+cents(r.trade));retention=safe(retention+cents(r.retention));}}
+  return {trade:trade/100,retention:retention/100,total:safe(trade+retention)/100};
+ }
+ return Object.freeze({rows,forInvoice,delta,statement,taxRows,refundDelta,sign,cents});
 });

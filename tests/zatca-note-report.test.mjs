@@ -116,13 +116,13 @@ try{
   await page.waitForFunction(rev=>ERPCloud.state.rev>rev&&!ERPCloud.state.pending&&!ERPCloud.state.sending,old,{timeout:15000});
   const saved=State.loadState(folder);assert.ok(saved.meta.rev>old);assert.equal(await page.evaluate(()=>ERPCloud.state.conflict?.error||null),null);return saved;
  };
- const core=Receipt.invoiceFingerprint(inv,Receipt.CORE_SCOPE);
+ const core=Receipt.invoiceFingerprint(inv,Receipt.REFUND_SCOPE);
  await persist(()=>{receivePayment(S.invoices[0].id,{amount:10000,date:today(),account:'1100',kind:'trade'});save();});
  await persist(()=>{const i=S.invoices[0];recordPartnerPayment('in',{partnerId:i.customerId,date:today(),amount:26225,journal:bankJournals().find(j=>j.account==='1100').code,['al_'+i.id]:12225,memo:'Synthetic receipt with surplus'});save();});
  await persist(()=>{const i=S.invoices[0];applyPartnerAdvance('in',i.customerId,i.id,14000,today());save();});
  const paid=await persist(()=>{receivePayment(S.invoices[0].id,{amount:4025,date:today(),account:'1100',kind:'ret'});save();});
  const valid=Payments.validate(paid.data,paid.data.invoices[0]);assert.equal(valid.trade,3622500n);assert.equal(valid.retention,402500n);
- assert.equal(paid.data.invoices[0].payments.length,4);assert.equal(Receipt.invoiceFingerprint(paid.data.invoices[0],Receipt.CORE_SCOPE),core);
+ assert.equal(paid.data.invoices[0].payments.length,4);assert.equal(Receipt.invoiceFingerprint(paid.data.invoices[0],Receipt.REFUND_SCOPE),core);
  assert.equal(await page.evaluate(()=>invCalc(S.invoices[0]).out),0);
  assert.equal(await page.evaluate(()=>foPartyLedgerBalance('cust','C1',today())),0);
  const forged=structuredClone(paid.data.invoices);forged[0].paidTrade+=1;
@@ -136,7 +136,7 @@ try{
  const flow=new lifecycle.LocalFiscalLifecycle(store,{canonicalHash:invoiceHash,isolatedTest:true});flow.queue(environment,pending.id,actor);const pc=flow.claim(environment,pending.id,actor);flow.finish(environment,pending.id,pc.attemptId,{testOnly:true,outcome:'REJECTED',code:'SYNTHETIC_REJECTED',explicitRejection:true,httpStatus:400},actor);
  const paidCredit=await note('381',10,850,'TEST-PAID-CREDIT',true);
  const creditState=State.loadState(folder),ci=creditState.data.invoices[0],credit=creditState.data.fiscalNoteAdjustments.at(-1);
- assert.equal(credit.total,9775);assert.equal(credit.ret,977.5);assert.equal(Receipt.invoiceFingerprint(ci,Receipt.CORE_SCOPE),core);
+ assert.equal(credit.total,9775);assert.equal(credit.ret,977.5);assert.equal(Receipt.invoiceFingerprint(ci,Receipt.REFUND_SCOPE),core);
  const final=creditState.data.journal.flatMap(j=>j.lines),bal=code=>final.filter(l=>l.account===code).reduce((n,l)=>n+l.debit-l.credit,0);
  assert.equal(bal('1200'),-8797.5);assert.equal(bal('1210'),-977.5);assert.equal(bal('2290'),0);
  assert.equal(Payments.validate(creditState.data,ci).trade,3622500n);
@@ -152,6 +152,40 @@ try{
  const oldMarker=structuredClone(state.data.fiscalPostingReceipts.find(r=>r.documentId===original.id));delete oldMarker.invoiceHashScope;oldMarker.invoiceHash=Receipt.hash(inv);
  assert.equal(Receipt.confirmLinked(state.data,oldMarker),true);assert.throws(()=>Receipt.confirmLinked(paid.data,oldMarker),/altered/);
  assert.equal(State.loadState(folder).meta.rev,creditState.meta.rev);
+ // Reopen a fresh Node API instance so its authoritative cache reflects the
+ // posted credit. Refund through the usual UI action, split by the exact
+ // negative trade/retention controls, not by guessed original gross.
+ delete require.cache[require.resolve('../server/server')];({server}=require('../server/server'));
+ await new Promise(done=>server.listen(0,'127.0.0.1',done));const base2='http://127.0.0.1:'+server.address().port;
+ browser=await chromium.launch({headless:true,executablePath:process.env.CHROME_PATH});
+ const ctx2=await browser.newContext({baseURL:base2,viewport:{width:1440,height:1000}}),p2=await ctx2.newPage();
+ p2.on('pageerror',e=>errors.push(e.message));
+ const log=await p2.request.post('/api/login',{data:{username:'admin',password:'Local-test-123456'},headers:{'X-ERP':'1'}});assert.equal(log.status(),200);
+ await p2.goto('/');await p2.waitForFunction(()=>window.ERPCloud?.state?.lastLocal&&S.fiscalNoteAdjustments?.length===3);
+ assert.equal(await p2.evaluate(()=>creditRefundable(S.invoices[0])),9775);
+ const beforeRefund=await p2.evaluate(()=>{const c=SumouSoaLandscape.calculate(soaLandscapeData('cust','C1','outstanding','',today()));return {balance:c.balance/100,unapplied:c.free/100,credit:c.adjust/100};});assert.deepEqual(beforeRefund,{balance:-9775,unapplied:0,credit:-9775});
+ const refund=async n=>{const rev=State.loadState(folder).meta.rev;await p2.evaluate(amount=>{refundCredit(S.invoices[0].id,{amount,date:today(),account:'1100'});save();},n);
+  try{await p2.waitForFunction(rev=>ERPCloud.state.rev>rev&&!ERPCloud.state.pending&&!ERPCloud.state.sending,rev,{timeout:10000});}catch(e){console.error('refund save failure',await p2.evaluate(()=>({rev:ERPCloud.state.rev,conflict:ERPCloud.state.conflict?.error,pending:!!ERPCloud.state.pending,sending:!!ERPCloud.state.sending,toast:document.getElementById('toast')?.textContent})));throw e;}assert.equal(await p2.evaluate(()=>ERPCloud.state.conflict?.error||null),null);return State.loadState(folder);};
+ const rf1=await refund(5000);assert.equal(rf1.data.invoices[0].fiscalRefundedTrade,5000);assert.equal(rf1.data.invoices[0].fiscalRefundedRet,0);
+ assert.equal(await p2.evaluate(()=>creditRefundable(S.invoices[0])),4775);
+ const rf2=await refund(4775),ri=rf2.data.invoices[0];
+ assert.equal(ri.fiscalRefundedTrade,8797.5);assert.equal(ri.fiscalRefundedRet,977.5);assert.equal(ri.fiscalRefunds.length,2);
+ assert.equal(Receipt.invoiceFingerprint(ri,Receipt.REFUND_SCOPE),core);
+ const v1=structuredClone(paid.data.fiscalPostingReceipts.find(r=>r.documentId===original.id));v1.invoiceHashScope=Receipt.CORE_SCOPE;v1.invoiceHash=Receipt.invoiceFingerprint(paid.data.invoices[0],Receipt.CORE_SCOPE);assert.equal(Receipt.confirmLinked(paid.data,v1),true);assert.throws(()=>Receipt.confirmLinked(rf2.data,v1),/altered/);
+ const rv=Payments.validate(rf2.data,ri);assert.equal(rv.refund.trade,879750n);assert.equal(rv.refund.retention,97750n);
+ const end=await p2.evaluate(()=>{const i=S.invoices[0],a=invCalc(i),ledger=foPartyLedgerBalance('cust','C1',today()),sub=foPartySubledgerBalance('cust','C1',today()),all=SumouSoaLandscape.calculate(soaLandscapeData('cust','C1','all',S.fyStart,today())),open=SumouSoaLandscape.calculate(soaLandscapeData('cust','C1','outstanding','',today()));return {a,ledger,sub,all:all.balance/100,open:open.balance/100,refund:creditRefundable(i)};});
+ assert.deepEqual(end,{a:{outTrade:0,outRet:0,out:0,status:'paid'},ledger:0,sub:0,all:0,open:0,refund:0});
+ const overRefund=structuredClone(rf2.data),oi2=overRefund.invoices[0],fakeRef='FORGED-REF-1',bj=overRefund.journals.find(j=>j.account==='1100');
+ oi2.fiscalRefundedTrade+=1;oi2.fiscalRefunds.push({date,amount:1,trade:1,retention:0,account:'1100',journal:bj.code,jeId:fakeRef});overRefund.journal.push({id:fakeRef,date,source:'REF',journal:bj.code,lines:[{account:'1200',partner:oi2.customerId,debit:1,credit:0},{account:'1100',debit:0,credit:1}]});
+ assert.throws(()=>State.commit(folder,overRefund,rf2.meta,user,'overrefund forge'),/refund exceeds/);
+ const changedRefund=structuredClone(rf2.data);changedRefund.invoices[0].fiscalRefunds[0].date=prev;assert.throws(()=>State.commit(folder,changedRefund,rf2.meta,user,'refund date forge'),/refund.*journal|refund.*changed/);
+ assert.deepEqual(errors,[]);
+ await browser.close();browser=null;await new Promise(r=>server.close(r));server=null;
+ const candidate=await note('381',1,850,'TEST-AFTER-REFUND',false);
+ const candidatePlan=JSON.parse(store.db.one('SELECT plan_json FROM zatca_note_reservations WHERE document_id=?',candidate.id).plan_json);
+ assert.equal(candidatePlan.customerCreditExposure,'977.50');assert.equal(State.loadState(folder).meta.rev,rf2.meta.rev);
+ console.log('PASS actual authenticated refund of paid-original fiscal credit: two cash refunds 5,000 and 4,775 split trade 8,797.50/retention 977.50, exact ledger and statements zero, original core unchanged, over-refund and changed refund denied.');
+
 
  assert.equal(store.db.one('SELECT accounting_state FROM zatca_document_state WHERE document_id=?',paidCredit.id).accounting_state,'POSTED');
  console.log('PASS actual authorized direct trade and retention receipts, multi/advance receipt and advance application persisted via API, immutable fiscal core, counterfeit counter/journal denied, fully paid original partial credit creates exact separate 9,775 exposure.');

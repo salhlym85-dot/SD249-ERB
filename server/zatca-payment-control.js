@@ -63,6 +63,23 @@ function advanceEvent(data,inv,p){
  exactJournal(j,new Map([[key('2290',inv.customerId,'D'),n],[key('1200',inv.customerId,'C'),n]]));
  return {id:r.jeId,kind:'trade',date:r.date,applied:n,receipt:r,journal:j,advanceApplication:true};
 }
+function refunds(data,inv){
+ const present=inv.fiscalRefunds!==undefined||inv.fiscalRefundedTrade!==undefined||inv.fiscalRefundedRet!==undefined;
+ if(!present)return {trade:0n,retention:0n,events:[]};
+ if(!Array.isArray(inv.fiscalRefunds)||typeof inv.fiscalRefundedTrade!=='number'||typeof inv.fiscalRefundedRet!=='number')fail('Fiscal refund counters or history missing');
+ const seen=new Set(),events=[];let trade=0n,retention=0n;
+ for(const r of inv.fiscalRefunds){
+  if(!r||!r.jeId||seen.has(r.jeId)||!dateOK(r.date)||r.date<inv.date||r.date>today())fail('Invalid fiscal credit refund identity or date');
+  seen.add(r.jeId);const t=cents(r.trade,'refund trade'),v=cents(r.retention,'refund retention'),n=cents(r.amount,'refund cash');
+  if(n<=0n||t+v!==n||!arr(data.journals).some(j=>j.code===r.journal&&j.account===r.account&&['bank','cash'].includes(j.type)))fail('Fiscal refund amount or bank journal differs');
+  activeAccount(data,r.account,'asset');if(t)activeAccount(data,'1200','asset');if(v)activeAccount(data,'1210','asset');
+  const j=one(data.journal,x=>x.id===r.jeId&&x.source==='REF'&&x.date===r.date&&(!x.journal||x.journal===r.journal),'Fiscal credit refund journal missing');
+  exactJournal(j,new Map([[key('1200',inv.customerId,'D'),t],[key('1210',inv.customerId,'D'),v],[key(r.account,'','C'),n]]));
+  trade+=t;retention+=v;events.push({id:r.jeId,date:r.date,trade:t,retention:v,record:r,journal:j});
+ }
+ if(trade!==cents(inv.fiscalRefundedTrade,'refunded trade')||retention!==cents(inv.fiscalRefundedRet,'refunded retention'))fail('Fiscal refund counters differ from verified journals');
+ return {trade,retention,events};
+}
 function validate(data,inv){
  if(!Array.isArray(inv.payments)||!dateOK(inv.date)||typeof inv.paidTrade!=='number'||typeof inv.paidRet!=='number'||!Number.isFinite(inv.paidTrade)||!Number.isFinite(inv.paidRet))fail('Fiscal invoice payment counters, list or accounting date missing');
  const events=[],seen=new Set();let trade=0n,retention=0n;
@@ -85,7 +102,9 @@ function validate(data,inv){
  const plusTrade=debit.reduce((n,x)=>n+cents(x.total)-cents(x.ret??0),0n),plusRet=debit.reduce((n,x)=>n+cents(x.ret??0),0n);
  if(trade>gross-ret+plusTrade||retention>ret+plusRet)fail('Fiscal payment exceeds original plus posted debit entitlement');
  if(events.some(e=>e.advanceApplication)&&(advanceBalance(data,inv.customerId,null)<0n||events.filter(e=>e.advanceApplication).some(e=>advanceBalance(data,inv.customerId,e.date)<0n)))fail('A verified fiscal advance application has insufficient backing credit');
- return {trade,retention,events};
+ const refund=refunds(data,inv);
+ if(refund.events.some(e=>events.some(p=>p.id===e.id)))fail('Fiscal receipt/refund journal reused');
+ return {trade,retention,events,refund};
 }
 function advanceBalance(data,partner,asOf){
  let result=0n;
@@ -94,12 +113,15 @@ function advanceBalance(data,partner,asOf){
 }
 function guardTransition(next,old,inv){
  const current=validate(next,inv),prior=arr(old?.invoices).find(x=>x.id===inv.id);
- if(!prior){if(current.events.length)fail('A new protected fiscal original cannot contain operational payments');return;}
+ if(!prior){if(current.events.length||current.refund.events.length)fail('A new protected fiscal original cannot contain operational payments or refunds');return;}
  const before=validate(old,prior);
  if(inv.payments.length<prior.payments.length||prior.payments.some((p,i)=>!eq(p,inv.payments[i])))fail('Protected fiscal payment history cannot be changed or deleted; use authorized recovery');
  for(let i=0;i<before.events.length;i++){
   const a=before.events[i],b=current.events[i];if(!b||!eq(a.receipt,b.receipt)||!eq(a.journal,b.journal))fail('Protected fiscal payment receipt or journal cannot be amended or reversed');
  }
+ const oldRefund=before.refund.events,newRefund=current.refund.events;
+ if(newRefund.length<oldRefund.length||oldRefund.some((r,i)=>!eq(r.record,newRefund[i].record)||!eq(r.journal,newRefund[i].journal)))fail('Protected fiscal credit refund cannot be changed or deleted');
+ if(newRefund.length>oldRefund.length&&current.events.length>before.events.length)fail('Save fiscal receipts and credit refunds as separate operations');
  let trade=before.trade,retention=before.retention;
  const gross=cents(inv.total),ret=cents(inv.ret??0);
  for(const e of current.events.slice(before.events.length)){
@@ -107,7 +129,8 @@ function guardTransition(next,old,inv){
   // Both effective payment date and current posted notes constrain new
   // allocations. Existing payments remain undisturbed after later credits.
   const d=FiscalNoteReport.delta(next,inv,e.date),all=FiscalNoteReport.delta(next,inv);
-  const t=gross-ret-trade+signed(d.trade),tAll=gross-ret-trade+signed(all.trade),r=ret-retention+signed(d.retention),rAll=ret-retention+signed(all.retention);
+  const paidRefundTrade=oldRefund.filter(x=>x.date<=e.date).reduce((n,x)=>n+x.trade,0n),paidRefundRet=oldRefund.filter(x=>x.date<=e.date).reduce((n,x)=>n+x.retention,0n);
+  const t=gross-ret-trade+signed(d.trade)+paidRefundTrade,tAll=gross-ret-trade+signed(all.trade)+before.refund.trade,r=ret-retention+signed(d.retention)+paidRefundRet,rAll=ret-retention+signed(all.retention)+before.refund.retention;
   const available=e.kind==='ret'?(r<rAll?r:rAll):(t<tAll?t:tAll);
   if(e.applied>(available>0n?available:0n))fail('New fiscal payment exceeds the verified outstanding amount');
   if(!e.advanceApplication&&(!arr(next.journals).some(j=>j.code===e.receipt.journal&&j.account===e.receipt.account&&j.active!==false)||!arr(next.coa).some(a=>a.code===e.receipt.account&&a.active!==false)))fail('New fiscal receipt requires active cash/bank account and journal');
@@ -116,6 +139,20 @@ function guardTransition(next,old,inv){
    if(after<0n||advanceBalance(next,inv.customerId,null)<0n)fail('Fiscal advance application exceeds verified customer credit');
   }
   if(e.kind==='ret')retention+=e.applied;else trade+=e.applied;
+ }
+ let processed=[...oldRefund];
+ for(const e of newRefund.slice(oldRefund.length)){
+  if(arr(old?.journal).some(j=>j.id===e.id)||arr(old?.payments).some(r=>r.jeId===e.id)||arr(old?.advanceApplications).some(r=>r.jeId===e.id))fail('Fiscal refund must use a new independent journal');
+  if(!arr(next.journals).some(j=>j.code===e.record.journal&&j.account===e.record.account&&j.active!==false)||!arr(next.coa).some(a=>a.code===e.record.account&&a.active!==false))fail('New fiscal refund requires active cash/bank account and journal');
+  const at=(asOf)=>{
+   const d=FiscalNoteReport.delta(next,inv,asOf||'9999-12-31');
+   const paid=before.events.filter(p=>!asOf||p.date<=asOf),refund=processed.filter(p=>!asOf||p.date<=asOf);
+   const t=gross-ret+signed(d.trade)-paid.filter(p=>p.kind==='trade').reduce((n,p)=>n+p.applied,0n)+refund.reduce((n,p)=>n+p.trade,0n);
+   const r=ret+signed(d.retention)-paid.filter(p=>p.kind==='ret').reduce((n,p)=>n+p.applied,0n)+refund.reduce((n,p)=>n+p.retention,0n);
+   return {t,r};
+  };
+  for(const b of [at(e.date),at(null)])if(e.trade>(b.t<0n?-b.t:0n)||e.retention>(b.r<0n?-b.r:0n)||e.trade+e.retention>(b.t+b.r<0n?-(b.t+b.r):0n))fail("Fiscal refund exceeds the customer's verified trade, retention or net credit balance");
+  processed.push(e);
  }
 }
 module.exports={validate,guardTransition};

@@ -31,7 +31,7 @@ function post(date,memo,lines,source='',journal='',keepId=''){
   S.journal.push(je); auditLog('post',je.id,`${source||'entry'} ${date} ${fmt(dr)}`); return je;
 }
 function issuedTaxJournal(id){
-  return [...(S.invoices||[]),...(S.creditNotes||[])].some(doc=>doc.jeId===id||doc.cogsJeId===id);
+  return [...(S.invoices||[]),...(S.creditNotes||[]),...FiscalNoteReport.rows(S)].some(doc=>doc.jeId===id||doc.cogsJeId===id||doc.localFiscalTestOnly&&[...(doc.payments||[]),...(doc.fiscalRefunds||[])].some(p=>p.jeId===id||p.paymentNo===id));
 }
 function sums(from,to){
   const m={};

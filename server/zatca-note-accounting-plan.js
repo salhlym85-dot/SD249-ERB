@@ -48,8 +48,8 @@ function source(data,originalId,originalSnapshot){
  j.add('2100','',0n,vat);
  const oj=list(data.journal).filter(x=>x.id===inv.jeId);
  if(oj.length!==1||oj[0].source!=='INV'||oj[0].date!==inv.date||!same(aggregate(oj[0].lines),aggregate(j.lines())))error('NOTE_ORIGINAL_JOURNAL','Original journal classification or totals differ');
- const {trade:pTrade,retention:pRet}=require('./zatca-payment-control').validate(data,inv);
- return {inv,c,mapped,gross,ret,pTrade,pRet};
+ const {trade:pTrade,retention:pRet,refund}=require('./zatca-payment-control').validate(data,inv);
+ return {inv,c,mapped,gross,ret,pTrade,pRet,refTrade:refund.trade,refRet:refund.retention};
 }
 function plan(data,{originalId,originalSnapshot,noteSnapshot,accountingDate,allocations,prior=[],today=todaySaudi()}){
  const o=source(data,originalId,originalSnapshot),kind=String(noteSnapshot.documentType);
@@ -103,7 +103,7 @@ function plan(data,{originalId,originalSnapshot,noteSnapshot,accountingDate,allo
  j.add('2100','',dr?0n:vat,dr?vat:0n);
  const lines=j.lines();
  if(lines.reduce((n,l)=>n+cents(l.debit,'debit'),0n)!==gross||lines.reduce((n,l)=>n+cents(l.credit,'credit'),0n)!==gross)error('NOTE_JOURNAL','Correction journal does not balance');
- const tradeBefore=o.gross-o.ret-o.pTrade-(prevCredit-prevCreditRet)+(prevDebit-prevDebitRet),retBefore=o.ret-o.pRet-prevCreditRet+prevDebitRet;
+ const tradeBefore=o.gross-o.ret-o.pTrade+o.refTrade-(prevCredit-prevCreditRet)+(prevDebit-prevDebitRet),retBefore=o.ret-o.pRet+o.refRet-prevCreditRet+prevDebitRet;
  const tradeAfter=tradeBefore+(dr?trade:-trade),retAfter=retBefore+(dr?newRet:-newRet);
  const payload={status:'LOCAL_CORRECTION_ACCOUNTING_CANDIDATE',originalId,originalNumber:o.inv.no,kind,customerId:o.inv.customerId,date:accountingDate,net:c.net,vat:c.vat,total:c.total,retention:money(newRet),claims,taxBreakdown:c.breakdown,journalLines:lines,tradeBalanceAfter:money(tradeAfter),retentionBalanceAfter:money(retAfter),customerCreditExposure:money((tradeAfter<0n?-tradeAfter:0n)+(retAfter<0n?-retAfter:0n)),balanceBasis:'PROJECTED_INCLUDING_ACTIVE_RESERVATIONS',inventoryAction:'NONE_REQUIRES_SEPARATE_VERIFIED_RETURN',officialClearanceVerified:false,postingEnabled:false};
  return {...payload,integrityHash:hash(payload)};

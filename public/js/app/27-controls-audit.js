@@ -57,9 +57,21 @@ function partnerNet(pid,codes){
   return r2(n);
 }
 // credit notes on paid invoices leave the receipts owed back to the customer
-function creditRefundable(inv){ return inv&&inv.creditedBy ? r2((inv.paidTrade+inv.paidRet)-(inv.refunded||0)) : 0; }
+function creditRefundable(inv){ if(inv?.localFiscalTestOnly&&Array.isArray(inv.fiscalRefunds)&&FiscalNoteReport.forInvoice(S,inv).length)return r2(Math.max(0,-invCalc(inv).out));return inv&&inv.creditedBy ? r2((inv.paidTrade+inv.paidRet)-(inv.refunded||0)) : 0; }
 function refundCredit(invId,{amount,date,account}){
   const inv=S.invoices.find(i=>i.id===invId); if(!inv) throw new Error('Invoice not found');
+  if(inv.localFiscalTestOnly){
+    if(!Array.isArray(inv.fiscalRefunds)||!FiscalNoteReport.forInvoice(S,inv).length)throw Error('Controlled fiscal correction and refund eligibility required');
+    const amt=r2(Number(amount)),max=creditRefundable(inv),c=invCalc(inv),bank=bankJournals().find(j=>j.account===String(account));
+    if(!(amt>0)||amt>max+.005)throw Error('Refund exceeds the verified fiscal customer credit');
+    if(!bank)throw Error('Choose a bank or cash journal');
+    const trade=r2(Math.min(amt,Math.max(0,-c.outTrade))),retention=r2(amt-trade);
+    if(retention>Math.max(0,-c.outRet)+.005)throw Error('Refund exceeds the verified retention credit');
+    const lines=[...(trade>0?[{account:'1200',debit:trade,partner:inv.customerId}]:[]),...(retention>0?[{account:'1210',debit:retention,partner:inv.customerId}]:[]),{account,credit:amt}];
+    const j=post(date,`Fiscal credit refund – ${inv.no}`,lines,'REF',bank.code);
+    inv.fiscalRefundedTrade=r2(inv.fiscalRefundedTrade+trade);inv.fiscalRefundedRet=r2(inv.fiscalRefundedRet+retention);
+    inv.fiscalRefunds.push({date,amount:amt,trade,retention,account,journal:bank.code,jeId:j.id});return inv;
+  }
   if(!inv.creditedBy) throw new Error('Only a credited invoice can be refunded');
   const amt=r2(Number(amount)); if(!(amt>0)) throw new Error('Enter a positive refund amount');
   const max=creditRefundable(inv);
@@ -121,7 +133,7 @@ function auditBooks(){
     const pt=r2(i.payments.filter(p=>p.kind!=='ret').reduce((s,p)=>s+(p.applied??p.amount),0));
     const pr=r2(i.payments.filter(p=>p.kind==='ret').reduce((s,p)=>s+(p.applied??p.amount),0));
     const vat=calcLines(i.lines.map(l=>({...l}))).vat;
-    if(Math.abs(pt-i.paidTrade)>0.005||Math.abs(pr-i.paidRet)>0.005||Math.abs(vat-i.vat)>0.005||(!i.creditedBy&&(i.paidTrade+i.paidRet)>i.total+0.005)) invBad.push(i.no);
+    if(Math.abs(pt-i.paidTrade)>0.005||Math.abs(pr-i.paidRet)>0.005||Math.abs(vat-i.vat)>0.005||(!i.creditedBy&&(i.paidTrade+i.paidRet)>i.total+FiscalNoteReport.forInvoice(S,i).filter(n=>n.documentType==='383').reduce((n,x)=>n+Number(x.total),0)+0.005)) invBad.push(i.no);
   });
   add('Invoices: receipts match allocations, VAT recalculates, nothing over-paid', !invBad.length, invBad.slice(0,5).join(', '));
   const billBad=[];

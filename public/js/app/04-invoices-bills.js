@@ -1,8 +1,8 @@
 /* ---------- sales invoices (B2B standard / B2C simplified) ---------- */
 function invCalc(inv){
   if(inv.creditedBy) return {outTrade:0,outRet:0,out:0,status:'credited'};
-  const adjustment=FiscalNoteReport.delta(S,inv),trade=r2(inv.total-inv.ret+adjustment.trade);
-  const outTrade=r2(trade-inv.paidTrade), outRet=r2(inv.ret+adjustment.retention-inv.paidRet);
+  const adjustment=FiscalNoteReport.delta(S,inv),refunded=FiscalNoteReport.refundDelta(inv),trade=r2(inv.total-inv.ret+adjustment.trade);
+  const outTrade=r2(trade-inv.paidTrade+refunded.trade), outRet=r2(inv.ret+adjustment.retention-inv.paidRet+refunded.retention);
   const out=r2(outTrade+outRet);
   return {outTrade,outRet,out,status:out<-.005&&adjustment.total!==0?'credit':out<=0.005?'paid':(inv.paidTrade+inv.paidRet>0?'partial':'open')};
 }
