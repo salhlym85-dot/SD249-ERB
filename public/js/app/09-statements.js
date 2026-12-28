@@ -23,6 +23,7 @@ function partyEvents(kind,id){
     });
     S.creditNotes.filter(n=>n.customerId===id).forEach(n=>ev.push({date:n.issueDate,type:'Credit note',ref:n.no,desc:n.reason,debit:0,credit:n.total}));
     ev.push(...FiscalNoteReport.statement(S,id));
+    for(const i of S.invoices.filter(i=>i.customerId===id&&i.localFiscalTestOnly))for(const r of i.fiscalRefunds||[])ev.push({date:r.date,type:'Credit note refund',ref:i.no,desc:'Fiscal credit refund',debit:r.amount,credit:0,jeId:r.jeId});
     S.invoices.filter(i=>i.customerId===id&&(i.refunds||[]).length).forEach(i=>(i.refunds||[]).forEach(r=>ev.push({date:r.date,type:'Credit note refund',ref:i.no,desc:'Refund paid to customer',debit:r.amount,credit:0})));
   }else{
     S.bills.filter(b=>b.supplierId===id).forEach(b=>{
@@ -47,7 +48,7 @@ function documentOutstandingAt(kind,doc,asOf){
   const credited=kind==='cust'&&doc.creditedBy&&S.creditNotes.find(n=>n.id===doc.creditedBy||n.no===doc.creditedBy||n.irn===doc.creditedBy);
   if(credited&&(credited.issueDate||credited.date)<=asOf)return 0;
   const applied=(doc.payments||[]).reduce((sum,p)=>p.date&&p.date<=asOf?sum+(Number(p.applied??p.amount)||0):sum,0);
-  return r2(doc.total-applied+(kind==='cust'?FiscalNoteReport.delta(S,doc,asOf).total:0));
+  return r2(doc.total-applied+(kind==='cust'?FiscalNoteReport.delta(S,doc,asOf).total+FiscalNoteReport.refundDelta(doc,asOf).total:0));
 }
 function openItems(kind,id,asOf=today()){
   const customer=kind==='cust';
