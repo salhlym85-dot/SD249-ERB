@@ -190,6 +190,9 @@ try{
  const candidatePlan=JSON.parse(store.db.one('SELECT plan_json FROM zatca_note_reservations WHERE document_id=?',candidate.id).plan_json);
  assert.equal(candidatePlan.customerCreditExposure,'977.50');assert.equal(State.loadState(folder).meta.rev,rf2.meta.rev);
  const lost=new lifecycle.LocalFiscalLifecycle(store,{canonicalHash:invoiceHash,isolatedTest:true});lost.queue(environment,candidate.id,actor);const lostClaim=lost.claim(environment,candidate.id,actor);lost.finish(environment,candidate.id,lostClaim.attemptId,{testOnly:true,outcome:'UNKNOWN',code:'SYNTHETIC_TIMEOUT'},actor);
+ const profileState=State.loadState(folder),profileInput={environment:'simulation',commonName:'RESTORE-LOCAL-EGS',manufacturer:'Synthetic',model:'ERP-TEST',serial:'RESTORE-001',organizationalUnit:'Synthetic branch',location:'Synthetic address',industry:'Equipment',baseRev:profileState.meta.rev};
+ const profileResult=store.saveLocalProfile(profileState.data,profileInput,profileState.meta.rev,actor);assert.equal(profileResult.status,'LOCAL_PROFILE_SAVED_NOT_ONBOARDED');assert.equal(profileResult.officialOnboardingVerified,false);
+ assert.equal(store.sequence('simulation','RESTORE-LOCAL-EGS').icv,0);
  const latest=await exportBackup({store,db,erpDirectory:folder,output:latestFile,key:backupKey,options:recoveryOptions});
  assert.notEqual(latest.anchor,oldAnchor);
  const current=Recovery.checkpoint(store,State.loadState(folder),recoveryOptions);assert.equal(current.anchor,latest.anchor);assert.equal(current.requiresReconciliation,1);
@@ -202,6 +205,16 @@ try{
  assert.equal(restored.anchor,current.anchor);assert.equal(restored.requiresReconciliation,1);
  const copydb=new DatabaseSync(join(dest,'zatca-fiscal.sqlite')),copy=new storage.FiscalStore(sqliteAdapter(copydb));
  assert.deepEqual(copy.sequence(environment,egsId),store.sequence(environment,egsId));
+ assert.deepEqual(copy.sequence('simulation','RESTORE-LOCAL-EGS'),store.sequence('simulation','RESTORE-LOCAL-EGS'));
+ assert.deepEqual(copy.db.one('SELECT * FROM zatca_onboarding_profiles WHERE egs_id=?','RESTORE-LOCAL-EGS'),store.db.one('SELECT * FROM zatca_onboarding_profiles WHERE egs_id=?','RESTORE-LOCAL-EGS'));
+ assert.equal(restored.tableDigests.zatca_onboarding_profiles.count,1);
+ assert.throws(()=>copy.db.exec("UPDATE zatca_onboarding_profiles SET profile_json='{}'"),/Immutable local EGS profile/);
+ copydb.exec('DROP TRIGGER zatca_onboarding_profiles_no_update');const savedProfile=copy.db.one('SELECT profile_json FROM zatca_onboarding_profiles WHERE egs_id=?','RESTORE-LOCAL-EGS');
+ copydb.prepare("UPDATE zatca_onboarding_profiles SET profile_json='{}' WHERE egs_id=?").run('RESTORE-LOCAL-EGS');
+ assert.throws(()=>Recovery.checkpoint(copy,State.loadState(dest),recoveryOptions),/local profile integrity/);
+ copydb.prepare('UPDATE zatca_onboarding_profiles SET profile_json=? WHERE egs_id=?').run(savedProfile.profile_json,'RESTORE-LOCAL-EGS');
+ console.log('PASS local simulation EGS profile recovered exactly with zero counter, immutable profile and tamper rejection, no credentials.');
+
  assert.equal(copy.db.one('SELECT status FROM zatca_document_state WHERE document_id=?',candidate.id).status,'CLEARANCE_UNKNOWN');
  assert.equal(copy.db.one('SELECT COUNT(*) AS n FROM zatca_submission_attempts WHERE document_id=?',candidate.id).n,1);
  assert.equal(Receipt.hash(State.loadState(dest).data),Receipt.hash(State.loadState(folder).data));
