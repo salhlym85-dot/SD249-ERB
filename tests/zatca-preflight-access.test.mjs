@@ -15,6 +15,11 @@ const tests=async(raw,label,expectedSchema)=>{
  const api=async(route,method='GET',body,cookie)=>{const response=await raw(route,method,body,cookie);return {status:response.status,body:await response.json(),cookie:response.headers.get('set-cookie')?.split(';')[0]}};
  const setup=await api('setup','POST',{username:'admin',name:'Local admin',password,setupToken:token});assert.equal(setup.status,200,JSON.stringify(setup.body));const admin=setup.cookie;
  const saved=await api('data','PUT',{baseRev:0,data:fixture},admin);assert.equal(saved.status,200,JSON.stringify(saved.body));
+ const fakeReceipt={mode:'LOCAL_TEST_ONLY',documentId:'forged',erpRevision:2,invoiceId:'fake',journalId:'fake'};
+ const unauthorizedMarker=await api('data','PATCH',{baseRev:saved.body.rev,changes:{fiscalPostingReceipts:[fakeReceipt]},remove:[]},admin);assert.notEqual(unauthorizedMarker.status,200);
+ const unauthorizedImport=await api('data','PUT',{baseRev:saved.body.rev,data:{...fixture,fiscalPostingReceipts:[fakeReceipt]}},admin);assert.notEqual(unauthorizedImport.status,200);
+ const unchanged=await api('data','GET',undefined,admin);assert.equal(unchanged.body.rev,saved.body.rev);assert.ok(!unchanged.body.data.fiscalPostingReceipts?.length);
+
  for(const [username,permissions] of [['salesreader',{sales:'read'}],['hrreader',{hr:'read'}]])assert.equal((await api('users','POST',{username,password,name:username,role:'custom',permissions},admin)).status,200);
  const sales=(await api('login','POST',{username:'salesreader',password})).cookie,hr=(await api('login','POST',{username:'hrreader',password})).cookie;
  const onboarding='zatca/onboarding/validate',egs={environment:'simulation',commonName:'Synthetic EGS',manufacturer:'Synthetic developer',model:'test',serial:'TEST-001',organizationalUnit:'Khobar branch',location:'Synthetic branch',industry:'Rental'};

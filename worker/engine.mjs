@@ -19,6 +19,7 @@ import ZatcaPreflight from '../server/zatca-erp-preflight.js';
 import ZatcaPreflightXml from '../server/zatca-preflight-xml.js';
 import ZatcaAccounting from '../server/zatca-accounting-plan.js';
 import ZatcaOnboarding from '../server/zatca-onboarding-profile.js';
+import FiscalPostingReceipt from '../server/zatca-posting-receipt.js';
 
 export const LIMITS=Object.freeze({dataBytes:12*1024*1024,bodyBytes:16*1024*1024,authBytes:16*1024,historyBytes:256*1024*1024,revisions:300,daily:400,sessions:8,securityLogs:10000,rateKeys:15000,users:250});
 const SESSION_MS=12*3600e3, WINDOW_MS=15*60e3, COOKIE='__Host-erp_sid';
@@ -190,11 +191,12 @@ export class ErpStore{
  }
  hasYear(year){return !!this.one('SELECT year FROM year_archives WHERE year=?',year);}
  deleteYear(year){this.tx(()=>{this.exec('DELETE FROM year_chunks WHERE year=?',year);this.exec('DELETE FROM year_archives WHERE year=?',year);this.files.year(year,null);});}
- commit(data,old,user,note,{strict=false,event='save',locks=!strict,guardUser=user,archived=null}={}){
+ commit(data,old,user,note,{strict=false,event='save',locks=!strict,guardUser=user,archived=null,fiscalReceiptPermit=null,localFiscalFinalize=null}={}){
+  if(localFiscalFinalize&&(!FiscalPostingReceipt.isPermit(fiscalReceiptPermit)||typeof localFiscalFinalize!=='function'))throw problem(403,'Local fiscal test permit required');
   if(!validData(data))throw problem(400,'Not valid ERP data (chart of accounts or journal missing)');
   let salesApprovals=[];
   Requests.protectVouchers(this,old.data,data);
-  Integrity.guard(data,old.data,{strict,locks,storedProblem:f=>this.files.recordProblem(f),user:guardUser,archived,onSalesApprovals:records=>{salesApprovals=records;}});
+  Integrity.guard(data,old.data,{strict,locks,storedProblem:f=>this.files.recordProblem(f),user:guardUser,archived,fiscalReceiptPermit,onSalesApprovals:records=>{salesApprovals=records;}});
   const raw=Buffer.from(JSON.stringify(data),'utf8');if(raw.length>LIMITS.dataBytes)throw problem(413,'Company data exceeds the 12 MiB free deployment limit. Export a verified backup before migrating to a larger host.');
   const packed=attachments.packFiles(data);
   const payload=packed.files.size?Buffer.from(JSON.stringify(packed.snapshot),'utf8'):raw;
@@ -220,6 +222,7 @@ export class ErpStore{
    this.prune(meta.rev);
    if(Date.now()-(this.swept||0)>3600e3){this.swept=Date.now();this.files.sweep(this.rows('SELECT rev FROM snapshots').map(r=>r.rev));}
    this.audit(event,user.username,'company','revision '+meta.rev);
+   if(localFiscalFinalize)localFiscalFinalize(meta.rev);
    for(const record of salesApprovals)this.audit('sales_control_override',user.username,record.ref,`${record.kind}: ${record.checks.join(', ')}; revision ${meta.rev}`);
   });
   return meta;
