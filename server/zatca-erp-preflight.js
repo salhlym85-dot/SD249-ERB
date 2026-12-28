@@ -29,7 +29,7 @@ function prepare(data,kind,id,revision){
  if(!draft)throw err(404,'Saved invoice draft not found');
  const errors=[],bad=(field,rule,en,ar)=>errors.push(issue(field,rule,en,ar));
  const header=draft.zatcaDraft||{},transaction=str(header.transaction);
- let so,customerId,sourceLines=[];
+ let so,customerId,sourceLines=[],baseLineCount=0;
  if(kind==='direct'){customerId=draft.customerId;sourceLines=list(draft.lines);}
  else{
   so=list(data.salesOrders).find(x=>x?.id===draft.soId);
@@ -51,7 +51,7 @@ function prepare(data,kind,id,revision){
      if(want>0n)sourceLines.push({...l,qty:qtys[l.id]});
     }catch(e){bad('lines','ERP_QUANTITY','Invalid order or invoice quantity','كمية أمر البيع أو الفاتورة غير صحيحة');}
    }
-   sourceLines.push(...list(draft.extraLines));
+   baseLineCount=sourceLines.length;sourceLines.push(...list(draft.extraLines));
   }
  }
  const buyer=list(data.customers).find(x=>x?.id===customerId);
@@ -97,7 +97,7 @@ function prepare(data,kind,id,revision){
    snapshot={businessNumber:'DIAGNOSTIC-'+str(draft.no||draft.id).slice(0,105),documentType:'388',flags:{thirdParty:false,nominal:false,exported:transaction==='export',summary:false,selfBilled:false},seller,buyer:customer,supplyDate:header.supplyDate,supplyEndDate:header.supplyEndDate,financial:{currency:'SAR',lines:mapped},storedTotals:totals};
   }
  }catch(e){bad(e.field||'totals',e.rule||'FINANCIAL','Financial data invalid: '+(e.rule||'FINANCIAL'),'بيانات الفاتورة المالية غير صحيحة: '+(e.rule||'FINANCIAL'));}
- return {output,snapshot,source:snapshot?{draftId:id,kind,customerId,orderId:so?.id||null,accountingDate:str(draft.date),retentionPercentage:draft.retPct??0,lines:sourceLines.map(l=>({account:str(l.account),itemId:str(l.itemId),orderLineId:str(l.id)}))}:null};
+ return {output,snapshot,source:snapshot?{draftId:id,kind,customerId,orderId:so?.id||null,accountingDate:str(draft.date),retentionPercentage:draft.retPct??0,lines:sourceLines.map((l,i)=>({account:str(l.account),itemId:str(l.itemId),orderLineId:kind==='so'&&i<baseLineCount?str(l.id):'',isOrderLine:kind==='so'&&i<baseLineCount}))}:null};
 }
 const preflight=(data,kind,id,revision)=>prepare(data,kind,id,revision).output;
 module.exports={preflight,prepare,profile,unit};

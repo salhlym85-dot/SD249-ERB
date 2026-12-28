@@ -59,6 +59,7 @@ const {FiscalStore}=require('./zatca-store');
 const ZatcaPreflight=require('./zatca-erp-preflight');
 const ZatcaPreflightXml=require('./zatca-preflight-xml');
 const ZatcaAccounting=require('./zatca-accounting-plan');
+const ZatcaFulfillment=require('./zatca-fulfillment-candidate');
 const ZatcaOnboarding=require('./zatca-onboarding-profile');
 let fiscalStore;
 function zatcaFiscalStore(){
@@ -177,6 +178,7 @@ async function api(req,res,route){
     try{
       const prepared=ZatcaPreflight.prepare(committed.data,zDraft[1],zDraft[2],committed.meta.rev);
       prepared.output.accountingValidation=ZatcaAccounting.diagnostic(committed.data,prepared);
+      prepared.output.fulfillmentValidation=ZatcaFulfillment.diagnostic(committed.data,prepared);
       const schemaDir=process.env.ZATCA_UBL_XSD_DIR||path.join(ROOT,'generated','zatca-runtime','schemas');
       const provider=fs.existsSync(path.join(schemaDir,'xsd','maindoc','UBL-Invoice-2.1.xsd'))?async xml=>{
         const {makeValidator}=await import('./zatca-xsd-node.mjs'),{invoiceHash}=await import('./zatca-hash-node.mjs');
@@ -195,6 +197,15 @@ async function api(req,res,route){
     if(!need('admin'))return;const draft=await readBody(req,16*1024);await writing;
     const fresh=sessionUser(req);if(!fresh)return send(res,401,{error:'Session expired'});if(fresh.u.role!=='admin')return send(res,403,{error:'Administrator only'});
     return send(res,200,ZatcaOnboarding.validateSavedCompany(committed.data,draft));
+  }
+  if(route==='zatca/history'&&method==='GET'){
+    if(!need('admin'))return;await writing;const fresh=sessionUser(req);if(!fresh)return send(res,401,{error:'Session expired'});if(fresh.u.role!=='admin')return send(res,403,{error:'Administrator only'});
+    try{const q=new URL(req.url,'http://localhost').searchParams;return send(res,200,zatcaFiscalStore().history(q.get('environment'),{page:Number(q.get('page')||1),status:q.get('status')||'ALL'}));}catch(e){if([400,422].includes(e.code))return send(res,e.code,{error:e.message});throw e;}
+  }
+  const fiscalArtifact=/^zatca\/documents\/(sandbox|simulation|production)\/([A-Za-z0-9_.-]{1,100})\/(CLEARED_XML|PDF_A3)$/.exec(route);
+  if(fiscalArtifact&&method==='GET'){
+    if(!need('admin'))return;await writing;const fresh=sessionUser(req);if(!fresh)return send(res,401,{error:'Session expired'});if(fresh.u.role!=='admin')return send(res,403,{error:'Administrator only'});
+    try{return send(res,409,zatcaFiscalStore().customerArtifact(fiscalArtifact[1],fiscalArtifact[2],fiscalArtifact[3]));}catch(e){if([400,404,409,422].includes(e.code))return send(res,e.code,{error:e.message});throw e;}
   }
   if(route==='zatca/status'&&method==='GET'){if(!need('admin'))return;await writing;if(!sessionUser(req))return send(res,401,{error:'Session expired'});return send(res,200,zatcaFiscalStore().diagnostics());}
   if(route==='status'&&method==='GET') return send(res,200,{cloud:true,needsSetup:users.length===0,version:2,setupTokenRequired:PROD});

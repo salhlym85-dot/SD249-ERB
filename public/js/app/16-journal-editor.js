@@ -394,6 +394,11 @@ async function zatcaCheckSavedDraft(button){
    n.textContent=a.status==='LOCAL_JOURNAL_CANDIDATE_MATCH'?L('Local journal candidate balances to the fiscal totals; not posted.','مسودة القيد المحلي متوازنة مع إجمالي الفاتورة؛ لم تُرحّل.')+(a.stockAccountingRequired?' '+L('Stock and cost-of-sales validation is still required.','يتبقى التحقق من المخزون وتكلفة المبيعات.'):''):L('Accounting candidate needs review: ','مسودة القيد تحتاج مراجعة: ')+(reason[a.rule]||L('Review the invoice and ledger mapping.','راجع الفاتورة وربط الحسابات.'));
    dlg.append(n);
   }
+  if(result.fulfillmentValidation&&['LOCAL_FULFILLMENT_CANDIDATE','LOCAL_FULFILLMENT_FAILED'].includes(result.fulfillmentValidation.status)){
+   const f=result.fulfillmentValidation,n=document.createElement('p');
+   n.textContent=f.status==='LOCAL_FULFILLMENT_CANDIDATE'?L('Order fulfillment checked locally; quantities are not reserved.','تم فحص تنفيذ أمر البيع محليًا؛ لم تُحجز الكميات.')+(f.newStockIssueRequired?' '+L('New stock issue still needs validation.','يتبقى التحقق من صرف المخزون.'):f.existingDeliveryCostCalculated?' '+L('Existing physical delivery cost is reconciled locally.','تمت مطابقة تكلفة التسليم الفعلي محليًا.'):''):L('Review order quantities, confirmed deliveries or timesheets, and stock evidence.','راجع كميات الأمر وأذونات التسليم أو كشوف الساعات المعتمدة ودليل المخزون.');
+   dlg.append(n);
+  }
   const issues=document.createElement('ul');for(const e of result.errors){const li=document.createElement('li');li.textContent=(ar?e.ar:e.en)+' ('+e.rule+')';issues.append(li);}if(result.errors.length)dlg.append(issues);
   const close=document.createElement('button');close.type='button';close.textContent=L('Close','إغلاق');close.addEventListener('click',()=>dlg.close());dlg.append(close);dlg.addEventListener('close',()=>dlg.remove(),{once:true});document.body.append(dlg);dlg.showModal();
  }catch(e){dlg?.remove();toast(e.message,true);}finally{button.disabled=false;}
@@ -541,7 +546,40 @@ function vSet(){
 function zatcaReadinessCard(){
  if(!window.ERPCloud?.active||ERPCloud.state.user?.role!=='admin')return '';
  const ar=document.documentElement?.lang==='ar';
- return `<div class="card"><h3>${ar?'الفوترة الإلكترونية – هيئة الزكاة والضريبة والجمارك':'ZATCA E-Invoicing'}</h3><p class="muted">${ar?'المرحلة الثانية: التحقق من الجاهزية الفنية فقط. الإرسال إلى الهيئة والإصدار الإنتاجي معطلان.':'Phase 2: technical readiness diagnostics only. ZATCA transmission and production issuance are disabled.'}</p><div class="actions"><button type="button" onclick="loadZatcaReadiness(this)">${ar?'فحص الجاهزية':'Check readiness'}</button></div><div data-zatca-readiness aria-live="polite"></div>${zatcaOnboardingCheckForm(ar)}</div>`;
+ return `<div class="card"><h3>${ar?'الفوترة الإلكترونية – هيئة الزكاة والضريبة والجمارك':'ZATCA E-Invoicing'}</h3><p class="muted">${ar?'المرحلة الثانية: التحقق من الجاهزية الفنية فقط. الإرسال إلى الهيئة والإصدار الإنتاجي معطلان.':'Phase 2: technical readiness diagnostics only. ZATCA transmission and production issuance are disabled.'}</p><div class="actions"><button type="button" onclick="loadZatcaReadiness(this)">${ar?'فحص الجاهزية':'Check readiness'}</button></div><div data-zatca-readiness aria-live="polite"></div>${zatcaOnboardingCheckForm(ar)}${zatcaHistoryPanel(ar)}</div>`;
+}
+function zatcaHistoryPanel(ar){
+ const L=(en,aa)=>ar?aa:en;
+ return `<details class="card"><summary>${L('Fiscal history and diagnostics','سجل المستندات والتشخيص')}</summary><p class="muted">${L('Local records are not ZATCA approvals. Customer delivery and transmission are disabled.','السجلات المحلية ليست اعتمادًا من الهيئة. التسليم للعملاء والإرسال معطلان.')}</p>
+ <div class="grid"><label>${L('Environment','البيئة')}<select data-zatca-history-env><option value="sandbox">${L('Developer sandbox','بيئة المطور')}</option><option value="simulation">${L('Simulation','المحاكاة')}</option><option value="production">${L('Production','الإنتاج')}</option></select></label>
+ <label>${L('Status','الحالة')}<select data-zatca-history-status><option value="ALL">${L('All','الكل')}</option><option value="READY_FOR_CLEARANCE">${L('Ready — local','جاهز محليًا')}</option><option value="PENDING_CLEARANCE">${L('Pending — local','بانتظار المعالجة محليًا')}</option><option value="CLEARED">${L('Cleared — local test only','معتمد في الاختبار المحلي فقط')}</option><option value="REJECTED">${L('Rejected — local','مرفوض محليًا')}</option><option value="CLEARANCE_UNKNOWN">${L('Unknown — local','غير مؤكد محليًا')}</option><option value="RETRY_PENDING">${L('Retry pending — local','بانتظار إعادة المحاولة محليًا')}</option></select></label></div>
+ <div class="actions"><button type="button" onclick="zatcaFetchHistory(this,1)">${L('View fiscal history','عرض سجل الفوترة')}</button></div><div data-zatca-history-output aria-live="polite"></div></details>`;
+}
+async function zatcaFetchHistory(button,page){
+ const panel=button.closest('details'),out=panel?.querySelector('[data-zatca-history-output]'),ar=document.documentElement?.lang==='ar',L=(en,aa)=>ar?aa:en;
+ if(!out||button.disabled)return;const env=panel.querySelector('[data-zatca-history-env]').value,status=panel.querySelector('[data-zatca-history-status]').value;
+ button.disabled=true;out.textContent=L('Reading fiscal history…','جارٍ قراءة السجل…');
+ try{
+  const response=await fetch('/api/zatca/history?'+new URLSearchParams({environment:env,status,page:String(page)}),{credentials:'same-origin',headers:{'X-ERP':'1'},cache:'no-store'});
+  if(!response.ok)throw Error('History unavailable');
+  const r=await response.json();if(r.environment!==env||r.status!==status||r.page!==page||r.transmissionEnabled!==false||r.officialClearanceVerified!==false||r.customerDeliveryEnabled!==false||!Array.isArray(r.documents)||!Array.isArray(r.audits)||!Array.isArray(r.certificates))throw Error('Unexpected fiscal history response');
+  if(panel.querySelector('[data-zatca-history-env]').value!==env||panel.querySelector('[data-zatca-history-status]').value!==status){out.textContent=L('Filters changed; load again.','تغيرت الفلاتر؛ أعد التحميل.');return;}
+  out.textContent='';
+  const label={READY_FOR_CLEARANCE:L('Ready','جاهز'),PENDING_CLEARANCE:L('Pending','قيد الانتظار'),SUBMITTING:L('Submitting','جارٍ الإرسال'),CLEARED:L('Cleared — synthetic test only','معتمد في الاختبار فقط'),REJECTED:L('Rejected','مرفوض'),RETRY_PENDING:L('Retry pending','بانتظار إعادة المحاولة'),CLEARANCE_UNKNOWN:L('Unknown','غير مؤكد'),OFFICIAL_FALLBACK_PENDING:L('Fallback pending','مسار الاستثناء قيد الانتظار'),REPORTED_UNDER_OFFICIAL_FALLBACK:L('Reported — local test','مبلّغ في الاختبار المحلي')};
+  const info=document.createElement('p');info.textContent=L('Local records: ','السجلات المحلية: ')+r.count+' | '+L('Customer delivery disabled.','التسليم للعملاء معطل.');out.append(info);
+  function table(title,headers,rows){
+   const h=document.createElement('h4');h.textContent=title;out.append(h);
+   if(!rows.length){const p=document.createElement('p');p.textContent=L('No records','لا توجد سجلات');out.append(p);return;}
+   const t=document.createElement('table');t.className='data';const head=t.createTHead().insertRow();for(const title of headers){const th=document.createElement('th');th.textContent=title;head.append(th);}const body=t.createTBody();
+   for(const values of rows){const tr=body.insertRow();for(const value of values)tr.insertCell().textContent=String(value??'—');}out.append(t);
+  }
+  table(L('Local documents','المستندات المحلية'),[L('Number','الرقم'),L('Type','النوع'),L('Unit','الوحدة'),L('Local status','الحالة المحلية'),L('Attempts','المحاولات'),L('Accounting','المحاسبة'),L('Artifact','المرفق')],
+   r.documents.map(d=>[d.number,d.type,d.unitId,label[d.status]||L('Unknown','غير معروف'),d.attempts,d.accountingState,d.artifactState]));
+  table(L('Certificate metadata — no official verification','بيانات الشهادات — دون تحقق رسمي'),[L('Unit','الوحدة'),L('Kind','النوع'),L('Expiry','الانتهاء'),L('Local status','الحالة المحلية')],r.certificates.map(c=>[c.unitId,c.kind,c.notAfter,c.status]));
+  table(L('Recent local audit events','أحداث التدقيق المحلية الأخيرة'),[L('Action','الإجراء'),L('Actor','المستخدم'),L('Time','الوقت')],r.audits.map(a=>[a.action,a.actor,a.at]));
+  const controls=document.createElement('div');controls.className='actions';
+  for(const [n,t] of [[page-1,L('Previous','السابق')],[page+1,L('Next','التالي')]]){const b=document.createElement('button');b.type='button';b.textContent=t;b.disabled=n<1||n>Math.ceil(Math.max(r.count,1)/25);b.addEventListener('click',()=>zatcaFetchHistory(b,n));controls.append(b);}out.append(controls);
+ }catch(_){out.textContent=L('History could not be read. No official status confirmed.','تعذر قراءة السجل. لا يوجد تأكيد رسمي.');}finally{button.disabled=false;}
 }
 function zatcaOnboardingCheckForm(ar){
  const L=(en,aa)=>ar?aa:en,field=(name,en,aa)=>`<label>${L(en,aa)}<input name="${name}" maxlength="1000" required dir="auto"></label>`;
@@ -569,7 +607,7 @@ async function loadZatcaReadiness(button){
  try{
   const response=await fetch('/api/zatca/status',{credentials:'same-origin',headers:{'X-ERP':'1'},cache:'no-store'});
   if(!response.ok)throw Error('Status unavailable');
-  const x=await response.json();if(![1,2].includes(x.schemaVersion)||x.productionEnabled!==false||x.transmissionEnabled!==false||!Array.isArray(x.environments))throw Error('Unexpected fiscal status');
+  const x=await response.json();if(![1,2,3].includes(x.schemaVersion)||x.productionEnabled!==false||x.transmissionEnabled!==false||!Array.isArray(x.environments))throw Error('Unexpected fiscal status');
   const messages={sandbox:ar?'بيئة المطور':'Developer sandbox',simulation:ar?'بيئة المحاكاة':'Simulation',production:ar?'الإنتاج':'Production'};
   output.textContent=(ar?'قاعدة البيانات المالية: الإصدار ':'Fiscal database schema: version ')+x.schemaVersion+' | '+(ar?'الربط الرسمي غير متحقق؛ الإرسال معطل.':'Official connection not verified; transmission disabled.');
   for(const row of x.environments){
