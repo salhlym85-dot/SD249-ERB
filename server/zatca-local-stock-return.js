@@ -44,6 +44,11 @@ function apply(store,environment,input,actor,authorization,user,erp){
  fiscalLink(store,environment,{...prepared.record,data:current.data});
  const next=structuredClone(current.data);
  next[Records.KEY]=[...Records.rows(next),prepared.record];next.stockMoves.push(...prepared.moves);next.stockSeq=prepared.stockSeq;
+ for(const ref of prepared.record.serialRefs){
+  const index=next.stockSerials.findIndex(s=>s.id===ref.serialId);
+  if(index<0||Receipt.hash(next.stockSerials[index])!==Receipt.hash(ref.before))fail('Original sold serial changed before return commit');
+  next.stockSerials[index]=ref.after;
+ }
  if(prepared.journal)next.journal.push(prepared.journal);
  const permit=Records.permit(prepared.record);
  erp.commit(next,current,permit);

@@ -5,6 +5,7 @@ import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
 import {Buffer} from 'node:buffer';
 import {randomBytes} from 'node:crypto';
+import {createRequire} from 'node:module';
 import {exportBackup,restoreBackup,sqliteAdapter} from '../server/zatca-local-recovery-backup.mjs';
 import storage from '../server/zatca-store.js';
 import lifecycle from '../server/zatca-local-lifecycle.js';
@@ -220,8 +221,45 @@ try{
   for(const change of [{quantity:'2'},{serialIds:['SERIAL2']},{inspected:false},{warehouseId:'OTHER'},{condition:'damaged'}])assert.throws(()=>StockReturn.plan(returnData,{...returnInput,allocations:[{...returnInput.allocations[0],...change}]}),/return|serial|warehouse/i);
   assert.throws(()=>StockReturn.plan(returnData,{...returnInput,inspectionId:''}),/inspection/);
   assert.throws(()=>StockReturn.plan(returnData,{...returnInput,returnDate:'2026-12-29'}),/date/);
-  assert.throws(()=>ReturnPosting.applyWorker(w.zatca,environment,returnInput,actor,auth,w,user),/Serialized physical posting/);
-  console.log('PASS actual posted material credit alone does not restock; explicit inspected original serial candidate returns 80 COGS only, wrong serial/quantity/date and damaged material denied; no physical posting.');
+  const initialMarker=Receipt.rows(w.current().data).find(r=>r.documentId===sid),initialFingerprint=initialMarker.stockEvidenceHash;
+  const priorReturnState=w.current();
+  const serialReturn=ReturnPosting.applyWorker(w.zatca,environment,returnInput,actor,auth,w,user);
+  assert.equal(serialReturn.status,'LOCAL_TEST_RETURN_POSTED');
+  const returned=w.current(),returnRecord=ReturnRecords.rows(returned.data).at(-1),returnedSerial=returned.data.stockSerials.find(x=>x.id==='SERIAL1');
+  assert.equal(returnedSerial.status,'in');assert.equal(returnedSerial.moveInId,returnRecord.movementRefs[0].id);assert.equal(returnedSerial.moveOutId,null);
+  assert.equal(returnRecord.serialRefs[0].before.status,'out');assert.equal(returnRecord.serialRefs[0].after.status,'in');assert.equal(returnRecord.plan.totalCost,'80.00');
+  assert.equal(Receipt.stockEvidence(returned.data,returned.data.invoices[0]),initialFingerprint);assert.equal(Receipt.confirmLinked(returned.data,initialMarker),true);
+  assert.equal(returned.data.stockMoves.length,priorReturnState.data.stockMoves.length+1);assert.equal(returned.data.journal.length,priorReturnState.data.journal.length+1);
+  assert.equal(ReturnPosting.applyWorker(w.zatca,environment,returnInput,actor,auth,w,user).status,'LOCAL_TEST_RETURN_ALREADY_POSTED');
+  assert.throws(()=>ReturnPosting.applyWorker(w.zatca,environment,{...returnInput,inspectionId:'SERIAL-DUPLICATE'},actor,auth,w,user),/exceeds|serial/);
+  const illicit=structuredClone(returned.data);illicit.stockMoves.push({...illicit.stockMoves.at(-1),id:'FORGED-SERIAL-MOVEMENT',src:'MANUAL',ref:'MANUAL',seq:++illicit.stockSeq});
+  assert.throws(()=>w.commit(illicit,returned,user,'unauthorized later serial movement'),/Fiscal stock evidence/);
+  const backdated=structuredClone(returned.data);backdated.stockMoves.push({...backdated.stockMoves.at(-1),id:'FORGED-EARLY-MOVEMENT',src:'MANUAL',ref:'MANUAL',seq:posted.stockMoves[1].seq});
+  assert.throws(()=>w.commit(backdated,returned,user,'unauthorized backdated serial movement'),/Fiscal stock evidence/);
+  const resaleData=structuredClone(returned.data);
+  resaleData.directInvoiceDrafts.push({...stockData.directInvoiceDrafts[0],id:'draft2',no:'DR-M-2'});
+  w.commit(resaleData,returned,user,'isolated direct resale of returned stock');
+  const resaleSource=preflight.prepare(w.current().data,'direct','draft2',w.current().meta.rev).snapshot;
+  const resale=await localIssuer(w.zatca,schemas)({environment,egsId,businessId:'draft2',snapshot:{...resaleSource,businessNumber:'TEST-SERIAL-RESALE'},linkedReservation:{data:w.current().data,revision:w.current().meta.rev,kind:'direct',isolatedTest:true}},actor);
+  markClear(w.zatca,resale.id,resaleSource);posting.prepare(w.zatca,environment,resale.id,w.current(),actor,auth);posting.applyWorker(w.zatca,environment,resale.id,actor,auth,w,user);
+  const resold=w.current().data,resoldInvoice=resold.invoices.at(-1),resoldMove=resold.stockMoves.find(m=>m.id===resoldInvoice.stockMoveIds[0]);
+  assert.deepEqual(resoldMove.serialIds,['SERIAL1']);assert.equal(resoldMove.value,-80);assert.equal(resold.stockSerials.find(x=>x.id==='SERIAL1').moveOutId,resoldMove.id);
+  assert.equal(Receipt.confirmLinked(resold,initialMarker),true);
+  const secondOriginal=JSON.parse(w.zatca.db.one('SELECT snapshot_json FROM zatca_documents WHERE id=?',resale.id).snapshot_json),secondSnapshot={...secondOriginal,documentType:'381',businessNumber:'TEST-SERIAL-SECOND-CREDIT',originalNumber:secondOriginal.businessNumber,correctionReason:'Synthetic second inspected return',paymentMeans:'30'};
+  delete secondSnapshot.fulfillmentReservationHash;
+  const secondCredit=await localIssuer(w.zatca,schemas)({environment,egsId,businessId:'serial-second-credit',originalId:resale.id,snapshot:secondSnapshot,linkedReservation:{note:true,data:w.current().data,revision:w.current().meta.rev,accountingDate:date,isolatedTest:true,allocations:[{originalLineIndex:0,basis:'quantity'}]}},actor);
+  markClear(w.zatca,secondCredit.id,secondOriginal);posting.prepare(w.zatca,environment,secondCredit.id,w.current(),actor,auth);posting.applyWorker(w.zatca,environment,secondCredit.id,actor,auth,w,user);
+  const secondReturnInput={noteId:Receipt.noteRows(w.current().data).at(-1).id,returnDate:date,inspectionId:'WH-INSPECT-SERIAL-002',allocations:[{movementId:resoldMove.id,warehouseId:'WH1',quantity:'1',inspected:true,condition:'resalable',serialIds:['SERIAL1']}]};
+  ReturnPosting.applyWorker(w.zatca,environment,secondReturnInput,actor,auth,w,user);
+  const history=w.current();assert.equal(history.data.stockSerials.find(x=>x.id==='SERIAL1').status,'in');
+  assert.equal(ReturnRecords.rows(history.data).length,2);assert.equal(Receipt.confirmLinked(history.data,initialMarker),true);
+  for(const marker of Receipt.rows(history.data))assert.equal(Receipt.confirmLinked(history.data,marker),true);
+  assert.equal(Recovery.checkpoint(w.zatca,history,{isolatedTest:true,canonicalHash:invoiceHash}).erpRevision,history.meta.rev);
+  const protectedReturn=structuredClone(history.data);protectedReturn.fiscalPhysicalReturns[0].serialRefs[0].before.status='in';assert.throws(()=>w.commit(protectedReturn,history,user,'tamper historical sold-state snapshot'),/cannot be deleted or changed/);
+  const protectedOriginal=structuredClone(history.data);protectedOriginal.stockMoves[0].value=81;protectedOriginal.stockMoves[0].serialIds=['SERIAL1'];protectedOriginal.stockMoves[0].serials=['SYNTHETIC-1'];
+  assert.throws(()=>w.commit(protectedOriginal,history,user,'forge a prior movement mentioning protected serial'),/Fiscal stock evidence/);
+
+  console.log('PASS credit alone does not restock; inspected original serial return, subsequent direct fiscal resale and second inspected return, original fingerprints retained, duplicate or unauthorized/backdated movements denied.');
   console.log('PASS serialized direct material allocation, atomic rollback, 100 posting retries, 1150 receivable, 80 cost of sales and single issue; immutable stock movement.');
  }finally{ss.close();}
  // Nonserialized direct material: one original 3-unit issue costs exactly
@@ -277,6 +315,9 @@ try{
   assert.throws(()=>ReturnPosting.applyWorker(w.zatca,environment,returnRequest(bulk,1,'BULK-OVER-ISSUE'),actor,auth,w,user),/exceeds/);
   const final=w.current(),records=ReturnRecords.rows(final.data);
   assert.deepEqual(records.map(r=>r.plan.totalCost),['33.33','33.34','33.33']);
+  const older=structuredClone(final.data);for(const r of older.fiscalPhysicalReturns){delete r.serialRefs;delete r.integrityHash;r.integrityHash=Receipt.hash(r);}
+  assert.equal(ReturnRecords.validate(older).length,3);
+
   assert.equal(final.data.stockMoves.reduce((n,m)=>n+m.qty,0),3);
   assert.equal(final.data.stockMoves.reduce((n,m)=>n+Math.round(m.value*100),0),10000);
   const ledger=(code,d)=>d.journal.flatMap(j=>j.lines).filter(l=>l.account===code).reduce((n,l)=>n+Math.round((l.debit-l.credit)*100),0);
@@ -294,6 +335,69 @@ try{
   const check=Recovery.checkpoint(w.zatca,w.current(),{isolatedTest:true,canonicalHash:invoiceHash});assert.equal(check.erpRevision,w.current().meta.rev);
   console.log('PASS isolated Worker physical returns 3 at 33.33 + 33.34 + 33.33 exact 100 COGS; 100 idempotent crash retries, no double return, VAT/AR/revenue/ICV unchanged and marker/movement/journal forgery denied.');
  }finally{bs.close();}
+ // Independent Node pointer/SQLite test of serialized return, including
+ // encrypted restoration and idempotent same-inspection replay.
+ const serialDir=join(folder,'node-serial-return');mkdirSync(serialDir);
+ const serialDbFile=join(serialDir,'zatca-fiscal.sqlite');let serialSql=adapter(serialDbFile);
+ try{
+  const multiSerial=structuredClone(stockData);multiSerial.stockMoves[0].qty=2;multiSerial.stockMoves[0].value=160;
+  multiSerial.directInvoiceDrafts[0].lines[0].qty=2;
+  multiSerial.stockSerials.push({...multiSerial.stockSerials[0],id:'SERIAL2',serial:'SYNTHETIC-2'});
+  State.commit(serialDir,multiSerial,{rev:0},user,'isolated Node multi-unit serialized material setup',{strict:true});
+  let fiscal=new storage.FiscalStore(serialSql),read=()=>State.loadState(serialDir),id=await localClear(fiscal,read(),'direct',true);
+  posting.prepare(fiscal,environment,id,read(),actor,auth);posting.applyNode(fiscal,environment,id,actor,auth,serialDir,user);
+  const source=JSON.parse(fiscal.db.one('SELECT snapshot_json FROM zatca_documents WHERE id=?',id).snapshot_json);
+  const snapshot={...source,documentType:'381',businessNumber:'NODE-SERIAL-CREDIT',originalNumber:source.businessNumber,correctionReason:'Synthetic inspected return',paymentMeans:'30',financial:{...source.financial,lines:[{...source.financial.lines[0],quantity:'1'}]},storedTotals:{net:'1000.00',vat:'150.00',total:'1150.00'}};
+  delete snapshot.fulfillmentReservationHash;
+  const credit=await localIssuer(fiscal,schemas)({environment,egsId,businessId:'NODE-SERIAL-CREDIT',originalId:id,snapshot,linkedReservation:{note:true,data:read().data,revision:read().meta.rev,accountingDate:date,isolatedTest:true,allocations:[{originalLineIndex:0,basis:'quantity'}]}},actor);
+  markClear(fiscal,credit.id,source);posting.prepare(fiscal,environment,credit.id,read(),actor,auth);posting.applyNode(fiscal,environment,credit.id,actor,auth,serialDir,user);
+  const before=read(),input={noteId:Receipt.noteRows(before.data)[0].id,returnDate:date,inspectionId:'NODE-SERIAL-INSPECT',allocations:[{movementId:before.data.stockMoves.find(x=>x.type==='sale').id,warehouseId:'WH1',quantity:'1',inspected:true,condition:'resalable',serialIds:['SERIAL2']}]};
+  assert.throws(()=>ReturnPosting.applyNode(fiscal,environment,{...input,allocations:[{...input.allocations[0],quantity:'2',serialIds:['SERIAL1','SERIAL2']}]},actor,auth,serialDir,user),/exceeds/);
+  assert.throws(()=>ReturnPosting.applyNode(fiscal,environment,{...input,allocations:[{...input.allocations[0],serialIds:['WRONG-SERIAL']}]},actor,auth,serialDir,user),/serial/);
+  assert.throws(()=>ReturnPosting.applyNode(fiscal,environment,input,actor,{...auth,failAfterCommit:true},serialDir,user),/Injected crash/);
+  const revision=read().meta.rev,stored=read().data;serialSql.db.close();serialSql=adapter(serialDbFile);fiscal=new storage.FiscalStore(serialSql);
+  assert.equal(ReturnPosting.applyNode(fiscal,environment,input,actor,auth,serialDir,user).status,'LOCAL_TEST_RETURN_ALREADY_POSTED');
+  assert.equal(read().meta.rev,revision);assert.equal(stored.stockSerials.find(s=>s.id==='SERIAL1').status,'out');assert.equal(stored.stockSerials.find(s=>s.id==='SERIAL2').status,'in');
+  const opts={isolatedTest:true,canonicalHash:invoiceHash},key=randomBytes(32),file=join(folder,'serial-return.enc'),dest=join(folder,'serial-return-restored');
+  const exported=await exportBackup({store:fiscal,db:serialSql.db,erpDirectory:serialDir,output:file,key,options:opts});
+  const recovered=restoreBackup({file,destination:dest,trustedAnchor:exported.anchor,key,options:opts});assert.equal(recovered.erpRevision,revision);
+  const restored=State.loadState(dest).data;assert.deepEqual(restored.stockSerials,stored.stockSerials);assert.deepEqual(ReturnRecords.rows(restored),ReturnRecords.rows(stored));
+  const rdb=new DatabaseSync(join(dest,'zatca-fiscal.sqlite'));
+  try{const restoredStore=new storage.FiscalStore(sqliteAdapter(rdb));assert.equal(ReturnPosting.applyNode(restoredStore,environment,input,actor,auth,dest,user).status,'LOCAL_TEST_RETURN_ALREADY_POSTED');assert.equal(State.loadState(dest).meta.rev,revision);}finally{rdb.close();}
+  console.log('PASS encrypted isolated Node serialized return checkpoint and restore preserve original sold evidence and exact current serial, stock and accounting marker, idempotent after restart.');
+  // Authenticated real inventory screens on the isolated persisted ERP. The
+  // earlier sold unit stays absent from available serials and the returned
+  // unit is actually navigable in existing stock/lot and ledger screens.
+  const require=createRequire(import.meta.url),oldDataDir=process.env.DATA_DIR,oldSecure=process.env.SECURE_COOKIES;
+  process.env.DATA_DIR=serialDir;process.env.SECURE_COOKIES='0';
+  let localServer,browser;
+  try{
+   ({server:localServer}=require('../server/server'));
+   await new Promise(done=>localServer.listen(0,'127.0.0.1',done));
+   const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
+   browser=await chromium.launch({headless:true,executablePath:process.env.CHROME_PATH});
+   const page=await browser.newPage({baseURL:'http://127.0.0.1:'+localServer.address().port,viewport:{width:1440,height:960}}),errors=[];
+   page.on('pageerror',e=>errors.push(e.message));
+   const setup=await page.request.post('/api/setup',{headers:{'X-ERP':'1'},data:{username:'serialtest',name:'Synthetic serial admin',password:'Local-test-123456'}});
+   assert.equal(setup.status(),200);await page.goto('/');
+   await page.waitForFunction(()=>window.ERPCloud?.state?.lastLocal&&typeof VIEWS!=='undefined'&&S.fiscalPhysicalReturns?.length===1,{},{timeout:20000});
+   await page.evaluate(()=>go('invlot','inventory'));
+   const lots=await page.locator('#app').innerText();
+   assert.match(lots,/SYNTHETIC-2/);assert.doesNotMatch(lots,/SYNTHETIC-1/);
+   const stock=await page.evaluate(()=>({qty:stkQty('MAT','WH1'),value:stkValue('MAT','WH1'),receipts:S.fiscalPhysicalReturns.length,returned:S.stockSerials.find(s=>s.id==='SERIAL2').status,sold:S.stockSerials.find(s=>s.id==='SERIAL1').status}));
+   assert.deepEqual(stock,{qty:1,value:80,receipts:1,returned:'in',sold:'out'});
+   await page.evaluate(()=>{go('invled','inventory');ui.stkLedItem='MAT';render()});
+   const ledger=await page.locator('#app').innerText();assert.match(ledger,/FRET-/);assert.match(ledger,/80\.00/);
+   assert.deepEqual(errors,[]);
+   assert.equal(Receipt.hash(ReturnRecords.rows(State.loadState(serialDir).data)),Receipt.hash(ReturnRecords.rows(stored)));
+   console.log('PASS authenticated isolated inventory lot and movement UI: only exact returned serial available, stock one unit / 80 SAR, unchanged verified receipt.');
+  }finally{
+   await browser?.close();if(localServer)await new Promise(done=>localServer.close(done));
+   if(oldDataDir===undefined)delete process.env.DATA_DIR;else process.env.DATA_DIR=oldDataDir;
+   if(oldSecure===undefined)delete process.env.SECURE_COOKIES;else process.env.SECURE_COOKIES=oldSecure;
+  }
+
+ }finally{serialSql.db.close();}
  const bulkDir=join(folder,'node-bulk-return');mkdirSync(bulkDir);
  const bulkDbFile=join(folder,'node-bulk-return.sqlite');let bulkSql=adapter(bulkDbFile);
  try{

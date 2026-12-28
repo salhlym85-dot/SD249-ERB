@@ -1,6 +1,6 @@
 'use strict';
-// Server-owned immutable warehouse-return marker, isolated nonserialized direct
-// material only. ERP revision, stock movement and COGS journal commit together.
+// Server-owned immutable warehouse-return marker, isolated direct
+// material only, including protected serial returns. ERP revision, stock movement and COGS journal commit together.
 // No fiscal issuance/counter, VAT, AR, refund or customer-delivery change.
 const Receipt=require('./zatca-posting-receipt');
 const {decimal,rounded}=require('./zatca-money');
@@ -34,7 +34,9 @@ function markers(data,plan){
 }
 function material(data,a,{historical=false}={}){
  const source=one(data.stockMoves,a.movementId,'Original fiscal stock movement'),item=one(data.items,a.itemId,'Material');
- if(arr(source.serialIds).length||arr(source.serials).length||a.serialIds.length||!historical&&item.trackSerial)fail('Serialized physical posting requires separate serial lifecycle verification');
+ const ids=arr(source.serialIds),numbers=arr(source.serials);
+ if(ids.length!==numbers.length||new Set(ids).size!==ids.length||a.serialIds.some(x=>!ids.includes(x))||
+    ((ids.length||!historical&&item.trackSerial)?BigInt(a.serialIds.length)*10000n!==qty(a.quantity):a.serialIds.length!==0))fail('Exact originally issued serial identities required');
  const lot=a.lotId==null?null:one(data.stockLots,a.lotId,'Original material lot');
  if(lot&&(lot.itemId!==a.itemId||lot.whId!==a.warehouseId))fail('Original material lot differs');
  return {source,lot};
@@ -42,9 +44,9 @@ function material(data,a,{historical=false}={}){
 function exactNumber(value,convert){
  const n=Number(value);if(!Number.isFinite(n)||convert(n)!==convert(value))fail('Physical return amount exceeds exact ERP representation');return n;
 }
-function moveFor(id,index,seq,plan,a,source){
+function moveFor(id,index,seq,plan,a,source,serialRefs=[]){
  if(typeof source.unitCost!=='number'||!Number.isFinite(source.unitCost)||source.unitCost<0)fail('Original unit cost is invalid');
- return {id:id+'-'+(index+1),seq,date:plan.date,itemId:a.itemId,whId:a.warehouseId,lotId:a.lotId,qty:exactNumber(a.quantity,qty),unitCost:source.unitCost,value:exactNumber(a.returnedCost,cents),type:'return',src:SOURCE+':'+id,ref:id,serialIds:[],serials:[]};
+ return {id:id+'-'+(index+1),seq,date:plan.date,itemId:a.itemId,whId:a.warehouseId,lotId:a.lotId,qty:exactNumber(a.quantity,qty),unitCost:source.unitCost,value:exactNumber(a.returnedCost,cents),type:'return',src:SOURCE+':'+id,ref:id,serialIds:a.serialIds,serials:serialRefs.map(x=>x.before.serial)};
 }
 function journalFor(id,plan){
  return cents(plan.totalCost)>0n?{id,date:plan.date,source:SOURCE,memo:'ISOLATED INSPECTED MATERIAL RETURN',lines:plan.journalLines.map(l=>({...l,debit:exactNumber(l.debit,cents),credit:exactNumber(l.credit,cents)}))}:null;
@@ -53,15 +55,22 @@ function make(data,{environment,request,plan,erpRevision,actor,createdAt}){
  const id=identity(environment,request.inspectionId),refs=markers(data,plan);
  let seq=Number(data.stockSeq)||0;
  const max=arr(data.stockMoves).reduce((m,x)=>Math.max(m,Number(x.seq)||0),0);if(!Number.isSafeInteger(seq)||seq<max||seq+plan.allocations.length>Number.MAX_SAFE_INTEGER)fail('Stock sequence differs');
- const moves=[],movementRefs=[];
+ const moves=[],movementRefs=[],serialRefs=[];
  for(const [i,a] of plan.allocations.entries()){
   const {source,lot}=material(data,a);
   if(lot?.expiry&&lot.expiry<=plan.date)fail('Expired material cannot be returned as resalable');
-  const movement=moveFor(id,i,++seq,plan,a,source);
+  const refs=a.serialIds.map(sid=>{
+   const before=one(data.stockSerials,sid,'Original sold serial');
+   if(before.status!=='out'||before.moveOutId!==source.id||before.itemId!==source.itemId||before.whId!==source.whId||before.lotId!==source.lotId||!arr(source.serials).includes(before.serial))fail('Original sold serial is not available for verified return');
+   const returnMovementId=id+'-'+(i+1);
+   return {serialId:sid,sourceMovementId:source.id,returnMovementId,before:structuredClone(before),after:{...structuredClone(before),status:'in',moveInId:returnMovementId,moveOutId:null}};
+  });
+  serialRefs.push(...refs);
+  const movement=moveFor(id,i,++seq,plan,a,source,refs);
   moves.push(movement);movementRefs.push({id:movement.id,seq:movement.seq,hash:Receipt.hash(movement),sourceId:source.id,sourceHash:Receipt.hash(source),lotHash:lot?Receipt.hash(lot):null});
  }
  const journal=journalFor(id,plan);
- const body={id,mode:MODE,environment,request,plan,erpRevision,actor,createdAt,noteDocumentId:refs.note.documentId,originalDocumentId:refs.original.documentId,noteMarkerHash:Receipt.hash(refs.note),originalMarkerHash:Receipt.hash(refs.original),movementRefs,journalId:journal?.id||null,journalHash:journal?Receipt.hash(journal):null,officialClearanceVerified:false};
+ const body={id,mode:MODE,environment,request,plan,erpRevision,actor,createdAt,noteDocumentId:refs.note.documentId,originalDocumentId:refs.original.documentId,noteMarkerHash:Receipt.hash(refs.note),originalMarkerHash:Receipt.hash(refs.original),movementRefs,serialRefs,journalId:journal?.id||null,journalHash:journal?Receipt.hash(journal):null,officialClearanceVerified:false};
  return {record:{...body,integrityHash:Receipt.hash(body)},moves,journal,stockSeq:seq};
 }
 function validate(data){
@@ -76,11 +85,19 @@ function validate(data){
   if(Receipt.hash(plan)!==Receipt.hash(r.plan))fail('Physical return cost or quantity no longer reconciles');
   const refs=markers(data,plan);
   if(r.erpRevision<=Math.max(refs.note.erpRevision,refs.original.erpRevision)||refs.note.documentId!==r.noteDocumentId||refs.original.documentId!==r.originalDocumentId||Receipt.hash(refs.note)!==r.noteMarkerHash||Receipt.hash(refs.original)!==r.originalMarkerHash)fail('Physical return fiscal receipt binding differs');
-  if(!Array.isArray(r.movementRefs)||r.movementRefs.length!==plan.allocations.length)fail('Physical return movements missing');
+  if(!Array.isArray(r.movementRefs)||r.movementRefs.length!==plan.allocations.length||r.serialRefs!==undefined&&!Array.isArray(r.serialRefs))fail('Physical return movements missing');
+  const serialRefs=arr(r.serialRefs);if(serialRefs.length!==plan.allocations.reduce((n,a)=>n+a.serialIds.length,0)||new Set(serialRefs.map(x=>x.serialId)).size!==serialRefs.length)fail('Physical return serial references differ');
   for(const [i,a] of plan.allocations.entries()){
    const ref=r.movementRefs[i],{source,lot}=material(data,a,{historical:true});
    if(!Number.isSafeInteger(ref?.seq)||ref.seq<=source.seq||movementIds.has(ref.id)||ref.sourceId!==source.id||ref.sourceHash!==Receipt.hash(source)||ref.lotHash!==(lot?Receipt.hash(lot):null))fail('Physical return source, sequence or lot differs');
-   const expected=moveFor(r.id,i,ref.seq,plan,a,source),actual=one(data.stockMoves,ref.id,'Verified material return movement');
+   const related=a.serialIds.map(sid=>{
+    const all=serialRefs.filter(x=>x.serialId===sid&&x.sourceMovementId===source.id&&x.returnMovementId===ref.id);
+    if(all.length!==1)fail('Verified return serial reference missing');
+    const x=all[0],before=x.before,after=x.after;
+    if(!before||before.id!==sid||before.status!=='out'||before.moveOutId!==source.id||before.itemId!==source.itemId||before.whId!==source.whId||before.lotId!==source.lotId||!arr(source.serials).includes(before.serial)||Receipt.hash(after)!==Receipt.hash({...before,status:'in',moveInId:ref.id,moveOutId:null}))fail('Verified return serial state differs');
+    return x;
+   });
+   const expected=moveFor(r.id,i,ref.seq,plan,a,source,related),actual=one(data.stockMoves,ref.id,'Verified material return movement');
    if(ref.id!==expected.id||ref.hash!==Receipt.hash(expected)||ref.hash!==Receipt.hash(actual)||arr(data.stockMoves).some(x=>x?.reversalOf===ref.id)||Number(data.stockSeq)<ref.seq)fail('Physical return movement missing or altered');
    movementIds.add(ref.id);
   }
