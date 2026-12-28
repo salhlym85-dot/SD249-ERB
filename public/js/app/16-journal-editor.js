@@ -439,6 +439,7 @@ function vSet(){
   const f=(n,l,v='',extra='')=>`<label>${l}<input name="${n}" value="${esc(v)}" ${extra}></label>`;
   return `<h2>${ERPText.markupLabel("Company &amp; data")}</h2>
   ${window.ERPCloud?.active&&ERPCloud.state.user?.role==='admin'?("<div class=\"card\"><h3>"+ERPText.markupLabel("Users &amp; permissions")+"</h3><p class=\"muted\">Manage user accounts, access rights, security audit, backups and accounting integrity from Settings.</p><div class=\"actions\"><button type=\"button\" onclick=\"openSecuritySettings()\">"+ERPText.markupLabel("Open user administration")+"</button></div></div>"):''}
+  ${zatcaReadinessCard()}
   ${ledgerMappingPanel()}
   <div class="card"><h3>${ERPText.markupLabel("Company profile (printed on every invoice)")}</h3>
     <p class="muted">Enter details exactly as on the Commercial Registration (CR) and VAT certificate. Invoices cannot be issued until the profile is complete.</p>
@@ -465,6 +466,27 @@ function vSet(){
   ${workspaceSettingsCard()}
   ${window.ERPCloud?.state?.user?.role==='admin'?'<div class="card"><button type="button" onclick="openRequests(true)">'+(document.documentElement?.lang==='ar'?'مدقق الدفع وتوجيه الطلبات':'Payment checker & request routing')+'</button></div>':''}
   ${companyArchiveCard()}`;
+}
+// A read-only status card: no claim of official integration and no activation control.
+function zatcaReadinessCard(){
+ if(!window.ERPCloud?.active||ERPCloud.state.user?.role!=='admin')return '';
+ const ar=document.documentElement?.lang==='ar';
+ return `<div class="card"><h3>${ar?'الفوترة الإلكترونية – هيئة الزكاة والضريبة والجمارك':'ZATCA E-Invoicing'}</h3><p class="muted">${ar?'المرحلة الثانية: التحقق من الجاهزية الفنية فقط. الإرسال إلى الهيئة والإصدار الإنتاجي معطلان.':'Phase 2: technical readiness diagnostics only. ZATCA transmission and production issuance are disabled.'}</p><div class="actions"><button type="button" onclick="loadZatcaReadiness(this)">${ar?'فحص الجاهزية':'Check readiness'}</button></div><div data-zatca-readiness aria-live="polite"></div></div>`;
+}
+async function loadZatcaReadiness(button){
+ const ar=document.documentElement?.lang==='ar',output=button.closest('.card')?.querySelector('[data-zatca-readiness]');
+ if(!output||button.disabled)return;button.disabled=true;output.textContent=ar?'جارٍ التحقق…':'Checking…';
+ try{
+  const response=await fetch('/api/zatca/status',{credentials:'same-origin',headers:{'X-ERP':'1'},cache:'no-store'});
+  if(!response.ok)throw Error('Status unavailable');
+  const x=await response.json();if(x.schemaVersion!==1||x.productionEnabled!==false||x.transmissionEnabled!==false||!Array.isArray(x.environments))throw Error('Unexpected fiscal status');
+  const messages={sandbox:ar?'بيئة المطور':'Developer sandbox',simulation:ar?'بيئة المحاكاة':'Simulation',production:ar?'الإنتاج':'Production'};
+  output.textContent=(ar?'قاعدة البيانات المالية: الإصدار ':'Fiscal database schema: version ')+x.schemaVersion+' | '+(ar?'الربط الرسمي غير متحقق؛ الإرسال معطل.':'Official connection not verified; transmission disabled.');
+  for(const row of x.environments){
+   if(!Object.hasOwn(messages,row.environment)||!Array.isArray(row.units)||!Number.isSafeInteger(row.documentCount))continue;
+   const p=document.createElement('p');p.className='muted';p.textContent=messages[row.environment]+' — '+(ar?'الوحدات المحلية: ':'Local units: ')+row.units.length+' | '+(ar?'المستندات المحلية: ':'Local documents: ')+row.documentCount;output.appendChild(p);
+  }
+ }catch(_){output.textContent=ar?'تعذر قراءة حالة الجاهزية. لا يوجد تأكيد للاتصال بالهيئة.':'Could not read readiness. No verified ZATCA connection.';}finally{button.disabled=false;}
 }
 function workspaceSettingsCard(){
  if(!window.ERPCloud?.active||ERPCloud.state.user?.role!=='admin')return '';

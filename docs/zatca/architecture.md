@@ -1,0 +1,6 @@
+# Architecture and boundary
+- Existing plain JavaScript ERP, Node server JSON company snapshots and revision histories; Cloudflare Workers Free uses one SQLite Durable Object with versioned compressed company snapshots. No D1, R2, paid service, framework migration or new production transmission.
+- Sales Order and directly created equipment/material invoices converge on the legacy browser `planInvoice` / `finalizeDoc`. Credit correction uses the same legacy fiscal machinery. The existing PDF/printing engine remains unchanged. Phase 1 was browser-based and must not be relabeled Phase 2.
+- This increment adds a separate SQL fiscal store, format/decimal validation, local UBL generator, Node-only C14N/XSD providers, and a read-only administrator diagnostics card. It has **no public issuance/onboarding/submission endpoint**.
+- A future server-authorized ERP snapshot must be created from the actual current revision and approved invoice/role, not a client-supplied proposed fiscal envelope. The issuer must coordinate the ERP journal with the fiscal transaction and block unauthorized delivery. The current local issuer is not that endpoint.
+- Worker C14N/XSD runtime remains unresolved. Node library is not imported into the Worker entry point; a direct runtime probe with WASM async initialization failed. Do not replace C14N with hashing raw XML.
