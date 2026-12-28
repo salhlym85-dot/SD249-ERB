@@ -36,6 +36,10 @@ async function localClear(store,erp,kind='direct',reservation=false){
  store.registerUnit({environment,egsId,serial:'Synthetic serial'},actor);
  const source=preflight.prepare(erp.data,kind,'draft1',erp.meta.rev).snapshot;assert.ok(source);
  const issue=localIssuer(store,schemas),created=await issue({environment,egsId,businessId:'draft1',snapshot:{...source,businessNumber:'TEST-POST-001'},...(reservation?{linkedReservation:{data:erp.data,revision:erp.meta.rev,kind,isolatedTest:true}}:{})},actor);
+ markClear(store,created.id,source);return created.id;
+}
+function markClear(store,id,source){
+ const created={id};
  const flow=new lifecycle.LocalFiscalLifecycle(store,{canonicalHash:invoiceHash,isolatedTest:true});
  flow.queue(environment,created.id,actor);const claim=flow.claim(environment,created.id,actor);
  const d=store.db.one('SELECT * FROM zatca_documents WHERE id=?',created.id),xml=Buffer.from(d.submitted_xml).toString('utf8');
@@ -86,6 +90,19 @@ try{
  assert.equal(State.loadState(dir).data.invoices.length,0);
  State.atomicWrite(join(dir,'erp-state.json'),JSON.stringify(afterPointer));
  assertPosted(store,State.loadState(dir),id);
+ // Node has two persistent stores. Correct a small amount and simulate
+ // process death after the atomic ERP pointer before the fiscal receipt.
+ const originalNode=JSON.parse(store.db.one('SELECT snapshot_json FROM zatca_documents WHERE id=?',id).snapshot_json);
+ const nodeNote={...originalNode,documentType:'381',businessNumber:'NODE-CREDIT-1',originalNumber:originalNode.businessNumber,correctionReason:'Synthetic one hour credit',paymentMeans:'30',financial:{...originalNode.financial,lines:[{...originalNode.financial.lines[0],quantity:'1',unitPrice:'850'}]},storedTotals:{net:'850.00',vat:'127.50',total:'977.50'}};
+ const nodeCurrent=State.loadState(dir),nodeCreated=await localIssuer(store,schemas)({environment,egsId,businessId:'node-credit-1',originalId:id,snapshot:nodeNote,linkedReservation:{note:true,data:nodeCurrent.data,revision:nodeCurrent.meta.rev,accountingDate:date,allocations:[{originalLineIndex:0,basis:'quantity'}],isolatedTest:true}},actor);
+ markClear(store,nodeCreated.id,originalNode);posting.prepare(store,environment,nodeCreated.id,nodeCurrent,actor,auth);
+ assert.throws(()=>posting.applyNode(store,environment,nodeCreated.id,actor,{...auth,failAfterNodeCommit:true},dir,user),/Injected crash/);
+ assert.equal(Receipt.noteRows(State.loadState(dir).data).length,1);assert.equal(store.db.one('SELECT COUNT(*) AS n FROM zatca_posting_receipts WHERE document_id=?',nodeCreated.id).n,0);
+ sql.db.close();sql=adapter(dbPath);store=new storage.FiscalStore(sql);
+ assert.equal(posting.applyNode(store,environment,nodeCreated.id,actor,auth,dir,user).status,'LOCAL_TEST_ALREADY_POSTED');
+ const noteState=State.loadState(dir);assert.equal(noteState.data.journal.length,2);assert.equal(Receipt.noteRows(noteState.data).length,1);assert.equal(Receipt.hash(noteState.data.invoices[0]),Receipt.hash(afterPointer.data.invoices[0]));
+ assert.equal(store.db.one('SELECT accounting_state FROM zatca_document_state WHERE document_id=?',nodeCreated.id).accounting_state,'POSTED');
+ console.log('PASS Node correction accounting recovery after actual ERP pointer and restart, no duplicate entry or original mutation.');
  workerStorage=sqliteStorage(join(folder,'worker.sqlite'));let worker=new ErpStore(workerStorage);
  worker.commit(fixture(),worker.current(),user,'isolated synthetic setup',{strict:true});
  const wid=await localClear(worker.zatca,worker.current());
@@ -122,11 +139,29 @@ try{
  workerStorage.close();workerStorage=sqliteStorage(join(folder,'worker.sqlite'));worker=new ErpStore(workerStorage);issueNote=localIssuer(worker.zatca,schemas);flow=new lifecycle.LocalFiscalLifecycle(worker.zatca,{canonicalHash:invoiceHash,isolatedTest:true});
  await assert.rejects(()=>issueNote(note(1001),actor),/exceeds|remaining/);
  flow.reconcile(environment,won[0].r.value.id,{testOnly:true,outcome:'REJECTED',code:'SYNTHETIC_REJECTED',explicitRejection:true,reconciliationEvidence:true,httpStatus:400},actor);
- const replacement=await issueNote(note(1001),actor),debit=await issueNote(note(1002,'383',1,1000),actor);
- assert.equal(JSON.parse(worker.one('SELECT plan_json FROM zatca_note_reservations WHERE document_id=?',debit.id).plan_json).total,'1150.00');
- assert.ok(replacement.id);assert.equal(worker.current().data.invoices.length,1);assert.equal(worker.current().data.journal.length,1);
+ const replacement=await issueNote(note(1001),actor);assert.ok(replacement.id);assert.equal(worker.current().data.invoices.length,1);assert.equal(worker.current().data.journal.length,1);
+ const originalHash=Receipt.hash(worker.current().data.invoices[0]);
+ const forgedNote=structuredClone(worker.current().data);forgedNote.fiscalNoteAdjustments=[{id:'FORGED'}];assert.throws(()=>worker.commit(forgedNote,worker.current(),user,'forged fiscal note'),/server-owned/);
+ markClear(worker.zatca,replacement.id,os);
+ posting.prepare(worker.zatca,environment,replacement.id,worker.current(),actor,auth);
+ assert.throws(()=>posting.applyWorker(worker.zatca,environment,replacement.id,actor,{...auth,failInsideWorkerCommit:true},worker,user),/Injected crash/);
+ assert.equal(Receipt.noteRows(worker.current().data).length,0);assert.equal(worker.current().data.journal.length,1);
+ const noteRetries=await Promise.all(Array.from({length:100},async()=>{await new Promise(r=>setImmediate(r));return posting.applyWorker(worker.zatca,environment,replacement.id,actor,auth,worker,user);}));
+ assert.equal(noteRetries.filter(r=>r.status==='LOCAL_TEST_POSTED').length,1);
+ assert.equal(Receipt.noteRows(worker.current().data).length,1);assert.equal(Receipt.hash(worker.current().data.invoices[0]),originalHash);
+ assert.equal(worker.current().data.journal.length,2);
+ const cn=Receipt.noteRows(worker.current().data)[0];assert.equal(cn.total,58650);assert.equal(cn.ret,5865);assert.equal(cn.documentType,'381');
+ const cje=worker.current().data.journal.find(j=>j.id===cn.jeId);assert.equal(cje.lines.find(l=>l.account==='1200').credit,52785);assert.equal(cje.lines.find(l=>l.account==='1210').credit,5865);
+ const changedNote=structuredClone(worker.current().data);changedNote.fiscalNoteAdjustments[0].total=1;assert.throws(()=>worker.commit(changedNote,worker.current(),user,'altered fiscal note'),/altered|modified/);
+ const changedNoteJournal=structuredClone(worker.current().data);changedNoteJournal.journal.find(j=>j.id===cn.jeId).lines[0].account='2100';assert.throws(()=>worker.commit(changedNoteJournal,worker.current(),user,'altered fiscal note journal'),/altered/);
+ const debit=await issueNote(note(1002,'383',1,1000),actor);assert.equal(JSON.parse(worker.one('SELECT plan_json FROM zatca_note_reservations WHERE document_id=?',debit.id).plan_json).total,'1150.00');
+ markClear(worker.zatca,debit.id,os);posting.prepare(worker.zatca,environment,debit.id,worker.current(),actor,auth);posting.applyWorker(worker.zatca,environment,debit.id,actor,auth,worker,user);
+ assert.equal(Receipt.noteRows(worker.current().data).length,2);assert.equal(worker.current().data.journal.length,3);assert.equal(Receipt.hash(worker.current().data.invoices[0]),originalHash);
+ const gl=worker.current().data.journal.flatMap(j=>j.lines);const bal=code=>gl.filter(l=>l.account===code).reduce((n,l)=>n+l.debit-l.credit,0);
+ assert.equal(bal('1200'),36225);assert.equal(bal('1210'),4025);assert.equal(bal('4100'),-35000);assert.equal(bal('2100'),-5250);
+ console.log('PASS actual isolated partial note posting with atomic rollback, 100 retries, original unchanged, debit and credit, balanced AR/retention/VAT/revenue; no report/delivery route.');
  assert.throws(()=>worker.exec('DELETE FROM zatca_note_reservations'),/Immutable correction/);
- console.log('PASS 100 concurrent partial-credit requests across EGS against a posted original, one accepted reservation, unknown holds after restart, rejection releases, debit candidate, immutable plan, no ERP correction or delivery.');
+ console.log('PASS 100 concurrent partial-credit requests across EGS against a posted original, one accepted reservation, unknown holds after restart, rejection releases, debit candidate, immutable plan and isolated correction posting only, no delivery.');
  const stockData=fixture();
  stockData.invSettings={...stockData.invSettings,nonStock:false,defaultWh:'WH1',costing:'fifo'};
  stockData.warehouses=[{id:'WH1',name:'Synthetic warehouse',active:true}];
