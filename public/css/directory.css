@@ -62,3 +62,30 @@
 .directory-record-actions { margin-top: auto; padding-top: 12px; border-top: 1px solid var(--line, #dbe4eb); }
 .directory-record[hidden],
 .directory-section [data-directory-empty][hidden] { display: none; }
+
+/* Customers & vendors: summary tiles, balances, table view and pages */
+.directory-record[hidden] { display: none; }
+.party-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; margin: 14px 0; }
+.party-tile { border: 1px solid var(--line, #dbe4eb); border-radius: 10px; padding: 10px 14px; }
+.party-tile span, .party-money span { display: block; color: var(--muted, #536573); font-size: .82em; }
+.party-tile b { font-size: 1.25em; }
+.party-money { display: flex; flex-wrap: wrap; gap: 8px 28px; padding: 9px 12px; border-radius: 8px; background: rgba(16, 38, 72, .05); }
+.party-viewswitch { display: flex; gap: 6px; align-self: flex-end; }
+section[data-party] .directory-filters { align-items: flex-end; }
+section[data-party] .directory-filters label:last-of-type { flex: 0 1 160px; }
+.party-pager { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 14px; }
+.party-pager [data-pager-text] { margin-inline-end: auto; }
+.party-table-wrap { overflow-x: auto; }
+.party-head, .directory-grid.party-table > .directory-record { display: grid; grid-template-columns: minmax(200px, 2fr) 1fr .8fr 1.1fr 1fr .8fr; gap: 10px; align-items: center; min-width: 760px; }
+.party-head.cust, .directory-grid.party-table.cust > .directory-record { grid-template-columns: minmax(200px, 2fr) 1fr .7fr .9fr 1.1fr 1fr .8fr; }
+.party-head.nomoney, .directory-grid.party-table.nomoney > .directory-record { grid-template-columns: minmax(200px, 2fr) 1fr 1fr .8fr; }
+.party-head.cust.nomoney, .directory-grid.party-table.cust.nomoney > .directory-record { grid-template-columns: minmax(200px, 2fr) 1fr 1fr 1fr .8fr; }
+.party-head { padding: 9px 12px; background: #14213d; color: #fff; border-radius: 8px 8px 0 0; font-weight: 600; font-size: .85em; }
+.directory-grid.party-table { display: block; }
+.directory-grid.party-table > .directory-record { border-width: 0 1px 1px; border-radius: 0; padding: 9px 12px; }
+.directory-grid.party-table > .directory-record[hidden] { display: none; }
+.directory-grid.party-table > .directory-record > footer { grid-column: 1 / -1; }
+.party-head .n, .party-table .n { text-align: end; }
+.party-name h4, .party-name p { margin: 0; }
+section[data-party] .directory-record h4 + p { margin: 2px 0 0; }
+html:not([dir="rtl"]) section[data-party] .directory-record h4 + p { text-align: left; }
