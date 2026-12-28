@@ -78,6 +78,7 @@ function confirmLinked(data,r){
  return true;
 }
 function guard(next,old,permit){
+ require('./zatca-stock-return-record').guard(next,old,permit);
  const a=rows(old),b=rows(next);
  if(b.length<a.length||a.some((r,i)=>hash(r)!==hash(b[i])))fail('Fiscal posting receipts cannot be deleted or modified');
  if(b.length!==a.length){
