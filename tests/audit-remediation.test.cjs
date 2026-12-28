@@ -179,6 +179,8 @@ async function main(){
     // The saved customer stays open in its record window, with the change and its log.
     const actions=adminPage.locator('#app .record-actions');
     assert.match(await adminPage.locator('#app').innerText(),/Audit billing contact/);
+    // Deactivating asks for confirmation first.
+    adminPage.once('dialog',dialog=>dialog.accept());
     await actions.getByRole('button',{name:'Deactivate',exact:true}).click();
     await adminPage.evaluate(()=>go('cpo','sales'));
     await adminPage.getByRole('button',{name:'New',exact:true}).click();
