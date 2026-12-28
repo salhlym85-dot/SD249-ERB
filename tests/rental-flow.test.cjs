@@ -49,7 +49,7 @@ const PNG=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42
   await row.locator('.lmr').fill('31200');assert.equal(Number(await row.locator('.lp').inputValue()),120,'31,200 ÷ 260 = 120');
   await row.locator('.lmr').fill('30000');
   if(OUT)await p.screenshot({path:path.join(OUT,'rental-quotation-line.png')});
-  await qf.locator('button',{hasText:/^Save/}).first().click();await p.waitForTimeout(200);
+  await qf.locator('[name=payTerms]').selectOption('30D');await qf.locator('button',{hasText:/^Save/}).first().click();await p.waitForTimeout(200);
   const q=await p.evaluate(()=>{const q=S.quotations.at(-1);return {id:q.id,line:q.lines[0]};});
   assert.equal(q.line.unitId,'u1');assert.equal(q.line.monthRate,30000);assert.equal(q.line.price,115.384615);
   await p.evaluate(id=>{S.quotations.find(x=>x.id===id).status='approved';save();},q.id);

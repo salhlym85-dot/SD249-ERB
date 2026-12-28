@@ -41,7 +41,7 @@ function setDocStatus(kind,id,s){
   const d=docList(kind).find(x=>x.id===id); if(!d) return;
   if(!docTransitionAllowed(kind,docStatus(d),s))return toast('You need '+(s==='approved'?'approval':s==='draft'?'cancellation':'edit')+' permission in '+(docModule(kind)||'this module')+'.',true);
   if(kind==='sts'&&d.billId)return toast('Billed timesheet cannot change status.',true);
-  try{atomicRun(()=>{d.status=s;auditLog('document status',d.no,DOC_STATUS[s]);});render();toast(`${d.no}: ${DOC_STATUS[s]}`);}catch(e){render();toast(e.message,true);}
+  try{atomicRun(()=>{if(kind==='qt'&&s==='approved')qtFreezeTerms(d);d.status=s;auditLog('document status',d.no,DOC_STATUS[s]);});render();toast(`${d.no}: ${DOC_STATUS[s]}`);}catch(e){render();toast(e.message,true);}
 }
 /* ---------- form plumbing ---------- */
 function addLine(id){

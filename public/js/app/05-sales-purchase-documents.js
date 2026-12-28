@@ -192,10 +192,10 @@ function purchaseDocumentWording(d){
     special:commercialSpecialTerms(d.conditions,d.vatShow,d.payTerms)
   };
 }
-function commercialPaymentOptions(value=''){
+function commercialPaymentOptions(value='',required=false){
   const raw=String(value??'').trim(), key=commercialPaymentKey(raw);
   const selected=Object.hasOwn(QT_PAY_LABEL,key)?key:raw;
-  return QT_PAY_TERMS.map(([v,label])=>'<option value="'+esc(v)+'"'+(v===selected?' selected':'')+'>'+esc(ERPText.text(label))+'</option>').join('')+
+  return QT_PAY_TERMS.map(([v,label])=>[v,required&&!v?'Select…':label]).map(([v,label])=>'<option value="'+esc(v)+'"'+(v===selected?' selected':'')+'>'+esc(ERPText.text(label))+'</option>').join('')+
     (selected&&!Object.hasOwn(QT_PAY_LABEL,selected)?'<option value="'+esc(selected)+'" selected>'+esc(selected)+'</option>':'');
 }
 function refreshCommercialPayment(form){
@@ -206,11 +206,11 @@ function refreshCommercialPayment(form){
   output.textContent=text;
   output.hidden=!text;
 }
-function commercialPaymentField(value='',kind='sales',allowCustom=false){
+function commercialPaymentField(value='',kind='sales',allowCustom=false,required=false){
   const label=ERPText.markupLabel("Payment terms");
   const control=allowCustom?'<input name="payTerms" value="'+esc(value)+'" list="commercialPaymentChoices" oninput="refreshCommercialPayment(this.form)">'+
     '<datalist id="commercialPaymentChoices">'+QT_PAY_TERMS.filter(([key])=>key).map(([key,l])=>'<option value="'+key+'" label="'+esc(ERPText.text(l))+'"></option>').join('')+'</datalist>'
-    :'<select name="payTerms" onchange="refreshCommercialPayment(this.form)">'+commercialPaymentOptions(value)+'</select>';
+    :'<select name="payTerms"'+(required?' required':'')+' onchange="refreshCommercialPayment(this.form)">'+commercialPaymentOptions(value,required)+'</select>';
   const text=commercialPayment(value,kind,ERPText.language==='ar');
   return '<label>'+label+control+'<output name="paymentDescription" class="muted" aria-live="polite" data-payment-preview="'+kind+'"'+(text?'':' hidden')+'>'+esc(text)+'</output></label>';
 }
@@ -479,7 +479,7 @@ function createQuotation(d, existing){
   const mobs=d.useTimesheet?[]:(d.lines||[]).map(r=>String(r.mob||'').trim());
   const q={id:no,no,kind,date:d.date,validUntil:d.validUntil||addDays(d.date,30),customerId:cu.id,attention:String(d.attention||'').trim(),subject:String(d.subject||'').trim(),payTerms:String(d.payTerms||'').trim(),vatShow:!!d.vatShow,contact:d.contact||null,
     useTimesheet:!!d.useTimesheet,timesheet,transport,conditions:String(d.conditions||'').trim(),
-    lines:c.rows.map((l,i)=>({...l,id:`${no}-L${i+1}`,mob:mobs[i]||''})),net:c.net,vat:c.vat,total:c.total,note:String(d.note||''),status:d.status==='review'?'review':'draft'};
+    lines:c.rows.map((l,i)=>({...l,id:`${no}-L${i+1}`,mob:mobs[i]||''})),net:c.net,vat:c.vat,total:c.total,note:String(d.note||''),status:d.status==='review'?'review':'draft',termsSet:2};
   if(approval||keep&&existing?.approvals) q.approvals=[...(keep?existing?.approvals||[]:[]),...(approval?[approval]:[])];
   if(existing){ const bump=!!d.asRevision; q.rev=(existing.rev||0)+(bump?1:0); q.revisedOn=bump?today():(existing.revisedOn||''); S.quotations[S.quotations.indexOf(existing)]=q; }
   else { q.rev=0; S.quotations.push(q); }

@@ -23,10 +23,10 @@ const password='UI-test-Sumou-2026',OUT=process.env.UI_OUTPUT||'';
   const settingsBefore=await p.evaluate(()=>JSON.stringify(qtCfg().materialTerms||QT_MT_TERMS));
   await p.evaluate(()=>{go('qt','sales');ui.newOpen.qt=true;render();});
   const f=p.locator('form[onsubmit="return saveQT(event)"]');await f.waitFor();
-  await f.locator('[name=customerId]').selectOption('c1');await f.locator('[name=qkind]').selectOption('MT');
+  await f.locator('[name=customerId]').selectOption('c1');await f.locator('[name=payTerms]').selectOption('45D');await f.locator('[name=qkind]').selectOption('MT');
   await p.evaluate(()=>{addLine('qtL');const r=document.getElementById('qtL').lastElementChild;r.querySelector('.ld').value='Steel plate';r.querySelector('.la').value='4100';r.querySelector('.lq').value=2;r.querySelector('.lp').value=500;});
   const panel=p.locator('#qtTermsEd .qte');await panel.locator('summary').click();
-  assert.equal(await panel.locator('.qte-row').count(),10,'the ten material clauses are listed');
+  assert.equal(await panel.locator('.qte-row').count(),11,'the eleven material clauses are listed');
   // Leave out "Returns and Cancellation"; change "Inspection and Claims" to three days.
   await panel.locator('.qte-row[data-qte="returns and cancellation"] input[type=checkbox]').uncheck();
   const insp=panel.locator('.qte-row[data-qte="inspection and claims"]');
@@ -60,6 +60,25 @@ const password='UI-test-Sumou-2026',OUT=process.env.UI_OUTPUT||'';
   await p.locator('#qtTermsEd .qte-row[data-qte="inspection and claims"] [data-qte-reset]').click();
   await p.locator('form[onsubmit="return saveQT(event)"] button[value=draft]').click();await p.waitForTimeout(300);assert.equal(await flush(),null);
   assert.deepEqual(await p.evaluate(id=>Object.keys(S.quotations.find(x=>x.id===id).termEdits||{}),q.id),['returns and cancellation']);
+  // Payment follows the selection; there is no standard choice.
+  await p.evaluate(()=>{go('qt','sales');ui.newOpen.qt=true;draft.qtEdit='';render();});
+  assert.equal(await p.locator('form[onsubmit="return saveQT(event)"] [name=payTerms]').getAttribute('required'),'');
+  assert.doesNotMatch(await p.locator('form[onsubmit="return saveQT(event)"] [name=payTerms]').innerText(),/Standard/);
+  // The equipment terms are the owner's twelve clauses, VAT clause kept with VAT shown, and both sets stay editable.
+  const eq=await p.evaluate(()=>quotationDocumentTerms({kind:'EQ',status:'draft',payTerms:'30D',vatShow:true,validUntil:'2027-01-27',contact:null}).items);
+  assert.equal(eq.length,12);assert.match(eq[0],/valid until 27\/01\/2027/);assert.match(eq[8],/^VAT:/);assert.match(eq[9],/thirty \(30\)/);assert.match(eq[11],/^Acceptance of Terms:/);
+  const kept=await p.evaluate(()=>{
+    const std=k=>quotationDocumentTerms(k).items.join('\n');
+    const q={kind:'EQ',status:'draft',payTerms:'30D',contact:null};
+    const oldApproved=std({kind:'MT',status:'approved',contact:null});
+    qtFreezeTerms(q);q.status='approved';
+    const s=S.settings,qt=s.qt||{};
+    S.settings={...s,qt:{...qt,termsSet:2,terms:'Fuel: edited equipment text.',materialTerms:'Delivery: edited material text.'}};
+    const out={approved:std(q),draft:std({kind:'EQ',status:'draft',contact:null}),material:std({kind:'MT',status:'draft',contact:null}),oldApproved};
+    S.settings=s;return out;});
+  assert.match(kept.approved,/Working Hours/);assert.doesNotMatch(kept.approved,/edited equipment/);
+  assert.match(kept.draft,/edited equipment/);assert.match(kept.material,/edited material/);
+  assert.match(kept.oldApproved,/sixty \(60\)/);assert.doesNotMatch(kept.oldApproved,/Delivery Time:/);
   assert.deepEqual(errors,[]);
   console.log('PASS quotation terms: leave out and change a clause for this quotation, quick clauses replace by title, print and Terms tab, edits kept on edit, settings unchanged');
  }finally{await b.close();server.close();}

@@ -89,7 +89,7 @@ const password='UI-test-Sumou-2026';
  await p.locator('.od-btns button',{hasText:'Discard'}).click();
  assert.equal(await p.evaluate(()=>ERPCloud.state.rev),rev,'discard writes nothing');
  await p.locator('.od-btns button',{hasText:'Edit'}).click();await form.waitFor();
- await form.locator('#qtL .lq').first().fill('12');await form.locator('[name=asRevision]').check();
+ await form.locator('#qtL .lq').first().fill('12');await form.locator('[name=asRevision]').check();await form.locator('[name=payTerms]').selectOption('45D');
  await form.locator('button[value=review]').click();await settle(p);assert.equal(await conflict(p),null);
  await p.locator('#app .od-title h1').waitFor();assert.equal(await p.evaluate(()=>avState('qt').open),ids.review);
  await p.locator('.act-panel',{hasText:'Saved as a new revision RVS-01'}).waitFor();

@@ -102,7 +102,7 @@ const password='UI-test-Sumou-2026';
   await ql.locator('.lmc').selectOption('u1');await ql.locator('.lrb').selectOption('week');await ql.locator('.lmr').fill('7200');
   assert.deepEqual([await ql.locator('.lp').inputValue(),await ql.locator('.lq').inputValue(),await ql.locator('.lrh').inputValue()],['120','60','60']);
   await ql.locator('.lq').fill('75');await ql.locator('.lmr').fill('6000');assert.deepEqual([await ql.locator('.lp').inputValue(),await ql.locator('.lq').inputValue()],['100','75'],'a typed quantity stays');
-  await shot('quotation');await qf.locator('button',{hasText:/^Save/}).first().click();assert.equal(await flush(),null);
+  await qf.locator('[name=payTerms]').selectOption('30D');await shot('quotation');await qf.locator('button',{hasText:/^Save/}).first().click();assert.equal(await flush(),null);
   const q=await p.evaluate(()=>S.quotations.at(-1));assert.deepEqual([q.lines[0].rateBasis,q.lines[0].rateAmount,q.lines[0].price,q.lines[0].qty],['week',6000,100,75]);
   await p.evaluate(id=>{S.quotations.find(x=>x.id===id).status='approved';save();wfFromQuote(id,'cpo');},q.id);await of.waitFor();
   assert.deepEqual([await val(0,'rateBasis'),await val(0,'rateAmount'),await val(0,'price')],['week','6000','100'],'the rate travels to the customer PO');
