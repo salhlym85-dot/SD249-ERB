@@ -34,17 +34,17 @@ const parser=new DOMParser(),{NS}=builder;
 const get=(p,ns,name)=>Array.from(p.getElementsByTagNameNS(NS[ns],name));
 assert.equal(get(parser.parseFromString(a.xml,'application/xml'),'cbc','InvoiceTypeCode')[0].textContent,'386');
 const doc=parser.parseFromString(final.xml,'application/xml'),lines=get(doc,'cac','InvoiceLine');
-assert.equal(lines.length,3);
-for(const [i,line] of lines.slice(1).entries()){
- assert.equal(get(line,'cbc','InvoicedQuantity')[0].textContent,'0.00');
- assert.equal(get(line,'cbc','PriceAmount')[0].textContent,'0.00');
- assert.equal(get(line,'cbc','LineExtensionAmount')[0].textContent,'0.00');
- assert.equal(get(line,'cbc','DocumentTypeCode')[0].textContent,'386');
- assert.equal(get(line,'cac','DocumentReference')[0].getElementsByTagNameNS(NS.cbc,'ID')[0].textContent,['ADV-A','ADV-B'][i]);
- assert.equal(get(line,'cbc','TaxableAmount')[0].textContent,allocations[i].taxable);
- assert.equal(get(line,'cbc','TaxAmount')[0].textContent,'0.00');
- assert.equal(get(line,'cbc','TaxAmount')[1].textContent,allocations[i].vat);
-}
+assert.equal(lines.length,2);assert.equal(final.adjustmentLineCount,1);assert.equal(final.allocationCount,2);
+const adjustment=lines[1];
+assert.equal(get(adjustment,'cbc','InvoicedQuantity')[0].textContent,'0.00');
+assert.equal(get(adjustment,'cbc','PriceAmount')[0].textContent,'0.00');
+assert.equal(get(adjustment,'cbc','LineExtensionAmount')[0].textContent,'0.00');
+assert.deepEqual(get(adjustment,'cbc','DocumentTypeCode').map(x=>x.textContent),['386','386']);
+assert.deepEqual(get(adjustment,'cac','DocumentReference').map(x=>get(x,'cbc','ID')[0].textContent),['ADV-A','ADV-B']);
+assert.equal(get(adjustment,'cbc','TaxableAmount')[0].textContent,'150.00');
+assert.equal(get(adjustment,'cbc','TaxAmount')[0].textContent,'0.00');
+assert.equal(get(adjustment,'cbc','TaxAmount')[1].textContent,'22.50');
+assert.deepEqual(final.privateAllocations.map(x=>[x.invoiceId,x.taxable,x.vat]),[['ADV-A','50.00','7.50'],['ADV-B','100.00','15.00']]);
 assert.equal(final.invoiceHash,invoiceHash(final.xml));
 assert.equal(final.officialClearanceVerified,false);assert.equal(final.customerDeliveryEnabled,false);assert.equal(final.sequenceConsumed,false);
 // Changes to the returned object cannot change stored candidate evidence.
@@ -79,4 +79,31 @@ const mx=fixture.final(mixedFinal,id(5,m.invoiceHash),[
 ]);
 assert.equal(mx.validation.status,'PASS');assert.equal(mx.calculation.prepaid,'53.75');assert.equal(mx.calculation.payable,'53.75');assert.equal(mx.prepayments.length,1);
 assert.throws(()=>fixture.final(mixedFinal,id(5),[{advanceId:m.id,category:'Z',rate:'0.00',taxable:'25.00',vat:'0.01'}]),/VAT allocation/);
+// Two advance invoices separately round 0.03 × 15% to zero VAT.
+ // Grouping them would incorrectly create a tax cent; preserve their exact
+ // original KSA-31/32 per line rather than changing the gross paid amount.
+const tinyA=fixture.advance(source('ADV-TINY-A','386','0.03','0.00','0.03'),id(6));
+const tinyB=fixture.advance(source('ADV-TINY-B','386','0.03','0.00','0.03'),id(7,tinyA.invoiceHash));
+const tiny=fixture.final(source('FINAL-TINY','388','1.00','0.15','1.15'),id(8,tinyB.invoiceHash),[tinyA,tinyB].map(x=>({advanceId:x.id,category:'S',rate:'15',taxable:'0.03',vat:'0.00'})));
+assert.equal(tiny.calculation.prepaid,'0.06');assert.equal(tiny.calculation.payable,'1.09');assert.equal(tiny.adjustmentLineCount,2);
+assert.equal(tiny.validation.status,'PASS');
+// Historical 5% rate is explicitly illustrated in §9.5. It remains distinct
+// from current S15 VAT and appears as a zero-value header category only.
+const oldRate=source('ADV-OLD-RATE','386','50.00','2.50','52.50');
+oldRate.financial.lines[0].rate='5';oldRate.supplyDate='2020-06-30';
+const history=createPrepaymentCandidate(options);
+const old=history.advance(oldRate,{...id(1),issueDate:'2020-06-30'});
+const subsequent=history.advance(aInput,id(2,old.invoiceHash));
+const oldFinal=history.final(input,id(3,subsequent.invoiceHash),[{advanceId:old.id,category:'S',rate:'5',taxable:'50.00',vat:'2.50'},{...allocations[0],advanceId:subsequent.id}]);
+assert.equal(oldFinal.calculation.net,'1000.00');assert.equal(oldFinal.calculation.vat,'150.00');assert.equal(oldFinal.calculation.prepaid,'110.00');assert.equal(oldFinal.calculation.payable,'1040.00');
+assert.equal(oldFinal.validation.status,'PASS');
+const oldDoc=parser.parseFromString(oldFinal.xml,'application/xml');
+const rootTotals=Array.from(oldDoc.documentElement.childNodes).filter(n=>n.namespaceURI===NS.cac&&n.localName==='TaxTotal');
+const headerSubtotals=get(rootTotals[1],'cac','TaxSubtotal');
+const historic=headerSubtotals.find(s=>get(s,'cbc','Percent')[0].textContent==='5.00');
+assert.equal(get(historic,'cbc','TaxableAmount')[0].textContent,'0.00');assert.equal(get(historic,'cbc','TaxAmount')[0].textContent,'0.00');
+const historicAdjustment=get(oldDoc,'cac','InvoiceLine').find(l=>get(l,'cbc','DocumentReference').length===0&&get(l,'cac','DocumentReference').some(r=>get(r,'cbc','ID')[0].textContent==='ADV-OLD-RATE'));
+assert.ok(historicAdjustment);assert.equal(get(historicAdjustment,'cbc','TaxableAmount')[0].textContent,'50.00');assert.equal(get(historicAdjustment,'cbc','TaxAmount')[1].textContent,'2.50');
+assert.equal(fixture.final(input,identity,[...allocations].reverse()).invoiceHash,final.invoiceHash);
+
 console.log('PASS offline 386 and 388 prepayment candidates, XSD and exact VAT/payable, source isolation, excessive and invalid allocation denial; no clearance, ledger effect, sequence or delivery.');
