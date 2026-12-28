@@ -1,0 +1,131 @@
+'use strict';
+// Additive fiscal store, independent of the legacy ERP snapshot and its hash
+// chain. Both execution environments provide the same synchronous SQL adapter.
+// Phase 2 transmission stays disabled; no caller can create a production CSID
+// or clearance through this foundation.
+const {createHash,randomUUID}=require('node:crypto');
+const {Buffer}=require('node:buffer');
+const ENVIRONMENTS=Object.freeze(['sandbox','simulation','production']);
+const COMPANY='sumou-company-v1',INITIAL_PIH='NWZlY2ViNjZmZmM4NmYzOGQ5NTI3ODZjNmQ2OTZjNzljMmRiYzIzOWRkNGU5MWI0NjcyOWQ3M2EyN2ZiNTdlOQ==';
+const UUID4=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const envCheck="CHECK(environment IN ('sandbox','simulation','production'))";
+const SCHEMA_VERSION=1;
+const DDL=[
+ "CREATE TABLE IF NOT EXISTS zatca_schema_version (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)",
+ `CREATE TABLE IF NOT EXISTS zatca_settings(company_id TEXT NOT NULL, environment TEXT NOT NULL ${envCheck}, production_enabled INTEGER NOT NULL DEFAULT 0 CHECK(production_enabled=0),created_at TEXT NOT NULL, PRIMARY KEY(company_id,environment))`,
+ `CREATE TABLE IF NOT EXISTS zatca_egs_units(company_id TEXT NOT NULL,environment TEXT NOT NULL ${envCheck},egs_id TEXT NOT NULL,serial TEXT NOT NULL,capability TEXT NOT NULL CHECK(capability='STANDARD'),status TEXT NOT NULL CHECK(status IN ('LOCAL_REGISTERED','DISABLED')),created_at TEXT NOT NULL,created_by TEXT NOT NULL,PRIMARY KEY(company_id,environment,egs_id),UNIQUE(company_id,environment,serial),FOREIGN KEY(company_id,environment) REFERENCES zatca_settings(company_id,environment))`,
+ `CREATE TABLE IF NOT EXISTS zatca_certificates(id TEXT PRIMARY KEY,company_id TEXT NOT NULL,environment TEXT NOT NULL ${envCheck},egs_id TEXT NOT NULL,certificate_kind TEXT NOT NULL CHECK(certificate_kind IN ('COMPLIANCE','PRODUCTION')),certificate_fingerprint TEXT NOT NULL,key_handle TEXT NOT NULL,credential_handle TEXT NOT NULL,not_before TEXT NOT NULL,not_after TEXT NOT NULL,status TEXT NOT NULL,created_at TEXT NOT NULL,FOREIGN KEY(company_id,environment,egs_id) REFERENCES zatca_egs_units(company_id,environment,egs_id))`,
+ `CREATE TABLE IF NOT EXISTS zatca_document_sequences(company_id TEXT NOT NULL,environment TEXT NOT NULL ${envCheck},egs_id TEXT NOT NULL,icv INTEGER NOT NULL CHECK(icv>=0),last_hash TEXT NOT NULL,updated_at TEXT NOT NULL,PRIMARY KEY(company_id,environment,egs_id),FOREIGN KEY(company_id,environment,egs_id) REFERENCES zatca_egs_units(company_id,environment,egs_id))`,
+ `CREATE TABLE IF NOT EXISTS zatca_documents(id TEXT PRIMARY KEY,company_id TEXT NOT NULL,environment TEXT NOT NULL ${envCheck},egs_id TEXT NOT NULL,business_id TEXT NOT NULL,business_number TEXT NOT NULL,document_type TEXT NOT NULL CHECK(document_type IN ('388','381','383')),uuid TEXT NOT NULL UNIQUE,icv INTEGER NOT NULL CHECK(icv>0),pih TEXT NOT NULL,invoice_hash TEXT NOT NULL,issued_at TEXT NOT NULL,issue_date TEXT NOT NULL,issue_time TEXT NOT NULL,snapshot_json TEXT NOT NULL,submitted_xml BLOB NOT NULL,xml_integrity_hash TEXT NOT NULL,replaces_id TEXT,original_id TEXT,accounting_ref TEXT,created_by TEXT NOT NULL,UNIQUE(company_id,environment,egs_id,icv),FOREIGN KEY(company_id,environment,egs_id) REFERENCES zatca_egs_units(company_id,environment,egs_id),FOREIGN KEY(replaces_id) REFERENCES zatca_documents(id),FOREIGN KEY(original_id) REFERENCES zatca_documents(id))`,
+ "CREATE INDEX IF NOT EXISTS zatca_business_document ON zatca_documents(company_id,environment,business_id,document_type)",
+ "CREATE TABLE IF NOT EXISTS zatca_document_state(document_id TEXT PRIMARY KEY,status TEXT NOT NULL CHECK(status IN ('READY_FOR_CLEARANCE','PENDING_CLEARANCE','SUBMITTING','CLEARED','REJECTED','RETRY_PENDING','CLEARANCE_UNKNOWN','OFFICIAL_FALLBACK_PENDING','REPORTED_UNDER_OFFICIAL_FALLBACK')),accounting_state TEXT NOT NULL CHECK(accounting_state IN ('UNPOSTED','POSTED','FAILED')),artifact_state TEXT NOT NULL CHECK(artifact_state IN ('PENDING','READY','FAILED')),updated_at TEXT NOT NULL,FOREIGN KEY(document_id) REFERENCES zatca_documents(id))",
+ "CREATE TABLE IF NOT EXISTS zatca_submission_attempts(id TEXT PRIMARY KEY,document_id TEXT NOT NULL,attempt_number INTEGER NOT NULL CHECK(attempt_number>0),started_at TEXT NOT NULL,finished_at TEXT,correlation_id TEXT NOT NULL,outcome TEXT NOT NULL CHECK(outcome IN ('STARTED','CLEARED','REJECTED','UNKNOWN','RETRY_PENDING','OFFICIAL_FALLBACK','REPORTED')),response_json TEXT,UNIQUE(document_id,attempt_number),FOREIGN KEY(document_id) REFERENCES zatca_documents(id))",
+ "CREATE TABLE IF NOT EXISTS zatca_validation_results(id TEXT PRIMARY KEY,document_id TEXT NOT NULL,validator TEXT NOT NULL,result_json TEXT NOT NULL,created_at TEXT NOT NULL,FOREIGN KEY(document_id) REFERENCES zatca_documents(id))",
+ "CREATE TABLE IF NOT EXISTS zatca_document_artifacts(id TEXT PRIMARY KEY,document_id TEXT NOT NULL,kind TEXT NOT NULL CHECK(kind IN ('CLEARED_XML','RETURNED_QR','PDF_A3','OFFICIAL_RESPONSE')),bytes BLOB NOT NULL,integrity_hash TEXT NOT NULL,created_at TEXT NOT NULL,UNIQUE(document_id,kind),FOREIGN KEY(document_id) REFERENCES zatca_documents(id))",
+ "CREATE TABLE IF NOT EXISTS zatca_audit_logs(id TEXT PRIMARY KEY,company_id TEXT NOT NULL,environment TEXT NOT NULL,egs_id TEXT,document_id TEXT,action TEXT NOT NULL,actor TEXT NOT NULL,at TEXT NOT NULL,detail_json TEXT NOT NULL,FOREIGN KEY(document_id) REFERENCES zatca_documents(id))",
+ "CREATE INDEX IF NOT EXISTS zatca_audit_document ON zatca_audit_logs(document_id,at)",
+ "CREATE TABLE IF NOT EXISTS zatca_outbox(document_id TEXT PRIMARY KEY,state TEXT NOT NULL CHECK(state IN ('DISABLED','QUEUED','CLAIMED','DONE','RECONCILIATION')),attempts INTEGER NOT NULL DEFAULT 0 CHECK(attempts>=0),not_before TEXT,updated_at TEXT NOT NULL,FOREIGN KEY(document_id) REFERENCES zatca_documents(id))",
+ "CREATE INDEX IF NOT EXISTS zatca_outbox_due ON zatca_outbox(state,not_before)"
+];
+const IMMUTABLE=['zatca_schema_version','zatca_documents','zatca_document_artifacts','zatca_validation_results','zatca_audit_logs'];
+const text=(v,n)=>typeof v==='string'&&v.trim()&&v.length<=n?v.trim():'';
+const stamp=()=>new Date().toISOString();
+const issue=(message,code=422)=>Object.assign(Error(message),{code});
+const hashBytes=b=>createHash('sha256').update(b).digest('hex');
+const bytes=v=>{if(typeof v==='string')return new TextEncoder().encode(v);if(v instanceof Uint8Array)return v;if(v instanceof ArrayBuffer)return new Uint8Array(v);throw issue('Exact XML bytes are required');};
+const blob=v=>v.buffer.slice(v.byteOffset,v.byteOffset+v.byteLength);
+const invoiceHash=h=>typeof h==='string'&&/^[A-Za-z0-9+/]{43}=$/.test(h)&&Buffer.from(h,'base64').length===32&&Buffer.from(h,'base64').toString('base64')===h;
+function scope(environment){if(!ENVIRONMENTS.includes(environment))throw issue('Unknown ZATCA environment');return [COMPANY,environment];}
+function actor(x){const a=text(x,100);if(!a)throw issue('Authenticated actor required',403);return a;}
+class FiscalStore{
+ constructor(db){this.db=db;this.migrate();}
+ migrate(){
+  this.db.tx(()=>{
+   this.db.exec(DDL[0]);const current=this.db.one('SELECT MAX(version) AS version FROM zatca_schema_version')?.version||0;
+   if(current>SCHEMA_VERSION)throw issue('Fiscal schema is newer than the application',503);
+   if(current<1){
+    for(const sql of DDL.slice(1))this.db.exec(sql);
+    for(const table of IMMUTABLE)for(const op of ['UPDATE','DELETE'])this.db.exec(`CREATE TRIGGER IF NOT EXISTS ${table}_no_${op.toLowerCase()} BEFORE ${op} ON ${table} BEGIN SELECT RAISE(ABORT,'Immutable fiscal record'); END`);
+    this.db.exec("CREATE TRIGGER IF NOT EXISTS zatca_attempt_no_delete BEFORE DELETE ON zatca_submission_attempts BEGIN SELECT RAISE(ABORT,'Submission history cannot be deleted'); END");
+    this.db.exec(`CREATE TRIGGER IF NOT EXISTS zatca_attempt_finish BEFORE UPDATE ON zatca_submission_attempts WHEN OLD.outcome<>'STARTED' OR NEW.outcome='STARTED' OR NEW.finished_at IS NULL OR NEW.id<>OLD.id OR NEW.document_id<>OLD.document_id OR NEW.attempt_number<>OLD.attempt_number OR NEW.started_at<>OLD.started_at OR NEW.correlation_id<>OLD.correlation_id BEGIN SELECT RAISE(ABORT,'Invalid submission attempt transition'); END`);
+    this.db.exec("CREATE TRIGGER IF NOT EXISTS zatca_state_no_delete BEFORE DELETE ON zatca_document_state BEGIN SELECT RAISE(ABORT,'Fiscal state cannot be deleted'); END");
+    this.db.exec(`CREATE TRIGGER IF NOT EXISTS zatca_state_transition BEFORE UPDATE OF status ON zatca_document_state WHEN NEW.status<>OLD.status AND NOT ((OLD.status='READY_FOR_CLEARANCE' AND NEW.status='PENDING_CLEARANCE') OR (OLD.status IN ('PENDING_CLEARANCE','RETRY_PENDING') AND NEW.status='SUBMITTING') OR (OLD.status='SUBMITTING' AND NEW.status IN ('CLEARED','REJECTED','CLEARANCE_UNKNOWN','RETRY_PENDING','OFFICIAL_FALLBACK_PENDING')) OR (OLD.status='CLEARANCE_UNKNOWN' AND NEW.status IN ('CLEARED','REJECTED','RETRY_PENDING')) OR (OLD.status='OFFICIAL_FALLBACK_PENDING' AND NEW.status IN ('REPORTED_UNDER_OFFICIAL_FALLBACK','CLEARANCE_UNKNOWN'))) BEGIN SELECT RAISE(ABORT,'Invalid clearance transition'); END`);
+    this.db.exec(`CREATE TRIGGER IF NOT EXISTS zatca_cleared_evidence BEFORE UPDATE OF status ON zatca_document_state WHEN NEW.status='CLEARED' AND OLD.status<>'CLEARED' AND (NOT EXISTS(SELECT 1 FROM zatca_document_artifacts a WHERE a.document_id=NEW.document_id AND a.kind='CLEARED_XML') OR NOT EXISTS(SELECT 1 FROM zatca_submission_attempts a WHERE a.document_id=NEW.document_id AND a.outcome='CLEARED' AND a.finished_at IS NOT NULL)) BEGIN SELECT RAISE(ABORT,'Authoritative cleared XML and response required'); END`);
+    this.db.exec(`CREATE TRIGGER IF NOT EXISTS zatca_rejected_evidence BEFORE UPDATE OF status ON zatca_document_state WHEN NEW.status='REJECTED' AND OLD.status<>'REJECTED' AND NOT EXISTS(SELECT 1 FROM zatca_submission_attempts a WHERE a.document_id=NEW.document_id AND a.outcome='REJECTED' AND a.finished_at IS NOT NULL) BEGIN SELECT RAISE(ABORT,'Authoritative rejected response required'); END`);
+    this.db.exec("CREATE TRIGGER IF NOT EXISTS zatca_sequence_no_delete BEFORE DELETE ON zatca_document_sequences BEGIN SELECT RAISE(ABORT,'Fiscal counter cannot be reset'); END");
+    // Exactly one new document must already exist in the same transaction.
+    this.db.exec(`CREATE TRIGGER IF NOT EXISTS zatca_sequence_advance BEFORE UPDATE ON zatca_document_sequences WHEN NEW.company_id<>OLD.company_id OR NEW.environment<>OLD.environment OR NEW.egs_id<>OLD.egs_id OR NEW.icv<>OLD.icv+1 OR NOT EXISTS(SELECT 1 FROM zatca_documents d WHERE d.company_id=OLD.company_id AND d.environment=OLD.environment AND d.egs_id=OLD.egs_id AND d.icv=NEW.icv AND d.pih=OLD.last_hash AND d.invoice_hash=NEW.last_hash) BEGIN SELECT RAISE(ABORT,'Invalid fiscal counter advancement'); END`);
+    this.db.exec("CREATE TRIGGER IF NOT EXISTS zatca_document_chain BEFORE INSERT ON zatca_documents WHEN NOT EXISTS(SELECT 1 FROM zatca_document_sequences s WHERE s.company_id=NEW.company_id AND s.environment=NEW.environment AND s.egs_id=NEW.egs_id AND NEW.icv=s.icv+1 AND NEW.pih=s.last_hash) BEGIN SELECT RAISE(ABORT,'Invalid fiscal hash chain'); END");
+    for(const env of ENVIRONMENTS)this.db.exec('INSERT OR IGNORE INTO zatca_settings VALUES(?,?,0,?)',COMPANY,env,stamp());
+    this.db.exec('INSERT INTO zatca_schema_version VALUES(?,?)',1,stamp());
+   }
+  });
+ }
+ audit(env,egs,doc,action,who,detail={}){
+  this.db.exec('INSERT INTO zatca_audit_logs VALUES(?,?,?,?,?,?,?,?,?)',randomUUID(),COMPANY,env,egs||null,doc||null,action,actor(who),stamp(),JSON.stringify(detail));
+ }
+ registerUnit({environment,egsId,serial},who){
+  const [company,env]=scope(environment);who=actor(who);if(env==='production')throw issue('Production onboarding is disabled',409);
+  egsId=text(egsId,100);serial=text(serial,200);if(!egsId||!serial)throw issue('EGS identifier and serial required');
+  return this.db.tx(()=>{
+   const old=this.db.one('SELECT * FROM zatca_egs_units WHERE company_id=? AND environment=? AND egs_id=?',company,env,egsId);
+   if(old){if(old.serial!==serial)throw issue('EGS serial cannot be reassigned',409);return old;}
+   const at=stamp();this.db.exec('INSERT INTO zatca_egs_units VALUES(?,?,?,?,?,?,?,?)',company,env,egsId,serial,'STANDARD','LOCAL_REGISTERED',at,who);
+   this.db.exec('INSERT INTO zatca_document_sequences VALUES(?,?,?,?,?,?)',company,env,egsId,0,INITIAL_PIH,at);
+   this.audit(env,egsId,null,'local_egs_registered',who,{capability:'STANDARD'});
+   return this.db.one('SELECT * FROM zatca_egs_units WHERE company_id=? AND environment=? AND egs_id=?',company,env,egsId);
+  });
+ }
+ sequence(environment,egsId){
+  const [company,env]=scope(environment),s=this.db.one('SELECT icv,last_hash FROM zatca_document_sequences WHERE company_id=? AND environment=? AND egs_id=?',company,env,egsId);
+  if(!s)throw issue('No persistent sequence exists for this EGS',409);return {icv:s.icv,pih:s.last_hash};
+ }
+ // Accept only a prepared, validated fiscal envelope. External operations
+ // never take place inside this transaction. An optimistic sequence check
+ // prevents a lost race; the caller must regenerate before retrying.
+ commitGenerated(input,who){
+  const [company,env]=scope(input.environment);who=actor(who);if(env==='production')throw issue('Production fiscal issuance is disabled',409);
+  const egs=text(input.egsId,100),business=text(input.businessId,200),number=text(input.businessNumber,200),kind=String(input.documentType);
+  const expected=input.expectedCounter,hash=input.invoiceHash,pih=input.pih,uuid=input.uuid;
+  if(!egs||!business||!number||!['388','381','383'].includes(kind)||!Number.isSafeInteger(expected)||expected<0||!UUID4.test(uuid||'')||!invoiceHash(hash)||!text(pih,100))throw issue('Invalid fiscal envelope');
+  const issueAt=new Date(input.issuedAt);if(!Number.isFinite(+issueAt)||issueAt.toISOString()!==input.issuedAt||Math.abs(Date.now()-+issueAt)>60000)throw issue('Invalid system issuance timestamp');
+  const local=new Date(+issueAt+3*3600e3).toISOString();if(input.issueDate!==local.slice(0,10)||input.issueTime!==local.slice(11,19))throw issue('Issuance date/time must use Saudi Arabia time');
+  const snapshot=JSON.stringify(input.snapshot);if(!snapshot||snapshot.length>1000000||!input.snapshot||typeof input.snapshot!=='object'||Array.isArray(input.snapshot))throw issue('Immutable fiscal snapshot required');
+  const xml=bytes(input.xml);if(!xml.length||xml.length>2000000)throw issue('Invalid XML artifact size');
+  // The store does not represent a local check as official SDK validation.
+  // It persists the caller's verified validator results as immutable evidence.
+  if(!Array.isArray(input.validations)||!input.validations.length||input.validations.some(v=>v.status!=='PASS'||!text(v.validator,100)))throw issue('Successful local validation evidence required');
+  return this.db.tx(()=>{
+   const seq=this.sequence(env,egs);
+   if(seq.icv!==expected||seq.pih!==pih)throw issue('Fiscal sequence advanced; regenerate with the latest counter and hash',409);
+   const unit=this.db.one('SELECT status FROM zatca_egs_units WHERE company_id=? AND environment=? AND egs_id=?',company,env,egs);
+   if(unit?.status!=='LOCAL_REGISTERED')throw issue('EGS is unavailable',409);
+   const prior=this.db.rows('SELECT d.id,d.egs_id,s.status FROM zatca_documents d JOIN zatca_document_state s ON s.document_id=d.id WHERE d.company_id=? AND d.environment=? AND d.business_id=? AND d.document_type=? ORDER BY d.icv DESC',company,env,business,kind);
+   if(prior.some(x=>x.status!=='REJECTED'))throw issue('This business document already has a fiscal version',409);
+   if(prior.length&&(prior[0].id!==input.replacesId||prior.some(x=>x.egs_id!==egs)||prior[0].status!=='REJECTED'))throw issue('A corrected rejection requires its preceding rejected reference',409);
+   if(!prior.length&&input.replacesId)throw issue('There is no rejected document to replace');
+   if(kind!=='388'){
+    const original=this.db.one('SELECT d.id,d.document_type,s.status FROM zatca_documents d JOIN zatca_document_state s ON s.document_id=d.id WHERE d.id=? AND d.company_id=? AND d.environment=?',input.originalId||'',company,env);
+    if(!original||original.document_type!=='388'||original.status!=='CLEARED')throw issue('A cleared original standard invoice is required for a correction',409);
+   }else if(input.originalId)throw issue('Unexpected original invoice reference');
+   const id=randomUUID(),at=stamp(),icv=expected+1;
+   this.db.exec('INSERT INTO zatca_documents VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',id,company,env,egs,business,number,kind,uuid,icv,pih,hash,input.issuedAt,input.issueDate,input.issueTime,snapshot,blob(xml),hashBytes(xml),input.replacesId||null,input.originalId||null,input.accountingRef||null,who);
+   this.db.exec('UPDATE zatca_document_sequences SET icv=?,last_hash=?,updated_at=? WHERE company_id=? AND environment=? AND egs_id=?',icv,hash,at,company,env,egs);
+   this.db.exec("INSERT INTO zatca_document_state VALUES(?,'READY_FOR_CLEARANCE','UNPOSTED','PENDING',?)",id,at);
+   // Until official onboarding/API is implemented, a durable job exists
+   // but is explicitly disabled; no network transmission is scheduled.
+   this.db.exec("INSERT INTO zatca_outbox VALUES(?,'DISABLED',0,NULL,?)",id,at);
+   for(const v of input.validations)this.db.exec('INSERT INTO zatca_validation_results VALUES(?,?,?,?,?)',randomUUID(),id,v.validator,JSON.stringify(v),at);
+   this.audit(env,egs,id,'fiscal_document_generated',who,{uuid,icv});
+   return {id,uuid,icv,invoiceHash:hash,status:'READY_FOR_CLEARANCE',transmissionEnabled:false};
+  });
+ }
+ diagnostics(){
+  const version=this.db.one('SELECT MAX(version) AS version FROM zatca_schema_version')?.version||0;
+  return {schemaVersion:version,productionEnabled:false,transmissionEnabled:false,
+   environments:ENVIRONMENTS.map(environment=>{const [c,e]=scope(environment);return {environment,units:this.db.rows('SELECT egs_id AS id,serial,status,capability FROM zatca_egs_units WHERE company_id=? AND environment=?',c,e),documentCount:Number(this.db.one('SELECT COUNT(*) AS n FROM zatca_documents WHERE company_id=? AND environment=?',c,e).n)};}),
+   readiness:{storage:'PASS',sellerBuyerFormats:'IMPLEMENTED_LOCAL',exactCalculation:'IMPLEMENTED_LOCAL',xmlOfficialSdk:'NOT_VERIFIED',credentials:'BLOCKED',apiClearance:'BLOCKED',pdfA3:'BLOCKED',production:'BLOCKED'}};
+ }
+ hasDocuments(){return !!this.db.one('SELECT id FROM zatca_documents LIMIT 1');}
+}
+module.exports={FiscalStore,COMPANY,INITIAL_PIH,SCHEMA_VERSION,ENVIRONMENTS};

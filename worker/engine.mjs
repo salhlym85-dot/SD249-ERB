@@ -14,6 +14,7 @@ import purchaseApproval from '../server/purchase-approval.js';
 import attachments from '../server/document-attachments.js';
 import Files from '../server/invoice-files.js';
 import YearArchive from '../server/year-archive.js';
+import ZatcaStore from '../server/zatca-store.js';
 
 export const LIMITS=Object.freeze({dataBytes:12*1024*1024,bodyBytes:16*1024*1024,authBytes:16*1024,historyBytes:256*1024*1024,revisions:300,daily:400,sessions:8,securityLogs:10000,rateKeys:15000,users:250});
 const SESSION_MS=12*3600e3, WINDOW_MS=15*60e3, COOKIE='__Host-erp_sid';
@@ -109,6 +110,7 @@ export class ErpStore{
   });
   // Invoice files are kept beside the company data, which has its own size limit.
   this.files=new Files.InvoiceFiles(this,{data:()=>this.current().data,archives:()=>this.rows('SELECT year FROM year_archives ORDER BY year DESC').map(r=>this.loadYear(r.year)),audit:(...a)=>this.audit(...a)});
+  this.zatca=new ZatcaStore.FiscalStore(this);
  }
  exec(sql,...args){return this.sql.exec(sql,...args)}
  rows(sql,...args){return this.exec(sql,...args).toArray()}
@@ -325,6 +327,7 @@ export class ErpEngine{
    const logged=u=>response(200,{user:publicUser(u)},{'Set-Cookie':cookie(S.newSession(u.username),SESSION_MS/1000)});
    const input=()=>parsed;
    const recheck=()=>{const fresh=S.session(req);if(!fresh)throw problem(401,'Session expired');return fresh.u};
+   if(route==='zatca/status'&&method==='GET'){const x=need('admin');if(x)return x;return response(200,S.zatca.diagnostics());}
    if(route==='status'&&method==='GET')return response(200,{cloud:true,version:2,needsSetup:S.countUsers()===0,setupTokenRequired:true,freeHosting:true,authKdf:'scrypt-32768-8-3',pollAfterMs:45000,maxDataBytes:LIMITS.dataBytes});
    if(route==='setup'&&method==='POST'){
     phase='setup.check-existing';
@@ -457,6 +460,7 @@ export class ErpEngine{
     return response(200,{event:JSON.parse(S.one('SELECT payload FROM doc_events WHERE id=?',ev.id).payload)})}
    if(route==='data'&&method==='GET'){const x=need();if(x)return x;const old=S.current();return response(200,{rev:old.meta.rev,data:Access.project(old.data,me),savedBy:old.meta.savedBy,savedAt:old.meta.savedAt})}
    if(route==='data'&&['PUT','PATCH'].includes(method)){
+    if(method==='PUT'&&S.zatca.hasDocuments()){const denied=need('admin');if(denied)return denied;return fail(409,'Fiscal documents exist. Full company replacement requires a verified fiscal recovery procedure.');}
     const x=need(method==='PUT'?'admin':'edit');if(x)return x;const b=parsed;me=recheck();
     if(method==='PUT'&&me.role!=='admin')return fail(403,'Administrator only');
     const old=S.current();
@@ -538,6 +542,7 @@ export class ErpEngine{
     return new Response(JSON.stringify(data),{status:200,headers:{...SEC_HEADERS,'Content-Type':'application/json','Content-Disposition':'attachment; filename="'+hm[1].replace('.gz','')+'"','Cache-Control':'no-store'}})
    }
    if(route==='restore'&&method==='POST'){
+    if(S.zatca.hasDocuments()){const denied=need('admin');if(denied)return denied;return fail(409,'Fiscal documents exist. Backup restoration requires a verified fiscal recovery procedure.');}
     const x=need('admin');if(x)return x;const b=await input();me=recheck();if(me.role!=='admin')return fail(403,'Administrator only');
     const old=S.current();if(!Number.isSafeInteger(b.baseRev)||b.baseRev!==old.meta.rev)return fail(409,'Newer data exists. Refresh the backup list before restoring.',old.meta);
     const name=String(b.file||''),data=S.backup(name);if(!data)return fail(404,'Backup not found');
