@@ -188,21 +188,11 @@ function regTable(headers,rows){
 function statementXlsx(list,kind='cust'){
  const party=kind==='sup'?'Supplier':'Customer',doc=kind==='sup'?'Bill':'Invoice',ageCols=[party,...AGE_COLS.slice(1)];
  const sheets=[['Ageing',[ageCols,...list.map(x=>x.age)]],['Statement',[[party,'Date','Type','Reference','Debit','Credit','Balance'],...list.flatMap(({p,data})=>[[p.name,'','Opening','','','',data.open],...data.rows.map(x=>[p.name,x.date,x.type,x.ref,x.debit,x.credit,x.run]),[p.name,'','Closing','','','',data.close]])]],['Open '+doc.toLowerCase()+'s',[[party,doc,'Due','Outstanding'],...list.flatMap(x=>x.open.map(i=>[x.p.name,i.label,i.due,i.out]))]]];
- sheetsXlsx(party+'-statements.xlsx',sheets,i=>i||!list.length?'':'<row><c t="inlineStr"><is><t>Total</t></is></c>'+ageCols.slice(1).map((_,j)=>{const c=String.fromCharCode(66+j);return '<c><f>SUM('+c+'2:'+c+sheets[0][1].length+')</f><v>'+r2(list.reduce((n,x)=>n+x.age[j+1],0))+'</v></c>'}).join('')+'</row>');
-}
-// sheets: [[name, rows]]; total(i) may return an extra row for sheet i.
-function sheetsXlsx(filename,sheets,total=()=>''){
- const files=[],put=(name,xml)=>files.push({name,data:new TextEncoder().encode(xml)}),ns='http://schemas.openxmlformats.org/',rels=ns+'officeDocument/2006/relationships',main=ns+'spreadsheetml/2006/main',mime='application/vnd.openxmlformats-officedocument.spreadsheetml.';
- const link=(i,k,t)=>`<Relationship Id="r${i}" Type="${rels}/${k}" Target="${t}"/>`;
- const links=body=>'<Relationships xmlns="'+ns+'package/2006/relationships">'+body+'</Relationships>';
- put('_rels/.rels',links(link(1,'officeDocument','xl/workbook.xml')));
- put('xl/_rels/workbook.xml.rels',links(sheets.map((_,i)=>link(i+1,'worksheet','worksheets/sheet'+(i+1)+'.xml')).join('')));
- put('[Content_Types].xml','<Types xmlns="'+ns+'package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Override PartName="/xl/workbook.xml" ContentType="'+mime+'sheet.main+xml"/>'+sheets.map((_,i)=>'<Override PartName="/xl/worksheets/sheet'+(i+1)+'.xml" ContentType="'+mime+'worksheet+xml"/>').join('')+'</Types>');
- put('xl/workbook.xml','<workbook xmlns="'+main+'" xmlns:r="'+rels+'"><sheets>'+sheets.map(([name],i)=>`<sheet name="${name}" sheetId="${i+1}" r:id="r${i+1}"/>`).join('')+'</sheets></workbook>');
- sheets.forEach(([,rows],i)=>{
- put('xl/worksheets/sheet'+(i+1)+'.xml','<worksheet xmlns="'+main+'"><cols><col min="1" max="1" width="42" customWidth="1"/><col min="2" max="9" width="22" customWidth="1"/></cols><sheetData>'+rows.map(r=>'<row>'+r.map(v=>typeof v==='number'?'<c><v>'+v+'</v></c>':'<c t="inlineStr"><is><t>'+esc(String(v??''))+'</t></is></c>').join('')+'</row>').join('')+total(i)+'</sheetData></worksheet>');
- });
- saveFile(filename,zipStore(files,mime+'sheet'));
+ const sum=f=>r2(list.reduce((n,x)=>n+(Number(f(x))||0),0));
+ reportXlsx(party+'-statements.xlsx',[
+  {name:'Ageing',title:party+' ageing',sub:[],rows:[{k:'hdr',c:ageCols},...list.map(x=>({k:'',c:x.age})),...(list.length?[{k:'grand',c:['Total',...ageCols.slice(1).map((_,j)=>sum(x=>x.age[j+1]))]}]:[])]},
+  {name:'Statement',title:'Statement of Accounts',sub:[],rows:[{k:'hdr',c:sheets[1][1][0]},...sheets[1][1].slice(1).map(c=>({k:c[2]==='Closing'||c[1]==='Closing'?'tot':'',c}))]},
+  {name:'Open '+doc.toLowerCase()+'s',title:'Open '+doc.toLowerCase()+'s',sub:[],rows:[{k:'hdr',c:sheets[2][1][0]},...sheets[2][1].slice(1).map(c=>({k:'',c}))]}]);
 }
 const exFilter={q:'',page:0,status:'',group:'',from:'',to:''};
 function expensePageRows(){

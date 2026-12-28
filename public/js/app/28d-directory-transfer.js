@@ -304,7 +304,7 @@ function directoryDownload(kind,template=false) {
   const cfg=directoryConfigs[kind];
   const rows=template?[]:S[kind].map(p=>directoryRecordValues(kind,p)).map(row=>cfg.columns.map(([key])=>row[key]??''));
   const columns=cfg.columns.map(([key,label])=>template?key:ERPText.text(label));
-  const file=xlsxBlob(ERPText.text(cfg.title),columns,rows,[],{keepHeaders:true});
+  const file=xlsxBlob(ERPText.text(cfg.title),columns,rows,[],{keepHeaders:true,plain:template});
   const url=URL.createObjectURL(file),link=document.createElement('a');
   link.href=url;link.download=(template?'template-':'')+kind+'.xlsx';link.click();
   setTimeout(()=>URL.revokeObjectURL(url),1000);

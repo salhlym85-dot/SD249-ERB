@@ -7,8 +7,7 @@
    (administrator, receipt not billed) in the action bar. New opens the existing "Record a receipt" form inside the
    window; the three-way match card stays under the list. */
 const rgT=(en,ar)=>ERPText.language==='ar'?ar:en;
-const rgCsvSave=(name,head,rows)=>{const q=v=>'"'+String(v).replace(/^(?=\s*[=+@-])/,"'").replace(/"/g,'""')+'"';const csv='\ufeff'+[head,...rows].map(r=>r.map(q).join(',')).join('\r\n');
-  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),30000);};
+const rgCsvSave=(name,head,rows)=>listXlsx(name.replace(/\.csv$/,'.xlsx'),name.replace(/\.csv$/,''),head,rows);
 const rgPrintList=(title,head,rows)=>{const w=window.open('','_blank');if(!w)return toast(rgT('Allow pop-ups to print','اسمح بالنوافذ المنبثقة للطباعة'),true);
   w.document.write(sumouSheet(`<!doctype html><html dir="${document.documentElement.dir||'ltr'}"><head><meta charset="utf-8"><title>${esc(title)}</title><style>body{font:11px Arial;color:#0b2342;margin:20px}table{width:100%;border-collapse:collapse}td,th{border-bottom:1px solid #d9e1ea;padding:4px;text-align:start}th{background:#edf3f8}</style></head><body><h2>${esc(S.company?.nameEn||'')} · ${esc(title)}</h2><p>${rows.length}</p><table><thead><tr>${head.map(h=>`<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${rows.map(r=>`<tr>${r.map(v=>`<td>${esc(v)}</td>`).join('')}</tr>`).join('')}</tbody></table></body></html>`));
   w.document.close();w.focus();w.print?.();};

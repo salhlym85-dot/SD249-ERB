@@ -233,7 +233,7 @@ function exGrouped(){
 function exReportPage(){
   const {rows,total,groups}=exGrouped(),mx=Math.max(1,...groups.map(([,o])=>o.t)),r=exUi.rp;
   const sumBy=f=>r2(rows.filter(f).reduce((a,x)=>a+exTotal(x),0));
-  return `<div class="od-head"><h2>${esc(soT('Expense Reports','تقارير المصروفات'))}</h2><span class="od-pager"><button type="button" class="ghost" onclick="exCsv()">${esc(soT('Download Excel (.csv)','تنزيل Excel (.csv)'))}</button><button type="button" class="ghost" onclick="exXlsx()">${esc(soT('Excel (.xlsx)','Excel (.xlsx)'))}</button></span></div>
+  return `<div class="od-head"><h2>${esc(soT('Expense Reports','تقارير المصروفات'))}</h2><span class="od-pager"><button type="button" class="ghost" onclick="exXlsx()">${esc(soT('Download Excel','تنزيل Excel'))}</button></span></div>
   <form class="card bar ex-filter" onchange="exUi.rp={from:this.from.value,to:this.to.value,by:this.by.value};render()" onsubmit="return false">
     <label>${esc(soT('From','من'))}<input type="date" name="from" value="${esc(r.from)}"></label><label>${esc(soT('To','إلى'))}<input type="date" name="to" value="${esc(r.to)}"></label>
     <label>${esc(soT('Group by','تجميع حسب'))}<select name="by">${Object.entries(EX_GROUPS).map(([k,[en,ar]])=>`<option value="${k}" ${r.by===k?'selected':''}>${esc(soT(en,ar))}</option>`).join('')}</select></label></form>
@@ -245,11 +245,6 @@ function exReportPage(){
 }
 function exReportLines(){return exReportRows().map(x=>[x.id,exEmp(x),x.description||'',x.date,exCatName(x.category),x.paidBy==='company'?'Company':'Employee',exTotal(x),r2(Number(x.vat||0)),EX_ST[exState(x)][0]]);}
 const EX_REPORT_HEAD=['No','Employee','Description','Date','Category','Paid by','Total','Taxes','Status'];
-function exCsv(){
-  const q=v=>'"'+String(v).replace(/"/g,'""')+'"',r=exUi.rp;
-  const csv='\ufeff'+[EX_REPORT_HEAD,...exReportLines()].map(row=>row.map(q).join(',')).join('\r\n');
-  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));a.download=`Expense report ${r.from} to ${r.to}.csv`;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),30000);
-}
 function exXlsx(){const r=exUi.rp;return saveFile(`Expense report ${r.from} to ${r.to}.xlsx`,xlsxBlob('Expenses',EX_REPORT_HEAD,exReportLines(),[6,7]));}
 
 /* ---- Categories (A3.2): code, name, expense account, count and total ---- */

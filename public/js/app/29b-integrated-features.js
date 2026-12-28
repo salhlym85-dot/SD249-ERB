@@ -134,7 +134,7 @@ const deny=()=>toast('Not permitted. Contact your administrator.',true);
       <td class="n" style="font-weight:700;${r.profit<0?'color:#b42318':''}">${pnum(r.profit)}</td><td class="n">${mbar(r.margin)}</td><td class="n">${pnum(r.open||0)}</td><td style="color:var(--mute);width:20px">${PR.open===r.so.id?'▴':'▾'}</td></tr>${PR.open===r.so.id?det(r):''}`; }).join('');
     const pbody=projs.map(p=>`<tr><td><b>${pesc(pname(p.id)||'(deleted project)')}</b></td><td class="n">${p.orders}</td><td class="n">${pnum(p.rev)}</td><td class="n">${pnum(p.cost)}</td><td class="n">${pnum(p.other)}</td><td class="n" style="font-weight:700;${p.profit<0?'color:#b42318':''}">${pnum(p.profit)}</td><td class="n">${mbar(p.margin)}</td></tr>`).join('');
     return `<div class="ax-head"><div><h2>${ERPText.markupLabel("Profit by order &amp; project")}</h2><p>Sales, cost and gross profit of every sales order and project — amounts in SAR excluding VAT.</p></div>
-      <div class="ax-act"><button type="button" class="ghost" onclick="erpPrCsv()">${ERPText.markupLabel("Export CSV")}</button><button type="button" onclick="erpPrPdf()">${ERPText.markupLabel("Print / PDF")}</button></div></div>
+      <div class="ax-act"><button type="button" class="ghost" onclick="erpPrCsv()">${ERPText.markupLabel("Export Excel")}</button><button type="button" onclick="erpPrPdf()">${ERPText.markupLabel("Print / PDF")}</button></div></div>
     <div class="ax-card"><div class="ax-cb"><form onsubmit="return erpPrFilter(event)" class="ax-filters">
       <label>${ERPText.markupLabel("From")}<input type="date" name="from" value="${pesc(PR.from)}"></label><label>${ERPText.markupLabel("To")}<input type="date" name="to" value="${pesc(PR.to)}"></label>
       <label>${ERPText.markupLabel("Customer")}<select name="cust"><option value="">${ERPText.markupLabel("All customers")}</option>${(S.customers||[]).map(c=>`<option value="${pesc(c.id)}"${PR.cust===c.id?' selected':''}>${pesc(c.name)}</option>`).join('')}</select></label>
@@ -163,11 +163,10 @@ const deny=()=>toast('Not permitted. Contact your administrator.',true);
     catch(x){ const t=get('toast'); if(t) t(x.message,true); }
   };
   window.erpPrCsv=function(){if(!allRead())return deny();
-    const S=get('S'), {rows}=prCompute(), q=v=>'"'+(typeof v==='string'&&/^[=+@\-]/.test(v)?"'"+v:String(v??'')).replace(/"/g,'""')+'"';
+    const S=get('S'), {rows}=prCompute();
     const cname=id=>{ const c=(S.customers||[]).find(x=>x.id===id); return c?c.name:''; }, pname=id=>{ const p=(S.projects||[]).find(x=>x.id===id); return p?p.code:''; };
-    const lines=[['Order','Date','Customer','Customer PO','Project','Sales','Cost of sales','Direct purchases','Gross profit','Margin %','Still to invoice'].map(q).join(',')]
-      .concat(rows.map(r=>[r.so.no,r.so.date,cname(r.so.customerId),r.so.cpoNo||'',pname(r.proj),r.rev,r.cogs,r.buy,r.profit,r.margin==null?'':r.margin.toFixed(1),r.open||0].map(q).join(',')));
-    const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob(['﻿'+lines.join('\r\n')],{type:'text/csv'})); a.download='profit-by-order.csv'; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),2000);
+    listXlsx('profit-by-order.xlsx','Profit by order',['Order','Date','Customer','Customer PO','Project','Sales','Cost of sales','Direct purchases','Gross profit','Margin %','Still to invoice'],
+      rows.map(r=>[r.so.no,r.so.date,cname(r.so.customerId),r.so.cpoNo||'',pname(r.proj),r.rev,r.cogs,r.buy,r.profit,r.margin==null?'':r.margin.toFixed(1),r.open||0]));
   };
   window.erpPrPdf=function(){if(!allRead())return deny();
     const S=get('S'), {rows,projs}=prCompute(), cname=id=>{ const c=(S.customers||[]).find(x=>x.id===id); return c?c.name:''; }, pname=id=>{ const p=(S.projects||[]).find(x=>x.id===id); return p?p.code+' · '+p.name:''; };

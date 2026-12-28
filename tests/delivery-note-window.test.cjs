@@ -56,7 +56,7 @@ const password='UI-test-Sumou-2026';
  await p.locator('.od-crumb button',{hasText:'Delivery notes'}).click();await p.waitForTimeout(150);
  assert.deepEqual(await p.evaluate(()=>[avState('dnote').page,document.activeElement?.dataset?.av]),[1,rowId]);
  const download=p.waitForEvent('download');await p.locator('.av-toolbar button',{hasText:'Export Excel'}).click();
- assert.equal(fs.readFileSync(await (await download).path(),'utf8').split('\r\n').length,124);
+ assert.equal(require('./xlsx-read.cjs')(await (await download).path()).length,124);
  await p.evaluate(()=>{avState('dnote').page=0;});
  console.log('PASS list: no actions column, status filter, late page, Enter, back with state, export');
 

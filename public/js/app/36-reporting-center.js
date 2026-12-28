@@ -209,19 +209,25 @@ function rcPrint(){
     ${kpis?`<div class="rc-kpis">${kpis.innerHTML}</div>`:''}${body.innerHTML}<script>document.fonts.ready.then(function(){window.focus();window.print()})<\/script></body></html>`));
   w.document.close();
 }
-/* Export XLSX: the same rows, with amounts as numbers. */
+/* Export XLSX: what the PDF shows, with amounts as numbers. */
+const rxlValue=el=>{const t=el.textContent.replace(/\s+/g,' ').trim(),plain=t.replace(/,/g,'');return (el.classList.contains('n')||/^-?[\d,]+\.\d\d$/.test(t))&&/^-?\d+(\.\d+)?$/.test(plain)?Number(plain):t;};
 function rcExcel(){
   const body=rcExportBody();if(!body)return;
-  const rows=[[soaSeller().nameEn||''],[rcName(rep.type)],[rcPeriodText()],[rcNotes(rep.type,rcState()).join(' · ')],[]];
-  for(const el of body.querySelectorAll('h3,h4,tr')){
-    if(el.tagName!=='TR'){rows.push([el.textContent.trim()]);continue;}
-    rows.push([...el.children].flatMap(td=>{
-      const t=td.textContent.replace(/\s+/g,' ').trim(),plain=t.replace(/,/g,'');
-      return [td.classList.contains('n')&&/^-?\d+(\.\d+)?$/.test(plain)?Number(plain):t,...Array(Math.max(0,(td.colSpan||1)-1)).fill('')];
-    }));
+  const rows=[],figures=list=>{if(!list.length)return;rows.push({k:'kl',c:list.map(e=>e[0])},{k:'kv',c:list.map(e=>e[1])},{k:'gap',c:[]});};
+  const figure=d=>{const l=d.querySelector('small,.l'),v=d.querySelector('b,.v');return l&&v?[l.textContent.trim(),rxlValue(Object.assign(v.cloneNode(true),{className:'n'}))]:null;};
+  figures([...document.querySelectorAll('#rcResult .rc-kpis>div')].map(figure).filter(Boolean));
+  figures([...body.querySelectorAll('.kpi')].map(figure).filter(Boolean));
+  const K={'rc-section':'sec','rc-head':'head','rc-partner':'partner','rc-total':'tot','rc-grand':'grand',tot:'tot'};
+  for(const el of body.querySelectorAll('h3,h4,p,tr')){
+    if(el.tagName!=='TR'){if(el.closest('tr,.kpi'))continue;const t=el.textContent.trim();if(t)rows.push({k:'label',c:[t]});continue;}
+    const cells=[...el.children];
+    const kind=cells.every(td=>td.tagName==='TH')?'hdr':Object.entries(K).find(([c])=>el.classList.contains(c))?.[1]||(/^total\b/i.test(cells[0]?.textContent.trim()||'')?'tot':'');
+    if(kind==='hdr'&&rows.length&&rows.at(-1).k!=='gap'&&rows.at(-1).k!=='label')rows.push({k:'gap',c:[]});
+    const c=cells.map(rxlValue);
+    rows.push({k:kind,c,whole:cells.map((td,i)=>typeof c[i]==='number'&&!td.textContent.includes('.')?i:-1).filter(i=>i>=0),span:cells.map(td=>td.colSpan||1)});
   }
   const en=RC_LIST.find(r=>r[0]===rep.type)?.[1]||'Report',st=rcState(),c=RC_ENGINE[rep.type]||RC_OTHER[rep.type]||{};
-  sheetsXlsx(`${en} ${c.from?st.from+' ':''}${st.to}.xlsx`,[[en.slice(0,31),rows]]);
+  reportXlsx(`${en} ${c.from?st.from+' ':''}${st.to}.xlsx`,[{name:en,title:rcName(rep.type),sub:[rcPeriodText(),rcNotes(rep.type,rcState()).join(' · ')],rows}]);
 }
 
 /* ---- the screen ---- */

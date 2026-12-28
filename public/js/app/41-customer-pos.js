@@ -39,11 +39,7 @@ const cpCfg={
 /* ---- list export and print: the filtered results in their order ---- */
 const CP_HEAD=()=>[cpT('System no.','رقم النظام'),cpT('Customer PO no.','رقم أمر العميل'),cpT('Customer','العميل'),cpT('Valid from','صالح من'),cpT('Valid to','صالح إلى'),cpT('Total','الإجمالي'),cpT('Sales orders','أوامر البيع'),cpT('Status','الحالة')];
 const cpLine=r=>[r.rec.no,r.rec.custPoNo||'',custName(r.rec.customerId),r.rec.validFrom||'',r.rec.validTo||'',(Number(r.rec.total)||0).toFixed(2),cpSos(r.rec).filter(wfNotCancelled).map(s=>s.no).join(' '),cpT(...CP_ST[cpPhase(r.rec)].slice(0,2))];
-function cpCsv(){
-  const q=v=>'"'+String(v).replace(/^(?=\s*[=+@-])/,"'").replace(/"/g,'""')+'"';
-  const csv='\ufeff'+[CP_HEAD(),...avRows('cpo').map(cpLine)].map(r=>r.map(q).join(',')).join('\r\n');
-  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));a.download='Customer-POs.csv';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),30000);
-}
+function cpCsv(){listXlsx('Customer-POs.xlsx',cpT('Customer POs','أوامر شراء العملاء'),CP_HEAD(),avRows('cpo').map(cpLine));}
 function cpPrintList(){
   const rows=avRows('cpo'),w=window.open('','_blank');if(!w)return toast(cpT('Allow pop-ups to print','اسمح بالنوافذ المنبثقة للطباعة'),true);
   const total=rows.reduce((n,r)=>n+(Number(r.rec.total)||0),0);

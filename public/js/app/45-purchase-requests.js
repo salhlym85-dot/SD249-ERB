@@ -36,11 +36,7 @@ const prqCfg={
 };
 const PRQ_HEAD=()=>[prqT('Request','الطلب'),prqT('Date','التاريخ'),prqT('Requested by','مقدم الطلب'),prqT('Department','القسم'),prqT('Purpose','الغرض'),prqT('Lines','البنود'),prqT('Estimate','التقدير'),prqT('Needed by','مطلوب بتاريخ'),prqT('PO / RFQ','أمر الشراء / طلب العروض'),prqT('Status','الحالة')];
 const prqLine=r=>[r.rec.no,r.rec.date||'',r.rec.requestedBy||'',r.rec.department||'',r.rec.purpose||'',(r.rec.lines||[]).length,prqTotal(r.rec).toFixed(2),r.rec.needBy||'',r.rec.poNo||r.rec.rfqNo||'',prqT(...prqCfg.status(r).slice(0,2))];
-function prqCsv(){
-  const q=v=>'"'+String(v).replace(/^(?=\s*[=+@-])/,"'").replace(/"/g,'""')+'"';
-  const csv='\ufeff'+[PRQ_HEAD(),...avRows('prf').map(prqLine)].map(r=>r.map(q).join(',')).join('\r\n');
-  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));a.download='Purchase-requests.csv';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),30000);
-}
+function prqCsv(){listXlsx('Purchase-requests.xlsx',ERPText.text('Purchase requests'),PRQ_HEAD(),avRows('prf').map(prqLine));}
 function prqPrintList(){
   const rows=avRows('prf'),w=window.open('','_blank');if(!w)return toast(prqT('Allow pop-ups to print','اسمح بالنوافذ المنبثقة للطباعة'),true);
   w.document.write(sumouSheet(`<!doctype html><html dir="${document.documentElement.dir||'ltr'}"><head><meta charset="utf-8"><title>${esc(prqT('Purchase requests','طلبات الشراء'))}</title><style>body{font:11px Arial;color:#0b2342;margin:20px}table{width:100%;border-collapse:collapse}td,th{border-bottom:1px solid #d9e1ea;padding:4px;text-align:start}th{background:#edf3f8}</style></head><body><h2>${esc(S.company?.nameEn||'')} · ${esc(prqT('Purchase requests','طلبات الشراء'))}</h2><p>${rows.length}</p><table><thead><tr>${PRQ_HEAD().map(h=>`<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${rows.map(r=>`<tr>${prqLine(r).map(v=>`<td>${esc(v)}</td>`).join('')}</tr>`).join('')}</tbody></table></body></html>`));

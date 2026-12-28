@@ -33,11 +33,7 @@ const qtCfgAv={
 /* ---- list export and print: the filtered results in their order ---- */
 const QT_HEAD=()=>[qtT('No.','الرقم'),qtT('Revision','المراجعة'),qtT('Date','التاريخ'),qtT('Customer','العميل'),qtT('Valid until','صالح حتى'),qtT('Pricing','التسعير'),qtT('Total','الإجمالي'),qtT('Status','الحالة')];
 const qtLine=r=>[r.rec.no,r.rec.rev?revLabel(r.rec):'',r.rec.date||'',custName(r.rec.customerId),r.rec.validUntil||'',r.rec.useTimesheet?qtT('Timesheet','تايم شيت'):qtT('Lines','بنود'),(Number(r.rec.total)||0).toFixed(2),qtT(...qtSt(r.rec).slice(0,2))];
-function qtCsv(){
-  const q=v=>'"'+String(v).replace(/^(?=\s*[=+@-])/,"'").replace(/"/g,'""')+'"';
-  const csv='\ufeff'+[QT_HEAD(),...avRows('qt').map(qtLine)].map(r=>r.map(q).join(',')).join('\r\n');
-  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));a.download='Quotations.csv';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),30000);
-}
+function qtCsv(){listXlsx('Quotations.xlsx',qtT('Quotations','عروض الأسعار'),QT_HEAD(),avRows('qt').map(qtLine));}
 function qtPrintList(){
   const rows=avRows('qt'),w=window.open('','_blank');if(!w)return toast(qtT('Allow pop-ups to print','اسمح بالنوافذ المنبثقة للطباعة'),true);
   const total=rows.reduce((n,r)=>n+(Number(r.rec.total)||0),0);

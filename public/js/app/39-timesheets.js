@@ -23,7 +23,7 @@ const tsCfg={
     <select class="av-filter" aria-label="${esc(tsT('Supplier','المورد'))}" onchange="avState('sts').supplier=this.value;avState('sts').page=0;render()"><option value="">${esc(tsT('All suppliers','كل الموردين'))}</option>${(S.suppliers||[]).map(x=>`<option value="${esc(x.id)}" ${s.supplier===x.id?'selected':''}>${esc(x.name)}</option>`).join('')}</select>`,
   summary:rows=>{let ot=0,total=0;for(const r of rows){const h=tsHours(r.rec);ot+=h.ot;total+=h.total;}
     return `<div class="ex-flow ts-sum"><div><b>${rows.length}</b><span>${esc(tsT('Timesheets','سجلات'))}</span></div><div><b>${tsH(ot)}</b><span>${esc(tsT('Overtime hours','الساعات الإضافية'))}</span></div><div><b>${tsH(total)}</b><span>${esc(tsT('Total hours','إجمالي الساعات'))}</span></div></div>`;},
-  toolbar:()=>[tsxWritable()?`<button type="button" onclick="tsNew()">${esc(tsT('New','جديد'))}</button>`:'',`<button type="button" class="ghost" onclick="tsCsv()">${esc(tsT('Export CSV (Excel)','تصدير CSV (Excel)'))}</button>`,`<button type="button" class="ghost" onclick="tsPrintList()">${esc(tsT('Print list','طباعة القائمة'))}</button>`,tsxAdmin()?`<button type="button" class="ghost" onclick="tsxOpenApprovalSettings()">${esc(tsT('Manage company stamp & signature','إدارة ختم الشركة والتوقيع'))}</button>`:''].join(''),
+  toolbar:()=>[tsxWritable()?`<button type="button" onclick="tsNew()">${esc(tsT('New','جديد'))}</button>`:'',`<button type="button" class="ghost" onclick="tsCsv()">${esc(tsT('Export Excel','تصدير Excel'))}</button>`,`<button type="button" class="ghost" onclick="tsPrintList()">${esc(tsT('Print list','طباعة القائمة'))}</button>`,tsxAdmin()?`<button type="button" class="ghost" onclick="tsxOpenApprovalSettings()">${esc(tsT('Manage company stamp & signature','إدارة ختم الشركة والتوقيع'))}</button>`:''].join(''),
   cols:[['Document no.','رقم المستند',r=>`<b>${esc(r.rec.no)}</b>${r.rec.billId?`<small class="tsx-billed">${esc(tsT('Billed: ','مفوتر: '))}${esc(r.rec.billNo||r.rec.billId)}</small>`:''}`],['Supplier','المورد',r=>esc(supName(r.rec.supplierId))],['Month','الشهر',r=>`<bdi>${esc(r.rec.month||'')}</bdi>`],
     ['Period','الفترة',r=>{const p=tsxPeriod(r.rec);return `<bdi>${esc(p.start)}</bdi> → <bdi>${esc(p.end)}</bdi>`;}],['Type','النوع',r=>stsTypeLabel(r.rec.type)],['Rows','الصفوف',r=>String((r.rec.rows||[]).length),'n'],
     ['Regular','عادي',r=>tsH(tsHours(r.rec).reg),'n'],['Overtime','إضافي',r=>tsH(tsHours(r.rec).ot),'n'],['Total','الإجمالي',r=>`<b>${tsH(tsHours(r.rec).total)}</b>`,'n']]
@@ -32,11 +32,7 @@ const tsCfg={
 const tsListRows=()=>avRows('sts',tsCfg);
 const TS_HEAD=()=>[tsT('Document no.','رقم المستند'),tsT('Supplier','المورد'),tsT('Month','الشهر'),tsT('Period','الفترة'),tsT('Type','النوع'),tsT('Rows','الصفوف'),tsT('Regular','عادي'),tsT('Overtime','إضافي'),tsT('Total','الإجمالي'),tsT('Status','الحالة')];
 const tsLine=r=>{const t=r.rec,p=tsxPeriod(t),h=tsHours(t);return [t.no,supName(t.supplierId),t.month,`${p.start} - ${p.end}`,ERPText.text(t.type==='mp'?'Manpower':'Equipment'),(t.rows||[]).length,tsH(h.reg),tsH(h.ot),tsH(h.total),tsT(...TS_ST[tsPhase(t)].slice(0,2))];};
-function tsCsv(){
-  const q=v=>'"'+String(v).replace(/^(?=\s*[=+@-])/,"'").replace(/"/g,'""')+'"';
-  const csv='\ufeff'+[TS_HEAD(),...tsListRows().map(tsLine)].map(r=>r.map(q).join(',')).join('\r\n');
-  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));a.download='Timesheets.csv';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),30000);
-}
+function tsCsv(){listXlsx('Timesheets.xlsx',tsT('Timesheets','التايم شيت'),TS_HEAD(),tsListRows().map(tsLine));}
 function tsPrintList(){
   const rows=tsListRows(),w=window.open('','_blank');if(!w)return toast(tsT('Allow pop-ups to print','اسمح بالنوافذ المنبثقة للطباعة'),true);
   let ot=0,total=0;for(const r of rows){const h=tsHours(r.rec);ot+=h.ot;total+=h.total;}
