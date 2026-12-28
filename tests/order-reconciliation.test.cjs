@@ -8,7 +8,7 @@ const S={salesOrders:[{id:'a',no:'SO-00011',lines:[{id:'r',unitId:'truck'},{id:'
   journal:[{id:'j',lines:[{account:'e',debit:18000}]}],
   bills:[{id:'v',lines:[{soLineId:'r',net:55250,account:'e'}]}],
   employeeExpenses:[{id:'1',soId:'a',business:'rental',amount:850,status:'posted'},{id:'2',soId:'b',business:'rental',amount:3600,status:'posted'}]};
-const ctx=vm.createContext({window:{},ERPText:{language:'en'},S,soPerson:()=>'',soNum:x=>Number(x)||0,
+const ctx=vm.createContext({window:{},FiscalNoteReport:require('../public/js/fiscal-note-report'),ERPText:{language:'en'},S,soPerson:()=>'',soNum:x=>Number(x)||0,
   q4:n=>Math.round(n*1e4)/1e4,docStatus:t=>t.status,erpModuleWrite:()=>true,ERPEquipment:{owner:()=>({kind:'supplier',supplierId:'v'})},auditLog:()=>{}});
 for(const file of ['52-profit-orders.js','54-purchase-flow.js'])vm.runInContext(read(file),ctx);
 const {pfCompute,pfSplit,puTrackTotal,puMonthTotal,puApplyPending,puAutoDrafts}=ctx;
