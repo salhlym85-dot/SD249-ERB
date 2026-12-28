@@ -1,0 +1,89 @@
+'use strict';
+// Offline API contract tests only. The published FATOORA manual (pp.30–31)
+// identifies the endpoints and Developer Portal manual (Nov 2022, 2.3.10)
+// documents request shapes. The current live Swagger could not be retrieved.
+// Do not enable any network transport on the strength of these examples.
+const {Buffer}=require('node:buffer');
+const {decodeBase64}=require('./zatca-returned-artifact');
+const ROOT=Object.freeze({
+ simulation:'https://gw-fatoora.zatca.gov.sa/e-invoicing/simulation',
+ production:'https://gw-fatoora.zatca.gov.sa/e-invoicing/core'
+});
+const OPERATIONS=Object.freeze({
+ complianceCsid:{method:'POST',path:'/compliance',otp:true,body:'csr'},
+ complianceInvoice:{method:'POST',path:'/compliance/invoices',credential:'COMPLIANCE',body:'invoice'},
+ productionCsid:{method:'POST',path:'/production/csids',credential:'COMPLIANCE',body:'request'},
+ renewCsid:{method:'PATCH',path:'/production/csids',credential:'PRODUCTION',otp:true,body:'csr'},
+ clearance:{method:'POST',path:'/invoices/clearance/single',credential:'PRODUCTION',body:'invoice',clearance:true},
+ reporting:{method:'POST',path:'/invoices/reporting/single',credential:'PRODUCTION',body:'invoice'}
+});
+const fail=message=>{throw Object.assign(Error(message),{code:'ZATCA_OFFLINE_CONTRACT'});};
+const goodAscii=(s,max)=>typeof s==='string'&&s.length>0&&s.length<=max&&/^[\x21-\x7e]+$/.test(s);
+const uuid4=s=>typeof s==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(s);
+const ops=Object.keys(OPERATIONS);
+function describe(operation,environment){
+ if(!ops.includes(operation)||!Object.hasOwn(ROOT,environment))fail('Unknown or unverified operation/environment');
+ const o=OPERATIONS[operation];
+ return {method:o.method,url:ROOT[environment]+o.path,liveEnabled:false,currentSwaggerVerified:false};
+}
+// Non-enumerable request data avoids incidental JSON logging; callers of an
+// eventual transport must still protect credentials. Only isolated test input
+// can build these offline examples; no request is ever sent by this module.
+function prepare(operation,environment,input={}){
+ if(process.env.NODE_ENV!=='test'||input.testOnly!==true||environment!=='simulation')fail('Live and production API contract execution disabled');
+ const meta=describe(operation,environment),o=OPERATIONS[operation];
+ const language=input.language||'en';if(!['en','ar'].includes(language))fail('Unsupported response language');
+ const headers={'Accept-Version':'V2','Accept-Language':language,'Content-Type':'application/json',Accept:'application/json'};
+ if(o.otp){if(!goodAscii(input.otp,64))fail('Invalid OTP input');headers.OTP=input.otp;}
+ if(o.credential){
+  const c=input.credential;
+  if(!c||c.testOnly!==true||c.environment!==environment||c.kind!==o.credential||!goodAscii(c.binarySecurityToken,12000)||c.binarySecurityToken.includes(':')||!goodAscii(c.secret,2000))fail('Isolated matching credential required');
+  headers.Authorization='Basic '+Buffer.from(c.binarySecurityToken+':'+c.secret,'utf8').toString('base64');
+ }
+ let body;
+ if(o.body==='csr'){decodeBase64(input.csr,20000);body={csr:input.csr};}
+ else if(o.body==='request'){if(!goodAscii(input.complianceRequestId,128))fail('Invalid compliance request ID');body={compliance_request_id:input.complianceRequestId};}
+ else {
+  if(!uuid4(input.uuid)||decodeBase64(input.invoiceHash,32).length!==32)fail('Invalid fiscal identity');
+  if(!(input.xml instanceof Uint8Array)||!input.xml.length||input.xml.length>2000000)fail('Exact submitted XML bytes required');
+  body={invoiceHash:input.invoiceHash,uuid:input.uuid,invoice:Buffer.from(input.xml).toString('base64')};
+ }
+ if(o.clearance)headers['Clearance-Status']='1';
+ if(operation==='reporting'&&input.explicitClearanceDisabledTestEvidence!==true)fail('Standard reporting fallback requires explicit authority disablement evidence');
+ const request={...meta,operation,testOnly:true};
+ Object.defineProperties(request,{headers:{value:Object.freeze(headers)},body:{value:Object.freeze(body)}});
+ return Object.freeze(request);
+}
+function messages(value){
+ if(!Array.isArray(value)||value.length>1000)return null;
+ if(value.some(x=>!x||typeof x!=='object'||typeof x.code!=='string'||!x.code||x.code.length>200||typeof x.message!=='string'||x.message.length>4000||typeof x.status!=='string'))return null;
+ return value.map(x=>({code:x.code,message:x.message,status:x.status,type:typeof x.type==='string'?x.type:null,category:typeof x.category==='string'?x.category:null}));
+}
+function parseValidation(body){
+ const v=body?.validationResults;if(!v||!['PASS','WARNING','ERROR'].includes(v.status))return null;
+ const info=messages(v.infoMessages),warnings=messages(v.warningMessages),errors=messages(v.errorMessages);
+ if(!info||!warnings||!errors)return null;
+ return {status:v.status,info,warnings,errors};
+}
+function classifyClearance(httpStatus,body){
+ // A documented success candidate is NOT official evidence. The caller must
+ // authenticate transport, validate current response schema and verify the
+ // returned XML association and trust. No state transition is authorized here.
+ const base={officialClearanceVerified:false,currentSwaggerVerified:false,permitsFinalization:false};
+ const unknown=reason=>({...base,classification:'CLEARANCE_UNKNOWN',reason});
+ if(httpStatus===303)return {...unknown('HTTP_303_REQUIRES_VERIFIED_AUTHORITY_DISABLEMENT'),fallbackCandidate:true};
+ if(httpStatus===401)return {...unknown('AUTHENTICATION_FAILURE'),requiresCredentialReview:true};
+ if(httpStatus===429)return {...unknown('RATE_LIMIT_REVIEW'),retryCandidate:true};
+ if(![200,202,400].includes(httpStatus))return unknown('NO_DEFINITIVE_OFFICIAL_OUTCOME');
+ const validation=parseValidation(body);
+ if(!validation)return unknown('UNVERIFIED_RESPONSE_SCHEMA');
+ if([200,202].includes(httpStatus)&&body.clearanceStatus==='CLEARED'&&['PASS','WARNING'].includes(validation.status)&&!validation.errors.length){
+  if((validation.status==='WARNING')!==Boolean(validation.warnings.length))return unknown('INCONSISTENT_WARNING_STATUS');
+  let xmlBytes;try{xmlBytes=decodeBase64(body.clearedInvoice);}catch{return unknown('MISSING_OR_INVALID_CLEARED_XML');}
+  return {...base,classification:'CLEARANCE_CANDIDATE',warnings:validation.warnings,xmlBytes,validation};
+ }
+ if(httpStatus===400&&validation.status==='ERROR'&&validation.errors.length&&body.clearanceStatus!=='CLEARED')
+  return {...base,classification:'REJECTION_CANDIDATE',validation};
+ return unknown('INCONSISTENT_RESPONSE_FIELDS');
+}
+module.exports={describe,prepare,classifyClearance,parseValidation};
