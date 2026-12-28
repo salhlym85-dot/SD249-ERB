@@ -22,6 +22,70 @@ function localPermit(receipt){
  const p=Object.freeze({});permits.set(p,hash(receipt));return p;
 }
 const noteRows=data=>{const r=data?.[NOTE_KEY];if(r===undefined)return [];if(!Array.isArray(r))fail('Fiscal note adjustment collection must be an array');return r;};
+const list=v=>Array.isArray(v)?v:[];
+const mentionsSerial=(m,sid,serial,itemId)=>list(m?.serialIds).includes(sid)||m?.itemId===itemId&&list(m?.serials).includes(serial);
+function soldSnapshot(data,invoice,move,sid,serial){
+ const reject=m=>fail('Fiscal stock evidence: '+m);
+ if(!Number.isSafeInteger(move.seq)||move.seq<1)reject('original serial issue sequence invalid');
+ const findReturn=(sale,sourceInvoice)=>{
+  const found=[];
+  // The surrounding ERP guard validates each server-owned return marker,
+  // its receipt links and its exact movements. For this original fingerprint
+  // verify the immutable record and reconstruct the sold serial as it was.
+  for(const r of list(data.fiscalPhysicalReturns)){
+   for(const ref of list(r?.serialRefs).filter(x=>x.serialId===sid&&x.sourceMovementId===sale.id)){
+    const {integrityHash,...body}=r;
+    if(r.mode!=='LOCAL_TEST_ONLY'||hash(body)!==integrityHash||r.plan?.originalId!==sourceInvoice.id||!list(r.plan.allocations).some(a=>a.movementId===sale.id&&list(a.serialIds).includes(sid)))reject('return serial receipt binding differs');
+    found.push({r,ref});
+   }
+  }
+  if(found.length>1)reject('duplicate physical return of sold serial');return found[0]||null;
+ };
+ const first=findReturn(move,invoice),original=first?.ref.before||serial;
+ const sold=(s,m)=>s&&s.id===sid&&s.serial===serial.serial&&s.status==='out'&&s.moveOutId===m.id&&s.itemId===m.itemId&&s.whId===m.whId&&s.lotId===m.lotId&&list(m.serials).includes(s.serial)&&list(m.serialIds).includes(sid);
+ if(!sold(original,move))reject('sold serial must remain out until verified return');
+ const later=list(data.stockMoves).filter(x=>x?.id!==move.id&&Number(x.seq)>Number(move.seq)&&mentionsSerial(x,sid,serial.serial,serial.itemId)).sort((a,b)=>Number(a.seq)-Number(b.seq));
+ if(!first){if(later.length||hash(original)!==hash(serial))reject('sold serial has an unapproved subsequent movement');return original;}
+ let state=original,currentSale=move,currentInvoice=invoice,expected=first,lastSeq=Number(move.seq);
+ for(const m of later){
+  if(!Number.isSafeInteger(m.seq)||m.seq<=lastSeq||list(m.serialIds).filter(x=>x===sid).length!==1||list(m.serials).filter(x=>x===serial.serial).length!==1||m.itemId!==state.itemId||m.whId!==state.whId||m.lotId!==state.lotId)reject('serial movement chronology or identity differs');
+  lastSeq=m.seq;
+  if(state.status==='out'){
+   if(!expected||m.id!==expected.ref.returnMovementId||m.src!=='FRET:'+expected.r.id||m.type!=='return'||!(m.qty>0)||hash(expected.ref.before)!==hash(state)||expected.ref.sourceMovementId!==currentSale.id)reject('sold serial return requires verified inspection');
+   const next={...state,status:'in',moveInId:m.id,moveOutId:null};
+   if(hash(next)!==hash(expected.ref.after))reject('returned serial state differs from verified receipt');
+   state=next;expected=null;
+  }else if(state.status==='in'){
+   // Only an independently posted local direct fiscal resale is supported.
+   // Transfers and ordinary client-created stock movements are not authority
+   // to change a protected serial's historical status.
+   const candidates=list(data.invoices).filter(i=>i?.localFiscalTestOnly===true&&m.src==='INV:'+i.id&&list(i.stockMoveIds).includes(m.id));
+   if(candidates.length!==1||m.type!=='sale'||!(m.qty<0))reject('returned serial subsequent movement requires verified fiscal resale');
+   currentInvoice=candidates[0];const receipts=rows(data).filter(r=>!r.documentType&&r.invoiceId===currentInvoice.id&&list(r.stockMovements).some(x=>x.id===m.id&&x.hash===hash(m)));
+   if(receipts.length!==1||invoiceFingerprint(currentInvoice,receipts[0].invoiceHashScope)!==receipts[0].invoiceHash)reject('returned serial resale lacks immutable fiscal receipt');
+   currentSale=m;state={...state,status:'out',moveOutId:m.id};expected=findReturn(m,currentInvoice);
+  }else reject('unsupported serial state');
+ }
+ if(expected||hash(state)!==hash(serial))reject('verified serial history does not reconcile to current inventory');
+ return original;
+}
+function protectPriorSerialMovements(next,old,invoice){
+ const priorMoves=list(old.stockMoves),nextMoves=list(next.stockMoves),protectedMoves=new Set(list(invoice.stockMoveIds));
+ for(const a of list(invoice.fulfillment).filter(x=>x?.kind==='dn'&&x.stockDocId)){
+  const doc=list(old.stockDocs).find(x=>x.id===a.stockDocId);
+  for(const l of list(doc?.lines))for(const id of list(l.moves))protectedMoves.add(id);
+ }
+ for(const source of priorMoves.filter(m=>protectedMoves.has(m.id)))for(const sid of list(source.serialIds)){
+  const s=list(old.stockSerials).find(x=>x.id===sid);if(!s)fail('Fiscal stock evidence: prior serial missing');
+  const previous=priorMoves.filter(m=>mentionsSerial(m,sid,s.serial,source.itemId));
+  const byId=new Map(previous.map(m=>[m.id,m]));
+  for(const before of previous){
+   const found=nextMoves.filter(m=>m.id===before.id);
+   if(found.length!==1||hash(found[0])!==hash(before))fail('Fiscal stock evidence: historical serial movement cannot change');
+  }
+  if(nextMoves.some(m=>!byId.has(m.id)&&mentionsSerial(m,sid,s.serial,source.itemId)&&(!Number.isSafeInteger(m.seq)||Number(m.seq)<=Number(source.seq))))fail('Fiscal stock evidence: backdated serial movement prohibited');
+ }
+}
 // Fiscal stock issue / cost evidence may not be duplicated, reversed, or
 // silently changed by the ordinary inventory JSON API. Price corrections
 // have no physical effect; a separate authorized return workflow is required.
@@ -57,9 +121,9 @@ function stockEvidence(data,invoice){
    if(protectedSerials.has(sid))reject('duplicate protected serial');
    protectedSerials.add(sid);
    const serial=unique(serials,sid,'sold serial');
-   if(serial.status!=='out'||serial.moveOutId!==m.id||serial.itemId!==m.itemId||serial.whId!==m.whId||serial.lotId!==m.lotId||!numbers.includes(serial.serial)||serials.filter(x=>x?.serial===serial.serial&&x?.itemId===serial.itemId).length!==1)reject('sold serial must remain out until verified return');
-   if(allMoves.some(x=>x?.id!==id&&Number(x.seq)>Number(m.seq)&&(arr(x.serialIds).includes(sid)||x.itemId===serial.itemId&&arr(x.serials).includes(serial.serial))))reject('sold serial has an unapproved subsequent movement');
-   evidence.push({type:'serial',id:sid,hash:hash(serial)});
+   if(!numbers.includes(serial.serial)||serials.filter(x=>x?.serial===serial.serial&&x?.itemId===serial.itemId).length!==1)reject('sold serial identity differs');
+   const historical=soldSnapshot(data,invoice,m,sid,serial);
+   evidence.push({type:'serial',id:sid,hash:hash(historical)});
   }
  }
  return hash(evidence.sort((a,b)=>a.type.localeCompare(b.type)||a.id.localeCompare(b.id)));
@@ -91,6 +155,6 @@ function guard(next,old,permit){
   if(b.filter(r=>r.invoiceId===inv.id&&r.mode==='LOCAL_TEST_ONLY'&&!r.documentType).length!==1)fail('Fiscal original requires one server-owned posting receipt');
  }
  const seen=new Set();
- for(const r of b){if(!r||seen.has(r.documentId))fail('Duplicate fiscal posting receipt');seen.add(r.documentId);confirmLinked(next,r);if(!r.documentType&&a.some(x=>x.documentId===r.documentId)){const priorInvoice=(old.invoices||[]).find(i=>i.id===r.invoiceId),currentInvoice=(next.invoices||[]).find(i=>i.id===r.invoiceId);if(stockEvidence(old,priorInvoice)!==stockEvidence(next,currentInvoice))fail('Fiscal stock evidence: previously posted evidence cannot be altered');}if([CORE_SCOPE,REFUND_SCOPE].includes(r.invoiceHashScope))Payments.guardTransition(next,old,(next.invoices||[]).find(i=>i.id===r.invoiceId));}
+ for(const r of b){if(!r||seen.has(r.documentId))fail('Duplicate fiscal posting receipt');seen.add(r.documentId);confirmLinked(next,r);if(!r.documentType&&a.some(x=>x.documentId===r.documentId)){const priorInvoice=(old.invoices||[]).find(i=>i.id===r.invoiceId),currentInvoice=(next.invoices||[]).find(i=>i.id===r.invoiceId);protectPriorSerialMovements(next,old,priorInvoice);if(stockEvidence(old,priorInvoice)!==stockEvidence(next,currentInvoice))fail('Fiscal stock evidence: previously posted evidence cannot be altered');}if([CORE_SCOPE,REFUND_SCOPE].includes(r.invoiceHashScope))Payments.guardTransition(next,old,(next.invoices||[]).find(i=>i.id===r.invoiceId));}
 }
 module.exports={KEY,NOTE_KEY,CORE_SCOPE,REFUND_SCOPE,invoiceFingerprint,hash,stockEvidence,rows,noteRows,guard,confirmLinked,localPermit,isPermit};
