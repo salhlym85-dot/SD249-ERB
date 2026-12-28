@@ -38,7 +38,7 @@ const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
    const pdf=await pdfjs.getDocument({data:new Uint8Array(bytes),useSystemFonts:true,disableFontFace:true}).promise;
    const texts=[];
    for(let i=1;i<=pdf.numPages;i++){const p=await pdf.getPage(i),content=await p.getTextContent();texts.push(content.items.map(x=>x.str).join(' ').replace(/\s+/g,' '));}
-   const heading=texts.map((t,i)=>t.includes('TERMS & CONDITIONS')?i:-1).filter(i=>i>=0);
+   const heading=texts.map((t,i)=>t.includes('Terms and conditions')?i:-1).filter(i=>i>=0);
    assert.deepEqual(heading,[texts.length-1],c.name+' — terms heading must appear once on final page');
    assert.ok(!texts.join(' ').includes('PRICE SCHEDULE')&&!texts.join(' ').includes('TEST QUOTATION SUBJECT')&&!texts.join(' ').includes('This is a system generated quotation'),c.name+' - requested notices removed');
    if(c.expectOne)assert.equal(texts.length,1,c.name+' - short quotation should fit one page');
@@ -47,7 +47,7 @@ const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
    for(const part of clauseStarts){assert.ok(norm(texts.at(-1)).includes(norm(part)),c.name+' - clause missing from final page: '+part);assert.ok(!texts.slice(0,-1).some(t=>norm(t).includes(norm(part))),c.name+' - clause split across pages: '+part);}
    assert.ok(texts.at(-1).includes(c.kind==='MT'?'Quotation Validity:':'Working Hours:'),c.name+' — first standard clause on terms page');
    assert.ok(texts.at(-1).includes(c.kind==='MT'?'Acceptance of Terms:':'Payment Terms:'),c.name+' — final standard clause on terms page');
-   assert.ok(texts.at(-1).includes('PREPARED BY')&&texts.at(-1).includes('APPROVED BY'),c.name+' — sign-off remains on terms page');
+   assert.ok(texts.at(-1).includes('Prepared by')&&texts.at(-1).includes('Approved by'),c.name+' — sign-off remains on terms page');
    if(c.extra){assert.ok(texts.at(-1).includes('Custom clause 01:')&&texts.at(-1).includes('Custom clause '+String(c.extra).padStart(2,'0')+':'),c.name+' — first and last custom clauses preserved');}
    if(c.rows>=80)assert.ok(texts.length>2);
    if(src.word){fs.writeFileSync(path.join(out,c.name+'.docx'),Buffer.from(src.word));}else assert.ok(c.extra&&src.wordError.includes('too long'),src.wordError);

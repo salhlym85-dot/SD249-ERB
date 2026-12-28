@@ -139,9 +139,9 @@ async function main(){
         word:await docx(qtDocxBlob(quote)), poWord:await docx(poDocxBlob(po)), newestWord:await docx(qtDocxBlob(newQuote))
       };
     },newest.id);
-    assert.match(prints.mt,/Quotation Validity: This quotation is valid until 21\/01\/2027/);
+    assert.match(prints.mt,/Quotation Validity:<\/b> This quotation is valid until 21\/01\/2027/);
     assert.match(prints.mt,/يُسدّد المبلغ كاملًا مقدمًا/);
-    assert.match(prints.mt,/Delivery policy:[^<]+<br>Details are in the shipping schedule/);
+    assert.match(prints.mt,/Delivery policy:(?:<\/b>)?[^<]+<br>Details are in the shipping schedule/);
     assert.match(prints.newest,/فور استلام الفاتورة/);
     assert.match(prints.newest,/>Weekly<.*>Crew &amp; shift</s);
     assert.match(prints.cpo,/<th>UOM<\/th>/);
@@ -168,7 +168,7 @@ async function main(){
       const text=content.join(' ').replace(/\s+/g,' ');
       if(kind==='qt'){
         assert.equal(pdf.numPages,1);
-        assert.match(text,/1\. Working hours/);
+        assert.match(text,/Working hours/);assert.match(text,/\b01\b/);
         assert.doesNotMatch(text,/1\. 1\. Working hours|\d+\. Best Regards/);
       }
       const word=kind==='qt'?prints.word:kind==='po'?prints.poWord:prints.newestWord;
@@ -177,7 +177,7 @@ async function main(){
       const xml=execFileSync('tar',['-xOf',file,'word/document.xml'],{encoding:'utf8'});
       if(kind==='qt'){
         assert.match(xml,/forty-five \(45\) calendar days/);
-        assert.match(xml,/>Working hours: Scheduled operation\.</);
+        assert.match(xml,/>Working hours:<[\s\S]{0,400}> Scheduled operation\.</);
         assert.match(xml,/>Best Regards,</);
         assert.doesNotMatch(xml,/>1\. 1\. Working hours/);
       }else if(kind==='newest'){

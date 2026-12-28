@@ -168,109 +168,129 @@ async function downloadPOWord(id){
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(()=>URL.revokeObjectURL(a.href),1000);
 }
+/* Word file in the same design as the print (owner's quotation PDFs, 28 Dec 2026). Poppins is embedded in the file. */
+const QT_WORD_KEY='{8F2B6A31-4C9D-4E57-9A1B-7D3E5C0F2A64}';
+function qtObfuscatedFont(b64){ // the Office "obfuscated font" form: the first 32 bytes XORed with the font key
+  const data=dataUriBytes(','+b64), key=QT_WORD_KEY.replace(/[{}-]/g,'').match(/../g).map(h=>parseInt(h,16)).reverse();
+  for(let i=0;i<32;i++)data[i]^=key[i%16];
+  return data;
+}
 function qtDocxBlob(d){
   d=customerCopy(d);
   const cfg=qtCfg(), cu=custById(d.customerId)||{}, ct=d.contact||cfg.contacts[0]||{name:'',title:'',email:''};
-  const s=S.company||{}, isMT=d.kind==='MT';
+  const isMT=d.kind==='MT', builtin=letterheadSource()==='builtin';
   const paras=t=>String(t||'').split('\n').map(x=>x.trim()).filter(Boolean);
-  const TEXT=9906, NAVY='173B63', TINT='DCE5EE', ZEBRA='F8FAFC', LABEL='EEF2F6', GREY='5B6876', RULE='B7C4D2';
-  const bar=(t,newPage=false)=>wPara(t,{b:true,color:NAVY,sz:22,before:newPage?0:240,after:100,shade:'EEF2F6',keep:true,ind:80,pb:newPage});
-  const lbl=t=>wPara(t,{b:true,color:GREY,sz:16,after:20});
-  const txt=(t,o={})=>wPara(String(t??''),{sz:18,after:20,...o});
-
-  const lhBytes=dataUriBytes(LETTERHEAD), dv=new DataView(lhBytes.buffer,lhBytes.byteOffset);
-  const lhCx=TEXT*635, lhCy=Math.round(lhCx*dv.getUint32(20)/dv.getUint32(16));
-  // header block: number and QUOTATION box
-  const hdrTbl=wTable(wRow(wCell(wPara((isMT?'MATERIAL SUPPLY':'EQUIPMENT SUPPLY')+' · COMMERCIAL OFFER',{b:true,color:GREY,sz:16,after:30})+wPara(ERPText.text("QUOTATION"),{b:true,color:NAVY,sz:45,after:30}),6906)
-      +wCell(wPara('QUOTATION NO.',{b:true,color:GREY,sz:16,align:'right',after:30})+wPara(String(d.no||''),{b:true,color:NAVY,sz:24,align:'right',after:30}),3000,{fill:LABEL}),false,true),[6906,3000],'FFFFFF');
-  const rule=`<w:p><w:pPr><w:pBdr><w:bottom w:val="single" w:sz="12" w:space="1" w:color="D98129"/></w:pBdr><w:spacing w:before="0" w:after="160"/></w:pPr></w:p>`;
-  // details strip
-  const custLines=wPara(String(cu.name||''),{b:true,sz:18,after:20})+(cu.nameAr?wPara(cu.nameAr,{rtl:true,align:'right',sz:18,after:20}):'')
-    +paras(cu.address).map(x=>txt(x)).join('')+(cu.vatNo?txt('VAT No. '+cu.vatNo):'');
-  const strip=wTable(wRow(
-      wCell(custLines+wordCommercialParty(cu,d.attention),3700,{fill:LABEL})
-     +wCell(lbl('Sumou contact')+wPara(String(ct.name||''),{b:true,sz:18,after:20})+(ct.title?txt('Designation: '+ct.title):'')+(ct.email?txt('Email: '+ct.email):'')+(ct.phone?txt('Contact no.: '+ct.phone):''),3000,{fill:LABEL})
-     +wCell(lbl('Date')+txt(qtDMY(d.date))+lbl('Expire date')+txt(qtDMY(d.validUntil))+lbl('Revise no.')+txt(qtRevNo(d)),3206,{fill:LABEL})),[3700,3000,3206],RULE);
-  // price schedule
-  const hd=(arr,W,al)=>arr.map((t,i)=>wCell(wPara(t,{b:true,color:'FFFFFF',sz:18,align:al[i],after:20}),W[i],{fill:NAVY})).join('');
-  const grid=(hdr,W,al,rows)=>wTable(wRow(hd(hdr,W,al),true)+rows.map((cells,ri)=>wRow(cells.map((c,i)=>wCell(c,W[i],ri%2===1?{fill:ZEBRA}:{})).join(''),false,true)).join(''),W,RULE);
-  const uomEq=u=>commercialUnitLabel(u,true);
-  const descCell=l=>(l.descAr?wPara(l.descAr,{rtl:true,align:'right',sz:18,after:20}):'')+txt(l.desc,{});
+  const W=11046, NAVY='002A5C', HEAD='DCE3ED', BAR='E8ECF3', GREY='5C6773', RULE='B8C4D4', INK='222B36';
+  const run=(t,o={})=>wRun(t,{color:INK,sz:18,...o}).replace('w:ascii="Calibri" w:hAnsi="Calibri"','w:ascii="Poppins" w:hAnsi="Poppins"');
+  const riyal=(white)=>`<w:r><w:rPr><w:position w:val="-1"/></w:rPr><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="86000" cy="96000"/><wp:docPr id="${++pic}" name="Riyal${pic}" descr="SAR"/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="${pic}" name="riyal.png"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${white?'rIdRiyalW':'rIdRiyal'}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="86000" cy="96000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>`;
+  let pic=10;
+  // One paragraph from ready-made runs.
+  const P=(runs,o={})=>`<w:p><w:pPr>${o.keep?'<w:keepNext/>':''}${o.rtl?'<w:bidi/>':''}${o.hang?`<w:tabs><w:tab w:val="left" w:pos="${o.ind}"/></w:tabs>`:''}<w:spacing w:before="${o.before||0}" w:after="${o.after||0}" w:line="${o.line||240}" w:lineRule="auto"/>${o.ind?`<w:ind w:left="${o.ind}" w:hanging="${o.hang||0}"/>`:''}<w:jc w:val="${o.align||'left'}"/></w:pPr>${runs}</w:p>`;
+  const T=(t,o={})=>P(run(String(t??''),{...o,rtl:/[\u0600-\u06FF]/.test(String(t??''))||undefined}),o);
+  const money=(v,o={})=>P(riyal(o.white)+run(' '+(typeof v==='number'?fmt(v):v),o),o);
+  const border=(v,c,sz=6)=>`<w:${v} w:val="${c?'single':'nil'}"${c?` w:sz="${sz}" w:space="0" w:color="${c}"`:''}/>`;
+  const cell=(xml,w,o={})=>`<w:tc><w:tcPr><w:tcW w:w="${w}" w:type="dxa"/>${o.span?`<w:gridSpan w:val="${o.span}"/>`:''}${o.borders?`<w:tcBorders>${['top','left','bottom','right'].map(v=>border(v,o.borders[v])).join('')}</w:tcBorders>`:''}${o.fill?`<w:shd w:val="clear" w:color="auto" w:fill="${o.fill}"/>`:''}<w:tcMar><w:top w:w="${o.pad??40}" w:type="dxa"/><w:bottom w:w="${o.pad??40}" w:type="dxa"/></w:tcMar><w:vAlign w:val="${o.valign||'top'}"/></w:tcPr>${xml||P('')}</w:tc>`;
+  const table=(rows,widths,o={})=>`<w:tbl><w:tblPr><w:tblW w:w="${widths.reduce((n,c)=>n+c,0)}" w:type="dxa"/>${o.right?'<w:jc w:val="right"/>':'<w:tblInd w:w="0" w:type="dxa"/>'}<w:tblBorders>${['top','left','bottom','right','insideH','insideV'].map(v=>border(v,null)).join('')}</w:tblBorders><w:tblLayout w:type="fixed"/><w:tblCellMar><w:left w:w="${o.side??120}" w:type="dxa"/><w:right w:w="${o.side??120}" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid>${widths.map(w=>`<w:gridCol w:w="${w}"/>`).join('')}</w:tblGrid>${rows}</w:tbl>`;
+  const gap=(h=100)=>`<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="${h}" w:lineRule="exact"/></w:pPr></w:p>`;
+  const all=c=>({top:c,left:c,bottom:c,right:c});
+  // Title line with the number and dates.
+  const meta=(label,value)=>T(label,{sz:16});
+  const val=v=>T(v,{sz:16,b:true,color:NAVY});
+  const top=table(wRow(
+      cell(T(ERPText.text('Quotation'),{b:true,color:NAVY,sz:28}),5156,{valign:'bottom'})
+     +cell(meta('Quotation no.')+meta('Expire date'),1250,{})+cell(val(d.no)+val(qtDMY(d.validUntil)),2250)
+     +cell(meta('Date')+meta('Revise no.'),1050)+cell(val(qtDMY(d.date))+val(qtRevNo(d)),1340)),[5156,1250,2250,1050,1340],{side:40});
+  // Customer and contact boxes.
+  const half=Math.floor((W-160)/2);
+  const boxes=(leftTitle,leftBody,rightTitle,rightBody,height=0)=>{
+    const head=t=>cell(T(t,{b:true,color:NAVY,sz:18,keep:true}),half,{fill:HEAD,borders:{top:RULE,left:RULE,right:RULE,bottom:null},pad:60});
+    const body=x=>cell(x,half,{borders:{top:null,left:RULE,right:RULE,bottom:RULE},pad:80});
+    const space=cell(P(''),160);
+    return table(wRow(head(leftTitle)+space+head(rightTitle),false,true)+wRow(body(leftBody)+space+body(rightBody),false,true,height),[half,160,half]);
+  };
+  const extra=commercialPartyFields(cu,d.attention), attention=extra.find(([k])=>k==='Attention');
+  const ids=[cu.vatNo?'VAT No. '+cu.vatNo:'',...extra.filter(([k])=>k!=='Attention').map(([k,v])=>k+' '+v)].filter(Boolean).join('     ');
+  const party=T(cu.name||'',{b:true,color:NAVY})+(cu.nameAr?T(cu.nameAr,{align:'left'}):'')+paras(cu.address).map(x=>T(x)).join('')+(ids?T(ids):'')
+    +(attention?P(run('Attention: ')+run(attention[1],{b:true})):'');
+  const contact=T(ct.name||'',{b:true,color:NAVY})+(ct.title?T('Designation: '+ct.title):'')+(ct.email?T('Email: '+ct.email):'')+(ct.phone?T('Contact no.: '+ct.phone):'');
+  // Price table.
+  const grid=(hdr,widths,al,rows)=>table(wRow(hdr.map((t,i)=>cell(T(t,{b:true,color:'FFFFFF',sz:17,align:al[i]}),widths[i],{fill:NAVY,pad:80,valign:'center'})).join(''),true)
+    +rows.map(cells=>wRow(cells.map((c,i)=>cell(c,widths[i],{borders:{bottom:RULE},pad:90,valign:'center'})).join(''),false,true)).join(''),widths);
+  const share=list=>{const w=list.map(x=>Math.floor(W*x/100));w[1]+=W-w.reduce((n,c)=>n+c,0);return w;};
+  const t19=(t,al)=>T(t,{sz:19,align:al});
+  const desc=l=>(l.descAr?T(l.descAr,{sz:19,align:'left'}):'')+t19(l.desc);
+  const price=v=>money(v,{sz:19,align:'right'});
+  const mob=v=>v?(isNaN(Number(v))?t19(v,'center'):money(Number(v),{sz:19,align:'center'})):t19('N/A','center');
   const priceTbl=isMT
-    ? grid(['SL NO.','PRODUCT','BRAND','QUANTITY','UOM','PRICE','TOTAL PRICE'],[700,2900,1300,1100,1200,1300,1406],['center','left','center','center','center','right','right'],
-        [...d.lines.map((l,i)=>[txt(String(i+1),{align:'center'}),descCell(l),txt(l.brand||'',{align:'center'}),txt(l.qty,{align:'center'}),
-          txt(commercialUnitLabel(l.unit),{align:'center'}),txt('SAR '+fmt(l.price),{align:'right'}),
-          txt('SAR '+fmt(r2(Number(l.qty)*Number(l.price))),{align:'right'})]),
-          ...(d.transport?[[txt(''),txt('Transportation charges'),txt(''),txt(''),txt(''),txt(''),txt('SAR '+fmt(d.transport),{align:'right'})]]:[])])
-    : grid(['SL NO.','DESCRIPTION','UOM','PRICE','MOB DE MOB'],[700,4300,1300,1900,1706],['center','left','center','right','center'],
-        d.lines.map((l,i)=>[txt(String(i+1),{align:'center'}),descCell(l),txt(uomEq(l.unit),{align:'center'}),txt('SAR '+fmt(l.price),{align:'right'}),
-          txt(l.mob?('SAR '+(isNaN(Number(l.mob))?l.mob:fmt(Number(l.mob)))):'N/A',{align:'center'})]));
-  // VAT totals (only when the VAT-shown option is ticked)
-  const vatRow=(l,v,bold)=>wRow(wCell(txt(ERPText.text(l),{b:bold,color:bold?'FFFFFF':NAVY,keep:!bold}),3000,{fill:bold?NAVY:ZEBRA})+wCell(txt('SAR '+fmt(v),{align:'right',b:bold,color:bold?'FFFFFF':NAVY,keep:!bold}),2000,{fill:bold?NAVY:ZEBRA}),false,true);
-  const vatTbl=d.vatShow?wTable(vatRow('Subtotal (excl. VAT)',d.net)+vatRow('VAT',d.vat)+vatRow('GRAND TOTAL (incl. VAT)',d.total,true),[3000,2000],RULE).replace('<w:tblBorders>','<w:jc w:val="right"/><w:tblBorders>'):'';
-  // timesheet
+    ?grid(['Sl no.','Product','Brand','Quantity','UOM','Price','Total price'],share([7,35,10,10,12,12,14]),['center','left','center','center','center','right','right'],
+      [...d.lines.map((l,i)=>[t19(String(i+1),'center'),desc(l),t19(l.brand||'','center'),t19(l.qty,'center'),t19(commercialUnitLabel(l.unit),'center'),price(l.price),price(r2(Number(l.qty)*Number(l.price)))]),
+       ...(d.transport?[[t19(''),t19(ERPText.text('Transportation charges')),t19(''),t19(''),t19(''),t19(''),price(d.transport)]]:[])])
+    :grid(['Sl no.','Description','UOM','Price','Mob de mob'],share([9,48.5,10,18,14.5]),['center','left','center','right','center'],
+      d.lines.map((l,i)=>[t19(String(i+1),'center'),desc(l),t19(commercialUnitLabel(l.unit,true),'center'),price(l.price),mob(l.mob)]));
+  const totalRow=(label,v,grand)=>{const o=grand?{fill:NAVY,pad:80,valign:'center'}:{borders:{bottom:RULE},pad:50};const c=grand?'FFFFFF':INK,sz=grand?22:19;
+    return wRow(cell(T(label,{sz,b:grand,color:c,keep:true}),2900,o)+cell(money(v,{sz,b:grand,color:c,white:grand,align:'right',keep:true}),2040,o),false,true);};
+  const totals=d.vatShow?gap()+table(totalRow('Subtotal (excl. VAT)',d.net)+totalRow('VAT',d.vat)+totalRow('Grand total (incl. VAT)',d.total,true),[2900,2040],{right:true}):'';
   const tsTbl=(d.useTimesheet&&d.timesheet&&d.timesheet.length)
-    ? wPara(ERPText.text("Timesheet"),{b:true,color:NAVY,before:240,after:60,sz:20,keep:true})+grid(['Date','Equipment','Basis','Qty','Rate','Amount','Remarks'],[1300,1900,1000,800,1100,1300,2506],['left','left','left','right','right','right','left'],
-        d.timesheet.map(r=>[txt(r.date),txt(r.equipment),txt(BASIS_LABEL[r.basis]||''),txt(r.qty,{align:'right'}),txt(fmt(r.rate),{align:'right'}),txt(fmt(r2(r.qty*r.rate)),{align:'right'}),txt(r.remarks||'')]))
-    : '';
-  // terms, numbered
+    ?T(ERPText.text('Timesheet'),{b:true,color:NAVY,before:160,after:60,keep:true})+grid(['Date','Equipment','Basis','Qty','Rate','Amount','Remarks'],[1400,2200,1100,800,1100,1400,3046],['left','left','left','right','right','right','left'],
+      d.timesheet.map(r=>[T(r.date),T(r.equipment),T(BASIS_LABEL[r.basis]||''),T(r.qty,{align:'right'}),T(fmt(r.rate),{align:'right'}),T(fmt(r2(r.qty*r.rate)),{align:'right'}),T(r.remarks||'')]))
+    :'';
+  // Terms, numbered 01, 02, ... with the clause title in bold.
   const {items:termsList,closing}=quotationDocumentTerms(d,cfg);
-  // Measure text wrapping conservatively, reserving room for signatures and the closing note.
-  const measure=typeof document!=='undefined'?document.createElement('canvas').getContext('2d'):null;
-  function termLines(text,halfPoints){
-    const px=halfPoints*2/3,max=580;
-    if(!measure)return Math.max(1,Math.ceil(String(text).length/(max/(px*.62))));
-    measure.font=px+'px Calibri, Arial, sans-serif';
-    let lines=1,current=0;
-    for(const word of String(text).split(/\s+/)){
-      const width=measure.measureText(word).width,space=measure.measureText(' ').width;
-      if(width>max){if(current){lines++;current=0;}lines+=Math.floor(width/max);current=width%max;}
-      else if(current&&current+space+width>max){lines++;current=width;}
-      else current+=width+(current?space:0);
-    }
-    return lines;
-  }
-  let termSz=18,termAfter=60,termLine=264;
-  const estimate=()=>[...termsList,...closing].reduce((total,x)=>total+x.split('\n').reduce((sum,line)=>sum+termLines(line,termSz),0)*(termSz/2)*(termLine/240)*1.23+termAfter/20,0);
-  while(estimate()>620&&termSz>14){termSz--;termAfter=30;termLine=240;}
-  if(estimate()>620)throw new Error('The quotation terms are too long to fit on one readable A4 Word page. Use Print / Save as PDF or shorten the custom conditions.');
-  const termXml=termsList.map((x,i)=>'<w:p><w:pPr><w:keepLines/>'+(i<termsList.length-1?'<w:keepNext/>':'')+'<w:tabs><w:tab w:val="left" w:pos="567"/></w:tabs><w:spacing w:before="0" w:after="'+termAfter+'" w:line="'+termLine+'" w:lineRule="auto"/><w:ind w:left="567" w:hanging="567"/></w:pPr>'+wRun(String(i+1)+'.',{b:true,color:NAVY,sz:termSz})+'<w:r><w:tab/></w:r>'+wordTermRuns(x,{sz:termSz})+'</w:p>').join('');
-  // sign-off
-  const SW=[4953,4953];
-  const signTbl=wTable(wRow(wCell(wPara(ERPText.text("PREPARED BY"),{b:true,color:NAVY,sz:18}),SW[0],{fill:TINT})+wCell(wPara(ERPText.text("APPROVED BY"),{b:true,color:NAVY,sz:18}),SW[1],{fill:TINT}),true)
-    +wRow(wCell(wPara(''),SW[0])+wCell(wPara(''),SW[1]),false,true,900),SW,RULE);
-  // Word's native pagination places the complete terms/signature group wherever it fits.
-  const termsBlock=wTable(wRow(wCell(bar('TERMS & CONDITIONS')+termXml+closing.map((x,i)=>wPara(x,{sz:termSz,before:i===0?120:0,after:25})).join('')+wPara('',{after:120})+signTbl+
-    wPara(ERPText.text("This document is not a tax invoice and does not post to the ledger."),{before:100,color:GREY,sz:16}),TEXT),false,true),[TEXT],'FFFFFF')
-    .replace('<w:tblCellMar><w:left w:w="90" w:type="dxa"/><w:right w:w="90" w:type="dxa"/></w:tblCellMar>','<w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:left w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/><w:right w:w="0" w:type="dxa"/></w:tblCellMar>');
-  const body=[
-    `<w:p><w:pPr><w:spacing w:before="0" w:after="80"/></w:pPr>${wordInlinePng('rIdImg1',1,'Letterhead',lhCx,lhCy)}</w:p>`, hdrTbl, rule, strip,
-    wPara('We are pleased to submit our commercial quotation for the supply of '+(isMT?'materials':'equipment')+' as per your requirements.',{after:80,sz:20}),
-    priceTbl,
-    vatTbl?wPara('',{after:0})+vatTbl:'',
-    tsTbl,
-    termsBlock,
-  ].join('');
+  const chars=[...termsList,...closing].reduce((n,x)=>n+x.length,0);
+  if(chars>7000)throw new Error('The quotation terms are too long to fit on one readable A4 Word page. Use Print / Save as PDF or shorten the custom conditions.');
+  const tight=[...termsList,...closing].reduce((n,x)=>n+Math.ceil(x.length/140),0)>23; // long lists close up to keep one page
+  const tsz=chars>4300?14:chars>3400?15:16, after=tight?12:40;
+  const lines=x=>x.split('\n').map(y=>run(y,{sz:tsz})).join('<w:r><w:br/></w:r>');
+  const clause=x=>{const m=String(x).match(/^([^:\n]{2,60}:)(\s[\s\S]*)$/);return m?run(m[1],{sz:tsz,b:true})+lines(m[2]):lines(String(x));};
+  const termXml=termsList.map((x,i)=>P(run(String(i+1).padStart(2,'0'),{sz:tsz,b:true,color:NAVY})+'<w:r><w:tab/></w:r>'+clause(x),{ind:520,hang:520,after,line:tight?212:228,keep:i<termsList.length-1})).join('')
+    +closing.map(x=>P(lines(x),{ind:520,after:20})).join('');
+  const terms=table(wRow(cell(T(ERPText.text('Terms and conditions'),{b:true,color:NAVY,sz:22,keep:true}),W,{fill:BAR,borders:all(RULE),pad:60}),false,true)
+    +wRow(cell(termXml,W,{borders:all(RULE),pad:60}),false,true),[W]);
+  const signs=boxes(ERPText.text('Prepared by'),P(''),ERPText.text('Approved by'),P(''),tight?680:900);
+  const body=[top,gap(80),boxes(ERPText.text('Customer'),party,ERPText.text('Sumou contact'),contact),
+    T('We are pleased to submit our commercial quotation for the supply of '+(isMT?'materials':'equipment')+' as per your requirements.',{sz:18,before:80,after:80}),
+    priceTbl,totals,tsTbl,gap(),terms,gap(),signs].join('');
+  // Letterhead: the header, footer and watermark art sit at fixed places on every page.
+  const EMU=36000, pageW=210*EMU;
+  const art=(rid,uri,id,width,x,y,behind=true)=>{const bytes=dataUriBytes(uri),png=bytes[0]===0x89,dv=new DataView(bytes.buffer,bytes.byteOffset);let pw,ph;
+    if(png){pw=dv.getUint32(16);ph=dv.getUint32(20);}else{for(let i=2;i<bytes.length-8;){const m=bytes[i+1],len=dv.getUint16(i+2);if(m>=0xC0&&m<=0xC3){ph=dv.getUint16(i+5);pw=dv.getUint16(i+7);break;}i+=2+len;}}
+    const cx=Math.round(width),cy=Math.round(width*ph/pw),top=typeof y==='function'?y(cy):y;
+    return {bytes,png,xml:`<w:r><w:drawing><wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="${id}" behindDoc="${behind?1:0}" locked="0" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="page"><wp:posOffset>${Math.round(x)}</wp:posOffset></wp:positionH><wp:positionV relativeFrom="page"><wp:posOffset>${Math.round(top)}</wp:posOffset></wp:positionV><wp:extent cx="${cx}" cy="${cy}"/><wp:wrapNone/><wp:docPr id="${id}" name="Art${id}" descr="Company letterhead"/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="${id}" name="art${id}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${rid}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:anchor></w:drawing></w:r>`};};
+  const head=art('rIdHead',builtin?SUMOU_HEAD:LETTERHEAD,1,builtin?pageW:pageW-15*EMU,builtin?0:7.5*EMU,0);
+  const foot=builtin?art('rIdFoot',SUMOU_FOOT,2,pageW,0,cy=>297*EMU-cy):null;
+  const mark=builtin?art('rIdMark',SUMOU_MARK,3,112*EMU,49*EMU,95*EMU):null;
+  const ext=a=>a.png?'png':'jpg';
   const NS='xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"';
   const X='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
-  const fld=code=>`<w:fldSimple w:instr=" ${code} "><w:r><w:rPr><w:color w:val="${GREY}"/><w:sz w:val="16"/></w:rPr><w:t>1</w:t></w:r></w:fldSimple>`;
-  const ftrXml=X+`<w:ftr ${NS}><w:p><w:pPr><w:spacing w:before="0" w:after="0"/><w:jc w:val="center"/></w:pPr>${wRun('Page ',{color:GREY,sz:16})}${fld('PAGE')}${wRun(' of ',{color:GREY,sz:16})}${fld('NUMPAGES')}</w:p></w:ftr>`;
-  const headerXml=X+`<w:hdr ${NS}><w:p/></w:hdr>`;
-  const blankHdr=X+`<w:hdr ${NS}><w:p/></w:hdr>`;
-  const documentXml=X+`<w:document ${NS}><w:body>${body}<w:sectPr><w:headerReference w:type="default" r:id="rIdHdr2"/><w:headerReference w:type="first" r:id="rIdHdr1"/><w:footerReference w:type="default" r:id="rIdFtr1"/><w:footerReference w:type="first" r:id="rIdFtr2"/><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="850" w:right="1000" w:bottom="850" w:left="1000" w:header="500" w:footer="500" w:gutter="0"/><w:titlePg/></w:sectPr></w:body></w:document>`;
+  const fld=code=>`<w:fldSimple w:instr=" ${code} ">${run('1',{sz:17,color:GREY})}</w:fldSimple>`;
+  const note=P(run('Page ',{sz:17,color:GREY})+fld('PAGE')+run(' of ',{sz:17,color:GREY})+fld('NUMPAGES')+run(' · '+ERPText.text('This document is not a tax invoice and does not post to the ledger.'),{sz:17,color:GREY}),{align:'center'});
+  const headMm=builtin?31:Math.ceil((Number(head.xml.match(/<wp:extent cx="\d+" cy="(\d+)"/)[1])/EMU)+4);
+  const headerXml=X+`<w:hdr ${NS}>${P(head.xml+(mark?mark.xml:''))}</w:hdr>`;
+  const footerXml=X+`<w:ftr ${NS}>${P(run('',{sz:2})+(foot?foot.xml:''),{line:20})}${note}</w:ftr>`;
+  const documentXml=X+`<w:document ${NS}><w:body>${body}<w:sectPr><w:headerReference w:type="default" r:id="rIdHdr"/><w:footerReference w:type="default" r:id="rIdFtr"/><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="${Math.round(headMm*56.7)}" w:right="430" w:bottom="${builtin?1120:850}" w:left="430" w:header="0" w:footer="${builtin?907:397}" w:gutter="0"/></w:sectPr></w:body></w:document>`;
   const REL='http://schemas.openxmlformats.org/officeDocument/2006/relationships/';
+  const rels=list=>X+'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'+list.map(([id,type,target])=>`<Relationship Id="${id}" Type="${REL}${type}" Target="${target}"/>`).join('')+'</Relationships>';
   const enc=t=>new TextEncoder().encode(t);
+  const WM='application/vnd.openxmlformats-officedocument.wordprocessingml.';
   const files=[
-    {name:'[Content_Types].xml',data:enc(X+`<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/header1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml"/><Override PartName="/word/header2.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml"/><Override PartName="/word/footer1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/><Override PartName="/word/footer2.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/></Types>`)},
-    {name:'_rels/.rels',data:enc(X+`<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${REL}officeDocument" Target="word/document.xml"/></Relationships>`)},
-    {name:'word/_rels/document.xml.rels',data:enc(X+`<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdImg1" Type="${REL}image" Target="media/letterhead.png"/><Relationship Id="rIdHdr1" Type="${REL}header" Target="header1.xml"/><Relationship Id="rIdHdr2" Type="${REL}header" Target="header2.xml"/><Relationship Id="rIdFtr1" Type="${REL}footer" Target="footer1.xml"/><Relationship Id="rIdFtr2" Type="${REL}footer" Target="footer2.xml"/></Relationships>`)},
+    {name:'[Content_Types].xml',data:enc(X+`<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Default Extension="jpg" ContentType="image/jpeg"/><Default Extension="odttf" ContentType="application/vnd.openxmlformats-officedocument.obfuscatedFont"/><Override PartName="/word/document.xml" ContentType="${WM}document.main+xml"/><Override PartName="/word/header1.xml" ContentType="${WM}header+xml"/><Override PartName="/word/footer1.xml" ContentType="${WM}footer+xml"/><Override PartName="/word/settings.xml" ContentType="${WM}settings+xml"/><Override PartName="/word/fontTable.xml" ContentType="${WM}fontTable+xml"/></Types>`)},
+    {name:'_rels/.rels',data:enc(rels([['rId1','officeDocument','word/document.xml']]))},
+    {name:'word/_rels/document.xml.rels',data:enc(rels([['rIdHdr','header','header1.xml'],['rIdFtr','footer','footer1.xml'],['rIdSet','settings','settings.xml'],['rIdFonts','fontTable','fontTable.xml'],['rIdRiyal','image','media/riyal.png'],['rIdRiyalW','image','media/riyal-white.png']]))},
+    {name:'word/settings.xml',data:enc(X+`<w:settings ${NS}><w:embedTrueTypeFonts/></w:settings>`)},
+    {name:'word/fontTable.xml',data:enc(X+`<w:fonts ${NS}><w:font w:name="Poppins"><w:charset w:val="00"/><w:family w:val="swiss"/><w:pitch w:val="variable"/><w:embedRegular r:id="rIdF1" w:fontKey="${QT_WORD_KEY}"/><w:embedBold r:id="rIdF2" w:fontKey="${QT_WORD_KEY}"/></w:font></w:fonts>`)},
+    {name:'word/_rels/fontTable.xml.rels',data:enc(rels([['rIdF1','font','fonts/regular.odttf'],['rIdF2','font','fonts/bold.odttf']]))},
+    {name:'word/fonts/regular.odttf',data:qtObfuscatedFont(QT_WORD_FONTS.regular)},
+    {name:'word/fonts/bold.odttf',data:qtObfuscatedFont(QT_WORD_FONTS.bold)},
     {name:'word/header1.xml',data:enc(headerXml)},
-    {name:'word/header2.xml',data:enc(blankHdr)},
-    {name:'word/_rels/header1.xml.rels',data:enc(X+`<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdImg1" Type="${REL}image" Target="media/letterhead.png"/></Relationships>`)},
-    {name:'word/footer1.xml',data:enc(ftrXml)},
-    {name:'word/footer2.xml',data:enc(ftrXml)},
+    {name:'word/_rels/header1.xml.rels',data:enc(rels([['rIdHead','image','media/head.'+ext(head)],...(mark?[['rIdMark','image','media/mark.'+ext(mark)]]:[])]))},
+    {name:'word/footer1.xml',data:enc(footerXml)},
+    {name:'word/_rels/footer1.xml.rels',data:enc(rels(foot?[['rIdFoot','image','media/foot.'+ext(foot)]]:[]))},
     {name:'word/document.xml',data:enc(documentXml)},
-    {name:'word/media/letterhead.png',data:lhBytes}
+    {name:'word/media/riyal.png',data:dataUriBytes(','+QT_RIYAL_PNG.navy)},
+    {name:'word/media/riyal-white.png',data:dataUriBytes(','+QT_RIYAL_PNG.white)},
+    {name:'word/media/head.'+ext(head),data:head.bytes},
+    ...(mark?[{name:'word/media/mark.'+ext(mark),data:mark.bytes}]:[]),
+    ...(foot?[{name:'word/media/foot.'+ext(foot),data:foot.bytes}]:[])
   ];
   return zipStore(files);
 }
@@ -480,143 +500,131 @@ const QT_PAY_SENTENCE={ADVANCE:'Full payment shall be made in advance, before co
 const QT_PAY_LABEL=Object.fromEntries(QT_PAY_TERMS.filter(x=>x[0]).map(([v,l])=>[v,l]));
 const qtDMY=x=>{const s=String(x||''); return /^\d{4}-\d{2}-\d{2}$/.test(s)?s.slice(8,10)+'/'+s.slice(5,7)+'/'+s.slice(0,4):'';};
 const qtRevNo=q=>((q&&q.rev)||0)>0?String(q.rev).padStart(4,'0'):'-';
+/* Quotation print: the owner's design (quotation PDFs, 28 Dec 2026). Sizes are taken from those files. */
+function qtTermItem(text){
+  const m=String(text).match(/^([^:\n]{2,60}:)(\s[\s\S]*)$/);
+  return m?'<b>'+esc(m[1])+'</b>'+commercialTermHtml(m[2]):commercialTermHtml(String(text));
+}
 function qtHtml(d){
   d=customerCopy(d);
   const cfg=qtCfg(), cu=custById(d.customerId)||{}, ct=d.contact||cfg.contacts[0]||{name:'',title:'',email:''};
-  const paras=t=>String(t||'').split('\n').map(x=>x.trim()).filter(Boolean);
-  const units=[...new Set(d.lines.map(l=>String(l.unit||'').toUpperCase()).filter(Boolean))];
-  const priceHead='PRICE';
-  const rows=d.lines.map((l,i)=>`<tr><td class="c">${i+1}</td><td>${l.descAr?`<span dir="auto">${esc(l.descAr)}</span><br>`:''}${esc(l.desc)}</td><td class="c">${esc(commercialUnitLabel(l.unit,true))}</td><td class="r">${SR}${fmt(l.price)}</td><td class="c">${l.mob?SR+(isNaN(Number(l.mob))?esc(l.mob):fmt(Number(l.mob))):'N/A'}</td></tr>`).join('');
-  const tsBlock=(d.useTimesheet&&d.timesheet&&d.timesheet.length)?`<div class="band">${ERPText.markupLabel("Timesheet")}</div><table class="tbl"><thead><tr><th>${ERPText.markupLabel("Date")}</th><th>${ERPText.markupLabel("Equipment")}</th><th>${ERPText.markupLabel("Basis")}</th><th class="r">${ERPText.markupLabel("Qty")}</th><th class="r">${ERPText.markupLabel("Rate")}</th><th class="r">${ERPText.markupLabel("Amount")}</th><th>${ERPText.markupLabel("Remarks")}</th></tr></thead><tbody>
-    ${d.timesheet.map(r=>`<tr><td>${r.date}</td><td>${esc(r.equipment)}</td><td>${BASIS_LABEL[r.basis]}</td><td class="r">${r.qty}</td><td class="r">${fmt(r.rate)}</td><td class="r">${fmt(r2(r.qty*r.rate))}</td><td>${esc(r.remarks||'')}</td></tr>`).join('')}</tbody></table>`:'';
+  const L=t=>ERPText.markupLabel(t), isMT=d.kind==='MT';
+  const desc=l=>(l.descAr?`<span dir="auto">${esc(l.descAr)}</span><br>`:'')+esc(l.desc);
+  const money=v=>SR+fmt(v);
+  const mob=v=>v?(isNaN(Number(v))?esc(v):money(Number(v))):'N/A';
+  const th=(cls,w,t)=>`<th class="${cls}" style="width:${w}%">${L(t)}</th>`;
+  const eqTable=`<table class="qt-items"><thead><tr>${th('c',9,'Sl no.')}${th('',48.5,'Description')}${th('c',10,'UOM')}${th('r',18,'Price')}${th('c',14.5,'Mob de mob')}</tr></thead><tbody>${d.lines.map((l,i)=>`<tr><td class="c">${i+1}</td><td>${desc(l)}</td><td class="c">${esc(commercialUnitLabel(l.unit,true))}</td><td class="r">${money(l.price)}</td><td class="c">${mob(l.mob)}</td></tr>`).join('')}</tbody></table>`;
+  const tRow=d.transport?`<tr><td class="c"></td><td>${L('Transportation charges')}</td><td></td><td></td><td></td><td></td><td class="r">${money(d.transport)}</td></tr>`:'';
+  const mtTable=`<table class="qt-items"><thead><tr>${th('c',7,'Sl no.')}${th('',35,'Product')}${th('c',10,'Brand')}${th('c',10,'Quantity')}${th('c',12,'UOM')}${th('r',12,'Price')}${th('r',14,'Total price')}</tr></thead><tbody>${d.lines.map((l,i)=>`<tr><td class="c">${i+1}</td><td>${desc(l)}</td><td class="c">${esc(l.brand||'')}</td><td class="c">${esc(l.qty)}</td><td class="c">${esc(commercialUnitLabel(l.unit))}</td><td class="r">${money(l.price)}</td><td class="r">${money(r2(Number(l.qty)*Number(l.price)))}</td></tr>`).join('')}${tRow}</tbody></table>`;
+  const tot=(label,v,grand)=>`<tr${grand?' class="grand"':''}><td>${L(label)}</td><td>${money(v)}</td></tr>`;
+  const totals=d.vatShow?`<table class="qt-totals"><tbody>${tot('Subtotal (excl. VAT)',d.net)}${tot('VAT',d.vat)}${tot('Grand total (incl. VAT)',d.total,true)}</tbody></table>`:'';
+  const tsBlock=(d.useTimesheet&&d.timesheet&&d.timesheet.length)?`<div class="qt-sub">${L('Timesheet')}</div><table class="qt-items"><thead><tr><th>${L('Date')}</th><th>${L('Equipment')}</th><th>${L('Basis')}</th><th class="r">${L('Qty')}</th><th class="r">${L('Rate')}</th><th class="r">${L('Amount')}</th><th>${L('Remarks')}</th></tr></thead><tbody>${d.timesheet.map(r=>`<tr><td>${r.date}</td><td>${esc(r.equipment)}</td><td>${BASIS_LABEL[r.basis]}</td><td class="r">${r.qty}</td><td class="r">${fmt(r.rate)}</td><td class="r">${fmt(r2(r.qty*r.rate))}</td><td>${esc(r.remarks||'')}</td></tr>`).join('')}</tbody></table>`:'';
   const {items,closing}=quotationDocumentTerms(d,cfg);
-  const termsList=commercialList(items);
+  const termsList=items.map(t=>'<li dir="auto">'+qtTermItem(t)+'</li>').join('');
   const closingHtml=closing.length?'<div class="qt-closing" dir="auto">'+commercialTermHtml(closing.join('\n'))+'</div>':'';
-  const isMT=d.kind==='MT';
-  const eqTable=`<table class="tbl"><thead><tr><th class="c" style="width:5%">${ERPText.markupLabel("NO.")}</th><th>${ERPText.markupLabel("DESCRIPTION")}</th><th class="c" style="width:10%">${ERPText.markupLabel("UOM")}</th><th class="c" style="width:18%">${priceHead}</th><th class="c" style="width:18%">MOB / DEMOB</th></tr></thead><tbody>\n    ${rows}\n  </tbody></table>`;
-  const mtRows=d.lines.map((l,i)=>`<tr><td class="c">${i+1}</td><td>${l.descAr?`<span dir="auto">${esc(l.descAr)}</span><br>`:''}${esc(l.desc)}</td><td class="c">${esc(l.brand||'')}</td><td class="c">${esc(l.qty)}</td><td class="c">${esc(commercialUnitLabel(l.unit))}</td><td class="r">${SR}${fmt(l.price)}</td><td class="r">${SR}${fmt(r2(Number(l.qty)*Number(l.price)))}</td></tr>`).join('');
-  const tRow=d.transport?`<tr><td class="c"></td><td>${ERPText.markupLabel("Transportation charges")}</td><td class="c"></td><td class="c"></td><td class="c"></td><td class="r"></td><td class="r">${SR}${fmt(d.transport)}</td></tr>`:'';
-  const mtTable=`<table class="tbl"><thead><tr><th class="c" style="width:5%">${ERPText.markupLabel("NO.")}</th><th>${ERPText.markupLabel("PRODUCT")}</th><th class="c" style="width:12%">${ERPText.markupLabel("BRAND")}</th><th class="c" style="width:9%">${ERPText.markupLabel("QTY")}</th><th class="c" style="width:10%">${ERPText.markupLabel("UOM")}</th><th class="r" style="width:15%">${ERPText.markupLabel("PRICE")}</th><th class="r" style="width:18%">${ERPText.markupLabel("TOTAL PRICE")}</th></tr></thead><tbody>${mtRows}${tRow}</tbody></table>`;
+  const ids=[cu.vatNo?`<span>${L('VAT No.')} <bdi>${esc(cu.vatNo)}</bdi></span>`:'',...commercialPartyFields(cu,d.attention).filter(([k])=>k!=='Attention').map(([k,v])=>`<span>${k} <bdi>${esc(v)}</bdi></span>`)].join('');
+  const attention=commercialPartyFields(cu,d.attention).find(([k])=>k==='Attention');
+  const party=`<div class="nm">${esc(cu.name||'')}</div>${cu.nameAr?`<div dir="rtl" class="ar">${esc(cu.nameAr)}</div>`:''}${cu.address?`<div>${esc(cu.address).replace(/\n/g,'<br>')}</div>`:''}${ids?`<div class="ids">${ids}</div>`:''}${attention?`<div>Attention: <b><bdi>${esc(attention[1])}</bdi></b></div>`:''}`;
+  const contact=`<div class="nm">${esc(ct.name)}</div>${ct.title?`<div>${L('Designation:')} ${esc(ct.title)}</div>`:''}${ct.email?`<div>${L('Email:')} ${esc(ct.email)}</div>`:''}${ct.phone?`<div>${L('Contact no.:')} ${esc(ct.phone)}</div>`:''}`;
+  const note=L('This document is not a tax invoice and does not post to the ledger.');
   return sumouSheet(`<!doctype html><html lang="${ERPText.language}" dir="${ERPText.direction}"><head><meta charset="utf-8"><title>${esc(d.no)}</title><style>
+  ${QT_FONT_CSS}
   @page{size:A4;margin:10mm 12mm 18mm;
-    @bottom-center{content:"Page " counter(page) " of " counter(pages);white-space:pre;text-align:center;font-size:8.5px;line-height:1.5;color:#657383;font-family:Calibri,Carlito,Arial,sans-serif}}
-  *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
-  body{font-family:Calibri,Carlito,Arial,sans-serif;color:#263442;font-size:12px;margin:0;padding:0 6px}
+    @bottom-center{content:"Page " counter(page) " of " counter(pages);white-space:pre;text-align:center;font-size:8px;color:#657383;font-family:QtPoppins,Arial,sans-serif}}
+  *{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  body{font-family:QtPoppins,Calibri,Carlito,Arial,sans-serif;color:#222b36;font-size:11.8px;line-height:1.5;margin:0;padding:0 6px}
+  table.sl-frame>tbody>tr>td{padding:0 7.6mm!important}
+  img.sl-mark{opacity:.5!important}
   .lh{width:100%;display:block}
-  .rule{height:3px;background:#173B63;margin-top:6px}
-  .hbar{display:flex;justify-content:space-between;align-items:flex-end;margin-top:12px}
-  .qbox{background:#173B63;color:#fff;font-size:20px;font-weight:bold;letter-spacing:.5px;padding:12px 22px}
-  .qno .val{font-size:14px}
-  .gap{height:8px}
-  .strip{background:#EEF2F6;border:1px solid #DCE5EE;padding:8px 12px;margin-top:10px}
-  .strip table{width:100%;border-collapse:collapse}
-  .strip td{vertical-align:top;padding:5px 8px;width:25%}
-  .lbl{font-size:9.5px;color:#657383;letter-spacing:.4px;font-weight:bold;text-transform:uppercase}
-  .val{font-size:12px;color:#263442;margin-top:3px;line-height:1.45}
-  .sec{background:#173B63;color:#fff;font-weight:bold;font-size:12px;letter-spacing:.4px;padding:6px 10px;margin-top:16px}
-  .subject{margin-top:14px;font-size:12.5px;color:#263442}
-  .intro{margin:6px 0 0;font-size:12px;line-height:1.5;color:#263442}
-  table.tbl{width:100%;border-collapse:collapse}
-  table.tbl th{background:#DCE5EE;color:#173B63;font-size:11px;padding:6px;border:1px solid #DCE5EE}
-  table.tbl td{padding:6px;border-bottom:1px solid #DCE5EE;vertical-align:middle;font-size:11.5px}
-  table.tbl tr:nth-child(even) td{background:#F8FAFC}
-  .c{text-align:center} .r{text-align:right;white-space:nowrap} .tot td{font-weight:bold}
-  .terms{padding:8px 12px;border:1px solid #DCE5EE;border-top:0;background:#F8FAFC}
-  .terms ol{margin:0;padding-left:20px} .terms li{margin:var(--qt-term-gap,4px) 0;font-size:var(--qt-term-size,11.5px);line-height:var(--qt-term-leading,1.45);overflow-wrap:anywhere;break-inside:avoid;page-break-inside:avoid}
-  .qt-terms-page{margin-top:18px;display:flow-root}.qt-terms-inner{display:flow-root;zoom:var(--qt-term-zoom,1);box-sizing:border-box}.qt-terms-inner>.sec{margin-top:0}.qt-terms-inner table.sign{margin-top:var(--qt-sign-gap,26px)}.qt-fit-warning{padding:8px 12px;margin:8px 0;background:#fff5dc;color:#805517;border:1px solid #e9cf99;font-size:12px}
-  table.sign{width:100%;border-collapse:collapse;margin-top:26px} table.sign td{width:50%;vertical-align:top;padding:0 12px}
-  .sign .h{color:#173B63;font-weight:bold;font-size:11px;letter-spacing:.4px;border-bottom:1px solid #DCE5EE;padding-bottom:4px;margin-bottom:12px}
-  .line{border-bottom:1px solid #263442;height:28px}
-  .note{font-size:10px;color:#657383;margin-top:14px}
-  .qfoot{display:block;width:100%;margin-top:16px}
-  @media print{.noprint{display:none!important}.qt-terms-page{break-before:auto;page-break-before:auto;break-inside:avoid-page;page-break-inside:avoid;margin:0}.qt-terms-inner{break-inside:avoid-page;page-break-inside:avoid}table.tbl tr{break-inside:avoid-page;page-break-inside:avoid}.sec{break-after:avoid-page;page-break-after:avoid}}
-  ${commercialDocumentCss()}
-  .strip{background:white;border:1px solid var(--line);border-radius:5px;padding:0;margin:0 0 12px;break-inside:avoid-page}
-  .strip table{table-layout:fixed}.strip td{padding:10px;overflow-wrap:anywhere}.strip td+td{border-left:1px solid var(--line)}
-  .strip td:last-child{background:var(--pale)}.lbl{font-size:10px;color:#65788B;letter-spacing:.5px}.val{font-size:12px;margin-top:2px;line-height:1.45}
-  .subject{background:var(--pale);padding:10px 12px;border-left:3px solid var(--ink);margin-top:12px;overflow-wrap:anywhere;break-inside:avoid-page}
-  .subject b{color:var(--ink)}.intro{line-height:1.5;margin:9px 0 0}
-  .qt-terms-inner .doc-cont{margin-bottom:8px}
-  table.sign{border:1px solid var(--line);table-layout:fixed;break-inside:avoid-page}table.sign td{padding:10px 12px}.sign td+td{border-left:1px solid var(--line)}
-  .sign .h{margin:0 0 8px;padding-bottom:5px}.line{height:29px;border-bottom:1px solid #AEBECD}
-  /* The print browser is the paginator. The terms block is indivisible but not forced to a new page. */
-  .qt-commercial{display:flow-root}
-  .qt-commercial .intro{margin:9px 0 10px}
-  .qt-commercial .doc-heading{margin:11px 0 9px;padding-bottom:8px}
-  .qt-commercial .strip{margin-bottom:9px}
-  .qt-commercial .strip td{padding:8px 10px}
-  .qt-commercial .gap{height:5px}
-  .qt-terms-page{margin:0;padding:12px 0 0;border:0;display:flow-root;break-inside:avoid-page;page-break-inside:avoid}
-  .qt-terms-inner{display:flow-root;break-inside:avoid-page;page-break-inside:avoid}
-  .qt-terms-heading{display:flex;align-items:center;justify-content:space-between;gap:10px}
-  .qt-terms-heading span:last-child{font-size:10px;color:#65788B;font-weight:600;letter-spacing:0;overflow-wrap:anywhere}
-  .qt-terms-inner .sec{margin:0 0 5px;padding-top:4px;padding-bottom:4px}
-  .qt-terms-inner .terms{padding:6px 10px}
-  .qt-closing{margin:8px 0 0;padding-inline-start:10px;color:#43576A;font-size:var(--qt-term-size,11.5px);line-height:var(--qt-term-leading,1.45);overflow-wrap:anywhere;break-inside:avoid}
-  .qt-terms-inner table.sign td{padding:7px 10px}
-  .qt-terms-inner .line{height:23px}
-  .qt-terms-inner .note{margin-top:8px}
-  @media print{.qt-terms-page{margin:0;padding:12px 0 0;border:0;break-before:auto;page-break-before:auto;break-inside:avoid-page;page-break-inside:avoid}}
-
+  .qt-top{display:flex;justify-content:space-between;align-items:flex-start;gap:14px;margin:0 0 5px}
+  .qt-top h1{font-size:18.5px;color:#002A5C;margin:7px 0 0;line-height:1.3}
+  .qt-meta{display:grid;grid-template-columns:auto auto auto auto;column-gap:10px;font-size:11px;line-height:16px;white-space:nowrap}
+  .qt-meta b{color:#002A5C}
+  .qt-boxes{display:grid;grid-template-columns:1fr 1fr;gap:2.8mm;break-inside:avoid-page}
+  .qt-box{border:1px solid #B8C4D4;min-width:0}
+  .qt-box h3{margin:0;background:#DCE3ED;color:#002A5C;font-size:11.8px;line-height:16px;padding:5px 12px}
+  .qt-box>div{padding:7px 12px 8px;line-height:18px;overflow-wrap:anywhere}
+  .qt-box .nm{font-weight:700;color:#002A5C}.qt-box .ar{text-align:left}
+  .qt-box .ids span{display:inline-block;margin-inline-end:14px}
+  .qt-intro{margin:7px 0}
+  table.qt-items,table.qt-totals{border-collapse:collapse}
+  table.qt-items{width:100%}
+  table.qt-items th{background:#002A5C;color:#fff;font-size:11.4px;padding:6px 8px;line-height:16px;text-align:start}
+  table.qt-items td{padding:6px 8px;border-bottom:1px solid #B8C4D4;font-size:12.6px;line-height:19px;vertical-align:middle;overflow-wrap:anywhere}
+  table.qt-items .c{text-align:center}table.qt-items .r{text-align:end;white-space:nowrap}
+  table.qt-totals{width:44.7%;margin:8px 0 0;margin-inline-start:auto;break-inside:avoid-page}
+  table.qt-totals td{padding:4px 12px;font-size:12.6px;line-height:18px;border-bottom:1px solid #B8C4D4}
+  table.qt-totals td+td{text-align:end;white-space:nowrap}
+  table.qt-totals .grand td{background:#002A5C;color:#fff;font-weight:700;font-size:14.4px;padding:6px 12px;border:0}
+  .qt-sub{color:#002A5C;font-weight:700;margin:10px 0 4px}
+  .qt-terms-page{margin:0;padding:8px 0 0;display:flow-root;break-inside:avoid-page;page-break-inside:avoid}
+  .qt-terms-inner{display:flow-root;zoom:var(--qt-term-zoom,1);break-inside:avoid-page;page-break-inside:avoid}
+  .qt-terms-box{border:1px solid #B8C4D4}
+  .qt-terms-heading{background:#E8ECF3;color:#002A5C;font-weight:700;font-size:14.4px;line-height:18px;padding:5px 11px;border-bottom:1px solid #B8C4D4}
+  .terms{padding:5px 12px 3px}
+  .terms ol{margin:0;padding:0;list-style:none;counter-reset:qt}
+  .terms li{counter-increment:qt;position:relative;padding-inline-start:35px;margin:0 0 var(--qt-term-gap,3px);font-size:var(--qt-term-size,11px);line-height:var(--qt-term-leading,1.35);overflow-wrap:anywhere;break-inside:avoid}
+  .terms li::before{content:counter(qt,decimal-leading-zero);position:absolute;inset-inline-start:0;font-weight:700;color:#002A5C}
+  .terms li b{color:#111a26}
+  .qt-closing{margin:2px 0 6px;padding-inline-start:35px;font-size:var(--qt-term-size,11px);line-height:var(--qt-term-leading,1.35);overflow-wrap:anywhere;break-inside:avoid}
+  .qt-signs{margin-top:var(--qt-sign-gap,9px)}
+  .qt-signs .qt-box>div{height:var(--qt-sign-height,23mm)}
+  .note{font-size:11.8px;color:#5c6773;text-align:center;margin:10px 0 0}
+  .qt-fit-warning{padding:8px 12px;margin:8px 0;background:#fff5dc;color:#805517;border:1px solid #e9cf99;font-size:12px}
+  .doc-toolbar{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:8px 7.6mm}
+  @media print{.noprint{display:none!important}table.qt-items tr{break-inside:avoid-page;page-break-inside:avoid}}
   </style></head><body>
-  <div class="noprint doc-toolbar"><span>Quotation print preview · A4</span><button onclick="fitQuotationTerms();window.print()">${ERPText.markupLabel("Print / Save as PDF")}</button></div><div class="noprint qt-fit-warning" id="qtFitWarning" hidden></div>
-  <div id="qtCommercial" class="qt-commercial"><img class="lh" src="${LETTERHEAD}" alt="${ERPText.markupLabel("Company letterhead")}">
-  <div class="rule"></div>
-  <div class="doc-heading"><div><div class="doc-kicker">${isMT?ERPText.text("Material supply"):'Equipment supply'} · Commercial offer</div><h1 class="doc-title">${ERPText.markupLabel("QUOTATION")}</h1></div><div class="doc-ref"><div class="doc-label">Quotation no.</div><strong>${esc(d.no)}</strong></div></div>
-  <div class="strip"><table><tr>
-    <td style="width:38%"><div class="lbl">${ERPText.markupLabel("Customer")}</div><div class="val"><b>${esc(cu.name||'')}</b>${cu.nameAr?`<div dir="rtl" style="text-align:left">${esc(cu.nameAr)}</div>`:''}${cu.address?`<div>${esc(cu.address).replace(/\n/g,'<br>')}</div>`:''}${cu.vatNo?`<div>${ERPText.markupLabel("VAT No.")} ${esc(cu.vatNo)}</div>`:''}${commercialPartyHtml(cu,d.attention)}</div></td>
-    <td style="width:32%"><div class="lbl">${ERPText.markupLabel("Sumou contact")}</div><div class="val"><b>${esc(ct.name)}</b>${ct.title?("<br>"+ERPText.markupLabel("Designation:")+" ")+esc(ct.title):''}${ct.email?("<br>"+ERPText.markupLabel("Email:")+" ")+esc(ct.email):''}${ct.phone?("<br>"+ERPText.markupLabel("Contact no.:")+" ")+esc(ct.phone):''}</div></td>
-    <td style="width:30%"><div class="lbl">${ERPText.markupLabel("Date")}</div><div class="val">${qtDMY(d.date)}</div>
-        <div class="gap"></div><div class="lbl">${ERPText.markupLabel("Expire date")}</div><div class="val">${qtDMY(d.validUntil)}</div>
-        <div class="gap"></div><div class="lbl">${ERPText.markupLabel("Revise no.")}</div><div class="val">${qtRevNo(d)}</div></td>
-  </tr></table></div>
-  <p class="intro">We are pleased to submit our commercial quotation for the supply of ${isMT?'materials':ERPText.text("equipment")} as per your requirements.</p>
+  <div class="noprint doc-toolbar"><span>Quotation print preview · A4</span><button onclick="fitQuotationTerms();window.print()">${L('Print / Save as PDF')}</button></div><div class="noprint qt-fit-warning" id="qtFitWarning" hidden></div>
+  <div id="qtCommercial" class="qt-commercial" style="display:flow-root"><img class="lh" src="${LETTERHEAD}" alt="${L('Company letterhead')}">
+  <div class="qt-top"><h1>${L('Quotation')}</h1><div class="qt-meta"><span>${L('Quotation no.')}</span><b>${esc(d.no)}</b><span>${L('Date')}</span><b>${qtDMY(d.date)}</b><span>${L('Expire date')}</span><b>${qtDMY(d.validUntil)}</b><span>${L('Revise no.')}</span><b>${qtRevNo(d)}</b></div></div>
+  <div class="qt-boxes"><div class="qt-box"><h3>${L('Customer')}</h3><div>${party}</div></div><div class="qt-box"><h3>${L('Sumou contact')}</h3><div>${contact}</div></div></div>
+  <p class="qt-intro">We are pleased to submit our commercial quotation for the supply of ${isMT?'materials':'equipment'} as per your requirements.</p>
   ${isMT?mtTable:eqTable}
-  ${commercialTotals(d)}
+  ${totals}
   ${tsBlock}</div>
   <section class="qt-terms-page" aria-label="Quotation terms and conditions"><div class="qt-terms-inner" id="qtTermsInner">
-  <div class="sec qt-terms-heading"><span>${ERPText.markupLabel("TERMS &amp; CONDITIONS")}</span><span>${esc(d.no)}</span></div>
-  <div class="terms"><ol>${termsList}</ol></div>${closingHtml}
-  <table class="sign"><tr><td><div class="h">${ERPText.markupLabel("PREPARED BY")}</div><div class="line"></div></td><td><div class="h">${ERPText.markupLabel("APPROVED BY")}</div><div class="line"></div></td></tr></table>
-  <p class="note">${ERPText.markupLabel("This document is not a tax invoice and does not post to the ledger.")}</p>
+  <div class="qt-terms-box"><div class="qt-terms-heading">${L('Terms and conditions')}</div><div class="terms"><ol>${termsList}</ol>${closingHtml}</div></div>
+  <div class="qt-boxes qt-signs"><div class="qt-box"><h3>${L('Prepared by')}</h3><div></div></div><div class="qt-box"><h3>${L('Approved by')}</h3><div></div></div></div>
+  <p class="note"><span id="qtOnePage" hidden>Page 1 of 1 · </span>${note}</p>
   </div></section>
   <script>
   function fitQuotationTerms(){
     const section=document.getElementById('qtTermsInner'), commercial=document.getElementById('qtCommercial');
     if(!section||!commercial)return;
-    const warning=document.getElementById('qtFitWarning');
+    const warning=document.getElementById('qtFitWarning'), frame=!!document.querySelector('.sl-frame');
     // Measure at the actual printable A4 width, using rendered text and image dimensions, not row counts.
     const probe=document.createElement('div');
-    probe.style.cssText='position:absolute;left:-100000px;top:0;visibility:hidden;width:calc('+(document.querySelector('.sl-frame')?188:186)+'mm - 12px);box-sizing:border-box;pointer-events:none;';
+    probe.style.cssText='position:absolute;left:-100000px;top:0;visibility:hidden;width:calc('+(frame?'194.8mm':'186mm - 12px')+');box-sizing:border-box;pointer-events:none;';
     const pricing=commercial.cloneNode(true);pricing.removeAttribute('id');
     const termsPage=section.parentElement.cloneNode(true);
     const clone=termsPage.querySelector('.qt-terms-inner');clone.removeAttribute('id');
     probe.append(pricing,termsPage);document.body.appendChild(probe);
-    const ruler=document.createElement('div');ruler.style.height=document.querySelector('.sl-frame')?'240mm':'265mm'; /* less room with the Sumou letterhead */ probe.appendChild(ruler);
-    const maxHeight=ruler.getBoundingClientRect().height;ruler.remove();
+    const mm=h=>{const r=document.createElement('div');r.style.height=h+'mm';probe.appendChild(r);const px=r.getBoundingClientRect().height;r.remove();return px;};
+    const onePage=mm(frame?250:265), laterPage=mm(frame?240:265);
     const pricingHeight=pricing.getBoundingClientRect().height;
-    const styles=[[11.5,1.45,4,18],[11.5,1.38,3,14],[11,1.35,2.5,12],[10.5,1.32,2,10]];
-    function apply(el,style,zoom=1){const [size,leading,gap,signGap]=style;el.style.setProperty('--qt-term-size',size+'px');el.style.setProperty('--qt-term-leading',String(leading));el.style.setProperty('--qt-term-gap',gap+'px');el.style.setProperty('--qt-sign-gap',signGap+'px');el.style.setProperty('--qt-term-zoom',String(zoom));}
+    const total=()=>pricingHeight+termsPage.getBoundingClientRect().height;
+    const styles=[[11,1.35,3,9],[11,1.3,2,7,21],[10.5,1.28,2,6,19],[10,1.25,1.5,5,17]];
+    function apply(el,style,zoom=1){const [size,leading,gap,signGap,signHeight=23]=style;el.style.setProperty('--qt-sign-height',signHeight+'mm');el.style.setProperty('--qt-term-size',size+'px');el.style.setProperty('--qt-term-leading',String(leading));el.style.setProperty('--qt-term-gap',gap+'px');el.style.setProperty('--qt-sign-gap',signGap+'px');el.style.setProperty('--qt-term-zoom',String(zoom));}
     let style=styles[0],zoom=1;
     apply(clone,style);
-    // Prefer the regular type size; use modest compaction only if this avoids an extra page.
-    if(pricingHeight+termsPage.getBoundingClientRect().height>maxHeight&&pricingHeight<maxHeight){
-      for(const candidate of styles.slice(1)){
-        apply(clone,candidate);
-        if(pricingHeight+termsPage.getBoundingClientRect().height<=maxHeight){style=candidate;break;}
-      }
+    // Prefer the regular type size; use modest compaction only if this keeps the quotation on one page.
+    if(total()>onePage&&pricingHeight<onePage){
+      for(const candidate of styles.slice(1)){apply(clone,candidate);if(total()<=onePage){style=candidate;break;}}
       apply(clone,style);
     }
+    const single=total()<=onePage;
     // A long terms block must fit a full page, regardless of the preceding commercial pages.
-    if(termsPage.getBoundingClientRect().height>maxHeight){
-      for(let size=11;size>=9.5;size-=.5){
-        style=[size,1.28,2,10];apply(clone,style);
-        if(termsPage.getBoundingClientRect().height<=maxHeight)break;
-      }
-      const topGap=12, height=clone.getBoundingClientRect().height;
-      if(height+topGap>maxHeight)zoom=Math.min(1,(maxHeight-topGap-4)/height);
+    if(!single&&termsPage.getBoundingClientRect().height>laterPage){
+      for(let size=10;size>=9;size-=.5){style=[size,1.22,1.5,5];apply(clone,style);if(termsPage.getBoundingClientRect().height<=laterPage)break;}
+      const height=clone.getBoundingClientRect().height;
+      if(height+8>laterPage)zoom=Math.min(1,(laterPage-12)/height);
     }
     apply(section,style,zoom);probe.remove();
+    // One page: the page line is in the closing note, and the footer art sits at the foot of the sheet.
+    document.getElementById('qtOnePage').hidden=!single;
+    let one=document.getElementById('qtOne');
+    if(single&&!one){one=document.createElement('style');one.id='qtOne';one.textContent='@page{mar'+'gin:0;@bottom-center{content:none}}'; /* word split: sumouSheet strips it otherwise */document.head.appendChild(one);}
+    else if(!single&&one)one.remove();
     if(warning){warning.hidden=zoom===1;warning.textContent=zoom<1?'Long custom terms have been scaled to keep every condition on a single page. Review legibility before printing.':'';}
   }
   window.addEventListener('beforeprint',fitQuotationTerms);
