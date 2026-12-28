@@ -58,6 +58,8 @@ const YearArchive=require('./year-archive');
 const {FiscalStore}=require('./zatca-store');
 const ZatcaPreflight=require('./zatca-erp-preflight');
 const ZatcaPreflightXml=require('./zatca-preflight-xml');
+const ZatcaAccounting=require('./zatca-accounting-plan');
+const ZatcaOnboarding=require('./zatca-onboarding-profile');
 let fiscalStore;
 function zatcaFiscalStore(){
  if(fiscalStore)return fiscalStore;
@@ -174,6 +176,7 @@ async function api(req,res,route){
     if(!Access.can(Access.workspaceUser(fresh.u,committed.data),'sales'))return send(res,403,{error:'Sales access required'});
     try{
       const prepared=ZatcaPreflight.prepare(committed.data,zDraft[1],zDraft[2],committed.meta.rev);
+      prepared.output.accountingValidation=ZatcaAccounting.diagnostic(committed.data,prepared);
       const schemaDir=process.env.ZATCA_UBL_XSD_DIR||path.join(ROOT,'generated','zatca-runtime','schemas');
       const provider=fs.existsSync(path.join(schemaDir,'xsd','maindoc','UBL-Invoice-2.1.xsd'))?async xml=>{
         const {makeValidator}=await import('./zatca-xsd-node.mjs'),{invoiceHash}=await import('./zatca-hash-node.mjs');
@@ -187,6 +190,11 @@ async function api(req,res,route){
       return send(res,200,out);
     }
     catch(e){if([400,404].includes(e.code))return send(res,e.code,{error:e.message});throw e;}
+  }
+  if(route==='zatca/onboarding/validate'&&method==='POST'){
+    if(!need('admin'))return;const draft=await readBody(req,16*1024);await writing;
+    const fresh=sessionUser(req);if(!fresh)return send(res,401,{error:'Session expired'});if(fresh.u.role!=='admin')return send(res,403,{error:'Administrator only'});
+    return send(res,200,ZatcaOnboarding.validateSavedCompany(committed.data,draft));
   }
   if(route==='zatca/status'&&method==='GET'){if(!need('admin'))return;await writing;if(!sessionUser(req))return send(res,401,{error:'Session expired'});return send(res,200,zatcaFiscalStore().diagnostics());}
   if(route==='status'&&method==='GET') return send(res,200,{cloud:true,needsSetup:users.length===0,version:2,setupTokenRequired:PROD});

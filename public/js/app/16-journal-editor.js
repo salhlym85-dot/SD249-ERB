@@ -383,6 +383,17 @@ async function zatcaCheckSavedDraft(button){
   const schema=document.createElement('p');schema.className='muted';schema.textContent=result.structuralValidation==='PASS'?L('Local OASIS UBL 2.1 schema and C14N hash check: passed. ZATCA SDK not verified.','نجح فحص مخطط UBL 2.1 وبصمة C14N محليًا؛ لم يتحقق SDK الخاص بالهيئة.'):result.structuralValidation==='FAIL'?L('Local XML validation failed.','فشل التحقق المحلي من XML.'):L('Local XML schema has not yet been verified.','لم يُتحقق بعد من مخطط XML المحلي.');dlg.append(schema);
   const rev=document.createElement('p');rev.className='muted';rev.textContent=L('Validated saved revision: ','تم فحص النسخة المحفوظة: ')+result.revision;dlg.append(rev);
   if(result.calculation){const total=document.createElement('p');total.textContent=L('Fiscal subtotal / VAT / total (SAR): ','الإجمالي قبل الضريبة / الضريبة / الإجمالي (ريال): ')+[result.calculation.net,result.calculation.vat,result.calculation.total].join(' / ');dlg.append(total);}
+  if(result.accountingValidation&&result.accountingValidation.status!=='NOT_APPLICABLE'){
+   const a=result.accountingValidation,n=document.createElement('p'),reason={
+    ERP_ACCOUNT:L('Review active revenue, receivable and VAT accounts.','راجع حسابات الإيرادات والذمم والضريبة وتأكد من تفعيلها وتصنيفها.'),
+    ERP_PRODUCT:L('Review the product record.','راجع بيانات الصنف.'),
+    ERP_PERIOD_LOCK:L('Accounting period is locked.','الفترة المحاسبية مقفلة.'),
+    ERP_ACCOUNTING_DATE:L('Review the accounting date and fiscal year.','راجع التاريخ المحاسبي والسنة المالية.'),
+    ERP_RETENTION:L('Review retention percentage.','راجع نسبة المحتجزات.')
+   };
+   n.textContent=a.status==='LOCAL_JOURNAL_CANDIDATE_MATCH'?L('Local journal candidate balances to the fiscal totals; not posted.','مسودة القيد المحلي متوازنة مع إجمالي الفاتورة؛ لم تُرحّل.')+(a.stockAccountingRequired?' '+L('Stock and cost-of-sales validation is still required.','يتبقى التحقق من المخزون وتكلفة المبيعات.'):''):L('Accounting candidate needs review: ','مسودة القيد تحتاج مراجعة: ')+(reason[a.rule]||L('Review the invoice and ledger mapping.','راجع الفاتورة وربط الحسابات.'));
+   dlg.append(n);
+  }
   const issues=document.createElement('ul');for(const e of result.errors){const li=document.createElement('li');li.textContent=(ar?e.ar:e.en)+' ('+e.rule+')';issues.append(li);}if(result.errors.length)dlg.append(issues);
   const close=document.createElement('button');close.type='button';close.textContent=L('Close','إغلاق');close.addEventListener('click',()=>dlg.close());dlg.append(close);dlg.addEventListener('close',()=>dlg.remove(),{once:true});document.body.append(dlg);dlg.showModal();
  }catch(e){dlg?.remove();toast(e.message,true);}finally{button.disabled=false;}
@@ -530,7 +541,27 @@ function vSet(){
 function zatcaReadinessCard(){
  if(!window.ERPCloud?.active||ERPCloud.state.user?.role!=='admin')return '';
  const ar=document.documentElement?.lang==='ar';
- return `<div class="card"><h3>${ar?'الفوترة الإلكترونية – هيئة الزكاة والضريبة والجمارك':'ZATCA E-Invoicing'}</h3><p class="muted">${ar?'المرحلة الثانية: التحقق من الجاهزية الفنية فقط. الإرسال إلى الهيئة والإصدار الإنتاجي معطلان.':'Phase 2: technical readiness diagnostics only. ZATCA transmission and production issuance are disabled.'}</p><div class="actions"><button type="button" onclick="loadZatcaReadiness(this)">${ar?'فحص الجاهزية':'Check readiness'}</button></div><div data-zatca-readiness aria-live="polite"></div></div>`;
+ return `<div class="card"><h3>${ar?'الفوترة الإلكترونية – هيئة الزكاة والضريبة والجمارك':'ZATCA E-Invoicing'}</h3><p class="muted">${ar?'المرحلة الثانية: التحقق من الجاهزية الفنية فقط. الإرسال إلى الهيئة والإصدار الإنتاجي معطلان.':'Phase 2: technical readiness diagnostics only. ZATCA transmission and production issuance are disabled.'}</p><div class="actions"><button type="button" onclick="loadZatcaReadiness(this)">${ar?'فحص الجاهزية':'Check readiness'}</button></div><div data-zatca-readiness aria-live="polite"></div>${zatcaOnboardingCheckForm(ar)}</div>`;
+}
+function zatcaOnboardingCheckForm(ar){
+ const L=(en,aa)=>ar?aa:en,field=(name,en,aa)=>`<label>${L(en,aa)}<input name="${name}" maxlength="1000" required dir="auto"></label>`;
+ return `<details class="card"><summary>${L('Onboarding step 1 — validate the saved company and EGS details','التهيئة — الخطوة الأولى: فحص بيانات المنشأة والوحدة')}</summary><p class="muted">${L('Only a local validation of business inputs. No key, OTP, certificate, onboarding or external transmission. Company name, VAT number and country come from the saved profile.','فحص محلي للبيانات فقط. لا يتم إنشاء مفتاح أو طلب رمز أو شهادة أو تهيئة أو إرسال خارجي. يُقرأ اسم المنشأة ورقم الضريبة والدولة من الملف المحفوظ.')}</p><form data-zatca-onboarding onsubmit="return zatcaValidateOnboarding(event)"><div class="grid">
+ <label>${L('Environment','البيئة')}<select name="environment"><option value="sandbox">${L('Developer sandbox','بيئة المطور')}</option><option value="simulation">${L('Simulation','المحاكاة')}</option><option value="production">${L('Production — validation only','الإنتاج — فحص فقط')}</option></select></label>
+ ${field('commonName','Unique EGS name','اسم الوحدة الفريد')}${field('manufacturer','Solution manufacturer','مصنع أو مطور النظام')}${field('model','Solution model/version','طراز أو إصدار النظام')}${field('serial','Manufacturer serial','الرقم التسلسلي للوحدة')}${field('organizationalUnit','Branch or group-member TIN','الفرع أو الرقم الضريبي لعضو المجموعة')}${field('location','Actual branch location','الموقع الفعلي للفرع')}${field('industry','Industry or sector','القطاع أو النشاط')}
+ </div><div class="actions"><button type="submit">${L('Validate onboarding inputs','فحص بيانات التهيئة')}</button></div><div aria-live="polite" data-zatca-onboarding-result></div></form></details>`;
+}
+async function zatcaValidateOnboarding(event){
+ event.preventDefault();const form=event.currentTarget,button=form.querySelector('button[type=submit]'),out=form.querySelector('[data-zatca-onboarding-result]'),ar=document.documentElement?.lang==='ar';
+ if(button.disabled)return false;button.disabled=true;out.textContent=ar?'جارٍ الفحص…':'Validating…';
+ try{
+  if(ERPCloud.state.pending||ERPCloud.state.sending)throw Error('Unsaved profile');
+  const response=await fetch('/api/zatca/onboarding/validate',{method:'POST',credentials:'same-origin',headers:{'X-ERP':'1','Content-Type':'application/json'},body:JSON.stringify(Object.fromEntries(new FormData(form)))});
+  if(!response.ok)throw Error('Request failed');
+  const r=await response.json();if(r.transmissionEnabled!==false||r.officialOnboardingVerified!==false||!Array.isArray(r.errors))throw Error('Unexpected diagnostic');
+  out.textContent=r.status==='LOCAL_PROFILE_VALID_NOT_ONBOARDED'?(ar?'نجح فحص البيانات محليًا؛ لم تتم التهيئة لدى الهيئة.':'Local inputs passed; NOT onboarded with ZATCA.'):(ar?'صحح البيانات التالية:':'Correct the following inputs:');
+  if(r.errors.length){const ul=document.createElement('ul');for(const error of r.errors){const li=document.createElement('li');li.textContent=ar?error.ar:error.en;ul.append(li);}out.append(ul);}
+ }catch(_){out.textContent=ar?'تعذر الفحص. تأكد من حفظ بيانات الشركة والصلاحية.':'Unable to validate. Check saved company profile and authorization.';}
+ finally{button.disabled=false;}return false;
 }
 async function loadZatcaReadiness(button){
  const ar=document.documentElement?.lang==='ar',output=button.closest('.card')?.querySelector('[data-zatca-readiness]');

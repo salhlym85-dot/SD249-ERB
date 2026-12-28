@@ -23,6 +23,14 @@ const {server}=require('../server/server');
  for(const [k,v] of Object.entries({street:'Street for XML',building:'3241',district:'District',country:'SA',postal:'34425'}))await page.locator('[name=zatca_'+k+']').fill(v);
  await page.getByRole('button',{name:'Save profile',exact:true}).click();await idle();
  let d=(await api('data','GET',undefined,admin)).body.data;assert.equal(d.company.street,'Original printed street');assert.equal(d.company.zatcaProfile.street,'Street for XML');assert.equal(d.company.zatcaProfile.building,'3241');
+ await page.getByText('Onboarding step 1 — validate the saved company and EGS details',{exact:true}).click();
+ const onboard=page.locator('[data-zatca-onboarding]');
+ for(const [k,v] of Object.entries({commonName:'TEST-EGS',manufacturer:'Synthetic manufacturer',model:'test',serial:'TEST-01',organizationalUnit:'Khobar',location:'Synthetic address',industry:'Rental'}))await onboard.locator('[name='+k+']').fill(v);
+ await onboard.getByRole('button',{name:'Validate onboarding inputs'}).click();
+ await onboard.locator('[data-zatca-onboarding-result]').getByText('Local inputs passed; NOT onboarded with ZATCA.',{exact:true}).waitFor();
+ await onboard.locator('[name=serial]').fill('bad|separator');await onboard.getByRole('button',{name:'Validate onboarding inputs'}).click();
+ await onboard.locator('[data-zatca-onboarding-result]').getByText('Unique manufacturer serial is invalid.',{exact:true}).waitFor();
+
  await go('parties');await page.evaluate(()=>openPartyForm('cust',S.customers[0].id));const form=page.locator('#party-form-cust');await form.waitFor();
  await form.getByText('Phase 2 fiscal information (ZATCA)',{exact:true}).click();
  for(const [k,v] of Object.entries({street:'Buyer street',building:'1234',district:'Buyer district',country:'SA',postal:'34425'}))await form.locator('[name=zatca_'+k+']').fill(v);
@@ -36,8 +44,8 @@ const {server}=require('../server/server');
  await draft.getByRole('button',{name:'Save as draft',exact:true}).click();await idle();
  d=(await api('data','GET',undefined,admin)).body.data;assert.equal(d.directInvoiceDrafts[0].zatcaDraft.supplyDate,'2026-12-28');assert.equal(d.invoices.length,0);assert.equal(d.journal.length,0);
  if(!(await page.locator('[data-zatca-id=D1]').count()))await page.locator('[data-av="dd:D1"]').click();
- await page.locator('[data-zatca-id=D1]').click();await page.getByRole('dialog').waitFor();assert.match(await page.getByRole('dialog').innerText(),/Local data and totals passed/);assert.match(await page.getByRole('dialog').innerText(),/1150.00/);await page.getByRole('button',{name:'Close',exact:true}).click();
- await page.locator('#erpLanguage').click();if(!(await page.locator('[data-zatca-id=D1]').count()))await page.locator('[data-av="dd:D1"]').click();await page.locator('[data-zatca-id=D1]').click();await page.getByRole('dialog').waitFor();assert.match(await page.getByRole('dialog').innerText(),/ليست موافقة/);await page.getByRole('button',{name:'إغلاق',exact:true}).click();
+ await page.locator('[data-zatca-id=D1]').click();await page.getByRole('dialog').waitFor();assert.match(await page.getByRole('dialog').innerText(),/Local data and totals passed/);assert.match(await page.getByRole('dialog').innerText(),/1150.00/);assert.match(await page.getByRole('dialog').innerText(),/Local journal candidate balances to the fiscal totals; not posted/);await page.getByRole('button',{name:'Close',exact:true}).click();
+ await page.locator('#erpLanguage').click();if(!(await page.locator('[data-zatca-id=D1]').count()))await page.locator('[data-av="dd:D1"]').click();await page.locator('[data-zatca-id=D1]').click();await page.getByRole('dialog').waitFor();assert.match(await page.getByRole('dialog').innerText(),/ليست موافقة/);assert.match(await page.getByRole('dialog').innerText(),/مسودة القيد المحلي متوازنة/);await page.getByRole('button',{name:'إغلاق',exact:true}).click();
  assert.deepEqual(errors,[]);
  console.log('PASS actual company and customer fiscal form edits retained commercial address; saved material draft incomplete check then correct 1150 SAR; Arabic and English diagnostics; no invoice or journal posted');
  }finally{await browser?.close();await new Promise(r=>server.close(r));fs.rmSync(dir,{recursive:true,force:true});}

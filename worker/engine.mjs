@@ -17,6 +17,8 @@ import YearArchive from '../server/year-archive.js';
 import ZatcaStore from '../server/zatca-store.js';
 import ZatcaPreflight from '../server/zatca-erp-preflight.js';
 import ZatcaPreflightXml from '../server/zatca-preflight-xml.js';
+import ZatcaAccounting from '../server/zatca-accounting-plan.js';
+import ZatcaOnboarding from '../server/zatca-onboarding-profile.js';
 
 export const LIMITS=Object.freeze({dataBytes:12*1024*1024,bodyBytes:16*1024*1024,authBytes:16*1024,historyBytes:256*1024*1024,revisions:300,daily:400,sessions:8,securityLogs:10000,rateKeys:15000,users:250});
 const SESSION_MS=12*3600e3, WINDOW_MS=15*60e3, COOKIE='__Host-erp_sid';
@@ -336,12 +338,17 @@ export class ErpEngine{
     if(!Access.can(Access.workspaceUser(recheck(),company.data),'sales'))return fail(403,'Sales access required');
     try{
      const prepared=ZatcaPreflight.prepare(company.data,zDraft[1],zDraft[2],company.meta.rev);
+     prepared.output.accountingValidation=ZatcaAccounting.diagnostic(company.data,prepared);
      const out=await ZatcaPreflightXml.validate(prepared,this.zatcaVerifier);
      const latest=S.current();if(!Access.can(Access.workspaceUser(recheck(),latest.data),'sales'))return fail(403,'Sales access required');
      if(latest.meta.rev!==out.revision)return fail(409,'Draft changed during validation; check again');
      return response(200,out);
     }
     catch(e){if([400,404].includes(e.code))return fail(e.code,e.message);throw e;}
+   }
+   if(route==='zatca/onboarding/validate'&&method==='POST'){
+    const denied=need('admin');if(denied)return denied;if(recheck().role!=='admin')return fail(403,'Administrator only');
+    return response(200,ZatcaOnboarding.validateSavedCompany(S.current().data,input()));
    }
    if(route==='zatca/status'&&method==='GET'){const x=need('admin');if(x)return x;return response(200,S.zatca.diagnostics());}
    if(route==='status'&&method==='GET')return response(200,{cloud:true,version:2,needsSetup:S.countUsers()===0,setupTokenRequired:true,freeHosting:true,authKdf:'scrypt-32768-8-3',pollAfterMs:45000,maxDataBytes:LIMITS.dataBytes});

@@ -1,0 +1,32 @@
+'use strict';
+const assert=require('node:assert/strict');
+const {plan,reconcileCandidate}=require('../server/zatca-accounting-plan');
+const profile={street:'Synthetic Street',building:'1234',district:'Test district',postal:'34425',country:'SA',idScheme:'CRN',idNumber:'1234567890'};
+const company={nameAr:'شركة اختبار',vatNo:'300000000000003',city:'الخبر',zatcaProfile:profile},buyer={id:'C1',name:'Synthetic buyer',vatNo:'300000000000013',city:'الخبر',zatcaProfile:{...profile,idNumber:'9876543210',vatRegistered:'yes'}};
+const header={transaction:'standard',supplyDate:'2026-12-27'},date='2026-12-28',opts={today:date};
+const rental={id:'L1',desc:'Crane rental',qty:100,price:850,unit:'HOURLY',cat:'S',itemId:'RENT',invoicedQty:0},material={desc:'Material supply',qty:10,price:100,unit:'PCS',cat:'S',itemId:'MAT',account:'4200'};
+const coa=[['1200','asset'],['1210','asset'],['2100','liability'],['4100','revenue'],['4200','revenue'],['1100','asset'],['1300','asset']].map(([code,type])=>({code,type}));
+const data={company,customers:[buyer],settings:{vatRate:15},fyStart:'2026-01-01',coa,journal:[],invoices:[],items:[{id:'RENT',incomeAccount:'4100'},{id:'MAT',type:'material',salesAccount:'4200'}],invSettings:{nonStock:false},salesOrders:[{id:'SO1',customerId:'C1',status:'confirmed',lines:[rental]}],invoiceDrafts:[{id:'R1',date,soId:'SO1',qtys:{L1:100},retPct:10,zatcaDraft:header}],directInvoiceDrafts:[{id:'M1',date,customerId:'C1',lines:[material],zatcaDraft:header}]};
+const before=JSON.stringify(data);
+const r=plan(data,'so','R1',1,opts);
+assert.equal(r.total,'97750.00');assert.equal(r.retention,'9775.00');assert.equal(r.stockAccountingRequired,false);
+assert.deepEqual(r.journalLines,[{account:'1200',partner:'C1',debit:'87975.00',credit:'0.00'},{account:'1210',partner:'C1',debit:'9775.00',credit:'0.00'},{account:'4100',partner:'',debit:'0.00',credit:'85000.00'},{account:'2100',partner:'',debit:'0.00',credit:'12750.00'}]);
+const m=plan(data,'direct','M1',1,opts);assert.equal(m.total,'1150.00');assert.equal(m.stockAccountingRequired,true);assert.equal(JSON.stringify(data),before);
+const invoice={id:'INV-TEST',no:'INV-TEST',customerId:'C1',date,jeId:'INV-TEST',net:85000,vat:12750,total:97750,ret:9775},j={id:'INV-TEST',date,source:'INV',lines:r.journalLines};
+assert.equal(reconcileCandidate(r,invoice,j,data).status,'LOCAL_ACCOUNTING_CANDIDATE_MATCH');
+assert.equal(reconcileCandidate(r,invoice,j,data).postingEnabled,false);
+for(const [rule,mutate] of [['classification',x=>x.lines[3].account='1300'],['classification',x=>x.lines[0].partner='OTHER'],['classification',x=>x.lines[2].account='4200'],['classification',x=>{x.lines[0].debit='87974.00';x.lines[1].debit='9776.00';}]]){
+ const wrong=structuredClone(j);mutate(wrong);assert.throws(()=>reconcileCandidate(r,invoice,wrong,data),e=>e.rule==='ERP_LEDGER_CLASSIFICATION');
+}
+assert.throws(()=>reconcileCandidate(r,{...invoice,vat:12751},j,data),/VAT|vat/);
+assert.throws(()=>reconcileCandidate({...r,retention:'0.00'},invoice,j,data),/integrity/);
+assert.throws(()=>reconcileCandidate(r,{...invoice,id:''},j,data),/identity/);
+assert.throws(()=>reconcileCandidate(r,invoice,j,{...data,journal:[j]}),/duplicates/);
+assert.throws(()=>reconcileCandidate(r,invoice,j,{...data,invoices:[invoice]}),/duplicates/);
+const err=(mutate,pattern)=>{const x=structuredClone(data);mutate(x);assert.throws(()=>plan(x,'so','R1',2,opts),pattern);};
+err(x=>x.settings.taxLock=date,/locked/);
+err(x=>x.invoiceDrafts[0].date='2026-12-29',/date/);
+err(x=>x.coa.find(a=>a.code==='4100').active=false,/inactive/);
+err(x=>x.coa.find(a=>a.code==='2100').type='asset',/misclassified/);
+err(x=>x.invoiceDrafts[0].retPct=101,/Retention/);
+console.log('PASS real ERP draft exact journal candidates: rental 97750 including retention, material 1150 stock dependency, wrong balanced VAT/AR/revenue, duplicate, lock, date, account validation; NO ledger posting or clearance.');

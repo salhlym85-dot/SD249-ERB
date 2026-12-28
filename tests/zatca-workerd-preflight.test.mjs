@@ -34,13 +34,17 @@ try{
  seed.invoiceDrafts=[{id:'rental',no:'IDR-RENTAL',soId:'S1',qtys:{L1:100},status:'draft',date:'2026-12-28',zatcaDraft:{transaction:'standard',supplyDate:'2026-12-28'}}];
  const put=await api('data','PUT',{baseRev:0,data:seed},admin);assert.equal(put.status,200,JSON.stringify(put.body));
  assert.equal((await api('zatca/preflight/so/rental')).status,401);
+ const egsInputs={environment:'simulation',commonName:'TEST-EGS',manufacturer:'Synthetic maker',model:'test',serial:'01',organizationalUnit:'Khobar',location:'Synthetic address',industry:'Rental'};
+ const on=await api('zatca/onboarding/validate','POST',egsInputs,admin);assert.equal(on.status,200);assert.equal(on.body.status,'LOCAL_PROFILE_VALID_NOT_ONBOARDED',JSON.stringify(on.body));assert.equal(on.body.transmissionEnabled,false);
+ assert.equal((await api('zatca/onboarding/validate','POST',egsInputs)).status,401);
+
  const cold=await api('zatca/preflight/so/rental','GET',undefined,admin);
- assert.equal(cold.status,200,JSON.stringify(cold.body));assert.equal(cold.body.structuralValidation,'PASS',JSON.stringify(cold.body));assert.equal(cold.body.canonicalization,'PASS');assert.equal(cold.body.calculation.total,'97750.00');
+ assert.equal(cold.status,200,JSON.stringify(cold.body));assert.equal(cold.body.structuralValidation,'PASS',JSON.stringify(cold.body));assert.equal(cold.body.canonicalization,'PASS');assert.equal(cold.body.calculation.total,'97750.00');assert.equal(cold.body.accountingValidation.status,'LOCAL_JOURNAL_CANDIDATE_MATCH',JSON.stringify(cold.body));assert.equal(cold.body.accountingValidation.postingEnabled,false);
  const results=await Promise.all(Array.from({length:100},(_,i)=>api('zatca/preflight/direct/draft-'+i,'GET',undefined,admin)));
  for(const [i,r] of results.entries()){
   assert.equal(r.status,200,JSON.stringify(r.body));assert.equal(r.body.status,'LOCAL_PREFLIGHT_PASS_NOT_CLEARANCE',JSON.stringify(r.body));
   assert.equal(r.body.structuralValidation,'PASS');assert.equal(r.body.canonicalization,'PASS');assert.equal(r.body.calculation.total,((i+1)*115).toFixed(2));
-  assert.equal(r.body.productionEnabled,false);assert.equal(r.body.transmissionEnabled,false);assert.equal(r.body.officialSdkVerified,false);assert.equal(r.body.revision,put.body.rev);assert.ok(!('xml'in r.body)&&!('uuid'in r.body)&&!('snapshot'in r.body));
+  assert.equal(r.body.accountingValidation.status,'LOCAL_JOURNAL_CANDIDATE_MATCH',JSON.stringify(r.body));assert.equal(r.body.accountingValidation.postingEnabled,false);assert.ok(!('journalLines'in r.body.accountingValidation));assert.equal(r.body.productionEnabled,false);assert.equal(r.body.transmissionEnabled,false);assert.equal(r.body.officialSdkVerified,false);assert.equal(r.body.revision,put.body.rev);assert.ok(!('xml'in r.body)&&!('uuid'in r.body)&&!('snapshot'in r.body));
  }
  const d=await api('data','GET',undefined,admin);assert.equal(d.body.rev,put.body.rev);assert.equal(d.body.data.invoices.length,0);assert.equal(d.body.data.journal.length,0);
  const fiscal=await api('zatca/status','GET',undefined,admin);assert.equal(fiscal.body.environments.reduce((n,e)=>n+e.documentCount,0),0);assert.equal(fiscal.body.productionEnabled,false);
