@@ -59,6 +59,7 @@ const {FiscalStore}=require('./zatca-store');
 const ZatcaPreflight=require('./zatca-erp-preflight');
 const ZatcaPreflightXml=require('./zatca-preflight-xml');
 const ZatcaAccounting=require('./zatca-accounting-plan');
+const ZatcaFulfillment=require('./zatca-fulfillment-candidate');
 const ZatcaOnboarding=require('./zatca-onboarding-profile');
 let fiscalStore;
 function zatcaFiscalStore(){
@@ -177,6 +178,7 @@ async function api(req,res,route){
     try{
       const prepared=ZatcaPreflight.prepare(committed.data,zDraft[1],zDraft[2],committed.meta.rev);
       prepared.output.accountingValidation=ZatcaAccounting.diagnostic(committed.data,prepared);
+      prepared.output.fulfillmentValidation=ZatcaFulfillment.diagnostic(committed.data,prepared);
       const schemaDir=process.env.ZATCA_UBL_XSD_DIR||path.join(ROOT,'generated','zatca-runtime','schemas');
       const provider=fs.existsSync(path.join(schemaDir,'xsd','maindoc','UBL-Invoice-2.1.xsd'))?async xml=>{
         const {makeValidator}=await import('./zatca-xsd-node.mjs'),{invoiceHash}=await import('./zatca-hash-node.mjs');
