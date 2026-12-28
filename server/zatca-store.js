@@ -10,7 +10,7 @@ const ENVIRONMENTS=Object.freeze(['sandbox','simulation','production']);
 const COMPANY='sumou-company-v1',INITIAL_PIH='NWZlY2ViNjZmZmM4NmYzOGQ5NTI3ODZjNmQ2OTZjNzljMmRiYzIzOWRkNGU5MWI0NjcyOWQ3M2EyN2ZiNTdlOQ==';
 const UUID4=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const envCheck="CHECK(environment IN ('sandbox','simulation','production'))";
-const SCHEMA_VERSION=8;
+const SCHEMA_VERSION=9;
 const DDL=[
  "CREATE TABLE IF NOT EXISTS zatca_schema_version (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)",
  `CREATE TABLE IF NOT EXISTS zatca_settings(company_id TEXT NOT NULL, environment TEXT NOT NULL ${envCheck}, production_enabled INTEGER NOT NULL DEFAULT 0 CHECK(production_enabled=0),created_at TEXT NOT NULL, PRIMARY KEY(company_id,environment))`,
@@ -151,6 +151,22 @@ class FiscalStore{
     this.db.exec(`CREATE TRIGGER IF NOT EXISTS zatca_local_pdf_artifact_scope_v8 BEFORE INSERT ON zatca_document_artifacts WHEN NEW.kind='PDF_A3' BEGIN SELECT RAISE(ABORT,'Official PDF artifact remains disabled; local evidence is separate'); END`);
     this.db.exec('INSERT INTO zatca_schema_version VALUES(?,?)',8,stamp());
    }
+   if(current<9){
+    // Documented 303 exception only, still isolated in application code.
+    // Replace the transition trigger without rewriting any fiscal rows.
+    this.db.exec('DROP TRIGGER IF EXISTS zatca_state_transition');
+    this.db.exec(`CREATE TRIGGER zatca_state_transition BEFORE UPDATE OF status ON zatca_document_state WHEN NEW.status<>OLD.status AND NOT ((OLD.status='READY_FOR_CLEARANCE' AND NEW.status='PENDING_CLEARANCE') OR (OLD.status IN ('PENDING_CLEARANCE','RETRY_PENDING') AND NEW.status='SUBMITTING') OR (OLD.status='SUBMITTING' AND NEW.status IN ('CLEARED','REJECTED','CLEARANCE_UNKNOWN','RETRY_PENDING','OFFICIAL_FALLBACK_PENDING')) OR (OLD.status='CLEARANCE_UNKNOWN' AND NEW.status IN ('CLEARED','REJECTED','RETRY_PENDING','OFFICIAL_FALLBACK_PENDING','REPORTED_UNDER_OFFICIAL_FALLBACK')) OR (OLD.status='OFFICIAL_FALLBACK_PENDING' AND NEW.status IN ('REPORTED_UNDER_OFFICIAL_FALLBACK','CLEARANCE_UNKNOWN','REJECTED'))) BEGIN SELECT RAISE(ABORT,'Invalid clearance transition'); END`);
+    const prior303="EXISTS(SELECT 1 FROM zatca_submission_attempts a WHERE a.document_id=NEW.document_id AND a.outcome='OFFICIAL_FALLBACK' AND a.finished_at IS NOT NULL AND json_extract(a.response_json,'$.httpStatus')=303)";
+    this.db.exec(`CREATE TRIGGER IF NOT EXISTS zatca_fallback_evidence_v9 BEFORE UPDATE OF status ON zatca_document_state WHEN NEW.status<>OLD.status AND ((NEW.status IN ('OFFICIAL_FALLBACK_PENDING','REPORTED_UNDER_OFFICIAL_FALLBACK') AND NOT ${prior303}) OR (OLD.status='CLEARANCE_UNKNOWN' AND NEW.status IN ('CLEARED','RETRY_PENDING') AND ${prior303}) OR (NEW.status='REPORTED_UNDER_OFFICIAL_FALLBACK' AND NOT EXISTS(SELECT 1 FROM zatca_submission_attempts a WHERE a.document_id=NEW.document_id AND a.outcome='REPORTED' AND a.finished_at IS NOT NULL AND json_extract(a.response_json,'$.route')='REPORTING' AND json_extract(a.response_json,'$.httpStatus') IN (200,202)))) BEGIN SELECT RAISE(ABORT,'Explicit 303 and reporting lifecycle evidence required'); END`);
+    // Require the last, not merely any older, attempt to authorize a
+    // reporting transition after an uncertain result; prevent SQL-only
+    // reclassification of the documented 303 branch.
+    const lastAttempt=(outcome,route='REPORTING')=>`EXISTS(SELECT 1 FROM zatca_submission_attempts a WHERE a.document_id=NEW.document_id AND a.attempt_number=(SELECT MAX(b.attempt_number) FROM zatca_submission_attempts b WHERE b.document_id=NEW.document_id) AND a.outcome='${outcome}' AND a.finished_at IS NOT NULL AND json_extract(a.response_json,'$.route')='${route}')`;
+    this.db.exec(`CREATE TRIGGER IF NOT EXISTS zatca_fallback_latest_attempt_v9 BEFORE UPDATE OF status ON zatca_document_state WHEN NEW.status<>OLD.status AND ((OLD.status='CLEARANCE_UNKNOWN' AND NEW.status='OFFICIAL_FALLBACK_PENDING' AND NOT ${lastAttempt('RETRY_PENDING')}) OR (NEW.status='REPORTED_UNDER_OFFICIAL_FALLBACK' AND NOT ${lastAttempt('REPORTED')}) OR (NEW.status='REJECTED' AND ${prior303} AND NOT ${lastAttempt('REJECTED')})) BEGIN SELECT RAISE(ABORT,'Latest explicit reporting attempt required'); END`);
+    this.db.exec(`CREATE TRIGGER IF NOT EXISTS zatca_reported_synthetic_v9 BEFORE UPDATE OF status ON zatca_document_state WHEN NEW.status='REPORTED_UNDER_OFFICIAL_FALLBACK' AND NEW.status<>OLD.status AND NOT EXISTS(SELECT 1 FROM zatca_validation_results v WHERE v.document_id=NEW.document_id AND v.validator='SYNTHETIC_REPORTING_TEST_ONLY' AND json_extract(v.result_json,'$.officialReportingVerified')=0) BEGIN SELECT RAISE(ABORT,'Isolated local reporting evidence required; live reporting disabled'); END`);
+    this.db.exec('INSERT INTO zatca_schema_version VALUES(?,?)',9,stamp());
+   }
+
   });
  }
  audit(env,egs,doc,action,who,detail={}){

@@ -5,6 +5,7 @@ import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
 import storage from '../server/zatca-store.js';
 import lifecycle from '../server/zatca-local-lifecycle.js';
+import Recovery from '../server/zatca-recovery-checkpoint.js';
 import {localIssuer} from '../server/zatca-local-issue.mjs';
 import {invoiceHash} from '../server/zatca-hash-node.mjs';
 const folder=mkdtempSync(join(tmpdir(),'sumou-zatca-local-lifecycle-'));
@@ -51,7 +52,7 @@ try{
  assert.equal(flow.reconcile(environment,first.id,retry,actor).status,'RETRY_PENDING');
  assert.equal(claim(first.id),null);await pause(1050);
  const again=claim(first.id);assert.ok(again);const old=drow(first.id);assert.equal(again.uuid,old.uuid);assert.equal(again.icv,old.icv);assert.deepEqual(again.xml,Buffer.from(old.submitted_xml));assert.equal(again.invoiceHash,old.invoice_hash);
- assert.throws(()=>finish(first.id,again,{testOnly:true,outcome:'REJECTED',httpStatus:500,code:'SYNTHETIC_5XX'}),/Explicit rejection evidence/);
+ assert.throws(()=>finish(first.id,again,{testOnly:true,outcome:'REJECTED',httpStatus:500,explicitRejection:true,code:'SYNTHETIC_5XX'}),/Explicit rejection evidence/);
  assert.equal(finish(first.id,again,rejection).status,'REJECTED');
  assert.throws(()=>finish(first.id,again,rejection),/no longer eligible/);
  const interleaved=await create('TEST-2');const revised=await create('TEST-1',{replacesId:first.id});
@@ -61,6 +62,36 @@ try{
  assert.throws(()=>finish(revised.id,corrected,{testOnly:true,outcome:'OFFICIAL_FALLBACK',httpStatus:303,code:'SYNTHETIC_REDIRECT'}),/disablement/);
  assert.equal(finish(revised.id,corrected,{testOnly:true,outcome:'OFFICIAL_FALLBACK',httpStatus:303,explicitClearanceDisabled:true,code:'SYNTHETIC_OFFICIAL_DISABLEMENT'}).status,'OFFICIAL_FALLBACK_PENDING');
  assert.equal(claim(revised.id),null);
+ // Official documented 303 is a distinct route. Only exact same persisted
+ // bytes, never another fiscal invoice; no fake QR or clearance artifacts.
+ const fallback=flow.claimFallback(environment,revised.id,actor);
+ assert.equal(fallback.uuid,revised.uuid);assert.equal(fallback.icv,revised.icv);assert.deepEqual(fallback.xml,Buffer.from(drow(revised.id).submitted_xml));assert.equal(fallback.invoiceHash,revised.invoiceHash);
+ assert.equal(flow.claimFallback(environment,revised.id,actor),null);
+ assert.equal(flow.claimFallback(environment,interleaved.id,actor),null);
+ const recoveryOptions={isolatedTest:true,canonicalHash:invoiceHash},erp={data:{},meta:{rev:1}};
+ assert.equal(Recovery.checkpoint(store,erp,recoveryOptions).requiresReconciliation,1);
+ const reported={testOnly:true,outcome:'REPORTED',code:'SYNTHETIC_REPORTED',httpStatus:202,response:{reportingStatus:'REPORTED',validationResults:{status:'WARNING',infoMessages:[],warningMessages:[{code:'TEST',message:'Synthetic warning',status:'WARNING'}],errorMessages:[]}}};
+ assert.throws(()=>flow.finishFallback(environment,revised.id,fallback.attemptId,{...reported,httpStatus:500},actor),/inconsistent/);
+ assert.throws(()=>flow.finishFallback(environment,revised.id,fallback.attemptId,{...reported,response:{...reported.response,reportingStatus:'NOT_REPORTED'}},actor),/inconsistent/);
+ assert.throws(()=>finish(revised.id,fallback,{...reported,outcome:'CLEARED'}),/no longer eligible/);
+ assert.equal(flow.finishFallback(environment,revised.id,fallback.attemptId,unknown,actor).status,'CLEARANCE_UNKNOWN');
+ assert.throws(()=>adapter.exec("UPDATE zatca_document_state SET status='OFFICIAL_FALLBACK_PENDING' WHERE document_id=?",revised.id),/Latest explicit reporting attempt/);
+ assert.throws(()=>adapter.exec("UPDATE zatca_document_state SET status='REPORTED_UNDER_OFFICIAL_FALLBACK' WHERE document_id=?",revised.id),/reporting evidence|reporting lifecycle|reporting attempt/);
+
+ assert.throws(()=>flow.reconcile(environment,revised.id,{...rejection,reconciliationEvidence:true},actor),/separate reporting/);
+ assert.throws(()=>flow.reconcileFallback(environment,revised.id,reported,actor),/reconciliation evidence/);
+ assert.equal(flow.reconcileFallback(environment,revised.id,{...retry,reconciliationEvidence:true},actor).status,'OFFICIAL_FALLBACK_PENDING');
+ assert.equal(flow.claimFallback(environment,revised.id,actor),null);await pause(1050);
+ const secondFallback=flow.claimFallback(environment,revised.id,actor);
+ assert.deepEqual(secondFallback.xml,fallback.xml);assert.equal(secondFallback.uuid,fallback.uuid);
+ await pause(1050);assert.equal(flow.recover(environment,{olderThanSeconds:1},actor),1);
+ assert.equal(flow.reconcileFallback(environment,revised.id,{...reported,reconciliationEvidence:true},actor).status,'REPORTED_UNDER_OFFICIAL_FALLBACK');
+ assert.equal(flow.claimFallback(environment,revised.id,actor),null);assert.equal(claim(revised.id),null);
+ assert.equal(adapter.one("SELECT COUNT(*) AS n FROM zatca_document_artifacts WHERE document_id=?",revised.id).n,0);
+ assert.equal(adapter.one("SELECT COUNT(*) AS n FROM zatca_validation_results WHERE document_id=? AND validator='SYNTHETIC_REPORTING_TEST_ONLY'",revised.id).n,1);
+ assert.equal(Recovery.checkpoint(store,erp,recoveryOptions).requiresReconciliation,0);
+ assert.throws(()=>store.customerArtifact(environment,revised.id,'CLEARED_XML'),/Customer delivery disabled/);
+
  enqueue(interleaved.id);claim(interleaved.id);await pause(1050);
  db.close();adapter=dbAdapter();store=new storage.FiscalStore(adapter);flow=new lifecycle.LocalFiscalLifecycle(store,{canonicalHash:invoiceHash,isolatedTest:true});issue=localIssuer(store,schemas);
  assert.equal(flow.recover(environment,{olderThanSeconds:1},actor),1);assert.equal(flow.recover(environment,{olderThanSeconds:1},actor),0);assert.equal(claim(interleaved.id),null);
@@ -92,7 +123,19 @@ try{
  assert.ok(history.documents.some(d=>d.id===interleaved.id));assert.equal(history.officialClearanceVerified,false);assert.equal(history.customerDeliveryEnabled,false);
  assert.throws(()=>store.customerArtifact(environment,interleaved.id,'CLEARED_XML'),/Customer delivery disabled/);
  assert.throws(()=>store.customerArtifact(environment,interleaved.id,'PDF_A3'),/Customer delivery disabled/);
+ const rejectedFallback=await create('TEST-FALLBACK-REJECT');
+ enqueue(rejectedFallback.id);const rc=claim(rejectedFallback.id);
+ finish(rejectedFallback.id,rc,{testOnly:true,outcome:'OFFICIAL_FALLBACK',httpStatus:303,explicitClearanceDisabled:true,code:'SYNTHETIC_303'});
+ const rf=flow.claimFallback(environment,rejectedFallback.id,actor);
+ const rejectReport={testOnly:true,outcome:'REJECTED',code:'SYNTHETIC_REPORT_REJECT',httpStatus:400,explicitRejection:true,response:{reportingStatus:'NOT_REPORTED',validationResults:{status:'ERROR',infoMessages:[],warningMessages:[],errorMessages:[{code:'TEST',message:'Synthetic error',status:'ERROR'}]}}};
+ assert.throws(()=>flow.finishFallback(environment,rejectedFallback.id,rf.attemptId,{...rejectReport,httpStatus:503},actor),/inconsistent/);
+ assert.equal(flow.finishFallback(environment,rejectedFallback.id,rf.attemptId,rejectReport,actor).status,'REJECTED');
+ const correctedReport=await create('TEST-FALLBACK-REJECT',{replacesId:rejectedFallback.id});
+ assert.equal(correctedReport.icv,rejectedFallback.icv+1);assert.notEqual(correctedReport.uuid,rejectedFallback.uuid);
+ assert.equal(drow(correctedReport.id).pih,rejectedFallback.invoiceHash);
+ assert.ok(Recovery.checkpoint(store,erp,recoveryOptions).anchor);
 
 
- console.log('PASS isolated test lifecycle only: partial credit reservations, excessive credit denial, debit reference, duplicate claim, timeout/unknown, no replacement, safe same-byte retry, explicit rejection and corrected hash chain, 303-only fallback, crash/restart unknown, synthetic structural clearance and immutable returned bytes; no official clearance or accounting/PDF claimed.');
+
+ console.log('PASS isolated test lifecycle only: partial credit reservations, excessive credit denial, debit reference, duplicate claim, timeout/unknown, no replacement, safe same-byte retry, explicit rejection and corrected hash chain, 303-only reporting fallback, same-byte retry, reporting rejection/reconciliation, no false clearance, checkpoint and crash/restart unknown, synthetic structural clearance and immutable returned bytes; no official clearance or accounting/PDF claimed.');
 }finally{db.close();rmSync(folder,{recursive:true,force:true});}
