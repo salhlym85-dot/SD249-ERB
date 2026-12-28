@@ -67,6 +67,16 @@ const make=(environment,egsId,businessId,seq,other={})=>{const issuedAt=new Date
  assert.ok(diag.environments.filter(x=>x.environment!=='sandbox').every(x=>x.documentCount===0&&x.pendingCount===0&&x.certificateCount===0));
  assert.doesNotMatch(JSON.stringify(diag),/private-handle|secret-handle|synthetic-fingerprint/);
  assert.equal(diag.readiness.xmlOfficialSdk,'NOT_VERIFIED');assert.equal(diag.readiness.apiSpecification,'NOT_VERIFIED');assert.equal(diag.readiness.apiClearance,'BLOCKED');assert.equal(diag.readiness.production,'BLOCKED');
+ assert.deepEqual(sandbox.certificateWindows,{INVALID_DATES:106,NOT_YET_VALID:0,EXPIRED:0,EXPIRING_WITHIN_30_DAYS:0,WITHIN_STORED_DATES:0});
+ const dateOffset=d=>new Date(Date.now()+d*86400000).toISOString();
+ // These are intentionally synthetic database metadata, not valid certs.
+ for(const [idx,start,end] of [[1,dateOffset(-60),dateOffset(-1)],[2,dateOffset(1),dateOffset(90)],[3,dateOffset(-1),dateOffset(7)],[4,dateOffset(-1),dateOffset(90)],[5,'2026-02-30T00:00:00.000Z',dateOffset(90)],[6,dateOffset(2),dateOffset(1)]])
+  adapter.exec('INSERT INTO zatca_certificates VALUES(?,?,?,?,?,?,?,?,?,?,?,?)','WINDOW-'+idx,COMPANY,'sandbox','A','COMPLIANCE','synthetic-fingerprint-'+idx,'private-handle-'+idx,'secret-handle-'+idx,start,end,'LOCAL_TEST_ONLY',dateOffset(1));
+ const after=store.diagnostics().environments.find(x=>x.environment==='sandbox');
+ assert.equal(after.certificateCount,112);assert.deepEqual(after.certificateWindows,{INVALID_DATES:108,NOT_YET_VALID:1,EXPIRED:1,EXPIRING_WITHIN_30_DAYS:1,WITHIN_STORED_DATES:1});
+ const recent=store.history('sandbox').certificates.filter(x=>x.id.startsWith('WINDOW-'));
+ assert.equal(recent.length,6);assert.equal(recent.find(x=>x.id==='WINDOW-1').storedDateWindow,'EXPIRED');assert.equal(recent.find(x=>x.id==='WINDOW-2').storedDateWindow,'NOT_YET_VALID');assert.equal(recent.find(x=>x.id==='WINDOW-3').storedDateWindow,'EXPIRING_WITHIN_30_DAYS');assert.equal(recent.find(x=>x.id==='WINDOW-4').storedDateWindow,'WITHIN_STORED_DATES');assert.equal(recent.find(x=>x.id==='WINDOW-5').storedDateWindow,'INVALID_DATES');assert.ok(recent.every(x=>x.officialCsidVerified===false));
+
 
  assert.throws(()=>store.history('sandbox',{auditPage:0}),/filter/);assert.throws(()=>store.history('sandbox',{certificatePage:1.5}),/filter/);
 

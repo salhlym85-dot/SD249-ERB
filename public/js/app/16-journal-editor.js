@@ -520,6 +520,10 @@ function zatcaReadinessCard(){
  const ar=document.documentElement?.lang==='ar';
  return `<div class="card"><h3>${ar?'الفوترة الإلكترونية – هيئة الزكاة والضريبة والجمارك':'ZATCA E-Invoicing'}</h3><p class="muted">${ar?'المرحلة الثانية: التحقق من الجاهزية الفنية فقط. الإرسال إلى الهيئة والإصدار الإنتاجي معطلان.':'Phase 2: technical readiness diagnostics only. ZATCA transmission and production issuance are disabled.'}</p><div class="actions"><button type="button" onclick="loadZatcaReadiness(this)">${ar?'فحص الجاهزية':'Check readiness'}</button></div><div data-zatca-readiness aria-live="polite"></div>${zatcaOnboardingCheckForm(ar)}${zatcaHistoryPanel(ar)}</div>`;
 }
+function zatcaStoredCertificateLabels(ar){
+ const L=(en,aa)=>ar?aa:en;
+ return {INVALID_DATES:L('Invalid stored dates','تواريخ محفوظة غير صالحة'),NOT_YET_VALID:L('Stored start date in future','تاريخ بدء محفوظ مستقبلي'),EXPIRED:L('Stored expiry passed','انقضى تاريخ الانتهاء المحفوظ'),EXPIRING_WITHIN_30_DAYS:L('Stored expiry within 30 days','تاريخ الانتهاء المحفوظ خلال 30 يومًا'),WITHIN_STORED_DATES:L('Within stored dates — not verified','ضمن التواريخ المحفوظة – دون تحقق')};
+}
 function zatcaHistoryPanel(ar){
  const L=(en,aa)=>ar?aa:en;
  return `<details class="card"><summary>${L('Fiscal history and diagnostics','سجل المستندات والتشخيص')}</summary><p class="muted">${L('Local records are not ZATCA approvals. Customer delivery and transmission are disabled.','السجلات المحلية ليست اعتمادًا من الهيئة. التسليم للعملاء والإرسال معطلان.')}</p>
@@ -561,7 +565,9 @@ async function zatcaFetchHistory(button,page,auditPage=1,certificatePage=1){
   table(L('Local documents','المستندات المحلية'),[L('Number','الرقم'),L('Type','النوع'),L('Unit','الوحدة'),L('Local status','الحالة المحلية'),L('Attempts','المحاولات'),L('Accounting','المحاسبة'),L('Artifact','المرفق')],
    r.documents.map(d=>[d.number,d.type,d.unitId,label[d.status]||L('Unknown','غير معروف'),d.attempts,d.accountingState,d.artifactState]));
   paging('documents',page,r.count);
-  table(L('Certificate metadata — no official verification','بيانات الشهادات — دون تحقق رسمي'),[L('Unit','الوحدة'),L('Kind','النوع'),L('Expiry','الانتهاء'),L('Local status','الحالة المحلية')],r.certificates.map(c=>[c.unitId,c.kind,c.notAfter,c.status]));
+  const certificateLabels=zatcaStoredCertificateLabels(ar);
+  if(r.certificates.some(c=>c.officialCsidVerified!==false||!Object.hasOwn(certificateLabels,c.storedDateWindow)))throw Error('Unexpected certificate history status');
+  table(L('Certificate metadata — no official verification','بيانات الشهادات — دون تحقق رسمي'),[L('Unit','الوحدة'),L('Kind','النوع'),L('Expiry','الانتهاء'),L('Local status','الحالة المحلية'),L('Stored date window only','فترة التواريخ المحفوظة فقط')],r.certificates.map(c=>[c.unitId,c.kind,c.notAfter,c.status,certificateLabels[c.storedDateWindow]]));
   paging('certificates',certificatePage,r.certificateCount);
   table(L('Local audit events','أحداث التدقيق المحلية'),[L('Action','الإجراء'),L('Actor','المستخدم'),L('Time','الوقت'),L('Unit','الوحدة')],r.audits.map(a=>[a.action,a.actor,a.at,a.unitId]));
   paging('audit',auditPage,r.auditCount);
@@ -603,7 +609,9 @@ async function loadZatcaReadiness(button){
   const labels={PASS:L('Local check passed','نجح الفحص المحلي'),IMPLEMENTED_LOCAL:L('Local implementation only','تنفيذ محلي فقط'),NOT_VERIFIED:L('Not verified','غير متحقق'),BLOCKED:L('Blocked','غير متاح')};
   const counts=['documentCount','pendingCount','rejectedCount','reconciliationCount','missingStateCount','certificateCount'];
   const count=n=>Number.isSafeInteger(n)&&n>=0;
-  if(!Number.isSafeInteger(x.schemaVersion)||x.schemaVersion<1||x.productionEnabled!==false||x.transmissionEnabled!==false||x.officialConnectionVerified!==false||x.customerDeliveryEnabled!==false||!Array.isArray(x.environments)||x.environments.length!==3||new Set(x.environments.map(r=>r.environment)).size!==3||x.environments.some(r=>!Object.hasOwn(messages,r.environment)||!Array.isArray(r.units)||!counts.every(k=>count(r[k]))||r.officialCsidVerified!==false||r.pendingCount+r.rejectedCount+r.reconciliationCount+r.missingStateCount>r.documentCount)||!x.readiness||Object.keys(stages).some(k=>!Object.hasOwn(labels,x.readiness[k])))throw Error('Unexpected fiscal status');
+  const certificateLabels=zatcaStoredCertificateLabels(ar),validCertificateSummary=r=>r.certificateWindows&&Object.keys(certificateLabels).every(k=>count(r.certificateWindows[k]))&&Object.values(r.certificateWindows).length===Object.keys(certificateLabels).length&&Object.values(r.certificateWindows).reduce((sum,n)=>sum+n,0)===r.certificateCount;
+
+  if(!Number.isSafeInteger(x.schemaVersion)||x.schemaVersion<1||x.productionEnabled!==false||x.transmissionEnabled!==false||x.officialConnectionVerified!==false||x.customerDeliveryEnabled!==false||!Array.isArray(x.environments)||x.environments.length!==3||new Set(x.environments.map(r=>r.environment)).size!==3||x.environments.some(r=>!Object.hasOwn(messages,r.environment)||!Array.isArray(r.units)||!counts.every(k=>count(r[k]))||r.officialCsidVerified!==false||!validCertificateSummary(r)||r.pendingCount+r.rejectedCount+r.reconciliationCount+r.missingStateCount>r.documentCount)||!x.readiness||Object.keys(stages).some(k=>!Object.hasOwn(labels,x.readiness[k])))throw Error('Unexpected fiscal status');
   output.textContent=L('Fiscal database schema: version ','قاعدة البيانات المالية: الإصدار ')+x.schemaVersion+' | '+L('Official connection not verified; transmission disabled. Customer delivery disabled.','الربط الرسمي غير متحقق؛ الإرسال معطل. التسليم للعملاء معطل.');
   const section=(title,attribute)=>{const box=document.createElement('div');box.setAttribute(attribute,'');const h=document.createElement('h4');h.textContent=title;box.appendChild(h);output.appendChild(box);return box;};
   const line=(parent,text)=>{const p=document.createElement('p');p.className='muted';p.textContent=text;parent.appendChild(p);return p;};
@@ -615,6 +623,8 @@ async function loadZatcaReadiness(button){
    const metrics=line(box,L('Pending: ','قيد الانتظار: ')+row.pendingCount+' | '+L('Rejected: ','المرفوضة: ')+row.rejectedCount+' | '+L('Needs reconciliation: ','تحتاج تسوية: ')+row.reconciliationCount);metrics.dataset.zatcaCounts='';
    if(row.missingStateCount)line(box,L('Records missing lifecycle state — investigate: ','سجلات دون حالة دورة حياة – تحتاج مراجعة: ')+row.missingStateCount);
    line(box,L('Local certificate records: ','سجلات الشهادات المحلية: ')+row.certificateCount+' | '+L('Official CSID not verified','شهادة الربط الرسمية غير متحققة'));
+   if(row.certificateCount){const summary=line(box,Object.entries(certificateLabels).map(([k,label])=>label+': '+row.certificateWindows[k]).join(' | '));summary.dataset.zatcaCertificateWindows='';}
+
    for(const u of row.units)line(box,u.id+' · '+(u.profileRevision?L('Local profile saved: revision ','ملف محلي محفوظ: مراجعة ')+u.profileRevision:L('Local unit without saved profile','وحدة محلية دون ملف محفوظ'))+' · '+L('Not registered with ZATCA','غير مسجلة لدى الهيئة'));
   }
  }catch(_){output.textContent=ar?'تعذر قراءة حالة الجاهزية. لا يوجد تأكيد للاتصال بالهيئة.':'Could not read readiness. No verified ZATCA connection.';}finally{button.disabled=false;}
