@@ -6,6 +6,14 @@ workers_dev = true
 preview_urls = false
 send_metrics = false
 
+[build]
+command = "node tools/prepare-zatca-runtime.mjs"
+
+[[rules]]
+type = "Data"
+globs = ["**/*.xsd"]
+fallthrough = true
+
 [assets]
 directory = "./public"
 binding = "ASSETS"

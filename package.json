@@ -81,6 +81,10 @@
   },
   "dependencies": {
     "@xmldom/xmldom": "0.9.12",
+    "fflate": "0.8.2",
     "libxml2-wasm": "0.7.2"
+  },
+  "devDependencies": {
+    "wrangler": "4.177.0"
   }
 }

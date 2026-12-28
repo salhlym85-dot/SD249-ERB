@@ -35,8 +35,8 @@ jobs:
           echo "CHROME_PATH=$(node -e "console.log(require('playwright').chromium.executablePath())")" >> "$GITHUB_ENV"
       - name: Prepare pinned official UBL schemas
         run: |
-          unzip -q third_party/oasis-ubl-2.1-invoice-xsd.zip -d "$RUNNER_TEMP/ubl-2.1"
-          echo "ZATCA_UBL_XSD_DIR=$RUNNER_TEMP/ubl-2.1" >> "$GITHUB_ENV"
+          node tools/prepare-zatca-runtime.mjs
+          echo "ZATCA_UBL_XSD_DIR=$GITHUB_WORKSPACE/generated/zatca-runtime/schemas" >> "$GITHUB_ENV"
       # The sidebar test opens the single-file build.
       - name: Build the single-file version
         run: node tools/build-single.js
