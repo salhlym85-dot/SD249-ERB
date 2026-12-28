@@ -32,15 +32,15 @@ function adapter(filename){
  const params=p=>p.map(v=>v instanceof ArrayBuffer?new Uint8Array(v):v);
  return {db,exec:(q,...p)=>db.prepare(q).run(...params(p)),rows:(q,...p)=>db.prepare(q).all(...params(p)),one:(q,...p)=>db.prepare(q).get(...params(p))||null,tx(fn){db.exec('BEGIN IMMEDIATE');try{const v=fn();db.exec('COMMIT');return v;}catch(e){db.exec('ROLLBACK');throw e;}}};
 }
-async function localClear(store,erp){
+async function localClear(store,erp,kind='direct',reservation=false){
  store.registerUnit({environment,egsId,serial:'Synthetic serial'},actor);
- const source=preflight.prepare(erp.data,'direct','draft1',erp.meta.rev).snapshot;assert.ok(source);
- const issue=localIssuer(store,schemas),created=await issue({environment,egsId,businessId:'draft1',snapshot:{...source,businessNumber:'TEST-POST-001'}},actor);
+ const source=preflight.prepare(erp.data,kind,'draft1',erp.meta.rev).snapshot;assert.ok(source);
+ const issue=localIssuer(store,schemas),created=await issue({environment,egsId,businessId:'draft1',snapshot:{...source,businessNumber:'TEST-POST-001'},...(reservation?{linkedReservation:{data:erp.data,revision:erp.meta.rev,kind,isolatedTest:true}}:{})},actor);
  const flow=new lifecycle.LocalFiscalLifecycle(store,{canonicalHash:invoiceHash,isolatedTest:true});
  flow.queue(environment,created.id,actor);const claim=flow.claim(environment,created.id,actor);
  const d=store.db.one('SELECT * FROM zatca_documents WHERE id=?',created.id),xml=Buffer.from(d.submitted_xml).toString('utf8');
  const time=new Date(d.issue_date+'T'+d.issue_time+'+03:00').toISOString().replace('.000Z','Z');
- const values=[source.seller.name,source.seller.vatNo,time,'97750.00','12750.00',Buffer.from(d.invoice_hash,'base64'),Buffer.from('dummy signature'),Buffer.from('dummy public key')];
+ const values=[source.seller.name,source.seller.vatNo,time,JSON.parse(d.snapshot_json).calculation.total,JSON.parse(d.snapshot_json).calculation.vat,Buffer.from(d.invoice_hash,'base64'),Buffer.from('dummy signature'),Buffer.from('dummy public key')];
  const qr=Buffer.concat(values.map((x,i)=>{const b=Buffer.isBuffer(x)?x:Buffer.from(x);return Buffer.concat([Buffer.from([i+1,b.length]),b]);})).toString('base64');
  const stamp='<ext:UBLExtensions><ext:UBLExtension><ext:ExtensionContent><ds:Signature xmlns:ds="http://www.w3.org/2000/09/xmldsig#"><ds:SignatureValue>c3ludGhldGlj</ds:SignatureValue></ds:Signature></ext:ExtensionContent></ext:UBLExtension></ext:UBLExtensions>';
  const ref='<cac:AdditionalDocumentReference><cbc:ID>QR</cbc:ID><cac:Attachment><cbc:EmbeddedDocumentBinaryObject mimeCode="text/plain">'+qr+'</cbc:EmbeddedDocumentBinaryObject></cac:Attachment></cac:AdditionalDocumentReference>';
@@ -98,5 +98,74 @@ try{
  assert.equal(parallel.filter(x=>x.status==='LOCAL_TEST_ALREADY_POSTED').length,99);
  assertPosted(worker.zatca,worker.current(),wid);
  assert.equal(worker.current().meta.rev,2);
+ const stockData=fixture();
+ stockData.invSettings={...stockData.invSettings,nonStock:false,defaultWh:'WH1',costing:'fifo'};
+ stockData.warehouses=[{id:'WH1',name:'Synthetic warehouse',active:true}];
+ stockData.items=[{id:'MAT',name:'Synthetic serialized material',type:'material',unit:'PCS',trackSerial:true,inventoryAccount:'1400',expenseAccount:'5100',salesAccount:'4100'}];
+ for(const [code,name,type] of [['1400','Synthetic inventory','asset'],['5100','Synthetic cost of sales','expense']])if(!stockData.coa.some(a=>a.code===code))stockData.coa.push({code,name,type});
+ stockData.stockLots=[{id:'LOT1',itemId:'MAT',whId:'WH1',receivedOn:'2026-12-27',unitCost:80}];
+ stockData.stockMoves=[{id:'MV1',seq:1,itemId:'MAT',whId:'WH1',lotId:'LOT1',date:'2026-12-27',qty:1,value:80,unitCost:80,type:'opening'}];
+ stockData.stockSeq=1;
+ stockData.stockSerials=[{id:'SERIAL1',serial:'SYNTHETIC-1',itemId:'MAT',whId:'WH1',lotId:'LOT1',status:'in'}];
+ stockData.directInvoiceDrafts=[{id:'draft1',no:'DR-M-1',date,customerId:'C1',whId:'WH1',lines:[{desc:'Synthetic material',itemId:'MAT',qty:1,price:1000,unit:'PCS',cat:'S',account:'4100'}],zatcaDraft:{transaction:'standard',supplyDate:'2026-12-27'}}];
+ const ss=sqliteStorage(join(folder,'stock.sqlite'));
+ try{
+  const w=new ErpStore(ss);w.commit(stockData,w.current(),user,'isolated serialized stock setup',{strict:true});
+  const sid=await localClear(w.zatca,w.current(),'direct',true);
+  posting.prepare(w.zatca,environment,sid,w.current(),actor,auth);
+  assert.throws(()=>posting.applyWorker(w.zatca,environment,sid,actor,{...auth,failInsideWorkerCommit:true},w,user),/Injected crash/);
+  assert.equal(w.current().data.stockMoves.length,1);assert.equal(w.current().data.stockSerials[0].status,'in');
+  const retries=await Promise.all(Array.from({length:100},async()=>{await new Promise(r=>setImmediate(r));return posting.applyWorker(w.zatca,environment,sid,actor,auth,w,user);}));
+  assert.equal(retries.filter(r=>r.status==='LOCAL_TEST_POSTED').length,1);
+  const posted=w.current().data;
+  assert.equal(posted.invoices.length,1);assert.equal(posted.invoices[0].total,1150);
+  assert.equal(posted.journal.length,2);assert.equal(posted.stockMoves.length,2);assert.equal(posted.stockMoves[1].qty,-1);assert.equal(posted.stockMoves[1].value,-80);
+  assert.equal(posted.stockSerials[0].status,'out');assert.equal(posted.stockSerials[0].moveOutId,posted.stockMoves[1].id);
+  const cogs=posted.journal.find(x=>x.source==='COGS');assert.equal(cogs.lines.reduce((s,l)=>s+l.debit,0),80);assert.equal(cogs.lines.reduce((s,l)=>s+l.credit,0),80);
+  assert.equal(w.zatca.activeStockReservations(environment).length,0);
+  const altered=structuredClone(posted);altered.stockMoves[1].value=-79;
+  assert.throws(()=>w.commit(altered,w.current(),user,'tamper stock'),/altered/);
+  console.log('PASS serialized direct material allocation, atomic rollback, 100 posting retries, 1150 receivable, 80 cost of sales and single issue; immutable stock movement.');
+ }finally{ss.close();}
+ const rentalData=fixture();
+ rentalData.directInvoiceDrafts=[];
+ rentalData.settings.g1={...rentalData.settings.g1,deliveredOnly:true};
+ rentalData.salesOrders=[{id:'SO1',no:'SO-TEST-1',kind:'service',customerId:'C1',status:'confirmed',lines:[{id:'L1',desc:'Rental service',unit:'HOURLY',qty:2,invoicedQty:0,price:1000,cat:'S',account:'4100'}]}];
+ rentalData.customerTimesheets=[{id:'CTS1',soId:'SO1',customerId:'C1',status:'approved',ref:'SIGNED-TEST',startDate:'2026-12-27',endDate:'2026-12-27',rows:[{soLineId:'L1',day:'2026-12-27',qty:1}]}];
+ rentalData.invoiceDrafts=[{id:'draft1',no:'DR-RENT-1',date,soId:'SO1',qtys:{L1:1},zatcaDraft:{transaction:'standard',supplyDate:'2026-12-27'}}];
+ const rs=sqliteStorage(join(folder,'rental.sqlite'));
+ try{
+  const w=new ErpStore(rs);w.commit(rentalData,w.current(),user,'isolated approved timesheet setup',{strict:true});
+  const rid=await localClear(w.zatca,w.current(),'so',true);
+  posting.prepare(w.zatca,environment,rid,w.current(),actor,auth);posting.applyWorker(w.zatca,environment,rid,actor,auth,w,user);
+  const posted=w.current().data;
+  assert.equal(posted.invoices.length,1);assert.equal(posted.invoices[0].total,1150);
+  assert.equal(posted.invoices[0].soId,'SO1');assert.equal(posted.invoices[0].fulfillment[0].id,'CTS1');assert.equal(posted.invoices[0].fulfillment[0].qty,1);
+  assert.equal(posted.salesOrders[0].lines[0].invoicedQty,1);assert.equal(posted.invoiceDrafts.length,0);assert.equal(posted.journal.length,1);
+  assert.equal(w.zatca.activeFulfillmentReservations(environment,'SO1').length,0);
+  console.log('PASS linked equipment rental posting, approved timesheet and order counters reconciled; no duplicate stock/ledger movement.');
+ }finally{rs.close();}
+ const delivered=structuredClone(stockData);
+ delivered.items[0].trackSerial=false;delivered.stockSerials=[];
+ delivered.directInvoiceDrafts=[];
+ delivered.salesOrders=[{id:'SO-M',no:'SO-M-1',kind:'materials',customerId:'C1',status:'confirmed',lines:[{id:'L-M',desc:'Material supply',itemId:'MAT',unit:'PCS',qty:3,invoicedQty:0,price:1000,cat:'S',account:'4100'}]}];
+ delivered.settings.g1={...delivered.settings.g1,deliveredOnly:true};
+ delivered.stockLots=[{id:'LOT1',itemId:'MAT',whId:'WH1',receivedOn:'2026-12-26',unitCost:33.333333}];
+ delivered.stockMoves=[{id:'MV1',seq:1,itemId:'MAT',whId:'WH1',lotId:'LOT1',date:'2026-12-26',qty:3,value:100,unitCost:33.333333,type:'opening'},{id:'MV2',seq:2,itemId:'MAT',whId:'WH1',lotId:'LOT1',date:'2026-12-27',qty:-3,value:-100,unitCost:33.333333,type:'delivery',src:'DN:SD1'}];
+ delivered.stockSeq=2;
+ delivered.deliveryNotes=[{id:'DN1',soId:'SO-M',customerId:'C1',status:'delivered',date:'2026-12-27',physicalId:'SD1',stockWh:'WH1',rows:[{soLineId:'L-M',qty:3}]}];
+ delivered.stockDocs=[{id:'SD1',sourceId:'DN1',type:'delivery',whId:'WH1',date:'2026-12-27',value:100,lines:[{itemId:'MAT',lineId:'L-M',orderQty:3,qty:3,value:100,moves:['MV2']}]}];
+ delivered.invoiceDrafts=[{id:'draft1',no:'DR-D-1',date,soId:'SO-M',qtys:{'L-M':1},dnIds:['DN1'],zatcaDraft:{transaction:'standard',supplyDate:'2026-12-27'}}];
+ const ds=sqliteStorage(join(folder,'delivered.sqlite'));
+ try{
+  const w=new ErpStore(ds);w.commit(delivered,w.current(),user,'isolated physically delivered materials setup',{strict:true});
+  const did=await localClear(w.zatca,w.current(),'so',true);
+  posting.prepare(w.zatca,environment,did,w.current(),actor,auth);posting.applyWorker(w.zatca,environment,did,actor,auth,w,user);
+  const posted=w.current().data;
+  assert.equal(posted.invoices.length,1);assert.equal(posted.invoices[0].total,1150);assert.equal(posted.invoices[0].fulfillment[0].id,'DN1');
+  assert.equal(posted.salesOrders[0].lines[0].invoicedQty,1);assert.equal(posted.stockMoves.length,2);
+  assert.equal(posted.journal.length,2);const c=posted.journal.find(x=>x.source==='COGS');assert.equal(c.lines.reduce((s,l)=>s+l.debit,0),33.33);assert.equal(c.lines.reduce((s,l)=>s+l.credit,0),33.33);
+  console.log('PASS delivered material invoice with 33.33 cost of sales and no duplicated physical issue.');
+ }finally{ds.close();}
  console.log('PASS actual isolated Node JSON pointer + fiscal SQLite restart reconciliation, DO SQLite atomic rollback, 100 overlapping scheduled posting retries each, immutable server receipt, balanced 97,750 / retention, NO official clearance or production posting.');
 }finally{try{sql?.db.close()}catch{}workerStorage?.close();rmSync(folder,{recursive:true,force:true});}

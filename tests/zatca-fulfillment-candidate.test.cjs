@@ -5,7 +5,7 @@ const company={nameAr:'شركة اختبار',vatNo:'300000000000003',city:'ال
 const header={transaction:'standard',supplyDate:'2026-12-27'},date='2026-12-28';
 const mat={id:'M',desc:'Material supply',qty:3,price:100,unit:'PCS',cat:'S',itemId:'MAT',invoicedQty:0,account:'4200'};
 const rent={id:'R',desc:'Crane rental',qty:100,price:850,unit:'HOURLY',cat:'S',itemId:'RENT',invoicedQty:40,account:'4100'};
-const data={company,customers:[buyer],settings:{vatRate:15,g1:{deliveredOnly:true}},coa:[{code:'5100',type:'expense'},{code:'1400',type:'asset'}],items:[{id:'MAT',type:'material',salesAccount:'4200',expenseAccount:'5100',inventoryAccount:'1400'},{id:'RENT',type:'rental',incomeAccount:'4100'}],invSettings:{nonStock:false},
+const data={company,customers:[buyer],settings:{vatRate:15,g1:{deliveredOnly:true}},coa:[{code:'5100',type:'expense'},{code:'1400',type:'asset'}],items:[{id:'MAT',type:'material',unit:'PCS',cost:20,salesAccount:'4200',expenseAccount:'5100',inventoryAccount:'1400'},{id:'RENT',type:'rental',incomeAccount:'4100'}],invSettings:{nonStock:false,defaultWh:'WH1'},warehouses:[{id:'WH1',active:true}],
  salesOrders:[{id:'SO-M',kind:'materials',customerId:'C1',status:'confirmed',lines:[mat]},{id:'SO-R',kind:'service',customerId:'C1',status:'confirmed',lines:[rent]}],
  invoiceDrafts:[{id:'DM',date,soId:'SO-M',qtys:{M:1},dnIds:['DN-1'],zatcaDraft:header},{id:'DR',date,soId:'SO-R',qtys:{R:60},zatcaDraft:header}],
  deliveryNotes:[{id:'DN-1',soId:'SO-M',customerId:'C1',status:'delivered',date:'2026-12-27',physicalId:'SD1',stockWh:'WH1',rows:[{soLineId:'M',qty:3}]}],

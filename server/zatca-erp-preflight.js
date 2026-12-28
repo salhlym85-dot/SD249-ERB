@@ -97,7 +97,7 @@ function prepare(data,kind,id,revision){
    snapshot={businessNumber:'DIAGNOSTIC-'+str(draft.no||draft.id).slice(0,105),documentType:'388',flags:{thirdParty:false,nominal:false,exported:transaction==='export',summary:false,selfBilled:false},seller,buyer:customer,supplyDate:header.supplyDate,supplyEndDate:header.supplyEndDate,financial:{currency:'SAR',lines:mapped},storedTotals:totals};
   }
  }catch(e){bad(e.field||'totals',e.rule||'FINANCIAL','Financial data invalid: '+(e.rule||'FINANCIAL'),'بيانات الفاتورة المالية غير صحيحة: '+(e.rule||'FINANCIAL'));}
- return {output,snapshot,source:snapshot?{draftId:id,kind,customerId,orderId:so?.id||null,accountingDate:str(draft.date),retentionPercentage:draft.retPct??0,lines:sourceLines.map((l,i)=>({account:str(l.account),itemId:str(l.itemId),orderLineId:kind==='so'&&i<baseLineCount?str(l.id):'',isOrderLine:kind==='so'&&i<baseLineCount}))}:null};
+ return {output,snapshot,source:snapshot?{draftId:id,kind,customerId,orderId:so?.id||null,accountingDate:str(draft.date),retentionPercentage:draft.retPct??0,lines:sourceLines.map((l,i)=>({account:str(l.account),itemId:str(l.itemId),unit:str(l.unit),orderLineId:kind==='so'&&i<baseLineCount?str(l.id):'',isOrderLine:kind==='so'&&i<baseLineCount}))}:null};
 }
 const preflight=(data,kind,id,revision)=>prepare(data,kind,id,revision).output;
 module.exports={preflight,prepare,profile,unit};
