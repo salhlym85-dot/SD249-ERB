@@ -33,6 +33,8 @@ function reportXlsx(filename,sheets){
     // Column widths follow the figures and names under the headings.
     const widths=Array(W).fill(11);
     s.rows.forEach(r=>{let at=0;r.c.forEach((v,j)=>{const span=r.span?.[j]||1;if(span===1&&!['label','sec','gap'].includes(r.k)&&v!==''&&v!=null){const len=typeof v==='number'?Math.abs(v).toFixed(2).length*1.35+2:String(v).length+2;widths[at]=Math.min(46,Math.max(widths[at],len));}at+=span;});});
+    // A narrow report is widened to a page, so the letterhead keeps its size.
+    const grow=130/widths.reduce((a,b)=>a+b,0);if(grow>1)widths.forEach((w,c)=>widths[c]=Math.round(w*grow*10)/10);
     const px=widths.map(w=>Math.round(w*7+5)),total=px.reduce((a,b)=>a+b,0),rows=[],merges=[];
     let r=0,head=0;
     const add=(cells,ht)=>rows.push(`<row r="${++r}"${ht?` ht="${ht}" customHeight="1"`:''}>${cells}</row>`);
