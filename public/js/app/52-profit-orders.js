@@ -131,6 +131,12 @@ function pfCompute(){
     for(const cn of (S.creditNotes||[]).filter(c=>posted(c)&&((inv.creditedBy&&(c.id===inv.creditedBy||c.no===inv.creditedBy))||(inv.no&&c.origIrn===inv.no)))){
     if(cn&&pfIn(cn.date)){for(const l of cn.lines||[])add(r,'inv',pfLineBiz(soLine.get(l.soLineId)||l,so),-(Number(l.net??(l.qty*l.price))||0),{doc:'cnl',docId:cn.id,docNo:cn.no,date:cn.date,desc:pfT('Credit note: ','إشعار دائن: ')+(l.desc||'')});
       const c=cogsOf(cn.cogsJeId);if(c)add(r,'cogs','material',c,{type:pfT('Cost of sales','تكلفة المبيعات'),doc:'cnl',docId:cn.id,docNo:cn.no,party:'',desc:pfT('Cost returned by credit note','تكلفة مردودة بإشعار دائن'),date:cn.date});}}
+    // Posted fiscal notes are independent dated adjustments. No stock cost
+    // reversal is inferred from a price/quantity credit.
+    for(const n of FiscalNoteReport.forInvoice(S,inv).filter(n=>pfIn(n.date))){
+      for(const claim of n.claims||[]){const l=(inv.lines||[])[claim.originalLineIndex];if(!l)throw Error('Fiscal note original line missing');
+        add(r,'inv',pfLineBiz(soLine.get(l.soLineId)||l,so),FiscalNoteReport.sign(n)*Number(claim.net),{doc:'inv',docId:inv.id,docNo:n.no,date:n.date,desc:pfT(n.documentType==='381'?'Credit note: ':'Debit note: ',n.documentType==='381'?'إشعار دائن: ':'إشعار مدين: ')+(l.desc||'')});}
+    }
   }
   for(const b of S.bills||[]){if(!posted(b)||!pfIn(b.date))continue;const sup=(S.suppliers||[]).find(x=>x.id===b.supplierId)?.name||'';
     for(const l of b.lines||[]){

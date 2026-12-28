@@ -163,6 +163,7 @@ function avPanel(id,html){
 }
 function avSend(kind,id){
   const spec=AV_SEND[kind],r=spec.list().find(x=>x.id===id);if(!r)return;
+  if(r.localFiscalTestOnly)return toast(avT('Fiscal test documents cannot be delivered.','لا يمكن تسليم مستندات الاختبار المالي.'),true);
   const party=spec.party(r)||{},co=S.company||{};
   avSendCtx={kind,id};
   const dlg=avPanel('avSendDlg',`<form novalidate onsubmit="return avSendGo(event)"><h3>${esc(avT('Send','إرسال'))} · ${esc(r.no||'')}</h3>
@@ -183,6 +184,7 @@ function avSendGo(e){
   if(email&&!to)return fail(avT('Partner(s) should have an email address.','يجب أن يكون لدى الطرف عنوان بريد إلكتروني.'));
   if(email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to))return fail(avT('Enter a valid email address.','أدخل بريداً إلكترونياً صحيحاً.'));
   const spec=AV_SEND[avSendCtx.kind],r=spec.list().find(x=>x.id===avSendCtx.id);if(!r)return false;
+  if(r.localFiscalTestOnly)return fail(avT('Fiscal test documents cannot be delivered.','لا يمكن تسليم مستندات الاختبار المالي.'));
   // The mail app gives no proof of sending: the log says the draft was prepared, never "sent" or "delivered".
   // Each deliberate click is its own attempt; the button is held while the attempt is recorded.
   const btn=f.querySelector('button:not([type=button])');if(btn?.disabled)return false;if(btn)btn.disabled=true;
@@ -232,7 +234,7 @@ const avInvLines=r=>(r.lines||[]).map(l=>({...l,net:avNum(l.net??avNum(l.qty)*av
 function avInvStatus(r){
   if(r.kind==='draft')return r.rec.status==='review'?AV_REVIEW:AV_DRAFT;
   const i=r.rec;if(i.creditedBy)return ['Credited','مُشعَر دائن','blue'];
-  const c=invCalc(i);if(c.out<=0.005)return AV_PAID;if(c.outTrade>0.005&&i.due<today())return AV_OVERDUE;return c.status==='partial'?AV_PART:AV_POSTED;
+  const c=invCalc(i);if(c.status==='credit')return ['Customer credit','رصيد دائن للعميل','blue'];if(c.out<=0.005)return AV_PAID;if(c.outTrade>0.005&&i.due<today())return AV_OVERDUE;return c.status==='partial'?AV_PART:AV_POSTED;
 }
 function avInvRows(){
   const drafts=[...(typeof invDrafts==='function'?invDrafts():[]).map(d=>({id:'d:'+d.id,kind:'draft',type:'so',rec:d})),...(typeof directInvDrafts==='function'?directInvDrafts():[]).map(d=>({id:'dd:'+d.id,kind:'draft',type:'direct',rec:d}))];
@@ -261,17 +263,18 @@ function avInvoiceOpen(r){
   const i=r.rec,c=invCalc(i),cust=custById(i.customerId)||{},so=S.salesOrders.find(s=>s.id===i.soId),lines=avInvLines(i);
   const net=r2(lines.reduce((s,l)=>s+l.net,0)),vat=r2(avNum(i.total)-net);
   const cns=(S.creditNotes||[]).filter(n=>n.origIrn===i.no||n.id===i.creditedBy),pays=(S.payments||[]).filter(p=>(p.allocations||[]).some(a=>a.docId===i.id)||(p.links||[]).some(a=>a.docId===i.id));
+  const fiscalNotes=FiscalNoteReport.forInvoice(S,i),isolated=!!i.localFiscalTestOnly;
   const acct=erpModuleWrite('accounting'),stage=c.out<=0.005&&!i.creditedBy?2:1,refund=typeof creditRefundable==='function'?creditRefundable(i):0;
   return avSheet(k,cfg,r,{title:i.no,steps:[['Draft','مسودة'],['Posted','مرحّلة'],['Paid','مدفوعة']],current:stage,ribbon:'',side:typeof invDocAside==='function'?invDocAside(i):'',below:true,
-    actions:[avBtn(avT('Send','إرسال'),`avSend('inv','${esc(i.id)}')`,true),avBtn(avT('Print / Save as PDF','طباعة / حفظ PDF'),`printDoc('${esc(i.id)}','inv')`),typeof invSendByPost==='function'?avBtn(avT('Send by Post','إرسال بالبريد'),`invSendByPost('${esc(i.id)}')`):'',
-      c.out>0.005&&!i.creditedBy&&acct?avBtn(avT('Pay','سداد'),`avPay('inv','${esc(i.id)}')`,'accent'):'',erpPreviewButton(`printDoc('${esc(i.id)}','inv',true)`),
-      !i.creditedBy&&acct?avBtn(avT('Credit note','إشعار دائن'),`promptCN('${esc(i.id)}')`):'',avOff(avT('Debit note','إشعار مدين'),avNotYet),
+    actions:[...(isolated?[avOff(avT('Fiscal test – delivery disabled','اختبار مالي – التسليم معطل'),avNotYet)]:[avBtn(avT('Send','إرسال'),`avSend('inv','${esc(i.id)}')`,true),avBtn(avT('Print / Save as PDF','طباعة / حفظ PDF'),`printDoc('${esc(i.id)}','inv')`),typeof invSendByPost==='function'?avBtn(avT('Send by Post','إرسال بالبريد'),`invSendByPost('${esc(i.id)}')`):'']),
+      c.out>0.005&&!i.creditedBy&&acct?avBtn(avT('Pay','سداد'),`avPay('inv','${esc(i.id)}')`,'accent'):'',isolated?'':erpPreviewButton(`printDoc('${esc(i.id)}','inv',true)`),
+      !i.creditedBy&&!isolated&&acct?avBtn(avT('Credit note','إشعار دائن'),`promptCN('${esc(i.id)}')`):'',avOff(avT('Debit note','إشعار مدين'),avNotYet),
       avBtn(avT('Details','التفاصيل'),`avState('inv').tab='other';render()`)],
     fields:[['Customer','العميل',esc(cust.name||''),esc([cust.address,cust.vatNo?avT('VAT','الرقم الضريبي')+' '+cust.vatNo:''].filter(Boolean).join(' · '))],['Invoice Date','تاريخ الفاتورة',esc(i.date||'')],['Due Date','تاريخ الاستحقاق',esc(i.due||'—')],['Payment terms','شروط الدفع',esc(cust.terms?cust.terms+' '+avT('days','يوماً'):'—')],['Sales order','أمر البيع',so?`<a href="#" onclick="go('so','sales');soOpen('${esc(so.id)}');return false">${esc(so.no)}</a>`:'—'],['Customer PO','أمر شراء العميل',esc(so?.cpoNo||i.cpoNo||'—')]],
     tabs:[['lines','Invoice lines','أسطر الفاتورة',()=>avLinesTable(lines)+avTotals([['Untaxed Amount','المبلغ قبل الضريبة',net],['VAT','الضريبة',vat],['Total','الإجمالي',i.total,'g'],['Amount Due','المبلغ المستحق',c.out]])],
       ['journal','Journal items','قيود اليومية',()=>avTradeJournal(i,c.out,false)],
       ...(typeof actCorrespondence==='function'?[['mail','Correspondence','المراسلات',()=>actCorrespondence('invoices',i.id,i)]]:[]),
-      ['other','Other info','معلومات أخرى',()=>avKv([['Type','النوع',esc(i.subtype==='standard'?avT('Tax invoice','فاتورة ضريبية'):avT('Simplified tax invoice','فاتورة ضريبية مبسطة'))],['Retention','المحتجز',avMoney(i.ret||0)],['Credit and debit notes','الإشعارات الدائنة والمدينة',cns.map(n=>`<a href="#" onclick="go('cnl','accounting');avOpen('cnl','${esc(n.id)}');return false">${esc(n.no)}</a>`).join(', ')||'—'],['Payments','المدفوعات',pays.map(p=>`<a href="#" onclick="go('payin','accounting');avOpen('payin','${esc(p.id)}');return false">${esc(p.no)}</a> (${esc(p.date)})`).join(', ')||'—'],['ZATCA counter / UUID','عداد الهيئة / المعرّف',esc([i.icv,i.uuid].filter(Boolean).join(' · ')||'—')]])+(refund>0.005&&acct?`<h4>${esc(avT('Refund owed to the customer','مبلغ مستحق الرد للعميل'))}</h4>${refundForm(i.id)}`:'')]]});
+      ['other','Other info','معلومات أخرى',()=>avKv([['Type','النوع',esc(i.subtype==='standard'?avT('Tax invoice','فاتورة ضريبية'):avT('Simplified tax invoice','فاتورة ضريبية مبسطة'))],['Retention','المحتجز',avMoney(i.ret||0)],['Posted fiscal adjustments (internal test)','التعديلات المالية المرحّلة (اختبار داخلي)',fiscalNotes.map(n=>esc(n.no)+' · '+avT(n.documentType==='381'?'Credit note':'Debit note',n.documentType==='381'?'إشعار دائن':'إشعار مدين')+' · '+avMoney(n.total)).join('<br>')||'—'],['Credit and debit notes','الإشعارات الدائنة والمدينة',cns.map(n=>`<a href="#" onclick="go('cnl','accounting');avOpen('cnl','${esc(n.id)}');return false">${esc(n.no)}</a>`).join(', ')||'—'],['Payments','المدفوعات',pays.map(p=>`<a href="#" onclick="go('payin','accounting');avOpen('payin','${esc(p.id)}');return false">${esc(p.no)}</a> (${esc(p.date)})`).join(', ')||'—'],['ZATCA counter / UUID','عداد الهيئة / المعرّف',esc([i.icv,i.uuid].filter(Boolean).join(' · ')||'—')]])+(refund>0.005&&acct?`<h4>${esc(avT('Refund owed to the customer','مبلغ مستحق الرد للعميل'))}</h4>${refundForm(i.id)}`:'')]]});
 }
 function avLinesTable(lines){
   return `<table class="od-table od-lines"><thead><tr><th>${esc(avT('Label','البيان'))}</th><th>${esc(avT('Account','الحساب'))}</th><th class="n">${esc(avT('Quantity','الكمية'))}</th><th class="n">${esc(avT('Price','السعر'))}</th><th>${esc(avT('Taxes','الضرائب'))}</th><th class="n">${esc(avT('Amount','المبلغ'))}</th></tr></thead><tbody>${lines.map(l=>`<tr><td>${esc(l.desc||'')}${l.descAr?`<small>${esc(l.descAr)}</small>`:''}</td><td>${esc(l.account||'')}</td><td class="n">${fmt(l.qty)}</td><td class="n">${fmt(l.price)}</td><td><span class="so-pill so-grey">${((CATRATE[l.cat]??0)*100).toFixed(0)}%</span></td><td class="n">${fmt(avNum(l.net??avNum(l.qty)*avNum(l.price)))}</td></tr>`).join('')}</tbody></table>`;

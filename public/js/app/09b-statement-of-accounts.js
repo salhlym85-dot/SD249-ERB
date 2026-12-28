@@ -12,7 +12,7 @@
     cr: '7007623759',
     email: 'info@sumoua.com',
     currency: 'SAR',
-    labels: { invoice: 'Invoice', payment: 'Payment Received', credit: 'Credit Note', refund: 'Refund', adjustment: 'Adjustment' },
+    labels: { invoice: 'Invoice', payment: 'Payment Received', credit: 'Credit Note', debit: 'Debit Note', refund: 'Refund', adjustment: 'Adjustment' },
     supplierLabels: { invoice: 'Bill', payment: 'Payment Made', credit: 'Credit Note', refund: 'Refund', adjustment: 'Adjustment' }
   };
   var PAGE_HEIGHT = 793;
@@ -98,13 +98,13 @@ html,body{margin:0;padding:0;background:#fff}
         if (t.date < d.from || t.date > d.to) { throw new Error('Transaction ' + t.reference + ' is outside the period.'); }
         if (!labelsOf(d)[t.type]) { throw new Error('Unknown transaction type: ' + t.type); }
         if (a <= 0) { throw new Error('Amount must be above zero on ' + t.reference + '.'); }
-        var adds = t.type === 'invoice' || t.type === 'refund' || (t.type === 'adjustment' && t.adds);
+        var adds = t.type === 'invoice' || t.type === 'debit' || t.type === 'refund' || (t.type === 'adjustment' && t.adds);
         run += adds ? a : -a;
         if (t.type === 'invoice') { c.billed += a; }
         if (t.type === 'payment') { c.paid += a; }
         if (t.type === 'refund') { c.paid -= a; }
         if (t.type === 'credit') { c.credit += a; }
-        if (t.type === 'adjustment') { c.adjust += adds ? a : -a; }
+        if (t.type === 'adjustment' || t.type === 'debit') { c.adjust += adds ? a : -a; }
         c.rows.push({ date: t.date, label: labelsOf(d)[t.type], details: details(d, t, a), plus: adds ? a : 0, minus: adds ? 0 : a, run: run });
       });
     c.balance = run;
@@ -126,6 +126,8 @@ html,body{margin:0;padding:0;background:#fff}
     /* Ledger entries without an invoice (opening balance or manual journal), so they are not taken for payments. */
     c.adjust = cents(d.adjustments);
     if (c.adjust) { bal += c.adjust; c.rows.push({ date: '', label: labelsOf(d).adjustment, details: 'Ledger entries not linked to ' + (d.kind === 'sup' ? 'a bill' : 'an invoice'), plus: Math.max(c.adjust, 0), minus: Math.max(-c.adjust, 0), run: c.adjust, sum: [c.billed + Math.max(c.adjust, 0), c.paid, bal] }); }
+    const fiscalCredit=cents(d.fiscalCreditExposure);
+    if(fiscalCredit<0){bal+=fiscalCredit;c.adjust+=fiscalCredit;c.rows.push({date:'',label:'Fiscal credit balance',details:'Credit notes exceed the remaining invoice balance',plus:0,minus:-fiscalCredit,run:fiscalCredit,sum:[c.billed,c.paid,bal]});}
     c.balance = cents(d.ledgerBalance);
     c.free = bal - c.balance;
     if (c.free < 0) { throw new Error('Outstanding ' + (d.kind === 'sup' ? 'bills ' : 'invoices ') + money(bal) + ' are lower than the ledger ' + money(c.balance) + '. A document is missing.'); }
@@ -257,7 +259,7 @@ html,body{margin:0;padding:0;background:#fff}
 
 /* ---------- 2. rows from the ERP records ---------- */
 const soaMsg=(en,ar)=>ERPText.language==='ar'?ar:en;
-const SOA_TYPE={'Tax invoice':'invoice','Simplified invoice':'invoice','Receipt':'payment','Customer advance':'payment','Credit note':'credit','Credit note refund':'refund','Advance refund':'refund','Bill':'invoice','Payment':'payment','Supplier advance':'payment','Journal entry':'adjustment'};
+const SOA_TYPE={'Tax invoice':'invoice','Simplified invoice':'invoice','Receipt':'payment','Customer advance':'payment','Credit note':'credit','Debit note':'debit','Credit note refund':'refund','Advance refund':'refund','Bill':'invoice','Payment':'payment','Supplier advance':'payment','Journal entry':'adjustment'};
 const soaParties=kind=>(kind==='sup'?S.suppliers:S.customers)||[];
 /* Entries on the party's accounts that no invoice, bill, payment, credit note or refund explains: opening balances, manual
    journals and archived-year summaries. A corrected payment and its reversal cancel out and are left out together. */
@@ -265,7 +267,7 @@ function partyJournalEvents(kind,id){
   const cust=kind==='cust',dir=cust?'in':'out',accounts=cust?['1200','1210','2290']:[...payableCodes(),'1450'];
   const known=new Set(),add=(...v)=>v.forEach(x=>x&&known.add(String(x)));
   ((cust?S.invoices:S.bills)||[]).forEach(i=>{if((cust?i.customerId:i.supplierId)!==id)return;add(i.jeId,i.id);(i.payments||[]).forEach(p=>add(p.jeId,p.paymentNo));});
-  if(cust)(S.creditNotes||[]).forEach(n=>n.customerId===id&&add(n.jeId));
+  if(cust){(S.creditNotes||[]).forEach(n=>n.customerId===id&&add(n.jeId));FiscalNoteReport.statement(S,id).forEach(n=>add(n.jeId));}
   (S.payments||[]).forEach(p=>p.kind===dir&&p.partnerId===id&&add(p.jeId,p.id));
   [...(S.advanceApplications||[]),...(S.advanceRefunds||[])].forEach(a=>a.kind===dir&&a.partnerId===id&&add(a.jeId));
   const explained=j=>known.has(String(j.id))||(cust&&j.source==='REF'&&/^Refund – credit note/.test(j.memo||''));
@@ -306,9 +308,10 @@ function soaLandscapeData(kind,partyId,mode,from,to,ageing=false,ledgerBalance=f
     transactions:events.filter(e=>e.date>=from&&e.date<=to).map(e=>{
       const type=SOA_TYPE[e.type];if(!type)throw Error('Unknown ERP transaction type: '+e.type);
       return {date:e.date,type,adds:e.amount>0,reference:/advance$/.test(e.type)?'':e.ref,dueDate:type==='invoice'?due[e.ref]:'',amount:Math.abs(e.amount),
-        details:type==='adjustment'?[e.ref,e.desc].filter(Boolean).join(' - '):''};}),
+        details:type==='adjustment'||type==='debit'?[e.ref,e.desc].filter(Boolean).join(' - '):''};}),
     adjustments:net(events.filter(e=>e.type==='Journal entry'&&e.date<=to)),
-    openInvoices:docs.filter(i=>documentOutstandingAt(kind,i,to)>0.005).map(i=>({date:i.date,reference:number(i),dueDate:i.due||i.date,amount:i.total,paid:r2(i.total-documentOutstandingAt(kind,i,to))}))};
+    fiscalCreditExposure:cust?r2(docs.filter(i=>FiscalNoteReport.forInvoice(S,i,to).length).reduce((n,i)=>n+Math.min(0,documentOutstandingAt(kind,i,to)),0)):0,
+    openInvoices:docs.filter(i=>documentOutstandingAt(kind,i,to)>0.005).map(i=>{const adjusted=r2(i.total+(cust?FiscalNoteReport.delta(S,i,to).total:0));return {date:i.date,reference:number(i),dueDate:i.due||i.date,amount:adjusted,paid:r2(adjusted-documentOutstandingAt(kind,i,to))};})};
 }
 
 /* ---------- 3. the report screen: Accounting › Reports › Statement of accounts ---------- */
