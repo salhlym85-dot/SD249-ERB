@@ -7,7 +7,7 @@ function addAsset(d){
   if(!(life>0)) throw new Error('Useful life (years) is required');
   if(!['1000','1100','2000'].includes(d.payFrom)) throw new Error('Choose how it was paid');
   const no=nextNo('FA');
-  const journal=post(d.date,`Acquisition ${no} – ${d.name.trim()}`,[{account:'1500',debit:cost},{account:d.payFrom,credit:cost}],'FA');
+  const journal=post(d.date,`Acquisition ${no} – ${d.name.trim()}`,[{account:'1500',debit:cost},{account:d.payFrom,credit:cost}],'FA','',docJournalId(d.date,no));
   const a={id:no,name:d.name.trim(),date:d.date,cost,salvage:salv,life,accum:0,runs:[],jeId:journal.id};
   S.assets.push(a); return a;
 }
@@ -23,7 +23,7 @@ function runDep(month){
     if(v>0.005){plan.push([a,v]);total=r2(total+v);}
   });
   if(!total) throw new Error('No depreciation due for that month');
-  post(end,`Depreciation ${month}`,[{account:'5030',debit:total},{account:'1510',credit:total}],'DEP');
+  post(end,`Depreciation ${month}`,[{account:'5030',debit:total},{account:'1510',credit:total}],'DEP','',docJournalId(end,'DEP-'+month));
   plan.forEach(([a,v])=>{a.accum=r2(a.accum+v);a.runs.push(month);});
 }
 function disposeAsset(d){
@@ -50,7 +50,7 @@ function disposeAsset(d){
       throw new Error('Choose an active '+type+' account for the disposal gain or loss');
     lines.push({account:resultAccount.code,[gain>0?'credit':'debit']:Math.abs(gain)});
   }
-  const entry=post(d.date,'Asset disposal '+asset.id+' · '+reference,lines,'FA');
+  const entry=post(d.date,'Asset disposal '+asset.id+' · '+reference,lines,'FA','',docJournalId(d.date,asset.id,'DISPOSAL'));
   asset.disposal={date:d.date,reference,proceeds,accumulated,bookValue:r2(cost-accumulated),gain,jeId:entry.id};
   auditLog('asset disposal',asset.id,entry.id+' · '+reference);
   return asset.disposal;
@@ -75,7 +75,7 @@ function reverseJE(id){
   if(j.reversalOf) return toast(`${id} is itself a reversal and cannot be reversed again`,true);
   if(!confirm(`Post a reversing entry for ${id}?`)) return;
   try{
-    atomicRun(()=>{ const rv=post(today(),`Reversal of ${id} – ${j.memo}`,j.lines.map(l=>({account:l.account,debit:l.credit,credit:l.debit,partner:l.partner})),'REV'); j.reversedBy=rv.id; rv.reversalOf=j.id; auditLog('reverse',rv.id,`reverses ${id}`); });
+    atomicRun(()=>{ const rv=post(today(),`Reversal of ${id} – ${j.memo}`,j.lines.map(l=>({account:l.account,debit:l.credit,credit:l.debit,partner:l.partner})),'REV','',docJournalId(today(),id,'REV')); j.reversedBy=rv.id; rv.reversalOf=j.id; auditLog('reverse',rv.id,`reverses ${id}`); });
     save(); render(); toast('Reversal posted');
   }catch(err){toast(err.message,true);}
 }

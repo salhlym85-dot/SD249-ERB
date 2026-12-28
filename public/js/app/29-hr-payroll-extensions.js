@@ -190,7 +190,7 @@ function settlePayrollLoan(d){
     .filter(l=>l.account===account.code&&l.partner===loan.empId).reduce((sum,l)=>sum+(l.debit||0)-(l.credit||0),0));
   if(amount>balance)throw new Error('The employee receivable ledger balance does not cover this settlement');
   const journal=post(d.date,'Payroll loan settlement '+run.period+' · '+loan.id,
-    [{account:'5020',debit:amount},{account:account.code,credit:amount,partner:loan.empId}],'PAYROLL');
+    [{account:'5020',debit:amount},{account:account.code,credit:amount,partner:loan.empId}],'PAYROLL','',docJournalId(d.date,run.id,'LOAN'));
   loan.repayments=loan.repayments||[];
   loan.repayments.push({payrollId:run.id,period:run.period,date:d.date,amount,account:account.code,jeId:journal.id});
   loan.repaymentAccount=account.code;
@@ -399,7 +399,7 @@ function postHr43Expense(id){
       if(x.vat) lines.push({account:'1300',debit:x.vat,credit:0,desc:'Input VAT'});
       const company=x.paidBy==='company';
       lines.push({account:company?x.cash:'2350',debit:0,credit:r2(x.amount+x.vat),desc:company?'Petty cash':'Employee expense payable',partner:x.empId});
-      const je=post(x.date,`Employee expense ${x.id} – ${x.description}`,lines,'HR-EXP');
+      const je=post(x.date,`Employee expense ${x.id} – ${x.description}`,lines,'HR-EXP','',docJournalId(x.date,x.id));
       if(company)Object.assign(x,{paid:true,paidDate:x.date,paymentAccount:x.cash,paymentNo:je.id});
       x.jeId=je.id;x.status='posted';x.postedAt=new Date().toISOString();
       auditLog('expense posted',x.id,`posted to ${je.id}`);

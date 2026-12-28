@@ -420,9 +420,10 @@ function createPayroll(d){
   const t=k=>r2(lines.reduce((s,l)=>s+l[k],0));
   const gross=t('gross'), emp=t('gosiEmp'), er=t('gosiEr'), net=t('net');
   ensureAccounts(PAY_ACC);
+  const prNo=nextNo('PR');
   const je=post(d.date,`Payroll ${period}`,[{account:'5020',debit:gross},{account:'5025',debit:er},
-    {account:'2300',credit:net},{account:'2310',credit:r2(emp+er)}],'PAYROLL');
-  const pr={id:nextNo('PR'),period,date:d.date,lines,grossTotal:gross,gosiEmpTotal:emp,gosiErTotal:er,netTotal:net,
+    {account:'2300',credit:net},{account:'2310',credit:r2(emp+er)}],'PAYROLL','',docJournalId(d.date,prNo));
+  const pr={id:prNo,period,date:d.date,lines,grossTotal:gross,gosiEmpTotal:emp,gosiErTotal:er,netTotal:net,
     jeId:je.id,netPaid:0,gosiPaid:0,payments:[]};
   S.payrolls.push(pr); return pr;
 }
