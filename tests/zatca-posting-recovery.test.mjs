@@ -4,6 +4,8 @@ import {mkdtempSync,rmSync,mkdirSync,readFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
 import {Buffer} from 'node:buffer';
+import {randomBytes} from 'node:crypto';
+import {exportBackup,restoreBackup,sqliteAdapter} from '../server/zatca-local-recovery-backup.mjs';
 import storage from '../server/zatca-store.js';
 import lifecycle from '../server/zatca-local-lifecycle.js';
 import posting from '../server/zatca-local-posting.js';
@@ -12,6 +14,8 @@ import State from '../server/state.js';
 import Receipt from '../server/zatca-posting-receipt.js';
 import Recovery from '../server/zatca-recovery-checkpoint.js';
 import StockReturn from '../server/zatca-stock-return-candidate.js';
+import ReturnRecords from '../server/zatca-stock-return-record.js';
+import ReturnPosting from '../server/zatca-local-stock-return.js';
 import {localIssuer} from '../server/zatca-local-issue.mjs';
 import {invoiceHash} from '../server/zatca-hash-node.mjs';
 import {ErpStore} from '../worker/engine.mjs';
@@ -216,9 +220,101 @@ try{
   for(const change of [{quantity:'2'},{serialIds:['SERIAL2']},{inspected:false},{warehouseId:'OTHER'},{condition:'damaged'}])assert.throws(()=>StockReturn.plan(returnData,{...returnInput,allocations:[{...returnInput.allocations[0],...change}]}),/return|serial|warehouse/i);
   assert.throws(()=>StockReturn.plan(returnData,{...returnInput,inspectionId:''}),/inspection/);
   assert.throws(()=>StockReturn.plan(returnData,{...returnInput,returnDate:'2026-12-29'}),/date/);
+  assert.throws(()=>ReturnPosting.applyWorker(w.zatca,environment,returnInput,actor,auth,w,user),/Serialized physical posting/);
   console.log('PASS actual posted material credit alone does not restock; explicit inspected original serial candidate returns 80 COGS only, wrong serial/quantity/date and damaged material denied; no physical posting.');
   console.log('PASS serialized direct material allocation, atomic rollback, 100 posting retries, 1150 receivable, 80 cost of sales and single issue; immutable stock movement.');
  }finally{ss.close();}
+ // Nonserialized direct material: one original 3-unit issue costs exactly
+ // 100.00. Two separately posted fiscal quantity credits allow returns
+ // only once, across three independently inspected physical receipts.
+ const bulkData=structuredClone(stockData);
+ bulkData.items[0].trackSerial=false;bulkData.stockSerials=[];
+ bulkData.stockLots[0].unitCost=33.3333;
+ bulkData.stockMoves[0]={...bulkData.stockMoves[0],qty:3,value:100,unitCost:33.3333};
+ bulkData.directInvoiceDrafts[0].lines[0].qty=3;
+ async function setupBulk(fiscal,read,apply){
+  const id=await localClear(fiscal,read(),'direct',true);
+  posting.prepare(fiscal,environment,id,read(),actor,auth);apply(id);
+  const original=JSON.parse(fiscal.db.one('SELECT snapshot_json FROM zatca_documents WHERE id=?',id).snapshot_json);
+  const notes=[];
+  for(const n of [2,1]){
+   const number='TEST-BULK-CREDIT-'+n,returnSnapshot={...original,documentType:'381',businessNumber:number,originalNumber:original.businessNumber,correctionReason:'Synthetic inspected material quantity correction',paymentMeans:'30',financial:{...original.financial,lines:[{...original.financial.lines[0],quantity:String(n)}]},storedTotals:{net:(n*1000).toFixed(2),vat:(n*150).toFixed(2),total:(n*1150).toFixed(2)}};
+   delete returnSnapshot.fulfillmentReservationHash;
+   const credit=await localIssuer(fiscal,schemas)({environment,egsId,businessId:number,originalId:id,snapshot:returnSnapshot,linkedReservation:{note:true,data:read().data,revision:read().meta.rev,accountingDate:date,isolatedTest:true,allocations:[{originalLineIndex:0,basis:'quantity'}]}},actor);
+   markClear(fiscal,credit.id,original);posting.prepare(fiscal,environment,credit.id,read(),actor,auth);apply(credit.id);
+   notes.push(Receipt.noteRows(read().data).at(-1).id);
+  }
+  return {id,notes,move:read().data.stockMoves.find(x=>x.type==='sale')};
+ }
+ function returnRequest(bulk,i,inspectionId,quantity='1'){
+  return {noteId:bulk.notes[i],returnDate:date,inspectionId,allocations:[{movementId:bulk.move.id,warehouseId:'WH1',quantity,condition:'resalable',inspected:true,serialIds:[]}]};
+ }
+ const bs=sqliteStorage(join(folder,'bulk-return.sqlite'));
+ try{
+  const w=new ErpStore(bs);w.commit(bulkData,w.current(),user,'isolated bulk material setup',{strict:true});
+  const bulk=await setupBulk(w.zatca,()=>w.current(),id=>posting.applyWorker(w.zatca,environment,id,actor,auth,w,user));
+  assert.equal(bulk.move.value,-100);assert.equal(bulk.move.qty,-3);
+  const before=w.current(),first=returnRequest(bulk,0,'BULK-INSPECT-1');
+  const icv=w.zatca.db.one('SELECT MAX(icv) AS n FROM zatca_documents').n;
+  assert.throws(()=>ReturnPosting.applyWorker(w.zatca,'production',first,actor,auth,w,user),/live posting disabled/);
+  assert.throws(()=>ReturnPosting.applyWorker(w.zatca,environment,first,actor,{},w,user),/Isolated administrator/);
+  assert.throws(()=>ReturnPosting.applyWorker(w.zatca,'simulation',first,actor,auth,w,user),/Matching posted local/);
+  assert.throws(()=>ReturnPosting.applyWorker(w.zatca,environment,{...first,allocations:[{...first.allocations[0],quantity:'3'}]},actor,auth,w,user),/exceeds/);
+  assert.equal(ReturnRecords.rows(w.current().data).length,0);
+  bs.failChunk=true;assert.throws(()=>ReturnPosting.applyWorker(w.zatca,environment,first,actor,auth,w,user),/injected storage failure/);
+  assert.equal(w.current().meta.rev,before.meta.rev);assert.equal(Receipt.hash(w.current().data),Receipt.hash(before.data));
+  assert.throws(()=>ReturnPosting.applyWorker(w.zatca,environment,first,actor,{...auth,failAfterCommit:true},w,user),/Injected crash/);
+  const after=w.current();assert.equal(after.meta.rev,before.meta.rev+1);
+  assert.equal(ReturnRecords.rows(after.data)[0].plan.totalCost,'33.33');
+  const results=await Promise.all(Array.from({length:100},async()=>{await new Promise(r=>setImmediate(r));return ReturnPosting.applyWorker(w.zatca,environment,first,actor,auth,w,user);}));
+  assert.ok(results.every(r=>r.status==='LOCAL_TEST_RETURN_ALREADY_POSTED'));assert.equal(w.current().meta.rev,after.meta.rev);
+  assert.throws(()=>ReturnPosting.applyWorker(w.zatca,environment,{...first,allocations:[{...first.allocations[0],quantity:'0.5'}]},actor,auth,w,user),/inspection already used/);
+  const second=returnRequest(bulk,0,'BULK-INSPECT-2');
+  ReturnPosting.applyWorker(w.zatca,environment,second,actor,auth,w,user);
+  assert.equal(ReturnRecords.rows(w.current().data).at(-1).plan.totalCost,'33.34');
+  assert.throws(()=>ReturnPosting.applyWorker(w.zatca,environment,returnRequest(bulk,0,'BULK-OVER-CREDIT'),actor,auth,w,user),/exceeds/);
+  ReturnPosting.applyWorker(w.zatca,environment,returnRequest(bulk,1,'BULK-INSPECT-3'),actor,auth,w,user);
+  assert.throws(()=>ReturnPosting.applyWorker(w.zatca,environment,returnRequest(bulk,1,'BULK-OVER-ISSUE'),actor,auth,w,user),/exceeds/);
+  const final=w.current(),records=ReturnRecords.rows(final.data);
+  assert.deepEqual(records.map(r=>r.plan.totalCost),['33.33','33.34','33.33']);
+  assert.equal(final.data.stockMoves.reduce((n,m)=>n+m.qty,0),3);
+  assert.equal(final.data.stockMoves.reduce((n,m)=>n+Math.round(m.value*100),0),10000);
+  const ledger=(code,d)=>d.journal.flatMap(j=>j.lines).filter(l=>l.account===code).reduce((n,l)=>n+Math.round((l.debit-l.credit)*100),0);
+  assert.equal(ledger('1400',final.data),0);assert.equal(ledger('5100',final.data),0);
+  for(const code of ['1200','1210','4100','2100'])assert.equal(ledger(code,final.data),ledger(code,before.data));
+  assert.equal(Receipt.hash(final.data.invoices),Receipt.hash(before.data.invoices));assert.equal(Receipt.hash(Receipt.noteRows(final.data)),Receipt.hash(Receipt.noteRows(before.data)));
+  assert.equal(w.zatca.db.one('SELECT MAX(icv) AS n FROM zatca_documents').n,icv);
+  const forged=structuredClone(final.data);forged.fiscalPhysicalReturns.pop();assert.throws(()=>w.commit(forged,final,user,'tamper return marker'),/cannot be deleted/);
+  const modified=structuredClone(final.data);modified.stockMoves.find(x=>x.id===records[0].movementRefs[0].id).value+=1;assert.throws(()=>w.commit(modified,final,user,'tamper return stock'),/movement missing or altered/);
+  const wrongJournal=structuredClone(final.data);wrongJournal.journal.find(x=>x.id===records[0].journalId).lines[0].account='1100';assert.throws(()=>w.commit(wrongJournal,final,user,'tamper return cost journal'),/journal missing or altered/);
+  const extra=structuredClone(final.data);extra.stockMoves.push({...extra.stockMoves.at(-1),id:'FRET-FORGE',seq:++extra.stockSeq});assert.throws(()=>w.commit(extra,final,user,'forge extra return'),/Unapproved fiscal return movement/);
+  const legacy=structuredClone(final.data);legacy.stockMoves.push({...legacy.stockMoves.at(-1),id:'OLD-CN-FORGE',src:'CN:'+Receipt.noteRows(final.data)[0].no,ref:Receipt.noteRows(final.data)[0].no,seq:++legacy.stockSeq});assert.throws(()=>w.commit(legacy,final,user,'forge old credit return'),/Legacy automatic stock return/);
+  const forgedJournal=structuredClone(final.data);forgedJournal.journal.push({...forgedJournal.journal.at(-1),id:'FRET-FORGED-JOURNAL'});assert.throws(()=>w.commit(forgedJournal,final,user,'forge return journal'),/Unapproved fiscal return journal/);
+  const unrelated=structuredClone(final.data);unrelated.stockMoves.push({id:'NEW-INDEPENDENT',seq:++unrelated.stockSeq,itemId:'MAT',whId:'WH1',lotId:'LOT1',date,qty:1,value:12,unitCost:12,type:'receipt'});w.commit(unrelated,final,user,'independent warehouse receipt');
+  const check=Recovery.checkpoint(w.zatca,w.current(),{isolatedTest:true,canonicalHash:invoiceHash});assert.equal(check.erpRevision,w.current().meta.rev);
+  console.log('PASS isolated Worker physical returns 3 at 33.33 + 33.34 + 33.33 exact 100 COGS; 100 idempotent crash retries, no double return, VAT/AR/revenue/ICV unchanged and marker/movement/journal forgery denied.');
+ }finally{bs.close();}
+ const bulkDir=join(folder,'node-bulk-return');mkdirSync(bulkDir);
+ const bulkDbFile=join(folder,'node-bulk-return.sqlite');let bulkSql=adapter(bulkDbFile);
+ try{
+  State.commit(bulkDir,bulkData,{rev:0},user,'isolated Node bulk material setup',{strict:true});
+  let fiscal=new storage.FiscalStore(bulkSql);
+  const read=()=>State.loadState(bulkDir),bulk=await setupBulk(fiscal,read,id=>posting.applyNode(fiscal,environment,id,actor,auth,bulkDir,user));
+  const input=returnRequest(bulk,0,'NODE-BULK-1');
+  assert.throws(()=>ReturnPosting.applyNode(fiscal,environment,input,actor,{...auth,failAfterCommit:true},bulkDir,user),/Injected crash/);
+  const revision=read().meta.rev;bulkSql.db.close();bulkSql=adapter(bulkDbFile);fiscal=new storage.FiscalStore(bulkSql);
+  assert.equal(ReturnPosting.applyNode(fiscal,environment,input,actor,auth,bulkDir,user).status,'LOCAL_TEST_RETURN_ALREADY_POSTED');
+  assert.equal(read().meta.rev,revision);assert.equal(ReturnRecords.rows(read().data)[0].plan.totalCost,'33.33');
+  assert.equal(Recovery.checkpoint(fiscal,read(),{isolatedTest:true,canonicalHash:invoiceHash}).erpRevision,revision);
+  const options={isolatedTest:true,canonicalHash:invoiceHash},key=randomBytes(32),backupFile=join(folder,'bulk-return.backup'),dest=join(folder,'bulk-restored');
+  const exported=await exportBackup({store:fiscal,db:bulkSql.db,erpDirectory:bulkDir,output:backupFile,key,options});
+  const restored=restoreBackup({file:backupFile,destination:dest,trustedAnchor:exported.anchor,key,options});
+  assert.equal(restored.erpRevision,revision);assert.deepEqual(ReturnRecords.rows(State.loadState(dest).data),ReturnRecords.rows(read().data));
+  const restoredDb=new DatabaseSync(join(dest,'zatca-fiscal.sqlite'));
+  try{const restoredStore=new storage.FiscalStore(sqliteAdapter(restoredDb));assert.equal(ReturnPosting.applyNode(restoredStore,environment,input,actor,auth,dest,user).status,'LOCAL_TEST_RETURN_ALREADY_POSTED');assert.equal(State.loadState(dest).meta.rev,revision);}finally{restoredDb.close();}
+
+  console.log('PASS actual Node atomic ERP-pointer return crash and recovery with no duplicated movement, ledger or revision.');
+ }finally{bulkSql.db.close();}
  const rentalData=fixture();
  rentalData.directInvoiceDrafts=[];
  rentalData.settings.g1={...rentalData.settings.g1,deliveredOnly:true};

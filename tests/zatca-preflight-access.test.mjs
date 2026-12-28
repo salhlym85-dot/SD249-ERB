@@ -18,6 +18,9 @@ const tests=async(raw,label,expectedSchema)=>{
  const fakeReceipt={mode:'LOCAL_TEST_ONLY',documentId:'forged',erpRevision:2,invoiceId:'fake',journalId:'fake'};
  const unauthorizedMarker=await api('data','PATCH',{baseRev:saved.body.rev,changes:{fiscalPostingReceipts:[fakeReceipt]},remove:[]},admin);assert.notEqual(unauthorizedMarker.status,200);
  const unauthorizedImport=await api('data','PUT',{baseRev:saved.body.rev,data:{...fixture,fiscalPostingReceipts:[fakeReceipt]}},admin);assert.notEqual(unauthorizedImport.status,200);
+ const fakeReturn={id:'FRET-FORGED',mode:'LOCAL_TEST_ONLY'};
+ assert.notEqual((await api('data','PATCH',{baseRev:saved.body.rev,changes:{fiscalPhysicalReturns:[fakeReturn]},remove:[]},admin)).status,200);
+ assert.notEqual((await api('data','PUT',{baseRev:saved.body.rev,data:{...fixture,fiscalPhysicalReturns:[fakeReturn]}},admin)).status,200);
  const unchanged=await api('data','GET',undefined,admin);assert.equal(unchanged.body.rev,saved.body.rev);assert.ok(!unchanged.body.data.fiscalPostingReceipts?.length);
 
  for(const [username,permissions] of [['salesreader',{sales:'read'}],['hrreader',{hr:'read'}]])assert.equal((await api('users','POST',{username,password,name:username,role:'custom',permissions},admin)).status,200);

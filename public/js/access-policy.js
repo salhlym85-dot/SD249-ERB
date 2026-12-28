@@ -46,6 +46,7 @@ function keyCan(user,k,action='read'){
  // Server-owned, posted adjustment summary is available only to sales or
  // accounting readers. This does not grant any client mutation privilege.
  if(k==='fiscalNoteAdjustments')return action==='read'&&(can(user,'sales')||can(user,'accounting'));
+ if(k==='fiscalPhysicalReturns')return action==='read'&&(user?.role==='admin'||can(user,'inventory')&&can(user,'accounting'));
  if(k==='audit')return action==='read'&&all(user);
  if(k==='rev')return action==='read';
  // The year archive list changes only through the server's archive and restore operations.

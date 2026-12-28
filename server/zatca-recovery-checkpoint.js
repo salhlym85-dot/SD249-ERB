@@ -50,6 +50,7 @@ function inspectInside(db,erp,canonicalHash){
  if(db.one('SELECT COUNT(*) AS n FROM zatca_certificates').n!==0)fail('Certificate-backed backups require the protected credential recovery service; no certificate handles may be copied in this local exercise');
  const schema=db.one('SELECT MAX(version) AS version FROM zatca_schema_version')?.version;
  if(schema!==SCHEMA_VERSION)fail('Fiscal database schema differs');
+ require('./zatca-local-stock-return').verifyLinks({db},erp.data,erp.meta.rev);
  const t={};for(const [table,order] of Object.entries(tables))t[table]=db.rows('SELECT * FROM '+table+' ORDER BY '+order);
  if(t.zatca_settings.some(x=>x.company_id!==COMPANY||x.production_enabled!==0)||t.zatca_egs_units.some(x=>!envOK(x.environment)||x.company_id!==COMPANY))fail('Live or foreign company state cannot enter a local recovery checkpoint');
  const seqs=new Map(t.zatca_document_sequences.map(s=>[scoped(s),s])),tips=new Map(),docById=unique(t.zatca_documents,'id','Duplicate fiscal document');
