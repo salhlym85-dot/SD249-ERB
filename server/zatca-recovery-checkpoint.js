@@ -16,7 +16,7 @@ const tables={
  zatca_document_state:'document_id',zatca_submission_attempts:'document_id,attempt_number',
  zatca_validation_results:'document_id,id',zatca_document_artifacts:'document_id,kind',zatca_audit_logs:'company_id,environment,id',
  zatca_outbox:'document_id',zatca_posting_intents:'document_id',zatca_posting_receipts:'document_id',
- zatca_fulfillment_reservations:'document_id',zatca_note_reservations:'document_id',zatca_onboarding_profiles:'company_id,environment,egs_id'
+ zatca_fulfillment_reservations:'document_id',zatca_note_reservations:'document_id',zatca_onboarding_profiles:'company_id,environment,egs_id',zatca_local_pdf_attempts:'document_id,attempt_number',zatca_local_pdf_parts:'document_id,part_number'
 };
 const expectedStates={READY_FOR_CLEARANCE:'DISABLED',PENDING_CLEARANCE:'QUEUED',SUBMITTING:'CLAIMED',CLEARED:'DONE',REJECTED:'DONE',RETRY_PENDING:'QUEUED',CLEARANCE_UNKNOWN:'RECONCILIATION',OFFICIAL_FALLBACK_PENDING:'RECONCILIATION'};
 const scoped=d=>JSON.stringify([d.company_id,d.environment,d.egs_id]);
@@ -81,6 +81,17 @@ function inspectInside(db,erp,canonicalHash){
    if(!buf(by.get('RETURNED_QR').bytes).equals(Buffer.from(result.qrPayload,'utf8')))fail('Stored QR differs from cleared XML');
    if(!synthetic.has(d.id))fail('Cleared test result lacks explicit synthetic evidence');
   }
+  const pdfAttempts=t.zatca_local_pdf_attempts.filter(x=>x.document_id===d.id),pdfRows=files.filter(x=>x.kind==='PDF_A3'),verified=pdfAttempts.filter(x=>x.outcome==='VERIFIED_LOCAL'),parts=t.zatca_local_pdf_parts.filter(x=>x.document_id===d.id);
+  if(pdfAttempts.length){
+   const clear=files.find(x=>x.kind==='CLEARED_XML');
+   if(!clear||state.status!=='CLEARED'||pdfAttempts.some((x,i)=>x.attempt_number!==i+1||x.mode!=='LOCAL_TEST_ONLY'||x.xml_hash!==clear.integrity_hash)||verified.length>1||verified.length&&verified[0]!==pdfAttempts.at(-1))fail('Local PDF attempt scope or sequence differs');
+  }
+  if(pdfRows.length||(!verified.length&&parts.length))fail('Official or orphan local PDF artifact');
+  if(verified.length){
+   const v=verified[0],e=JSON.parse(v.validation_json),digest=createHash('sha256');let size=0;
+   for(const [idx,p] of parts.entries()){const bytes=buf(p.bytes);if(p.part_number!==idx+1||!bytes.length||bytes.length>65536||sha(bytes)!==p.integrity_hash)fail('Local PDF part integrity differs');digest.update(bytes);size+=bytes.length;}
+   if(!parts.length||e.partCount!==parts.length||e.byteCount!==size||digest.digest('hex')!==v.pdf_hash||e.status!=='LOCAL_PDFA3_VERIFIED_NOT_DELIVERABLE'||e.officialClearanceVerified!==false||e.pdfSha256!==v.pdf_hash||e.xmlSha256!==v.xml_hash||e.failedChecks!==0)fail('Local PDF artifact evidence differs');
+  }
   if(d.replaces_id){const p=docById.get(d.replaces_id);if(!p||scoped(p)!==s||p.business_id!==d.business_id||p.document_type!==d.document_type||p.icv>=d.icv||stateById.get(p.id)?.status!=='REJECTED')fail('Corrected rejection history differs');}
   if(d.original_id){const o=docById.get(d.original_id);if(!o||o.company_id!==d.company_id||o.environment!==d.environment||o.document_type!=='388'||stateById.get(o.id)?.status!=='CLEARED')fail('Correction original history differs');}
   const intent=intents.get(d.id),r=receipts.get(d.id),m=markers.get(d.id);
@@ -90,6 +101,7 @@ function inspectInside(db,erp,canonicalHash){
    Receipt.confirmLinked(erp.data,m);
   }else if(r||m)fail('Accounting recovery required before checkpoint: ERP marker and fiscal receipt/state are inconsistent');
  }
+ if([...t.zatca_local_pdf_attempts,...t.zatca_local_pdf_parts].some(a=>!docById.has(a.document_id)))fail('Orphan local PDF attempt');
  if(stateById.size!==docById.size||outById.size!==docById.size||[...attempts.keys()].some(id=>!docById.has(id))||[...intents.keys()].some(id=>!docById.has(id))||[...markers.keys()].some(id=>!docById.has(id))||[...receipts.keys()].some(id=>!docById.has(id)))fail('Orphan fiscal state, attempt or accounting marker');
  for(const [scope,s] of seqs){const expected=tips.get(scope)||{icv:0,last_hash:INITIAL_PIH};if(s.icv!==expected.icv||s.last_hash!==expected.last_hash)fail('Persisted fiscal sequence tip differs');}
  for(const r of t.zatca_fulfillment_reservations){if(r.source_revision>erp.meta.rev)fail('Reservation belongs to a newer ERP revision');verifyReserve(r,docById.get(r.document_id),'fulfillmentReservationHash');}

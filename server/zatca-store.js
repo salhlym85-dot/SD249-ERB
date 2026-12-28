@@ -10,7 +10,7 @@ const ENVIRONMENTS=Object.freeze(['sandbox','simulation','production']);
 const COMPANY='sumou-company-v1',INITIAL_PIH='NWZlY2ViNjZmZmM4NmYzOGQ5NTI3ODZjNmQ2OTZjNzljMmRiYzIzOWRkNGU5MWI0NjcyOWQ3M2EyN2ZiNTdlOQ==';
 const UUID4=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const envCheck="CHECK(environment IN ('sandbox','simulation','production'))";
-const SCHEMA_VERSION=7;
+const SCHEMA_VERSION=8;
 const DDL=[
  "CREATE TABLE IF NOT EXISTS zatca_schema_version (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)",
  `CREATE TABLE IF NOT EXISTS zatca_settings(company_id TEXT NOT NULL, environment TEXT NOT NULL ${envCheck}, production_enabled INTEGER NOT NULL DEFAULT 0 CHECK(production_enabled=0),created_at TEXT NOT NULL, PRIMARY KEY(company_id,environment))`,
@@ -138,6 +138,18 @@ class FiscalStore{
     for(const op of ['UPDATE','DELETE'])this.db.exec(`CREATE TRIGGER IF NOT EXISTS zatca_onboarding_profiles_no_${op.toLowerCase()} BEFORE ${op} ON zatca_onboarding_profiles BEGIN SELECT RAISE(ABORT,'Immutable local EGS profile'); END`);
     this.db.exec(`CREATE TRIGGER IF NOT EXISTS zatca_onboarding_profile_scope_v7 BEFORE INSERT ON zatca_onboarding_profiles WHEN NEW.environment NOT IN ('sandbox','simulation') OR NOT EXISTS(SELECT 1 FROM zatca_egs_units e JOIN zatca_document_sequences s ON s.company_id=e.company_id AND s.environment=e.environment AND s.egs_id=e.egs_id WHERE e.company_id=NEW.company_id AND e.environment=NEW.environment AND e.egs_id=NEW.egs_id AND e.status='LOCAL_REGISTERED' AND s.icv=0) BEGIN SELECT RAISE(ABORT,'Local draft EGS profile only'); END`);
     this.db.exec('INSERT INTO zatca_schema_version VALUES(?,?)',7,stamp());
+   }
+   if(current<8){
+    // Local validated artifact attempts are append-only. Do not transition
+    // the final artifact_state to READY; official trust/delivery is blocked.
+    this.db.exec(`CREATE TABLE IF NOT EXISTS zatca_local_pdf_attempts(document_id TEXT NOT NULL,attempt_number INTEGER NOT NULL CHECK(attempt_number>0),mode TEXT NOT NULL CHECK(mode='LOCAL_TEST_ONLY'),outcome TEXT NOT NULL CHECK(outcome IN ('FAILED','VERIFIED_LOCAL')),xml_hash TEXT NOT NULL,pdf_hash TEXT,validation_json TEXT NOT NULL,created_at TEXT NOT NULL,created_by TEXT NOT NULL,PRIMARY KEY(document_id,attempt_number),FOREIGN KEY(document_id) REFERENCES zatca_documents(id),CHECK((outcome='FAILED' AND pdf_hash IS NULL) OR (outcome='VERIFIED_LOCAL' AND pdf_hash IS NOT NULL)))`);
+    for(const op of ['UPDATE','DELETE'])this.db.exec(`CREATE TRIGGER IF NOT EXISTS zatca_local_pdf_attempts_no_${op.toLowerCase()} BEFORE ${op} ON zatca_local_pdf_attempts BEGIN SELECT RAISE(ABORT,'Immutable local PDF attempt'); END`);
+    this.db.exec(`CREATE TRIGGER IF NOT EXISTS zatca_local_pdf_attempt_scope_v8 BEFORE INSERT ON zatca_local_pdf_attempts WHEN NEW.attempt_number<>(SELECT COALESCE(MAX(attempt_number),0)+1 FROM zatca_local_pdf_attempts WHERE document_id=NEW.document_id) OR EXISTS(SELECT 1 FROM zatca_local_pdf_attempts WHERE document_id=NEW.document_id AND outcome='VERIFIED_LOCAL') OR NOT EXISTS(SELECT 1 FROM zatca_documents d JOIN zatca_document_state s ON s.document_id=d.id JOIN zatca_document_artifacts a ON a.document_id=d.id AND a.kind='CLEARED_XML' WHERE d.id=NEW.document_id AND d.environment IN ('sandbox','simulation') AND s.status='CLEARED' AND a.integrity_hash=NEW.xml_hash AND EXISTS(SELECT 1 FROM zatca_validation_results v WHERE v.document_id=d.id AND v.validator='SYNTHETIC_CONTRACT_TEST_ONLY')) BEGIN SELECT RAISE(ABORT,'Invalid local PDF attempt scope or sequence'); END`);
+    this.db.exec(`CREATE TABLE IF NOT EXISTS zatca_local_pdf_parts(document_id TEXT NOT NULL,part_number INTEGER NOT NULL CHECK(part_number>0),bytes BLOB NOT NULL CHECK(length(bytes)>0 AND length(bytes)<=65536),integrity_hash TEXT NOT NULL,PRIMARY KEY(document_id,part_number),FOREIGN KEY(document_id) REFERENCES zatca_documents(id))`);
+    for(const op of ['UPDATE','DELETE'])this.db.exec(`CREATE TRIGGER IF NOT EXISTS zatca_local_pdf_parts_no_${op.toLowerCase()} BEFORE ${op} ON zatca_local_pdf_parts BEGIN SELECT RAISE(ABORT,'Immutable local PDF part'); END`);
+    this.db.exec(`CREATE TRIGGER IF NOT EXISTS zatca_local_pdf_part_scope_v8 BEFORE INSERT ON zatca_local_pdf_parts WHEN NEW.part_number<>(SELECT COALESCE(MAX(part_number),0)+1 FROM zatca_local_pdf_parts WHERE document_id=NEW.document_id) OR NOT EXISTS(SELECT 1 FROM zatca_local_pdf_attempts a WHERE a.document_id=NEW.document_id AND a.outcome='VERIFIED_LOCAL' AND NEW.part_number<=json_extract(a.validation_json,'$.partCount')) BEGIN SELECT RAISE(ABORT,'Invalid local PDF part scope or sequence'); END`);
+    this.db.exec(`CREATE TRIGGER IF NOT EXISTS zatca_local_pdf_artifact_scope_v8 BEFORE INSERT ON zatca_document_artifacts WHEN NEW.kind='PDF_A3' BEGIN SELECT RAISE(ABORT,'Official PDF artifact remains disabled; local evidence is separate'); END`);
+    this.db.exec('INSERT INTO zatca_schema_version VALUES(?,?)',8,stamp());
    }
   });
  }
