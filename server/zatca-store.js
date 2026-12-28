@@ -10,7 +10,7 @@ const ENVIRONMENTS=Object.freeze(['sandbox','simulation','production']);
 const COMPANY='sumou-company-v1',INITIAL_PIH='NWZlY2ViNjZmZmM4NmYzOGQ5NTI3ODZjNmQ2OTZjNzljMmRiYzIzOWRkNGU5MWI0NjcyOWQ3M2EyN2ZiNTdlOQ==';
 const UUID4=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const envCheck="CHECK(environment IN ('sandbox','simulation','production'))";
-const SCHEMA_VERSION=2;
+const SCHEMA_VERSION=3;
 const DDL=[
  "CREATE TABLE IF NOT EXISTS zatca_schema_version (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)",
  `CREATE TABLE IF NOT EXISTS zatca_settings(company_id TEXT NOT NULL, environment TEXT NOT NULL ${envCheck}, production_enabled INTEGER NOT NULL DEFAULT 0 CHECK(production_enabled=0),created_at TEXT NOT NULL, PRIMARY KEY(company_id,environment))`,
@@ -95,6 +95,19 @@ class FiscalStore{
     this.db.exec(`CREATE TRIGGER IF NOT EXISTS zatca_sequence_initial_v2 BEFORE INSERT ON zatca_document_sequences WHEN NEW.icv<>0 OR NEW.last_hash<>'${INITIAL_PIH}' BEGIN SELECT RAISE(ABORT,'Invalid initial fiscal counter'); END`);
     this.db.exec(`CREATE TRIGGER IF NOT EXISTS zatca_egs_identity_v2 BEFORE UPDATE ON zatca_egs_units WHEN NEW.company_id<>OLD.company_id OR NEW.environment<>OLD.environment OR NEW.egs_id<>OLD.egs_id OR NEW.serial<>OLD.serial OR NEW.capability<>OLD.capability OR NEW.created_at<>OLD.created_at OR NEW.created_by<>OLD.created_by BEGIN SELECT RAISE(ABORT,'EGS fiscal identity immutable'); END`);
     this.db.exec('INSERT INTO zatca_schema_version VALUES(?,?)',2,stamp());
+   }
+   if(current<3){
+    // Immutable work intent and receipt are distinct; a crash between stores
+    // cannot claim a posted accounting state without the verified receipt.
+    // The only permitted mode is an explicitly isolated local exercise.
+    this.db.exec(`CREATE TABLE IF NOT EXISTS zatca_posting_intents(document_id TEXT PRIMARY KEY,mode TEXT NOT NULL CHECK(mode='LOCAL_TEST_ONLY'),plan_hash TEXT NOT NULL,expected_rev INTEGER NOT NULL CHECK(expected_rev>0),invoice_id TEXT NOT NULL UNIQUE,journal_id TEXT NOT NULL UNIQUE,payload_json TEXT NOT NULL,created_at TEXT NOT NULL,FOREIGN KEY(document_id) REFERENCES zatca_documents(id))`);
+    this.db.exec(`CREATE TABLE IF NOT EXISTS zatca_posting_receipts(document_id TEXT PRIMARY KEY,mode TEXT NOT NULL CHECK(mode='LOCAL_TEST_ONLY'),plan_hash TEXT NOT NULL,erp_rev INTEGER NOT NULL CHECK(erp_rev>0),invoice_hash TEXT NOT NULL,journal_hash TEXT NOT NULL,created_at TEXT NOT NULL,FOREIGN KEY(document_id) REFERENCES zatca_posting_intents(document_id))`);
+    for(const table of ['zatca_posting_intents','zatca_posting_receipts'])for(const op of ['UPDATE','DELETE'])this.db.exec(`CREATE TRIGGER IF NOT EXISTS ${table}_no_${op.toLowerCase()} BEFORE ${op} ON ${table} BEGIN SELECT RAISE(ABORT,'Posting intent/receipt immutable'); END`);
+    this.db.exec(`CREATE TRIGGER IF NOT EXISTS zatca_posting_intent_scope_v3 BEFORE INSERT ON zatca_posting_intents WHEN NOT EXISTS(SELECT 1 FROM zatca_documents d JOIN zatca_document_state s ON s.document_id=d.id WHERE d.id=NEW.document_id AND d.environment IN ('sandbox','simulation') AND d.document_type='388' AND s.status='CLEARED' AND s.accounting_state='UNPOSTED') BEGIN SELECT RAISE(ABORT,'Local test posting intent requires a cleared test invoice'); END`);
+    this.db.exec(`CREATE TRIGGER IF NOT EXISTS zatca_posting_receipt_scope_v3 BEFORE INSERT ON zatca_posting_receipts WHEN NOT EXISTS(SELECT 1 FROM zatca_posting_intents i WHERE i.document_id=NEW.document_id AND i.mode=NEW.mode AND i.plan_hash=NEW.plan_hash AND i.expected_rev+1=NEW.erp_rev) BEGIN SELECT RAISE(ABORT,'Posting receipt does not match the durable intent'); END`);
+    this.db.exec(`CREATE TRIGGER IF NOT EXISTS zatca_posting_state_v3 BEFORE UPDATE OF accounting_state ON zatca_document_state WHEN (NEW.accounting_state='POSTED' AND NOT EXISTS(SELECT 1 FROM zatca_posting_receipts r WHERE r.document_id=NEW.document_id)) OR (OLD.accounting_state='POSTED' AND NEW.accounting_state<>'POSTED') BEGIN SELECT RAISE(ABORT,'Verified posting receipt required; posted state immutable'); END`);
+    this.db.exec(`CREATE TRIGGER IF NOT EXISTS zatca_artifact_state_v3 BEFORE UPDATE OF artifact_state ON zatca_document_state WHEN NEW.artifact_state='READY' AND OLD.artifact_state<>'READY' BEGIN SELECT RAISE(ABORT,'Final artifact readiness not enabled'); END`);
+    this.db.exec('INSERT INTO zatca_schema_version VALUES(?,?)',3,stamp());
    }
   });
  }

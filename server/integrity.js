@@ -1,5 +1,6 @@
 'use strict';
 const Commercial=require('./commercial-integrity.js');
+const FiscalPostingReceipt=require('./zatca-posting-receipt');
 const {assessSalesChanges}=require('./sales-controls.js');
 const {attachmentIssues}=require('./document-attachments.js');
 const {closeIssues,quotationApprovalIssues}=require('./closing-controls.js');
@@ -380,7 +381,8 @@ function billFileIssues(next,old,user){
  }
  return out;
 }
-function guard(next,old,{strict=false,locks=true,user,onSalesApprovals,archived=null,storedProblem=null}={}){
+function guard(next,old,{strict=false,locks=true,user,onSalesApprovals,archived=null,storedProblem=null,fiscalReceiptPermit=null}={}){
+ FiscalPostingReceipt.guard(next,old,fiscalReceiptPermit);
  const after=inspect(next);
  // Legacy defects remain visible and may be repaired; a write may never introduce more defects.
  const prior=new Map();
