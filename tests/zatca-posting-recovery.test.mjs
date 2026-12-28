@@ -86,7 +86,7 @@ try{
  assert.equal(State.loadState(dir).data.invoices.length,0);
  State.atomicWrite(join(dir,'erp-state.json'),JSON.stringify(afterPointer));
  assertPosted(store,State.loadState(dir),id);
- workerStorage=sqliteStorage(join(folder,'worker.sqlite'));const worker=new ErpStore(workerStorage);
+ workerStorage=sqliteStorage(join(folder,'worker.sqlite'));let worker=new ErpStore(workerStorage);
  worker.commit(fixture(),worker.current(),user,'isolated synthetic setup',{strict:true});
  const wid=await localClear(worker.zatca,worker.current());
  posting.prepare(worker.zatca,environment,wid,worker.current(),actor,auth);
@@ -98,6 +98,35 @@ try{
  assert.equal(parallel.filter(x=>x.status==='LOCAL_TEST_ALREADY_POSTED').length,99);
  assertPosted(worker.zatca,worker.current(),wid);
  assert.equal(worker.current().meta.rev,2);
+ // Same original, two EGS units, independent note issuance. The
+ // exact amount/line claims remain held while outcome is unknown.
+ const od=worker.one('SELECT snapshot_json FROM zatca_documents WHERE id=?',wid);
+ const os=JSON.parse(od.snapshot_json);let issueNote=localIssuer(worker.zatca,schemas);
+ worker.zatca.registerUnit({environment,egsId:'LOCAL-SECOND',serial:'Synthetic second serial'},actor);
+ const note=(i,kind='381',quantity=60,price=850)=>{const f={...os.financial,lines:[{...os.financial.lines[0],quantity:String(quantity),unitPrice:String(price)}]};
+  const snapshot={...os,documentType:kind,businessNumber:'NOTE-TEST-'+i,originalNumber:os.businessNumber,correctionReason:'Synthetic partial correction',paymentMeans:'30',financial:f,storedTotals:{net:(quantity*price).toFixed(2),vat:(quantity*price*.15).toFixed(2),total:(quantity*price*1.15).toFixed(2)}};
+  return {environment,egsId:i%2?egsId:'LOCAL-SECOND',businessId:'note-'+i,originalId:wid,snapshot,linkedReservation:{note:true,data:worker.current().data,revision:worker.current().meta.rev,accountingDate:date,allocations:[{originalLineIndex:0,basis:kind==='381'?'quantity':'price'}],isolatedTest:true}};
+ };
+ await assert.rejects(()=>{const invalid=note(1000);delete invalid.linkedReservation;return issueNote(invalid,actor);},/requires linked correction/);
+ const noteResults=await Promise.allSettled(Array.from({length:100},async(_,i)=>{await new Promise(r=>setImmediate(r));return issueNote(note(i),actor);}));
+ const won=noteResults.map((r,i)=>({r,i})).filter(x=>x.r.status==='fulfilled');
+ assert.equal(won.length,1);
+ assert.equal(noteResults.filter(r=>r.status==='rejected'&&/exceeds|remaining/.test(r.reason.message)).length,99);
+ assert.equal(worker.zatca.sequence(environment,egsId).icv+worker.zatca.sequence(environment,'LOCAL-SECOND').icv,2);
+ const nr=worker.one('SELECT plan_json FROM zatca_note_reservations WHERE document_id=?',won[0].r.value.id),np=JSON.parse(nr.plan_json);
+ assert.equal(np.total,'58650.00');assert.equal(np.retention,'5865.00');assert.equal(np.postingEnabled,false);
+ let flow=new lifecycle.LocalFiscalLifecycle(worker.zatca,{canonicalHash:invoiceHash,isolatedTest:true});
+ flow.queue(environment,won[0].r.value.id,actor);const nc=flow.claim(environment,won[0].r.value.id,actor);
+ flow.finish(environment,won[0].r.value.id,nc.attemptId,{testOnly:true,outcome:'UNKNOWN',code:'SYNTHETIC_TIMEOUT'},actor);
+ await assert.rejects(()=>issueNote(note(1001),actor),/exceeds|remaining/);
+ workerStorage.close();workerStorage=sqliteStorage(join(folder,'worker.sqlite'));worker=new ErpStore(workerStorage);issueNote=localIssuer(worker.zatca,schemas);flow=new lifecycle.LocalFiscalLifecycle(worker.zatca,{canonicalHash:invoiceHash,isolatedTest:true});
+ await assert.rejects(()=>issueNote(note(1001),actor),/exceeds|remaining/);
+ flow.reconcile(environment,won[0].r.value.id,{testOnly:true,outcome:'REJECTED',code:'SYNTHETIC_REJECTED',explicitRejection:true,reconciliationEvidence:true,httpStatus:400},actor);
+ const replacement=await issueNote(note(1001),actor),debit=await issueNote(note(1002,'383',1,1000),actor);
+ assert.equal(JSON.parse(worker.one('SELECT plan_json FROM zatca_note_reservations WHERE document_id=?',debit.id).plan_json).total,'1150.00');
+ assert.ok(replacement.id);assert.equal(worker.current().data.invoices.length,1);assert.equal(worker.current().data.journal.length,1);
+ assert.throws(()=>worker.exec('DELETE FROM zatca_note_reservations'),/Immutable correction/);
+ console.log('PASS 100 concurrent partial-credit requests across EGS against a posted original, one accepted reservation, unknown holds after restart, rejection releases, debit candidate, immutable plan, no ERP correction or delivery.');
  const stockData=fixture();
  stockData.invSettings={...stockData.invSettings,nonStock:false,defaultWh:'WH1',costing:'fifo'};
  stockData.warehouses=[{id:'WH1',name:'Synthetic warehouse',active:true}];

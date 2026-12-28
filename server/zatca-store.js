@@ -10,7 +10,7 @@ const ENVIRONMENTS=Object.freeze(['sandbox','simulation','production']);
 const COMPANY='sumou-company-v1',INITIAL_PIH='NWZlY2ViNjZmZmM4NmYzOGQ5NTI3ODZjNmQ2OTZjNzljMmRiYzIzOWRkNGU5MWI0NjcyOWQ3M2EyN2ZiNTdlOQ==';
 const UUID4=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const envCheck="CHECK(environment IN ('sandbox','simulation','production'))";
-const SCHEMA_VERSION=4;
+const SCHEMA_VERSION=5;
 const DDL=[
  "CREATE TABLE IF NOT EXISTS zatca_schema_version (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)",
  `CREATE TABLE IF NOT EXISTS zatca_settings(company_id TEXT NOT NULL, environment TEXT NOT NULL ${envCheck}, production_enabled INTEGER NOT NULL DEFAULT 0 CHECK(production_enabled=0),created_at TEXT NOT NULL, PRIMARY KEY(company_id,environment))`,
@@ -119,6 +119,13 @@ class FiscalStore{
     this.db.exec("ALTER TABLE zatca_posting_receipts ADD COLUMN related_hash TEXT NOT NULL DEFAULT ''");
     this.db.exec('INSERT INTO zatca_schema_version VALUES(?,?)',4,stamp());
    }
+   if(current<5){
+    this.db.exec(`CREATE TABLE IF NOT EXISTS zatca_note_reservations(document_id TEXT PRIMARY KEY,original_id TEXT NOT NULL,company_id TEXT NOT NULL,environment TEXT NOT NULL ${envCheck},source_revision INTEGER NOT NULL CHECK(source_revision>0),plan_hash TEXT NOT NULL,plan_json TEXT NOT NULL,created_at TEXT NOT NULL,FOREIGN KEY(document_id) REFERENCES zatca_documents(id),FOREIGN KEY(original_id) REFERENCES zatca_documents(id))`);
+    this.db.exec('CREATE INDEX IF NOT EXISTS zatca_note_original ON zatca_note_reservations(company_id,environment,original_id)');
+    for(const op of ['UPDATE','DELETE'])this.db.exec(`CREATE TRIGGER IF NOT EXISTS zatca_note_reservations_no_${op.toLowerCase()} BEFORE ${op} ON zatca_note_reservations BEGIN SELECT RAISE(ABORT,'Immutable correction reservation'); END`);
+    this.db.exec(`CREATE TRIGGER IF NOT EXISTS zatca_note_scope_v5 BEFORE INSERT ON zatca_note_reservations WHEN NOT EXISTS(SELECT 1 FROM zatca_documents d JOIN zatca_documents o ON o.id=d.original_id JOIN zatca_document_state s ON s.document_id=o.id WHERE d.id=NEW.document_id AND o.id=NEW.original_id AND d.company_id=NEW.company_id AND o.company_id=NEW.company_id AND d.environment=NEW.environment AND o.environment=NEW.environment AND d.environment IN ('sandbox','simulation') AND d.document_type IN ('381','383') AND o.document_type='388' AND s.status='CLEARED' AND s.accounting_state='POSTED') BEGIN SELECT RAISE(ABORT,'Local correction reservation scope differs'); END`);
+    this.db.exec('INSERT INTO zatca_schema_version VALUES(?,?)',5,stamp());
+   }
   });
  }
  audit(env,egs,doc,action,who,detail={}){
@@ -172,8 +179,8 @@ class FiscalStore{
   return this.db.tx(()=>{
    const seq=this.sequence(env,egs);
    if(seq.icv!==expected||seq.pih!==pih)throw issue('Fiscal sequence advanced; regenerate with the latest counter and hash',409);
-   let reservation=null;
-   if(linkedReservation!==null){
+   let reservation=null,noteReservation=null;
+   if(linkedReservation!==null&&linkedReservation.note!==true){
     if(process.env.NODE_ENV!=='test'||linkedReservation?.isolatedTest!==true||kind!=='388'||!Number.isSafeInteger(linkedReservation.revision)||linkedReservation.revision<0)throw issue('Isolated linked-order reservation only',403);
     const {prepare}=require('./zatca-erp-preflight'),Fulfillment=require('./zatca-fulfillment-candidate'),Receipt=require('./zatca-posting-receipt');
     const sourceKind=linkedReservation.kind||'so';if(!['so','direct'].includes(sourceKind))throw issue('Invalid reservation source');
@@ -209,12 +216,30 @@ class FiscalStore{
      }
      for(const [key,amount] of amounts){const left=remaining.get(key);if(amount.net>left.net||amount.vat>left.vat)throw issue('Credit note exceeds unadjusted original taxable amount or VAT',409);}
     }
-   }else if(input.originalId)throw issue('Unexpected original invoice reference');
+
+    if(this.db.one('SELECT document_id FROM zatca_posting_receipts WHERE document_id=?',original.id)&&linkedReservation?.note!==true)throw issue('Posted original requires linked correction reservation');
+    if(linkedReservation?.note===true){
+     if(process.env.NODE_ENV!=='test'||linkedReservation.isolatedTest!==true||!Number.isSafeInteger(linkedReservation.revision)||linkedReservation.revision<1)throw issue('Isolated correction reservation only',403);
+     const Receipt=require('./zatca-posting-receipt'),Note=require('./zatca-note-accounting-plan');
+     const posted=this.db.one("SELECT i.invoice_id,r.plan_hash,r.erp_rev,r.invoice_hash,r.journal_hash,r.related_hash FROM zatca_posting_intents i JOIN zatca_posting_receipts r ON r.document_id=i.document_id JOIN zatca_document_state s ON s.document_id=i.document_id WHERE i.document_id=? AND s.accounting_state='POSTED'",original.id);
+     const markers=Receipt.rows(linkedReservation.data).filter(x=>x.documentId===original.id);
+     if(!posted||markers.length!==1||markers[0].invoiceId!==posted.invoice_id||markers[0].planHash!==posted.plan_hash||markers[0].invoiceHash!==posted.invoice_hash||markers[0].journalHash!==posted.journal_hash||markers[0].erpRevision!==posted.erp_rev||(markers[0].relatedHash||'')!==posted.related_hash||linkedReservation.revision<posted.erp_rev)throw issue('Verified local original accounting receipt required');
+     Receipt.confirmLinked(linkedReservation.data,markers[0]);
+     const previous=this.db.rows("SELECT d.id,d.snapshot_json,r.plan_json,r.plan_hash FROM zatca_documents d JOIN zatca_document_state s ON s.document_id=d.id LEFT JOIN zatca_note_reservations r ON r.document_id=d.id WHERE d.original_id=? AND d.company_id=? AND d.environment=? AND s.status<>'REJECTED' AND d.document_type IN ('381','383')",original.id,company,env);
+     const prior=previous.map(x=>{if(!x.plan_json||hashBytes(x.plan_json)!==x.plan_hash)throw issue('Existing correction requires accounting reconciliation');const p=JSON.parse(x.plan_json);if(p.integrityHash!==JSON.parse(x.snapshot_json).noteAccountingPlanHash)throw issue('Existing correction accounting fingerprint differs');return p;});
+     noteReservation=Note.plan(linkedReservation.data,{originalId:posted.invoice_id,originalSnapshot:oldSnapshot,noteSnapshot:note,accountingDate:linkedReservation.accountingDate,allocations:linkedReservation.allocations,prior});
+     snapshot=JSON.stringify({...input.snapshot,noteAccountingPlanHash:noteReservation.integrityHash});if(snapshot.length>1000000)throw issue('Fiscal snapshot exceeds limit');
+    }
+   }else if(input.originalId||linkedReservation?.note===true)throw issue('Unexpected original invoice reference');
    const id=randomUUID(),at=stamp(),icv=expected+1;
    this.db.exec('INSERT INTO zatca_documents VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',id,company,env,egs,business,number,kind,uuid,icv,pih,hash,input.issuedAt,input.issueDate,input.issueTime,snapshot,blob(xml),hashBytes(xml),input.replacesId||null,input.originalId||null,input.accountingRef||null,who);
    if(reservation){
     const planJson=JSON.stringify(reservation);
     this.db.exec('INSERT INTO zatca_fulfillment_reservations VALUES(?,?,?,?,?,?,?,?)',id,company,env,reservation.orderId,reservation.revision,hashBytes(planJson),planJson,at);
+   }
+   if(noteReservation){
+    const planJson=JSON.stringify(noteReservation);
+    this.db.exec('INSERT INTO zatca_note_reservations VALUES(?,?,?,?,?,?,?,?)',id,input.originalId,company,env,linkedReservation.revision,hashBytes(planJson),planJson,at);
    }
    this.db.exec('UPDATE zatca_document_sequences SET icv=?,last_hash=?,updated_at=? WHERE company_id=? AND environment=? AND egs_id=?',icv,hash,at,company,env,egs);
    this.db.exec("INSERT INTO zatca_document_state VALUES(?,'READY_FOR_CLEARANCE','UNPOSTED','PENDING',?)",id,at);
