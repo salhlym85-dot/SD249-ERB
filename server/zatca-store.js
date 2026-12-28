@@ -10,7 +10,7 @@ const ENVIRONMENTS=Object.freeze(['sandbox','simulation','production']);
 const COMPANY='sumou-company-v1',INITIAL_PIH='NWZlY2ViNjZmZmM4NmYzOGQ5NTI3ODZjNmQ2OTZjNzljMmRiYzIzOWRkNGU5MWI0NjcyOWQ3M2EyN2ZiNTdlOQ==';
 const UUID4=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const envCheck="CHECK(environment IN ('sandbox','simulation','production'))";
-const SCHEMA_VERSION=5;
+const SCHEMA_VERSION=6;
 const DDL=[
  "CREATE TABLE IF NOT EXISTS zatca_schema_version (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)",
  `CREATE TABLE IF NOT EXISTS zatca_settings(company_id TEXT NOT NULL, environment TEXT NOT NULL ${envCheck}, production_enabled INTEGER NOT NULL DEFAULT 0 CHECK(production_enabled=0),created_at TEXT NOT NULL, PRIMARY KEY(company_id,environment))`,
@@ -125,6 +125,13 @@ class FiscalStore{
     for(const op of ['UPDATE','DELETE'])this.db.exec(`CREATE TRIGGER IF NOT EXISTS zatca_note_reservations_no_${op.toLowerCase()} BEFORE ${op} ON zatca_note_reservations BEGIN SELECT RAISE(ABORT,'Immutable correction reservation'); END`);
     this.db.exec(`CREATE TRIGGER IF NOT EXISTS zatca_note_scope_v5 BEFORE INSERT ON zatca_note_reservations WHEN NOT EXISTS(SELECT 1 FROM zatca_documents d JOIN zatca_documents o ON o.id=d.original_id JOIN zatca_document_state s ON s.document_id=o.id WHERE d.id=NEW.document_id AND o.id=NEW.original_id AND d.company_id=NEW.company_id AND o.company_id=NEW.company_id AND d.environment=NEW.environment AND o.environment=NEW.environment AND d.environment IN ('sandbox','simulation') AND d.document_type IN ('381','383') AND o.document_type='388' AND s.status='CLEARED' AND s.accounting_state='POSTED') BEGIN SELECT RAISE(ABORT,'Local correction reservation scope differs'); END`);
     this.db.exec('INSERT INTO zatca_schema_version VALUES(?,?)',5,stamp());
+   }
+   if(current<6){
+    // Permit ONLY isolated note intent recovery when its immutable correction
+    // reservation exists. This never opens any public posting or live route.
+    this.db.exec('DROP TRIGGER IF EXISTS zatca_posting_intent_scope_v3');
+    this.db.exec(`CREATE TRIGGER zatca_posting_intent_scope_v6 BEFORE INSERT ON zatca_posting_intents WHEN NOT EXISTS(SELECT 1 FROM zatca_documents d JOIN zatca_document_state s ON s.document_id=d.id WHERE d.id=NEW.document_id AND d.environment IN ('sandbox','simulation') AND s.status='CLEARED' AND s.accounting_state='UNPOSTED' AND (d.document_type='388' OR (d.document_type IN ('381','383') AND EXISTS(SELECT 1 FROM zatca_note_reservations r WHERE r.document_id=d.id)))) BEGIN SELECT RAISE(ABORT,'Local test posting intent requires a cleared test invoice or bound correction'); END`);
+    this.db.exec('INSERT INTO zatca_schema_version VALUES(?,?)',6,stamp());
    }
   });
  }

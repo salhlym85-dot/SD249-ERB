@@ -18,7 +18,7 @@ function requireTest(authorization){
 function doc(store,environment,id){
  if(!['sandbox','simulation'].includes(environment))fail('Production posting not enabled',403);
  const d=store.db.one('SELECT d.*,s.status,s.accounting_state FROM zatca_documents d JOIN zatca_document_state s ON s.document_id=d.id WHERE d.company_id=? AND d.environment=? AND d.id=?',COMPANY,environment,id);
- if(!d||d.status!=='CLEARED'||d.document_type!=='388')fail('Cleared local standard invoice test required');
+ if(!d||d.status!=='CLEARED'||!['388','381','383'].includes(d.document_type))fail('Cleared local standard fiscal document test required');
  const v=store.db.one("SELECT result_json FROM zatca_validation_results WHERE document_id=? AND validator='SYNTHETIC_CONTRACT_TEST_ONLY'",id);
  if(!v||JSON.parse(v.result_json).officialClearanceVerified!==false)fail('Explicit synthetic clearance evidence required');
  return d;
@@ -31,6 +31,7 @@ function prepare(store,environment,id,erp,actor,authorization){
   const d=doc(store,environment,id),old=readIntent(store,id);
   if(old)return {documentId:id,planHash:old.plan_hash,mode,officialClearanceVerified:false};
   if(!erp?.data||!Number.isSafeInteger(erp.meta?.rev)||erp.meta.rev<1)fail('Persisted ERP snapshot required');
+  if(d.document_type!=='388')return prepareNoteInside(store,d,erp,actor);
   const reservationRow=store.db.one('SELECT * FROM zatca_fulfillment_reservations WHERE document_id=?',id);
   let reservation=null;
   if(reservationRow){
@@ -77,11 +78,27 @@ function prepare(store,environment,id,erp,actor,authorization){
   return {documentId:id,planHash,mode,officialClearanceVerified:false};
  });
 }
+function prepareNoteInside(store,d,erp,actor){
+ const r=store.db.one('SELECT * FROM zatca_note_reservations WHERE document_id=?',d.id);
+ if(!r||r.source_revision!==erp.meta.rev||createHash('sha256').update(r.plan_json).digest('hex')!==r.plan_hash)fail('Immutable current correction reservation required');
+ const p=JSON.parse(r.plan_json),immutable=JSON.parse(d.snapshot_json),{integrityHash,...body}=p;
+ if(integrityHash!==Receipt.hash(body)||immutable.noteAccountingPlanHash!==integrityHash||p.kind!==d.document_type||['net','vat','total'].some(k=>String(immutable.calculation?.[k])!==p[k])||p.postingEnabled!==false)fail('Correction plan integrity differs');
+ const markers=Receipt.rows(erp.data).filter(x=>x.documentId===d.original_id);
+ if(markers.length!==1||markers[0].invoiceId!==p.originalId)fail('Correction origin receipt missing');Receipt.confirmLinked(erp.data,markers[0]);
+ const invoiceId='NOTE-'+d.uuid.replace(/-/g,'').slice(0,24),journalId='JE-'+d.uuid.replace(/-/g,'').slice(0,24);
+ if(Receipt.noteRows(erp.data).some(n=>n.no===d.business_number||n.id===invoiceId)||erp.data.journal.some(j=>j.id===journalId))fail('Duplicate correction accounting identity');
+ const invoice={id:invoiceId,no:d.business_number,documentType:d.document_type,originalInvoiceId:p.originalId,originalNumber:p.originalNumber,customerId:p.customerId,date:p.date,jeId:journalId,net:Number(p.net),vat:Number(p.vat),total:Number(p.total),ret:Number(p.retention),claims:p.claims,correctionReason:immutable.correctionReason,localFiscalTestOnly:true};
+ const journal={id:journalId,date:p.date,source:d.document_type==='381'?'CN':'DN',memo:'ISOLATED FISCAL CORRECTION EXERCISE',lines:p.journalLines.map(l=>({...l,debit:Number(l.debit),credit:Number(l.credit)}))};
+ const payload={plan:p,invoice,journal,kind:'note',draftId:null},planHash=Receipt.hash(payload);
+ store.db.exec('INSERT INTO zatca_posting_intents VALUES(?,?,?,?,?,?,?,?)',d.id,mode,planHash,erp.meta.rev,invoiceId,journalId,JSON.stringify(payload),at());
+ store.audit(d.environment,d.egs_id,d.id,'local_test_note_posting_intent',actor,{planHash});
+ return {documentId:d.id,planHash,mode,officialClearanceVerified:false};
+}
 function receiptFor(intent,payload){
  const related={cogsJournalId:payload.cogs?.id||null,cogsJournalHash:payload.cogs?Receipt.hash(payload.cogs):null,stockMovements:(payload.moves||[]).map(m=>({id:m.id,hash:Receipt.hash(m)}))};
  const base={documentId:intent.document_id,mode,planHash:intent.plan_hash,erpRevision:intent.expected_rev+1,invoiceId:intent.invoice_id,journalId:intent.journal_id,invoiceHash:Receipt.hash(payload.invoice),journalHash:Receipt.hash(payload.journal)};
  // Version 3 intents had no related records. Keep their durable marker exact.
- return payload.kind?{...base,...related,relatedHash:Receipt.hash(related)}:base;
+ return payload.kind?{...base,...related,relatedHash:Receipt.hash(related),...(payload.kind==='note'?{documentType:payload.invoice.documentType,originalInvoiceId:payload.invoice.originalInvoiceId}:{})}:base;
 }
 function finalizeInside(store,d,intent,receipt,actor){
  const prior=readReceipt(store,d.id);
@@ -111,9 +128,9 @@ function apply(store,environment,id,actor,authorization,erp){
  }
  if(readReceipt(store,id)||d.accounting_state==='POSTED')fail('Accounting receipt without ERP marker; reconciliation required');
  if(current.meta.rev!==intent.expected_rev)fail('ERP revision changed; review the durable intent before posting');
- reconcileCandidate(payload.plan,payload.invoice,payload.journal,current.data);
+ if(payload.kind!=='note')reconcileCandidate(payload.plan,payload.invoice,payload.journal,current.data);
  const next=structuredClone(current.data);
- next.invoices.push(payload.invoice);next.journal.push(payload.journal);
+ if(payload.kind==='note')next[Receipt.NOTE_KEY]=[...Receipt.noteRows(next),payload.invoice];else next.invoices.push(payload.invoice);next.journal.push(payload.journal);
  if(payload.cogs)next.journal.push(payload.cogs);
  if(payload.moves?.length){next.stockMoves.push(...payload.moves);next.stockSeq=payload.stockSeq;}
  for(const update of payload.serialUpdates||[]){const serial=next.stockSerials.find(s=>s.id===update.id);if(!serial||serial.status!=='in')fail('Reserved serial changed; reconciliation required');serial.status='out';serial.moveOutId=update.moveOutId;}
@@ -122,7 +139,7 @@ function apply(store,environment,id,actor,authorization,erp){
   const addQuantity=(a,b)=>Number(rounded(decimal(a??0,'order quantity',4),4)+rounded(decimal(b,'order quantity',4),4))/10000;
   for(const claim of payload.orderClaims){const l=order.lines.find(x=>x.id===claim.lineId);if(!l)fail('Reserved order line missing');l.invoicedQty=addQuantity(l.invoicedQty,claim.quantity);if(payload.issuedLines[l.id])l.invoiceIssued=addQuantity(l.invoiceIssued,payload.issuedLines[l.id]);}
   next.invoiceDrafts=next.invoiceDrafts.filter(x=>x.id!==payload.draftId);
- }else next.directInvoiceDrafts=next.directInvoiceDrafts.filter(x=>x.id!==payload.draftId);
+ }else if(payload.kind!=='note')next.directInvoiceDrafts=next.directInvoiceDrafts.filter(x=>x.id!==payload.draftId);
  next[Receipt.KEY]=[...Receipt.rows(next),receipt];
  const permit=Receipt.localPermit(receipt);
  if(erp.atomic){
