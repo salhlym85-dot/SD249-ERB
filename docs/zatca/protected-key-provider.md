@@ -20,3 +20,21 @@ Tested exact source digests (SHA-256): provider.py 2c357e3524c82e081806bfce076c4
 
 ## Operational limitations and trust gates
 SoftHSM software API nonexportability is not a hardware/FIPS certification or host root protection; token files, host disk, administrative access, backups and PIN process memory require protection. Configure an approved always-on trusted encrypted host and regular recovery exercise, immutable signing audit, authenticated request authorization, strict allowed operations and verified official CSR/CSID/profile. The Cloudflare Worker cannot execute Python/native PKCS#11. A private authenticated provider connection is required for this architecture, not a public signer. Cloudflare's [Workers VPC guide](https://developers.cloudflare.com/workers-vpc/get-started/) described a free beta on all Workers plans when checked; availability, operational duration and any costs must be confirmed before configuring a host. No external infrastructure, tunnel, billing, or actual credentials have been activated. The local provider refuses production scope. The actual official signing profile, SDK, trust/revocation, secure host and live onboarding remain BLOCKED.
+
+
+## Current CSR candidate comparison — actual isolated test, 29 December 2026
+
+Official [Security Features v1.2 May 2023 Table 1 pp.15–17](https://www.zatca.gov.sa/ar/E-Invoicing/SystemsDevelopers/Documents/20230519_ZATCA_Electronic_Invoice_Security_Features_Implementation_Standards_vF.pdf) defines Organization Identifier OID 2.5.4.97 and functionality OID 2.5.4.15, but does not fully settle Subject/SAN placement or serial OID. The currently linked [Developer Portal Manual v3 Nov 2022 p.92](https://zatca.gov.sa/en/E-Invoicing/Introduction/Guidelines/Documents/DEVELOPER-PORTAL-MANUAL.pdf) shows legacy SAN directoryName aliases SN (surname 2.5.4.4), UID (0.9.2342.19200300.100.1.1), title (2.5.4.12), registeredAddress and businessCategory. [FATOORA Portal Manual v3 May 2023 p.31](https://zatca.gov.sa/en/E-Invoicing/Introduction/Guidelines/Documents/Fatoora_Portal_User_Manual_English.pdf) specifies simulation template PREZATCA-Code-Signing encoded as ASN.1 PrintableString (0x13), not older SDK TSTZATCA-Code-Signing UTF8String. Table 1 permits normal legal name and branch text; older CLI 3.0.8 incorrectly requires both numeric for a normal taxpayer.
+
+The implementation specialist and repository retest use `tools/zatca/pkcs11-provider/csr_candidate.py` and `test_csr.py`, fixed synthetic simulation profile only. Candidate A follows the Developer manual SAN placement; Candidate B tests a semantic SEC Table 1 OID hypothesis with VAT/functionality in Subject. Both use the documented simulation template byte tag, one opaque protected secp256k1 key, SHA-256 and ECDSA, with ASN.1 library serialization. No new cryptographic algorithm. The asn1crypto 1.5.1 default for the Microsoft template is BMPString, so the explicit documented PrintableString is represented within the standard ASN.1 Extension OCTET STRING, independently parsed and verified. Neither candidate is designated an accepted official profile.
+
+Reproduce using the already documented pinned modules, test-only paths and Python runtime:
+```sh
+cd tools/zatca/pkcs11-provider
+export SUMOU_TEST_PKCS11_MODULE=/verified/path/libsofthsm2.so
+export SUMOU_TEST_SOFTHSM_UTIL=/verified/path/softhsm2-util
+python test_csr.py
+```
+The actual retest returned zero: OpenSSL public-point check; both PKCS#10 self-signatures (558 and 548 bytes; ECDSA sizes vary); exact OID/DER tag and Arabic fields; altered signed common name rejected; wrong EGS, environment, missing synthetic gate and unknown layout refused; official CSR remains disabled. Synthetic token disposed on completion; no credential, certificate key, SDK binary or confidential input committed. An optional private evidence directory may retain only public synthetic CSR and OpenSSL output. Complete independent source document SHA256s are recorded in official-requirements.md.
+
+**Status: PASS local protected encoding/signature proof; BLOCKED official current CSR profile and CSID.** Obtain authoritative accepted exact current profile/official simulation evidence (without guessing or automated trial submissions) before enabling real CSR/CSID. No production or public signing endpoint.
