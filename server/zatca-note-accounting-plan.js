@@ -48,18 +48,7 @@ function source(data,originalId,originalSnapshot){
  j.add('2100','',0n,vat);
  const oj=list(data.journal).filter(x=>x.id===inv.jeId);
  if(oj.length!==1||oj[0].source!=='INV'||oj[0].date!==inv.date||!same(aggregate(oj[0].lines),aggregate(j.lines())))error('NOTE_ORIGINAL_JOURNAL','Original journal classification or totals differ');
- const payments=list(inv.payments);let pTrade=0n,pRet=0n;
- for(const p of payments){
-  const applied=cents(p.applied??p.amount,'payment allocation'),kind=p.kind==='ret'?'ret':'trade';
-  const rows=list(data.payments).filter(v=>v.jeId===p.jeId&&v.partnerId===inv.customerId&&v.kind==='in');
-  const allocated=rows.flatMap(v=>list(v.allocations)).filter(a=>a.docId===inv.id&&(a.allocationKind==='ret'?'ret':'trade')===kind).reduce((n,a)=>n+cents(a.amount,'linked allocation'),0n);
-  const receipts=list(data.journal).filter(x=>x.id===p.jeId&&x.source==='RCPT');
-  const allAllocated=rows.flatMap(v=>list(v.allocations)).filter(a=>(a.allocationKind==='ret'?'ret':'trade')===kind).reduce((n,a)=>n+cents(a.amount,'all linked allocations'),0n);
-  const account=kind==='ret'?'1210':'1200',credit=receipts.flatMap(r=>list(r.lines)).filter(l=>l.account===account&&l.partner===inv.customerId).reduce((n,l)=>n+cents(l.credit??0,'receipt receivable credit')-cents(l.debit??0,'receipt receivable debit'),0n);
-  if(rows.length!==1||allocated!==applied||receipts.length!==1||credit!==allAllocated)error('NOTE_PAYMENT','Original payment requires linked verified receipt and allocation');
-  if(kind==='ret')pRet+=applied;else pTrade+=applied;
- }
- if(pTrade!==cents(inv.paidTrade??0,'paid trade')||pRet!==cents(inv.paidRet??0,'paid retention')||pTrade>gross-ret||pRet>ret)error('NOTE_PAYMENT','Original payment counters differ from linked allocations');
+ const {trade:pTrade,retention:pRet}=require('./zatca-payment-control').validate(data,inv);
  return {inv,c,mapped,gross,ret,pTrade,pRet};
 }
 function plan(data,{originalId,originalSnapshot,noteSnapshot,accountingDate,allocations,prior=[],today=todaySaudi()}){
