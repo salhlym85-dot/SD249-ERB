@@ -1,11 +1,26 @@
 import assert from 'node:assert/strict';
 import {randomUUID,createHash} from 'node:crypto';
 import {Buffer} from 'node:buffer';
+import {readFileSync} from 'node:fs';
+import {spawnSync} from 'node:child_process';
+import CsrWire from '../server/zatca-csr-wire.js';
 import api from '../server/zatca-api-contract.js';
-const {describe,prepare,classifyClearance}=api;
+const {describe,describeHistoricalSandboxCompliance,prepare,classifyClearance}=api;
 const env='simulation',testOnly=true,uuid=randomUUID(),xml=Buffer.from('<Invoice>synthetic fixture</Invoice>'),invoiceHash=createHash('sha256').update(xml).digest('base64');
 const credential={testOnly,environment:env,kind:'PRODUCTION',binarySecurityToken:'synthetic-certificate',secret:'synthetic-secret'};
-const csr=Buffer.from('synthetic CSR bytes').toString('base64');
+const pem=readFileSync(new URL('./fixtures/zatca-synthetic-public.csr.pem',import.meta.url));
+const csr=CsrWire.encodePem(pem),wire=CsrWire.inspect(csr);
+assert.deepEqual(wire.pemBytes,pem);assert.equal(CsrWire.encodeDer(wire.derBytes),csr);
+assert.throws(()=>CsrWire.encodeDer(Buffer.from([0x30,0x00])),/CSR DER/);
+assert.throws(()=>CsrWire.encodeDer(Buffer.concat([wire.derBytes,Buffer.from([0])])),/Trailing CSR DER/);
+assert.equal(wire.wireShapeVerified,true);assert.equal(wire.signatureVerified,false);assert.equal(wire.officialProfileVerified,false);
+// Independently verify the actual, public synthetic PKCS#10 fixture. No key
+// is stored and it is intentionally not a ZATCA-compliant CSR.
+const verify=spawnSync('openssl',['req','-inform','DER','-verify','-noout','-text'],{input:wire.derBytes,encoding:'utf8'});
+assert.equal(verify.status,0,verify.stderr);assert.match(verify.stderr+verify.stdout,/self-signature verify OK/);assert.match(verify.stdout,/secp256k1/);
+assert.equal(describeHistoricalSandboxCompliance().historicalExampleOnly,true);
+assert.equal(describeHistoricalSandboxCompliance().currentSwaggerVerified,false);
+assert.equal(describeHistoricalSandboxCompliance().liveEnabled,false);
 const input={testOnly,uuid,xml,invoiceHash,credential};
 assert.throws(()=>prepare('clearance',env,input));process.env.NODE_ENV='test';
 assert.throws(()=>prepare('clearance','production',input));assert.throws(()=>prepare('clearance','sandbox',input));
@@ -25,6 +40,7 @@ assert.throws(()=>prepare('clearance',env,{...input,credential:{...credential,ki
 assert.throws(()=>prepare('reporting',env,input));assert.equal(prepare('reporting',env,{...input,explicitClearanceDisabledTestEvidence:true}).url.endsWith('/reporting/single'),true);
 const compliance={...credential,kind:'COMPLIANCE'};
 const csid=prepare('complianceCsid',env,{testOnly,csr,otp:'000000',language:'ar'});
+for(const bad of [wire.derBytes.toString('base64'),Buffer.from('synthetic CSR bytes').toString('base64'),Buffer.from(pem.toString()+'extra data').toString('base64'),Buffer.from(pem.toString().replaceAll('CERTIFICATE REQUEST','PRIVATE KEY')).toString('base64'),'bad!'])assert.throws(()=>prepare('complianceCsid',env,{testOnly,csr:bad,otp:'000000'}),/CSR|certificate-request/);
 assert.equal(csid.headers.OTP,'000000');assert.equal(csid.headers['Accept-Language'],'ar');assert.deepEqual(csid.body,{csr});assert.equal(csid.url.endsWith('/compliance'),true);
 assert.equal(prepare('complianceInvoice',env,{...input,credential:compliance}).url.endsWith('/compliance/invoices'),true);
 assert.deepEqual(prepare('productionCsid',env,{testOnly,credential:compliance,complianceRequestId:'TEST-123'}).body,{compliance_request_id:'TEST-123'});
@@ -36,6 +52,8 @@ const result={clearanceStatus:'CLEARED',clearedInvoice:xml.toString('base64'),va
 const pass=classifyClearance(200,result);assert.equal(pass.classification,'CLEARANCE_CANDIDATE');assert.deepEqual(pass.xmlBytes,xml);assert.equal(pass.permitsFinalization,false);
 const withWarnings=classifyClearance(202,{...result,validationResults:{...validationResults,status:'WARNING',warningMessages:[warning]}});
 assert.equal(withWarnings.classification,'CLEARANCE_CANDIDATE');assert.deepEqual(withWarnings.warnings[0].code,warning.code);assert.equal(withWarnings.officialClearanceVerified,false);
+assert.equal(classifyClearance(202,result).classification,'CLEARANCE_UNKNOWN');
+assert.equal(classifyClearance(200,{...result,validationResults:{...validationResults,status:'WARNING',warningMessages:[warning]}}).classification,'CLEARANCE_UNKNOWN');
 const rejection={validationResults:{...validationResults,status:'ERROR',errorMessages:[err]}};
 assert.equal(classifyClearance(400,rejection).classification,'REJECTION_CANDIDATE');
 for(const body of [null,{}, {...result,clearedInvoice:'NO!'}, {...result,validationResults:{...validationResults,errorMessages:[err]}}, {...result,validationResults:{...validationResults,status:'WARNING'}}])assert.equal(classifyClearance(200,body).classification,'CLEARANCE_UNKNOWN');
