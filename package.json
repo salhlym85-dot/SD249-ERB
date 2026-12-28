@@ -2,7 +2,7 @@
   "name": "finance-erp-cloud",
   "version": "5.3.6",
   "private": true,
-  "description": "Finance / HR / sales ERP — web app plus a small Node.js server for cloud use (no external packages)",
+  "description": "Finance / HR / sales ERP — web app plus a small Node.js server for cloud use with pinned fiscal XML tools",
   "engines": {
     "node": ">=22.13.0"
   },
@@ -78,5 +78,9 @@
     "test:quote-terms": "node tests/quote-terms.test.cjs",
     "test:invoice-uploads": "node tests/invoice-uploads.test.mjs && node tests/invoice-uploads-ui.test.cjs",
     "test:document-uploads": "node tests/document-uploads.test.mjs && node tests/document-uploads-ui.test.cjs"
+  },
+  "dependencies": {
+    "@xmldom/xmldom": "0.9.12",
+    "libxml2-wasm": "0.7.2"
   }
 }

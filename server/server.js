@@ -55,6 +55,17 @@ function revoke(username,except){for(const [id,s] of sessions)if(s.username===us
 const hashPw=Passwords.hashPassword,checkPw=Passwords.verifyPassword;
 const Integrity=require('./integrity');
 const YearArchive=require('./year-archive');
+const {FiscalStore}=require('./zatca-store');
+let fiscalStore;
+function zatcaFiscalStore(){
+ if(fiscalStore)return fiscalStore;
+ const filename=path.join(DATA,'zatca-fiscal.sqlite'),{DatabaseSync}=require('node:sqlite'),db=new DatabaseSync(filename);
+ fs.chmodSync(filename,0o600);db.exec('PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;');
+ const fix=p=>p.map(v=>v instanceof ArrayBuffer?new Uint8Array(v):v);
+ const adapter={exec(q,...p){return db.prepare(q).run(...fix(p))},rows(q,...p){return db.prepare(q).all(...fix(p))},one(q,...p){return db.prepare(q).get(...fix(p))||null},tx(fn){db.exec('BEGIN IMMEDIATE');try{const v=fn();db.exec('COMMIT');return v}catch(e){db.exec('ROLLBACK');throw e}}};
+ server.once('close',()=>{db.close();fiscalStore=null});fiscalStore=new FiscalStore(adapter);return fiscalStore;
+}
+
 const purchaseApproval=require('./purchase-approval');
 const Discuss=require('./discuss');
 let discussionStore;
@@ -154,6 +165,7 @@ async function api(req,res,route){
     if(role==='edit'&&!Object.keys(Access.modules).some(m=>Access.can(me,m,'write'))){ send(res,403,{error:'View-only users cannot save changes'}); return false; }
     if(role==='admin'&&me.role!=='admin'){ send(res,403,{error:'Administrator only'}); return false; } return true; };
 
+  if(route==='zatca/status'&&method==='GET'){if(!need('admin'))return;await writing;if(!sessionUser(req))return send(res,401,{error:'Session expired'});return send(res,200,zatcaFiscalStore().diagnostics());}
   if(route==='status'&&method==='GET') return send(res,200,{cloud:true,needsSetup:users.length===0,version:2,setupTokenRequired:PROD});
 
   if(route==='setup'&&method==='POST'){
@@ -241,6 +253,7 @@ async function api(req,res,route){
     const data=committed.data;
     return send(res,200,{rev:data?meta.rev:0,data:Access.project(data,me),savedBy:meta.savedBy,savedAt:meta.savedAt}); }
   if(route==='data'&&method==='PUT'){ if(!need('admin')) return;
+    if(zatcaFiscalStore().hasDocuments())return send(res,409,{error:'Fiscal documents exist. Full company replacement requires a verified fiscal recovery procedure.'});
     const b=await readBody(req);
     if(!validData(b.data)) return send(res,400,{error:'Not valid ERP data (chart of accounts or journal missing)'});
     let out;
@@ -352,7 +365,8 @@ async function api(req,res,route){
     const p=path.join(hm[1].startsWith('rev-')?F.hist:F.daily,hm[1]); if(!fs.existsSync(p)) return send(res,404,{error:'Not found'});
     const json=zlib.gunzipSync(fs.readFileSync(p));
     res.writeHead(200,{'Content-Type':'application/json','Content-Disposition':`attachment; filename="${hm[1].replace('.gz','')}"`,'Cache-Control':'no-store',...SEC_HEADERS}); return res.end(json); }
-  if(route==='restore'&&method==='POST'){ if(!need('admin')) return; const b=await readBody(req);
+  if(route==='restore'&&method==='POST'){ if(!need('admin')) return;
+    if(zatcaFiscalStore().hasDocuments())return send(res,409,{error:'Fiscal documents exist. Backup restoration requires a verified fiscal recovery procedure.'}); const b=await readBody(req);
     const name=String(b.file||''); if(!/^(rev-\d{8}|\d{4}-\d{2}-\d{2})\.json\.gz$/.test(name)) return send(res,400,{error:'Choose a history file'});
     const p=path.join(name.startsWith('rev-')?F.hist:F.daily,name); if(!fs.existsSync(p)) return send(res,404,{error:'Not found'});
     const data=JSON.parse(zlib.gunzipSync(fs.readFileSync(p)).toString('utf8')); if(!validData(data)) return send(res,400,{error:'That file is not valid ERP data'});

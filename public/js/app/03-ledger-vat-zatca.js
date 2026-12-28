@@ -88,7 +88,8 @@ function calcLines(lines){
 
 /* ---------- ZATCA: UBL XML, hash chain, TLV QR ---------- */
 function buildXml(doc,qr){
-  const cn=doc.kind==='CN', root=cn?'CreditNote':'Invoice';
+  // ZATCA uses the UBL Invoice document for credit notes too; type code 381 identifies them.
+  const cn=doc.kind==='CN', root='Invoice';
   const typeCode=cn?'381':'388', subName=doc.subtype==='standard'?'0100000':'0200000';
   const s=doc.seller;
   let x=`<?xml version="1.0" encoding="UTF-8"?>\n<${root} xmlns="urn:oasis:names:specification:ubl:schema:xsd:${root}-2" xmlns:cac="urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2" xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2">`;
@@ -104,14 +105,14 @@ function buildXml(doc,qr){
   x+=`<cac:AccountingSupplierParty><cac:Party>`
     +`<cac:PartyIdentification><cbc:ID schemeID="CRN">${esc(s.crn)}</cbc:ID></cac:PartyIdentification>`
     +`<cac:PostalAddress>${s.street?`<cbc:StreetName>${esc(s.street)}</cbc:StreetName>`:''}<cbc:CityName>${esc(s.city)}</cbc:CityName>${s.postal?`<cbc:PostalZone>${esc(s.postal)}</cbc:PostalZone>`:''}<cac:Country><cbc:IdentificationCode>SA</cbc:IdentificationCode></cac:Country></cac:PostalAddress>`
-    +`<cac:PartyTaxScheme><cbc:CompanyID>${s.vatNo}</cbc:CompanyID><cac:TaxScheme><cbc:ID>${ERPText.markupLabel("VAT")}</cbc:ID></cac:TaxScheme></cac:PartyTaxScheme>`
+    +`<cac:PartyTaxScheme><cbc:CompanyID>${s.vatNo}</cbc:CompanyID><cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme></cac:PartyTaxScheme>`
     +`<cac:PartyLegalEntity><cbc:RegistrationName>${esc(s.nameAr||s.nameEn)}</cbc:RegistrationName></cac:PartyLegalEntity>`
     +`</cac:Party></cac:AccountingSupplierParty>`;
   if(doc.subtype==='standard'){
     const b=doc.buyer;
     x+=`<cac:AccountingCustomerParty><cac:Party>`
       +`<cac:PostalAddress>${b.city?`<cbc:CityName>${esc(b.city)}</cbc:CityName>`:''}<cac:Country><cbc:IdentificationCode>SA</cbc:IdentificationCode></cac:Country></cac:PostalAddress>`
-      +`<cac:PartyTaxScheme><cbc:CompanyID>${b.vat}</cbc:CompanyID><cac:TaxScheme><cbc:ID>${ERPText.markupLabel("VAT")}</cbc:ID></cac:TaxScheme></cac:PartyTaxScheme>`
+      +`<cac:PartyTaxScheme><cbc:CompanyID>${b.vat}</cbc:CompanyID><cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme></cac:PartyTaxScheme>`
       +`<cac:PartyLegalEntity><cbc:RegistrationName>${esc(b.nameAr||b.name)}</cbc:RegistrationName></cac:PartyLegalEntity>`
       +`</cac:Party></cac:AccountingCustomerParty>`;
   }
@@ -123,19 +124,19 @@ function buildXml(doc,qr){
     x+=`<cac:TaxSubtotal><cbc:TaxableAmount currencyID="SAR">${amt(v.taxable)}</cbc:TaxableAmount><cbc:TaxAmount currencyID="SAR">${amt(v.vat)}</cbc:TaxAmount>`
       +`<cac:TaxCategory><cbc:ID>${c}</cbc:ID><cbc:Percent>${(CATRATE[c]*100).toFixed(2)}</cbc:Percent>`
       +(c!=='S'?`<cbc:TaxExemptionReasonCode>${esc(code)}</cbc:TaxExemptionReasonCode><cbc:TaxExemptionReason>${esc(text)}</cbc:TaxExemptionReason>`:'')
-      +`<cac:TaxScheme><cbc:ID>${ERPText.markupLabel("VAT")}</cbc:ID></cac:TaxScheme></cac:TaxCategory></cac:TaxSubtotal>`;
+      +`<cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme></cac:TaxCategory></cac:TaxSubtotal>`;
   });
   x+=`</cac:TaxTotal><cac:TaxTotal><cbc:TaxAmount currencyID="SAR">${amt(doc.vat)}</cbc:TaxAmount></cac:TaxTotal>`;
   x+=`<cac:LegalMonetaryTotal><cbc:LineExtensionAmount currencyID="SAR">${amt(doc.net)}</cbc:LineExtensionAmount>`
     +`<cbc:TaxExclusiveAmount currencyID="SAR">${amt(doc.net)}</cbc:TaxExclusiveAmount>`
     +`<cbc:TaxInclusiveAmount currencyID="SAR">${amt(doc.total)}</cbc:TaxInclusiveAmount>`
     +`<cbc:PayableAmount currencyID="SAR">${amt(doc.total)}</cbc:PayableAmount></cac:LegalMonetaryTotal>`;
-  const lt=cn?'CreditNoteLine':'InvoiceLine', qt=cn?'CreditedQuantity':'InvoicedQuantity';
+  const lt='InvoiceLine', qt='InvoicedQuantity';
   doc.lines.forEach((l,i)=>{
     const unit=doc.xmlUnitVersion===1?invoiceXmlUnit(l.unit):'EA';
     x+=`<cac:${lt}><cbc:ID>${i+1}</cbc:ID><cbc:${qt} unitCode="${unit}">${l.qty}</cbc:${qt}><cbc:LineExtensionAmount currencyID="SAR">${amt(l.net)}</cbc:LineExtensionAmount>`
       +`<cac:TaxTotal><cbc:TaxAmount currencyID="SAR">${amt(l.vat)}</cbc:TaxAmount><cbc:RoundingAmount currencyID="SAR">${amt(l.net+l.vat)}</cbc:RoundingAmount></cac:TaxTotal>`
-      +`<cac:Item><cbc:Name>${esc(l.descAr||l.desc)}</cbc:Name><cac:ClassifiedTaxCategory><cbc:ID>${l.cat}</cbc:ID><cbc:Percent>${(CATRATE[l.cat]*100).toFixed(2)}</cbc:Percent><cac:TaxScheme><cbc:ID>${ERPText.markupLabel("VAT")}</cbc:ID></cac:TaxScheme></cac:ClassifiedTaxCategory></cac:Item>`
+      +`<cac:Item><cbc:Name>${esc(l.descAr||l.desc)}</cbc:Name><cac:ClassifiedTaxCategory><cbc:ID>${l.cat}</cbc:ID><cbc:Percent>${(CATRATE[l.cat]*100).toFixed(2)}</cbc:Percent><cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme></cac:ClassifiedTaxCategory></cac:Item>`
       +`<cac:Price><cbc:PriceAmount currencyID="SAR">${amtP(l.price)}</cbc:PriceAmount></cac:Price></cac:${lt}>`;
   });
   return x+`</${root}>`;
