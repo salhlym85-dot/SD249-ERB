@@ -12,7 +12,7 @@
 | Current FATOORA API schemas, auth/clearance/303/reconciliation | Offline published examples tested; current Swagger and live operation BLOCKED |
 | Secured key/CSR, OTP workflow, compliance & production CSID | Local seller/EGS data validation and immutable local sandbox/simulation profile PASS; official CSR/OTP/CSID BLOCKED; free local SoftHSM2 candidate demonstrated nonexportability at API level in isolated tests, two actual protected simulation CSR candidates pass local OpenSSL and byte-encoding checks, but conflicting official OID placement, no actual CSID acceptance/operational provider |
 | Actual official sandbox and simulation | NOT VERIFIED |
-| Exact cleared XML/QR & validated PDF/A-3 artifacts | Synthetic structural association and independent veraPDF 3b proof PASS; 383 internal draft layout implemented; official response/trust/PAdES and final 383 archive BLOCKED |
+| Exact cleared XML/QR & validated PDF/A-3 artifacts | Synthetic structural association and independent veraPDF 3b proof PASS; 383 internal draft layout implemented; actual isolated XMLSec/chain/CRL/QR candidate and byte-preserving wrapped signature parsing PASS; official response/trust/current QR profile/PAdES and final 383 archive BLOCKED |
 | Coordinated recovery after official submission | Isolated durable lifecycle, pointer/Worker SQLite accounting recovery, exact coherent checkpoint and authenticated encrypted Node restore PASS; operational independent anchor/key, attachments/Cloudflare and live reconciliation BLOCKED |
 | Production onboarded | NOT VERIFIED |
 | Production activated | NOT APPLICABLE — hard disabled |

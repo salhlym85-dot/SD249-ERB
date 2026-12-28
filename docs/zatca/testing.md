@@ -46,3 +46,5 @@ The history tests exercise 101 documents across pages, environment isolation, st
 
 ## Supplied SDK verification
 See [sdk-verification.md](sdk-verification.md). The opt-in harness validates actual SDK status, pins version/input hashes, enforces UTF-8, records exact positives, negatives and legacy incompatibilities. The current regulatory/production readiness gate remains separate. The actual Worker hash comparison uses a test-only local endpoint and never modifies production routes.
+
+The independent local XMLSec/OpenSSL proof in [stamp-verification.md](stamp-verification.md) generates synthetic keys only in temporary storage and verifies exact invoice digest association, references, local certificate/CRL and QR candidate. It also rejects the actual older SDK signed QR, empty-document digest, tamper and revocation. This is not production authority verification.
