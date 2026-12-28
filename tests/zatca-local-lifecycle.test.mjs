@@ -75,6 +75,9 @@ try{
  assert.throws(()=>flow.finishFallback(environment,revised.id,fallback.attemptId,{...reported,response:{...reported.response,reportingStatus:'NOT_REPORTED'}},actor),/inconsistent/);
  assert.throws(()=>finish(revised.id,fallback,{...reported,outcome:'CLEARED'}),/no longer eligible/);
  assert.equal(flow.finishFallback(environment,revised.id,fallback.attemptId,unknown,actor).status,'CLEARANCE_UNKNOWN');
+ assert.throws(()=>adapter.exec("UPDATE zatca_document_state SET status='OFFICIAL_FALLBACK_PENDING' WHERE document_id=?",revised.id),/Latest explicit reporting attempt/);
+ assert.throws(()=>adapter.exec("UPDATE zatca_document_state SET status='REPORTED_UNDER_OFFICIAL_FALLBACK' WHERE document_id=?",revised.id),/reporting evidence|reporting lifecycle|reporting attempt/);
+
  assert.throws(()=>flow.reconcile(environment,revised.id,{...rejection,reconciliationEvidence:true},actor),/separate reporting/);
  assert.throws(()=>flow.reconcileFallback(environment,revised.id,reported,actor),/reconciliation evidence/);
  assert.equal(flow.reconcileFallback(environment,revised.id,{...retry,reconciliationEvidence:true},actor).status,'OFFICIAL_FALLBACK_PENDING');
