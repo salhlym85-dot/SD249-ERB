@@ -10,7 +10,7 @@ const ENVIRONMENTS=Object.freeze(['sandbox','simulation','production']);
 const COMPANY='sumou-company-v1',INITIAL_PIH='NWZlY2ViNjZmZmM4NmYzOGQ5NTI3ODZjNmQ2OTZjNzljMmRiYzIzOWRkNGU5MWI0NjcyOWQ3M2EyN2ZiNTdlOQ==';
 const UUID4=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const envCheck="CHECK(environment IN ('sandbox','simulation','production'))";
-const SCHEMA_VERSION=3;
+const SCHEMA_VERSION=4;
 const DDL=[
  "CREATE TABLE IF NOT EXISTS zatca_schema_version (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)",
  `CREATE TABLE IF NOT EXISTS zatca_settings(company_id TEXT NOT NULL, environment TEXT NOT NULL ${envCheck}, production_enabled INTEGER NOT NULL DEFAULT 0 CHECK(production_enabled=0),created_at TEXT NOT NULL, PRIMARY KEY(company_id,environment))`,
@@ -109,6 +109,16 @@ class FiscalStore{
     this.db.exec(`CREATE TRIGGER IF NOT EXISTS zatca_artifact_state_v3 BEFORE UPDATE OF artifact_state ON zatca_document_state WHEN NEW.artifact_state='READY' AND OLD.artifact_state<>'READY' BEGIN SELECT RAISE(ABORT,'Final artifact readiness not enabled'); END`);
     this.db.exec('INSERT INTO zatca_schema_version VALUES(?,?)',3,stamp());
    }
+   if(current<4){
+    // Order/evidence claims belong to the immutable fiscal version, not a
+    // browser draft. Active claims are derived from lifecycle state.
+    this.db.exec(`CREATE TABLE IF NOT EXISTS zatca_fulfillment_reservations(document_id TEXT PRIMARY KEY,company_id TEXT NOT NULL,environment TEXT NOT NULL ${envCheck},order_id TEXT NOT NULL,source_revision INTEGER NOT NULL CHECK(source_revision>=0),plan_hash TEXT NOT NULL,plan_json TEXT NOT NULL,created_at TEXT NOT NULL,FOREIGN KEY(document_id) REFERENCES zatca_documents(id))`);
+    this.db.exec('CREATE INDEX IF NOT EXISTS zatca_fulfillment_order ON zatca_fulfillment_reservations(company_id,environment,order_id)');
+    for(const op of ['UPDATE','DELETE'])this.db.exec(`CREATE TRIGGER IF NOT EXISTS zatca_fulfillment_reservations_no_${op.toLowerCase()} BEFORE ${op} ON zatca_fulfillment_reservations BEGIN SELECT RAISE(ABORT,'Immutable fulfillment reservation'); END`);
+    this.db.exec(`CREATE TRIGGER IF NOT EXISTS zatca_fulfillment_scope_v4 BEFORE INSERT ON zatca_fulfillment_reservations WHEN NOT EXISTS(SELECT 1 FROM zatca_documents d WHERE d.id=NEW.document_id AND d.company_id=NEW.company_id AND d.environment=NEW.environment AND d.environment IN ('sandbox','simulation') AND d.document_type='388') BEGIN SELECT RAISE(ABORT,'Local fulfillment reservation scope differs'); END`);
+    this.db.exec("ALTER TABLE zatca_posting_receipts ADD COLUMN related_hash TEXT NOT NULL DEFAULT ''");
+    this.db.exec('INSERT INTO zatca_schema_version VALUES(?,?)',4,stamp());
+   }
   });
  }
  audit(env,egs,doc,action,who,detail={}){
@@ -130,17 +140,31 @@ class FiscalStore{
   const [company,env]=scope(environment),s=this.db.one('SELECT icv,last_hash FROM zatca_document_sequences WHERE company_id=? AND environment=? AND egs_id=?',company,env,egsId);
   if(!s)throw issue('No persistent sequence exists for this EGS',409);return {icv:s.icv,pih:s.last_hash};
  }
+ activeFulfillmentReservations(environment,orderId){
+  const [c,e]=scope(environment);if(!text(orderId,200))throw issue('Order identifier required');
+  return this.db.rows("SELECT r.plan_json,r.plan_hash FROM zatca_fulfillment_reservations r JOIN zatca_document_state s ON s.document_id=r.document_id WHERE r.company_id=? AND r.environment=? AND r.order_id=? AND s.status<>'REJECTED' AND s.accounting_state<>'POSTED' ORDER BY r.document_id",c,e,orderId).map(row=>{
+   if(hashBytes(row.plan_json)!==row.plan_hash)throw issue('Fulfillment reservation integrity differs',503);
+   return JSON.parse(row.plan_json);
+  });
+ }
+ activeStockReservations(environment){
+  const [c,e]=scope(environment);
+  return this.db.rows("SELECT r.plan_json,r.plan_hash FROM zatca_fulfillment_reservations r JOIN zatca_document_state s ON s.document_id=r.document_id WHERE r.company_id=? AND r.environment=? AND s.status<>'REJECTED' AND s.accounting_state<>'POSTED' ORDER BY r.document_id",c,e).flatMap(row=>{
+   if(hashBytes(row.plan_json)!==row.plan_hash)throw issue('Stock reservation integrity differs',503);
+   const p=JSON.parse(row.plan_json);return Array.isArray(p.stockPlans)?p.stockPlans:[];
+  });
+ }
  // Accept only a prepared, validated fiscal envelope. External operations
  // never take place inside this transaction. An optimistic sequence check
  // prevents a lost race; the caller must regenerate before retrying.
- commitGenerated(input,who){
+ commitGenerated(input,who,linkedReservation=null){
   const [company,env]=scope(input.environment);who=actor(who);if(env==='production')throw issue('Production fiscal issuance is disabled',409);
   const egs=text(input.egsId,100),business=text(input.businessId,200),number=text(input.businessNumber,200),kind=String(input.documentType);
   const expected=input.expectedCounter,hash=input.invoiceHash,pih=input.pih,uuid=input.uuid;
   if(!egs||!business||!number||!['388','381','383'].includes(kind)||!Number.isSafeInteger(expected)||expected<0||!UUID4.test(uuid||'')||!invoiceHash(hash)||!text(pih,100))throw issue('Invalid fiscal envelope');
   const issueAt=new Date(input.issuedAt);if(!Number.isFinite(+issueAt)||issueAt.toISOString()!==input.issuedAt||Math.abs(Date.now()-+issueAt)>60000)throw issue('Invalid system issuance timestamp');
   const local=new Date(+issueAt+3*3600e3).toISOString();if(input.issueDate!==local.slice(0,10)||input.issueTime!==local.slice(11,19))throw issue('Issuance date/time must use Saudi Arabia time');
-  const snapshot=JSON.stringify(input.snapshot);if(!snapshot||snapshot.length>1000000||!input.snapshot||typeof input.snapshot!=='object'||Array.isArray(input.snapshot))throw issue('Immutable fiscal snapshot required');
+  let snapshot=JSON.stringify(input.snapshot);if(!snapshot||snapshot.length>1000000||!input.snapshot||typeof input.snapshot!=='object'||Array.isArray(input.snapshot))throw issue('Immutable fiscal snapshot required');
   const xml=bytes(input.xml);if(!xml.length||xml.length>2000000)throw issue('Invalid XML artifact size');
   // The store does not represent a local check as official SDK validation.
   // It persists the caller's verified validator results as immutable evidence.
@@ -148,6 +172,21 @@ class FiscalStore{
   return this.db.tx(()=>{
    const seq=this.sequence(env,egs);
    if(seq.icv!==expected||seq.pih!==pih)throw issue('Fiscal sequence advanced; regenerate with the latest counter and hash',409);
+   let reservation=null;
+   if(linkedReservation!==null){
+    if(process.env.NODE_ENV!=='test'||linkedReservation?.isolatedTest!==true||kind!=='388'||!Number.isSafeInteger(linkedReservation.revision)||linkedReservation.revision<0)throw issue('Isolated linked-order reservation only',403);
+    const {prepare}=require('./zatca-erp-preflight'),Fulfillment=require('./zatca-fulfillment-candidate'),Receipt=require('./zatca-posting-receipt');
+    const sourceKind=linkedReservation.kind||'so';if(!['so','direct'].includes(sourceKind))throw issue('Invalid reservation source');
+    const prepared=prepare(linkedReservation.data,sourceKind,business,linkedReservation.revision);
+    if(!prepared.snapshot||!prepared.source)throw issue('Saved fiscal order draft not valid');
+    for(const k of ['buyer','seller','financial','flags','supplyDate','supplyEndDate'])if(Receipt.hash({v:input.snapshot[k]})!==Receipt.hash({v:prepared.snapshot[k]}))throw issue('Fiscal reservation source differs from generated XML');
+    // Compute claims under the same SQLite transaction as the UUID/ICV. Two
+    // EGS units cannot reserve the same order/evidence concurrently.
+    const reserved=sourceKind==='so'?this.activeFulfillmentReservations(env,prepared.source.orderId):[];
+    reservation=Fulfillment.plan(linkedReservation.data,sourceKind,business,linkedReservation.revision,{reserved,stockReserved:this.activeStockReservations(env)});
+    if(reservation.status!=='LOCAL_FULFILLMENT_CANDIDATE'||reservation.newStockIssueRequired&&!reservation.stockPlans?.length)throw issue('Validated isolated stock/evidence reservation required');
+    snapshot=JSON.stringify({...input.snapshot,fulfillmentReservationHash:reservation.integrityHash});if(snapshot.length>1000000)throw issue('Fiscal snapshot exceeds limit');
+   }
    const unit=this.db.one('SELECT status FROM zatca_egs_units WHERE company_id=? AND environment=? AND egs_id=?',company,env,egs);
    if(unit?.status!=='LOCAL_REGISTERED')throw issue('EGS is unavailable',409);
    const prior=this.db.rows('SELECT d.id,d.egs_id,s.status FROM zatca_documents d JOIN zatca_document_state s ON s.document_id=d.id WHERE d.company_id=? AND d.environment=? AND d.business_id=? AND d.document_type=? ORDER BY d.icv DESC',company,env,business,kind);
@@ -173,6 +212,10 @@ class FiscalStore{
    }else if(input.originalId)throw issue('Unexpected original invoice reference');
    const id=randomUUID(),at=stamp(),icv=expected+1;
    this.db.exec('INSERT INTO zatca_documents VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',id,company,env,egs,business,number,kind,uuid,icv,pih,hash,input.issuedAt,input.issueDate,input.issueTime,snapshot,blob(xml),hashBytes(xml),input.replacesId||null,input.originalId||null,input.accountingRef||null,who);
+   if(reservation){
+    const planJson=JSON.stringify(reservation);
+    this.db.exec('INSERT INTO zatca_fulfillment_reservations VALUES(?,?,?,?,?,?,?,?)',id,company,env,reservation.orderId,reservation.revision,hashBytes(planJson),planJson,at);
+   }
    this.db.exec('UPDATE zatca_document_sequences SET icv=?,last_hash=?,updated_at=? WHERE company_id=? AND environment=? AND egs_id=?',icv,hash,at,company,env,egs);
    this.db.exec("INSERT INTO zatca_document_state VALUES(?,'READY_FOR_CLEARANCE','UNPOSTED','PENDING',?)",id,at);
    // Until official onboarding/API is implemented, a durable job exists

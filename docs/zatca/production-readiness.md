@@ -7,7 +7,7 @@
 | UBL 2.1 standard 388/381/383 local XSD | PASS local, no official SDK |
 | Canonicalization / hash | PASS Node + actual local Worker; official SDK/vector NOT VERIFIED |
 | Saved rental/material draft and party-data preflight (no issuance) | PASS local |
-| Live ERP invoice posting mapping, delivery guards and journal posting | Isolated direct non-stock posting recovery PASS; actual official execution, stock/COGS, notes and tax-point workflow BLOCKED |
+| Live ERP invoice posting mapping, delivery guards and journal posting | Isolated direct service/material, linked rental and previously delivered material recovery PASS; actual official execution, notes/payments, general reconciliation and tax-point workflow BLOCKED |
 | Official SDK/Schematron/hash vectors | NOT VERIFIED |
 | Current FATOORA API schemas, auth/clearance/303/reconciliation | Offline published examples tested; current Swagger and live operation BLOCKED |
 | Secured key/CSR, OTP workflow, compliance & production CSID | BLOCKED; free local SoftHSM2 candidate demonstrated nonexportability at API level in isolated tests, no ZATCA validation/operational provider |

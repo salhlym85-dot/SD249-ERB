@@ -58,20 +58,20 @@ const make=(environment,egsId,businessId,seq,other={})=>{const issuedAt=new Date
  // Reconstruct a version-1 metadata snapshot only inside the isolated test
  // database, then run the real forward migration and assert no record changed.
  const before=adapter.rows('SELECT id,icv,invoice_hash,xml_integrity_hash FROM zatca_documents ORDER BY icv');
- for(const r of adapter.rows("SELECT name FROM sqlite_master WHERE type='trigger' AND name LIKE '%_v3'"))adapter.exec('DROP TRIGGER '+r.name);
- adapter.exec('DROP TABLE zatca_posting_receipts');adapter.exec('DROP TABLE zatca_posting_intents');
- adapter.exec('DROP TRIGGER zatca_schema_version_no_delete');adapter.exec('DELETE FROM zatca_schema_version WHERE version=3');
+ for(const r of adapter.rows("SELECT name FROM sqlite_master WHERE type='trigger' AND (name LIKE '%_v3' OR name LIKE '%_v4')"))adapter.exec('DROP TRIGGER '+r.name);
+ adapter.exec('DROP TABLE zatca_fulfillment_reservations');adapter.exec('DROP TABLE zatca_posting_receipts');adapter.exec('DROP TABLE zatca_posting_intents');
+ adapter.exec('DROP TRIGGER zatca_schema_version_no_delete');adapter.exec('DELETE FROM zatca_schema_version WHERE version>=3');
  adapter.exec("CREATE TRIGGER zatca_schema_version_no_delete BEFORE DELETE ON zatca_schema_version BEGIN SELECT RAISE(ABORT,'Immutable fiscal record'); END");
- const upgradedV2=new FiscalStore(adapter);assert.equal(upgradedV2.diagnostics().schemaVersion,3);
+ const upgradedV2=new FiscalStore(adapter);assert.equal(upgradedV2.diagnostics().schemaVersion,4);
  assert.deepEqual(adapter.rows('SELECT id,icv,invoice_hash,xml_integrity_hash FROM zatca_documents ORDER BY icv'),before);
  assert.equal(upgradedV2.sequence('sandbox','A').icv,101);
 
- for(const r of adapter.rows("SELECT name FROM sqlite_master WHERE type='trigger' AND (name LIKE '%_v2' OR name LIKE '%_v3')"))adapter.exec('DROP TRIGGER '+r.name);
- adapter.exec('DROP TABLE zatca_posting_receipts');adapter.exec('DROP TABLE zatca_posting_intents');
+ for(const r of adapter.rows("SELECT name FROM sqlite_master WHERE type='trigger' AND (name LIKE '%_v2' OR name LIKE '%_v3' OR name LIKE '%_v4')"))adapter.exec('DROP TRIGGER '+r.name);
+ adapter.exec('DROP TABLE zatca_fulfillment_reservations');adapter.exec('DROP TABLE zatca_posting_receipts');adapter.exec('DROP TABLE zatca_posting_intents');
  adapter.exec('DROP TRIGGER zatca_schema_version_no_delete');
  adapter.exec('DELETE FROM zatca_schema_version WHERE version>=2');
  adapter.exec("CREATE TRIGGER zatca_schema_version_no_delete BEFORE DELETE ON zatca_schema_version BEGIN SELECT RAISE(ABORT,'Immutable fiscal record'); END");
- const migrated=new FiscalStore(adapter);assert.equal(migrated.diagnostics().schemaVersion,3);
+ const migrated=new FiscalStore(adapter);assert.equal(migrated.diagnostics().schemaVersion,4);
  assert.deepEqual(adapter.rows('SELECT id,icv,invoice_hash,xml_integrity_hash FROM zatca_documents ORDER BY icv'),before);
  assert.equal(migrated.sequence('sandbox','A').icv,101);
  assert.throws(()=>adapter.exec("DELETE FROM zatca_outbox WHERE document_id=?",first.id),/cannot be deleted/);

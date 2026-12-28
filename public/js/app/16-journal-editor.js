@@ -607,7 +607,7 @@ async function loadZatcaReadiness(button){
  try{
   const response=await fetch('/api/zatca/status',{credentials:'same-origin',headers:{'X-ERP':'1'},cache:'no-store'});
   if(!response.ok)throw Error('Status unavailable');
-  const x=await response.json();if(![1,2,3].includes(x.schemaVersion)||x.productionEnabled!==false||x.transmissionEnabled!==false||!Array.isArray(x.environments))throw Error('Unexpected fiscal status');
+  const x=await response.json();if(![1,2,3,4].includes(x.schemaVersion)||x.productionEnabled!==false||x.transmissionEnabled!==false||!Array.isArray(x.environments))throw Error('Unexpected fiscal status');
   const messages={sandbox:ar?'بيئة المطور':'Developer sandbox',simulation:ar?'بيئة المحاكاة':'Simulation',production:ar?'الإنتاج':'Production'};
   output.textContent=(ar?'قاعدة البيانات المالية: الإصدار ':'Fiscal database schema: version ')+x.schemaVersion+' | '+(ar?'الربط الرسمي غير متحقق؛ الإرسال معطل.':'Official connection not verified; transmission disabled.');
   for(const row of x.environments){
