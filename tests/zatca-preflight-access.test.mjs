@@ -31,6 +31,9 @@ const tests=async(raw,label,expectedSchema)=>{
  const onBad=await api(onboarding,'POST',{...egs,serial:'bad|separator'},admin);assert.equal(onBad.body.status,'LOCAL_PROFILE_VALIDATION_FAILED');assert.ok(onBad.body.errors.some(e=>e.field==='serial'));
  assert.equal((await api('zatca/status')).status,401);assert.equal((await api('zatca/status','GET',undefined,sales)).status,403);
  const status=await api('zatca/status','GET',undefined,admin);assert.ok(status.body.environments.every(e=>e.units.length===0&&e.documentCount===0));
+ assert.equal(status.body.officialConnectionVerified,false);assert.equal(status.body.customerDeliveryEnabled,false);
+ assert.equal(status.body.readiness.apiSpecification,'NOT_VERIFIED');assert.ok(status.body.environments.every(e=>[e.pendingCount,e.rejectedCount,e.reconciliationCount,e.missingStateCount,e.certificateCount].every(n=>n===0)&&e.officialCsidVerified===false));
+
  const saveProfile='zatca/onboarding/profile',profile={...egs,baseRev:saved.body.rev};
  assert.equal((await api(saveProfile,'POST',profile)).status,401);assert.equal((await api(saveProfile,'POST',profile,sales)).status,403);
  assert.equal((await api(saveProfile,'POST',{...profile,baseRev:0},admin)).status,409);

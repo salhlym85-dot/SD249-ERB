@@ -37,6 +37,26 @@ const {server}=require('../server/server');
  // paginator used document count and hid all audit entries beyond page one.
  const profileBase={environment:'sandbox',manufacturer:'Synthetic manufacturer',model:'test',organizationalUnit:'Khobar',location:'Synthetic address',industry:'Rental',baseRev:(await api('data','GET',undefined,admin)).body.rev};
  for(let i=2;i<=15;i++){const r=await api('zatca/onboarding/profile','POST',{...profileBase,commonName:'TEST-EGS-'+i,serial:'TEST-'+i},admin);assert.equal(r.status,200,JSON.stringify(r.body));}
+
+ await page.getByRole('button',{name:'Check readiness',exact:true}).click();
+ const matrix=page.locator('[data-zatca-readiness-matrix]');
+ await matrix.locator('[data-zatca-gate=apiSpecification]').getByText('Current official API specification — Not verified',{exact:true}).waitFor();
+ assert.match(await matrix.locator('[data-zatca-gate=production]').innerText(),/Blocked/);
+ const envSummary=page.locator('[data-zatca-environment-summary][data-environment=sandbox]');
+ assert.match(await envSummary.innerText(),/Local units: 15/);assert.match(await envSummary.locator('[data-zatca-counts]').innerText(),/Pending: 0.*Rejected: 0.*Needs reconciliation: 0/);
+ assert.match(await envSummary.innerText(),/Official CSID not verified/);
+ // A malformed or unsafe API response must never leave the last successful
+ // diagnostic matrix visible as if it were current.
+ await page.route('**/api/zatca/status',route=>route.fulfill({status:200,json:{...status,transmissionEnabled:true}}));
+ await page.getByRole('button',{name:'Check readiness',exact:true}).click();
+ await page.getByText('Could not read readiness. No verified ZATCA connection.',{exact:true}).waitFor();
+ assert.equal(await matrix.count(),0);await page.unroute('**/api/zatca/status');
+ await page.getByRole('button',{name:'Check readiness',exact:true}).click();await matrix.waitFor();
+
+ const acceptLanguageDialog=dialog=>dialog.accept();page.on('dialog',acceptLanguageDialog);await page.locator('#erpLanguage').click();await page.waitForFunction(()=>document.documentElement.lang==='ar'&&window.ERPCloud?.state?.lastLocal);await go('set');await page.getByRole('button',{name:'فحص الجاهزية',exact:true}).click();
+ await matrix.locator('[data-zatca-gate=apiSpecification]').getByText('مواصفات واجهة الربط الرسمية الحالية — غير متحقق',{exact:true}).waitFor();
+ assert.match(await envSummary.locator('[data-zatca-counts]').innerText(),/قيد الانتظار: 0.*المرفوضة: 0.*تحتاج تسوية: 0/);
+ await page.locator('#erpLanguage').click();await page.waitForFunction(()=>document.documentElement.lang==='en'&&window.ERPCloud?.state?.lastLocal);await go('set');page.off('dialog',acceptLanguageDialog);
  const diagnostics=page.getByText('Fiscal history and diagnostics',{exact:true});await diagnostics.click();
  await page.locator('[data-zatca-history-status]').selectOption('REJECTED');
  await page.getByRole('button',{name:'View fiscal history',exact:true}).click();
