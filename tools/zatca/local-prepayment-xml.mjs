@@ -53,20 +53,27 @@ export function createPrepaymentCandidate({isolatedTest,environment,schemaDir}={
    const rate=money(cents(allocation.rate,'taxRate')),key=JSON.stringify([allocation.advanceId,allocation.category,rate]);
    if(seen.has(key))fail('Duplicate advance VAT allocation');seen.add(key);
    const b=previous.breakdown.find(x=>x.category===allocation.category&&x.rate===rate);
-   // Different rates/categories need additional header and accounting mapping.
-   const finalTax=base.calculation.breakdown.find(x=>x.category===allocation.category&&x.rate===rate&&x.reasonCode===b?.reasonCode&&x.reason===b?.reason);
+   // §9.5 pp24–25 explicitly illustrates earlier S=5% advances.
+   // Keep the original category/rate, and restrict other category or
+   // exemption changes until their accounting policy is reviewed.
+   const finalTax=base.calculation.breakdown.find(x=>x.category===allocation.category&&(x.rate===rate||x.category==='S')&&x.reasonCode===b?.reasonCode&&x.reason===b?.reason);
    if(!b||!finalTax||allocation.category==='O')fail('Unsupported or mismatched advance VAT treatment');
    const n=cents(allocation.taxable,'taxable'),vat=cents(allocation.vat,'vat'),r=cents(rate,'rate');
    if(n<=0n||n>cents(b.taxable,'advance taxable')||vat>cents(b.vat,'advance VAT')||vat!==rounded({n:n*r,d:10000n},0))fail('Invalid or excessive advance VAT allocation');
    const ref=priorReferences.get(allocation.advanceId)||{invoiceId:priorInput.businessNumber.trim(),issueDate:prior.issueDate,issueTime:prior.issueTime,documentTypeCode:'386',gross:0n};
    ref.gross+=n+vat;priorReferences.set(allocation.advanceId,ref);
-   rows.push({ref,category:allocation.category,rate,taxable:money(n),vat:money(vat)});
+   rows.push({ref,advanceId:allocation.advanceId,sourceHash:source.hash,category:allocation.category,rate,taxable:money(n),vat:money(vat)});
   }
-  for(const b of base.calculation.breakdown){
-   const related=rows.filter(x=>x.category===b.category&&x.rate===b.rate);
-   if(related.reduce((n,x)=>n+cents(x.taxable,'taxable'),0n)>cents(b.taxable,'final taxable')||related.reduce((n,x)=>n+cents(x.vat,'vat'),0n)>cents(b.vat,'final VAT'))fail('Advance allocations exceed final VAT category');
+  // Conservative allocation policy: limit the taxable amount by the final
+  // supply category (even when the historical standard rate differs) and
+  // the gross by the current document total. Excess stays unapplied.
+  for(const category of new Set(rows.map(r=>r.category))){
+   const related=rows.filter(x=>x.category===category),finalRows=base.calculation.breakdown.filter(x=>x.category===category);
+   if(related.reduce((n,x)=>n+cents(x.taxable,'taxable'),0n)>finalRows.reduce((n,x)=>n+cents(x.taxable,'final taxable'),0n))fail('Advance allocations exceed final VAT category');
+   for(const b of finalRows)if(related.filter(x=>x.rate===b.rate).reduce((n,x)=>n+cents(x.vat,'vat'),0n)>cents(b.vat,'final VAT'))fail('Advance allocations exceed final VAT category');
   }
-  const prepayments=[...priorReferences.values()].map(({gross,...x})=>({...x,amount:money(gross)}));
+  rows.sort((a,b)=>a.category.localeCompare(b.category)||Number(a.rate)-Number(b.rate)||a.ref.invoiceId.localeCompare(b.ref.invoiceId));
+  const prepayments=[...priorReferences.values()].sort((a,b)=>a.invoiceId.localeCompare(b.invoiceId)).map(({gross,...x})=>({...x,amount:money(gross)}));
   const calculation=calculate({...input.financial,prepayments});
   const d=parse(base.xml),root=d.documentElement,totals=one(root,'cac','LegalMonetaryTotal');
   one(totals,'cbc','PrepaidAmount').textContent=calculation.prepaid;
@@ -77,17 +84,42 @@ export function createPrepaymentCandidate({isolatedTest,environment,schemaDir}={
   };
   const c=(p,n,v,at)=>add(p,'cbc',n,v,at),a=(p,n)=>add(p,'cac',n),amt=(p,n,v)=>c(p,n,v,{currencyID:'SAR'});
   const category=(parent,name,row)=>{const x=a(parent,name);c(x,'ID',row.category);c(x,'Percent',row.rate);c(a(x,'TaxScheme'),'ID','VAT');};
-  let id=base.calculation.lines.length;
+  // §9.5 pp22–25: one zero adjustment line can reference several
+  // advances sharing VAT category and rate. Preserve private per-source
+  // allocations. If independent advance rounding would make a combined
+  // KSA-32 differ from KSA-31 × rate, keep separate valid reference lines.
+  const byTreatment=new Map();
   for(const row of rows){
+   const key=JSON.stringify([row.category,row.rate]),group=byTreatment.get(key)||[];group.push(row);byTreatment.set(key,group);
+  }
+  const groups=[];
+  for(const group of byTreatment.values()){
+   const taxable=group.reduce((n,r)=>n+cents(r.taxable,'taxable'),0n),vat=group.reduce((n,r)=>n+cents(r.vat,'vat'),0n),r=cents(group[0].rate,'rate');
+   if(vat===rounded({n:taxable*r,d:10000n},0))groups.push({category:group[0].category,rate:group[0].rate,taxable:money(taxable),vat:money(vat),refs:group.map(x=>x.ref)});
+   else for(const row of group)groups.push({...row,refs:[row.ref]});
+  }
+  // §9.6 header breakdown covers every rate on a classified line.
+  // A historical S rate introduced by a zero adjustment line has zero
+  // current taxable amount and zero VAT; never add prior tax to header VAT.
+  const headerTaxes=Array.from(root.childNodes).filter(n=>n.nodeType===1&&n.namespaceURI===NS.cac&&n.localName==='TaxTotal'&&Array.from(n.childNodes).some(c=>c.nodeType===1&&c.namespaceURI===NS.cac&&c.localName==='TaxSubtotal'));
+  if(headerTaxes.length!==1)fail('Expected exactly one document VAT breakdown');
+  const headerKeys=new Set(base.calculation.breakdown.map(b=>JSON.stringify([b.category,b.rate])));
+  for(const row of groups){
+   const key=JSON.stringify([row.category,row.rate]);if(headerKeys.has(key))continue;
+   if(row.category!=='S')fail('Historical non-standard rate change requires review');
+   const subtotal=a(headerTaxes[0],'TaxSubtotal');amt(subtotal,'TaxableAmount','0.00');amt(subtotal,'TaxAmount','0.00');category(subtotal,'TaxCategory',row);headerKeys.add(key);
+  }
+  let id=base.calculation.lines.length;
+  for(const row of groups){
    const l=a(root,'InvoiceLine');c(l,'ID',++id);c(l,'InvoicedQuantity','0.00',{unitCode:'PCE'});amt(l,'LineExtensionAmount','0.00');
-   const ref=a(l,'DocumentReference');c(ref,'ID',row.ref.invoiceId);c(ref,'IssueDate',row.ref.issueDate);c(ref,'IssueTime',row.ref.issueTime);c(ref,'DocumentTypeCode','386');
+   for(const sourceRef of row.refs){const ref=a(l,'DocumentReference');c(ref,'ID',sourceRef.invoiceId);c(ref,'IssueDate',sourceRef.issueDate);c(ref,'IssueTime',sourceRef.issueTime);c(ref,'DocumentTypeCode','386');}
    const tax=a(l,'TaxTotal');amt(tax,'TaxAmount','0.00');amt(tax,'RoundingAmount','0.00');
    const sub=a(tax,'TaxSubtotal');amt(sub,'TaxableAmount',row.taxable);amt(sub,'TaxAmount',row.vat);category(sub,'TaxCategory',row);
    const item=a(l,'Item');c(item,'Name','Prepayment adjustment');category(item,'ClassifiedTaxCategory',row);
    amt(a(l,'Price'),'PriceAmount','0.00');
   }
   const xml=serializer.serializeToString(d),validationResult=xsd(xml);
-  return {status:'LOCAL_FINAL_PREPAYMENT_XML_CANDIDATE',xml,invoiceHash:invoiceHash(xml),integrityHash:sha(xml),validation:validationResult,calculation,prepayments,allocationCount:rows.length,...noExternal};
+  return {status:'LOCAL_FINAL_PREPAYMENT_XML_CANDIDATE',xml,invoiceHash:invoiceHash(xml),integrityHash:sha(xml),validation:validationResult,calculation,prepayments,allocationCount:rows.length,adjustmentLineCount:groups.length,privateAllocations:rows.map(({ref,...row})=>({...row,invoiceId:ref.invoiceId,issueDate:ref.issueDate,issueTime:ref.issueTime})),...noExternal};
  }
  return Object.freeze({advance,final});
 }
