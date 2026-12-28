@@ -88,6 +88,11 @@ try{
  const debit=await createNote(note('DEBIT-1',1000,'383'));assert.ok(debit.id);
  assert.equal(drow(debit.id).original_id,interleaved.id);
  assert.equal(drow(debit.id).document_type,'383');
+ const history=store.history(environment,{status:'CLEARED'});
+ assert.ok(history.documents.some(d=>d.id===interleaved.id));assert.equal(history.officialClearanceVerified,false);assert.equal(history.customerDeliveryEnabled,false);
+ assert.throws(()=>store.customerArtifact(environment,interleaved.id,'CLEARED_XML'),/Customer delivery disabled/);
+ assert.throws(()=>store.customerArtifact(environment,interleaved.id,'PDF_A3'),/Customer delivery disabled/);
+
 
  console.log('PASS isolated test lifecycle only: partial credit reservations, excessive credit denial, debit reference, duplicate claim, timeout/unknown, no replacement, safe same-byte retry, explicit rejection and corrected hash chain, 303-only fallback, crash/restart unknown, synthetic structural clearance and immutable returned bytes; no official clearance or accounting/PDF claimed.');
 }finally{db.close();rmSync(folder,{recursive:true,force:true});}
