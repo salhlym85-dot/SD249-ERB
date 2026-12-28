@@ -338,25 +338,27 @@ async function soaPrint(){
   try{const html=await SumouSoaLandscape.html(data,true);w.document.write(html);w.document.close();return true;}
   catch(e){w.close();toast(e.message,true);return false;}
 }
-/* The statement as shown on the screen, as rows of a sheet; without a customer, all customers with their ageing. */
+/* The statement as shown on the screen, set out as its PDF: the party, the summary, the movements and the ageing. */
 function soaSheet(d,c){
-  const open=!!c.open,m=v=>r2(v/100),blank=['','','','','',''];
+  const open=!!c.open,m=v=>r2(v/100),sup=d.kind==='sup',ages=SumouSoaLandscape.ages(d,c);
   // up: raises the balance (customer Debit, supplier Credit); down: lowers it.
-  const sup=d.kind==='sup',row=(date,label,details,up,down,balance)=>[date,label,details,...(open?[up]:sup?[down,up]:[up,down]),balance],ages=SumouSoaLandscape.ages(d,c);
-  const line=(label,v)=>[label,v];
-  return [[d.seller.nameEn],['Statement of Accounts'],[open?'Outstanding '+(d.kind==='sup'?'bills':'invoices')+' as at '+d.to:d.from+' to '+d.to],[d.kind==='sup'?'Supplier':'Customer',d.customer.nameEn||''],['VAT No.',d.customer.vat||''],['C.R. No.',d.customer.cr||''],[],
-    ...soaSummary(d,c).map(([en,,v,count])=>line(en,count?v:m(v))),[],
-    row('Date','Transactions','Details',sup?'Credit (SAR)':'Debit (SAR)',sup?'Debit (SAR)':'Credit (SAR)','Balance (SAR)'),
+  const row=(date,label,details,up,down,balance,k='')=>({k,c:[date,label,details,...(open?[up]:sup?[down,up]:[up,down]),balance]});
+  const info=(label,v)=>({k:'info',c:[label,v],span:[1,2]});
+  const rows=[info(sup?'Supplier':'Customer',d.customer.nameEn||''),info('VAT No.',d.customer.vat||''),info('C.R. No.',d.customer.cr||''),{k:'gap',c:[]},
+    ...soaSummary(d,c).map(([en,,v,count])=>({...info(en,count?v:m(v)),whole:!!count})),{k:'gap',c:[]},
+    row('Date','Transactions','Details',sup?'Credit (SAR)':'Debit (SAR)',sup?'Debit (SAR)':'Credit (SAR)','Balance (SAR)','hdr'),
     ...(open?[]:[row(d.from,'Opening Balance','','','',m(c.opening))]),
     ...c.rows.map(x=>row(x.date,x.label,x.details,x.plus?m(x.plus):'',x.minus?m(x.minus):'',m(x.run))),
-    row(...blank.slice(0,2),'Balance Due','','',m(c.balance)),...(ages?[[],['Ageing'],ages.map(x=>x[0]),ages.map(x=>m(x[2]))]:[])];
+    row('','','Balance Due','','',m(c.balance),'grand')];
+  if(ages)rows.push({k:'gap',c:[]},{k:'label',c:['Ageing']},{k:'hdr',c:ages.map(x=>x[0])},{k:'',c:ages.map(x=>m(x[2]))});
+  return {name:'Statement',title:'Statement of Accounts',sub:[open?'Outstanding '+(sup?'bills':'invoices')+' as at '+d.to:d.from+' to '+d.to],rows};
 }
 function soaExcel(){
   const s=soaState();
   try{
     if(!s.id)return statementXlsx(statementModel({kind:s.kind,id:'',from:'',to:s.to,only:true}),s.kind);
     const d=soaCurrent(),c=SumouSoaLandscape.calculate(d);
-    sheetsXlsx('Statement of Accounts - '+String(d.customer.nameEn||'').replace(/[\\/:*?"<>|]+/g,' ').trim()+' - '+d.to+'.xlsx',[['Statement',soaSheet(d,c)]]);
+    reportXlsx('Statement of Accounts - '+String(d.customer.nameEn||'').replace(/[\\/:*?"<>|]+/g,' ').trim()+' - '+d.to+'.xlsx',[soaSheet(d,c)]);
   }catch(e){toast(e.message,true);}
 }
 // [English, Arabic, value in halalas, true when it is a count]
