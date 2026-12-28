@@ -72,7 +72,9 @@ function prepare(store,environment,id,erp,actor,authorization){
    ...(moves.length?{stockMoveIds:moves.map(m=>m.id),whId:moves[0].whId}:{}),...(cogs?{cogsJeId:cogs.id}:{})};
   const journal={id:journalId,date:p.date,source:'INV',memo:'ISOLATED FISCAL POSTING EXERCISE',lines:p.journalLines.map(l=>({...l,debit:Number(l.debit),credit:Number(l.credit)}))};
   reconcileCandidate(p,invoice,journal,erp.data);
-  const payload={plan:p,invoice,journal,cogs,moves,serialUpdates,stockSeq:seq,invoiceHashScope:Receipt.REFUND_SCOPE,orderClaims:reservation?.orderClaims||[],issuedLines,kind,orderId:order?.id||null,draftId:d.business_id},planHash=Receipt.hash(payload);
+  const expectedStock={...erp.data,stockMoves:[...(erp.data.stockMoves||[]),...moves],stockSerials:(erp.data.stockSerials||[]).map(s=>{const u=serialUpdates.find(x=>x.id===s.id);return u?{...s,status:'out',moveOutId:u.moveOutId}:s;})};
+  const stockEvidenceHash=Receipt.stockEvidence(expectedStock,invoice);
+  const payload={plan:p,invoice,journal,cogs,moves,serialUpdates,stockSeq:seq,stockEvidenceHash,invoiceHashScope:Receipt.REFUND_SCOPE,orderClaims:reservation?.orderClaims||[],issuedLines,kind,orderId:order?.id||null,draftId:d.business_id},planHash=Receipt.hash(payload);
   store.db.exec('INSERT INTO zatca_posting_intents VALUES(?,?,?,?,?,?,?,?)',id,mode,planHash,erp.meta.rev,invoiceId,journalId,JSON.stringify(payload),at());
   store.audit(environment,d.egs_id,id,'local_test_posting_intent',actor,{planHash});
   return {documentId:id,planHash,mode,officialClearanceVerified:false};
@@ -95,7 +97,7 @@ function prepareNoteInside(store,d,erp,actor){
  return {documentId:d.id,planHash,mode,officialClearanceVerified:false};
 }
 function receiptFor(intent,payload){
- const related={cogsJournalId:payload.cogs?.id||null,cogsJournalHash:payload.cogs?Receipt.hash(payload.cogs):null,stockMovements:(payload.moves||[]).map(m=>({id:m.id,hash:Receipt.hash(m)}))};
+ const related={cogsJournalId:payload.cogs?.id||null,cogsJournalHash:payload.cogs?Receipt.hash(payload.cogs):null,stockMovements:(payload.moves||[]).map(m=>({id:m.id,hash:Receipt.hash(m)})),...(payload.stockEvidenceHash!==undefined?{stockEvidenceHash:payload.stockEvidenceHash}:{})};
  const base={documentId:intent.document_id,mode,planHash:intent.plan_hash,erpRevision:intent.expected_rev+1,invoiceId:intent.invoice_id,journalId:intent.journal_id,invoiceHash:Receipt.invoiceFingerprint(payload.invoice,payload.invoiceHashScope),journalHash:Receipt.hash(payload.journal),...(payload.invoiceHashScope?{invoiceHashScope:payload.invoiceHashScope}:{})};
  // Version 3 intents had no related records. Keep their durable marker exact.
  return payload.kind?{...base,...related,relatedHash:Receipt.hash(related),...(payload.kind==='note'?{documentType:payload.invoice.documentType,originalInvoiceId:payload.invoice.originalInvoiceId}:{})}:base;

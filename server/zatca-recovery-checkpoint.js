@@ -16,7 +16,7 @@ const tables={
  zatca_document_state:'document_id',zatca_submission_attempts:'document_id,attempt_number',
  zatca_validation_results:'document_id,id',zatca_document_artifacts:'document_id,kind',zatca_audit_logs:'company_id,environment,id',
  zatca_outbox:'document_id',zatca_posting_intents:'document_id',zatca_posting_receipts:'document_id',
- zatca_fulfillment_reservations:'document_id',zatca_note_reservations:'document_id'
+ zatca_fulfillment_reservations:'document_id',zatca_note_reservations:'document_id',zatca_onboarding_profiles:'company_id,environment,egs_id'
 };
 const expectedStates={READY_FOR_CLEARANCE:'DISABLED',PENDING_CLEARANCE:'QUEUED',SUBMITTING:'CLAIMED',CLEARED:'DONE',REJECTED:'DONE',RETRY_PENDING:'QUEUED',CLEARANCE_UNKNOWN:'RECONCILIATION',OFFICIAL_FALLBACK_PENDING:'RECONCILIATION'};
 const scoped=d=>JSON.stringify([d.company_id,d.environment,d.egs_id]);
@@ -94,6 +94,7 @@ function inspectInside(db,erp,canonicalHash){
  for(const [scope,s] of seqs){const expected=tips.get(scope)||{icv:0,last_hash:INITIAL_PIH};if(s.icv!==expected.icv||s.last_hash!==expected.last_hash)fail('Persisted fiscal sequence tip differs');}
  for(const r of t.zatca_fulfillment_reservations){if(r.source_revision>erp.meta.rev)fail('Reservation belongs to a newer ERP revision');verifyReserve(r,docById.get(r.document_id),'fulfillmentReservationHash');}
  for(const r of t.zatca_note_reservations){if(r.source_revision>erp.meta.rev||docById.get(r.document_id)?.original_id!==r.original_id)fail('Correction reservation origin/revision differs');verifyReserve(r,docById.get(r.document_id),'noteAccountingPlanHash');}
+ for(const r of t.zatca_onboarding_profiles){const p=JSON.parse(r.profile_json);if(!seqs.has(scoped(r))||sha(r.profile_json)!==r.profile_hash||p.environment!==r.environment||p.officialOnboardingVerified!==false||r.erp_revision>erp.meta.rev)fail('Saved local profile integrity or revision differs');}
  const schemaRows=db.rows("SELECT type,name,tbl_name,sql FROM sqlite_master WHERE name LIKE 'zatca_%' ORDER BY type,name");
  return {format:'SUMOU_LOCAL_FISCAL_CHECKPOINT_V1',company:COMPANY,schema,erpRevision:erp.meta.rev,erpHash:Receipt.hash(erp.data),schemaDigest:digest(schemaRows),tableDigests:Object.fromEntries(Object.entries(t).map(([k,v])=>[k,digest(v)])),sequences:t.zatca_document_sequences.map(x=>({environment:x.environment,egsId:x.egs_id,icv:x.icv,hash:x.last_hash})),requiresReconciliation:t.zatca_document_state.filter(x=>['SUBMITTING','CLEARANCE_UNKNOWN','OFFICIAL_FALLBACK_PENDING'].includes(x.status)).length,officialClearanceVerified:false,productionRecoveryEnabled:false};
 }

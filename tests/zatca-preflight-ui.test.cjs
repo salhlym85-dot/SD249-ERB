@@ -23,13 +23,17 @@ const {server}=require('../server/server');
  for(const [k,v] of Object.entries({street:'Street for XML',building:'3241',district:'District',country:'SA',postal:'34425'}))await page.locator('[name=zatca_'+k+']').fill(v);
  await page.getByRole('button',{name:'Save profile',exact:true}).click();await idle();
  let d=(await api('data','GET',undefined,admin)).body.data;assert.equal(d.company.street,'Original printed street');assert.equal(d.company.zatcaProfile.street,'Street for XML');assert.equal(d.company.zatcaProfile.building,'3241');
- await page.getByText('Onboarding step 1 — validate the saved company and EGS details',{exact:true}).click();
+ await page.getByText('Onboarding — local company profile and EGS unit',{exact:true}).click();
  const onboard=page.locator('[data-zatca-onboarding]');
  for(const [k,v] of Object.entries({commonName:'TEST-EGS',manufacturer:'Synthetic manufacturer',model:'test',serial:'TEST-01',organizationalUnit:'Khobar',location:'Synthetic address',industry:'Rental'}))await onboard.locator('[name='+k+']').fill(v);
  await onboard.getByRole('button',{name:'Validate onboarding inputs'}).click();
  await onboard.locator('[data-zatca-onboarding-result]').getByText('Local inputs passed; NOT onboarded with ZATCA.',{exact:true}).waitFor();
  await onboard.locator('[name=serial]').fill('bad|separator');await onboard.getByRole('button',{name:'Validate onboarding inputs'}).click();
  await onboard.locator('[data-zatca-onboarding-result]').getByText('Unique manufacturer serial is invalid.',{exact:true}).waitFor();
+ await onboard.locator('[name=serial]').fill('TEST-01');await onboard.getByRole('button',{name:'Save local EGS profile (not ZATCA registration)',exact:true}).click();
+ await onboard.locator('[data-zatca-onboarding-result]').getByText('Local unit profile saved; NOT registered with ZATCA: TEST-EGS',{exact:true}).waitFor();
+ const status=(await api('zatca/status','GET',undefined,admin)).body;assert.equal(status.environments.find(x=>x.environment==='sandbox').units[0].id,'TEST-EGS');assert.ok(status.environments.every(x=>x.documentCount===0));
+
 
  await go('parties');await page.evaluate(()=>openPartyForm('cust',S.customers[0].id));const form=page.locator('#party-form-cust');await form.waitFor();
  await form.getByText('Phase 2 fiscal information (ZATCA)',{exact:true}).click();

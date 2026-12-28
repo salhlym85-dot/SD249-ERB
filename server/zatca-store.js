@@ -10,7 +10,7 @@ const ENVIRONMENTS=Object.freeze(['sandbox','simulation','production']);
 const COMPANY='sumou-company-v1',INITIAL_PIH='NWZlY2ViNjZmZmM4NmYzOGQ5NTI3ODZjNmQ2OTZjNzljMmRiYzIzOWRkNGU5MWI0NjcyOWQ3M2EyN2ZiNTdlOQ==';
 const UUID4=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const envCheck="CHECK(environment IN ('sandbox','simulation','production'))";
-const SCHEMA_VERSION=6;
+const SCHEMA_VERSION=7;
 const DDL=[
  "CREATE TABLE IF NOT EXISTS zatca_schema_version (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)",
  `CREATE TABLE IF NOT EXISTS zatca_settings(company_id TEXT NOT NULL, environment TEXT NOT NULL ${envCheck}, production_enabled INTEGER NOT NULL DEFAULT 0 CHECK(production_enabled=0),created_at TEXT NOT NULL, PRIMARY KEY(company_id,environment))`,
@@ -133,6 +133,12 @@ class FiscalStore{
     this.db.exec(`CREATE TRIGGER zatca_posting_intent_scope_v6 BEFORE INSERT ON zatca_posting_intents WHEN NOT EXISTS(SELECT 1 FROM zatca_documents d JOIN zatca_document_state s ON s.document_id=d.id WHERE d.id=NEW.document_id AND d.environment IN ('sandbox','simulation') AND s.status='CLEARED' AND s.accounting_state='UNPOSTED' AND (d.document_type='388' OR (d.document_type IN ('381','383') AND EXISTS(SELECT 1 FROM zatca_note_reservations r WHERE r.document_id=d.id)))) BEGIN SELECT RAISE(ABORT,'Local test posting intent requires a cleared test invoice or bound correction'); END`);
     this.db.exec('INSERT INTO zatca_schema_version VALUES(?,?)',6,stamp());
    }
+   if(current<7){
+    this.db.exec(`CREATE TABLE IF NOT EXISTS zatca_onboarding_profiles(company_id TEXT NOT NULL,environment TEXT NOT NULL ${envCheck},egs_id TEXT NOT NULL,erp_revision INTEGER NOT NULL CHECK(erp_revision>0),profile_hash TEXT NOT NULL,profile_json TEXT NOT NULL,created_at TEXT NOT NULL,created_by TEXT NOT NULL,PRIMARY KEY(company_id,environment,egs_id),FOREIGN KEY(company_id,environment,egs_id) REFERENCES zatca_egs_units(company_id,environment,egs_id))`);
+    for(const op of ['UPDATE','DELETE'])this.db.exec(`CREATE TRIGGER IF NOT EXISTS zatca_onboarding_profiles_no_${op.toLowerCase()} BEFORE ${op} ON zatca_onboarding_profiles BEGIN SELECT RAISE(ABORT,'Immutable local EGS profile'); END`);
+    this.db.exec(`CREATE TRIGGER IF NOT EXISTS zatca_onboarding_profile_scope_v7 BEFORE INSERT ON zatca_onboarding_profiles WHEN NEW.environment NOT IN ('sandbox','simulation') OR NOT EXISTS(SELECT 1 FROM zatca_egs_units e JOIN zatca_document_sequences s ON s.company_id=e.company_id AND s.environment=e.environment AND s.egs_id=e.egs_id WHERE e.company_id=NEW.company_id AND e.environment=NEW.environment AND e.egs_id=NEW.egs_id AND e.status='LOCAL_REGISTERED' AND s.icv=0) BEGIN SELECT RAISE(ABORT,'Local draft EGS profile only'); END`);
+    this.db.exec('INSERT INTO zatca_schema_version VALUES(?,?)',7,stamp());
+   }
   });
  }
  audit(env,egs,doc,action,who,detail={}){
@@ -141,13 +147,40 @@ class FiscalStore{
  registerUnit({environment,egsId,serial},who){
   const [company,env]=scope(environment);who=actor(who);if(env==='production')throw issue('Production onboarding is disabled',409);
   egsId=text(egsId,100);serial=text(serial,200);if(!egsId||!serial)throw issue('EGS identifier and serial required');
-  return this.db.tx(()=>{
+  return this.db.tx(()=>this.registerUnitInside(company,env,egsId,serial,who));
+ }
+ registerUnitInside(company,env,egsId,serial,who){
    const old=this.db.one('SELECT * FROM zatca_egs_units WHERE company_id=? AND environment=? AND egs_id=?',company,env,egsId);
    if(old){if(old.serial!==serial)throw issue('EGS serial cannot be reassigned',409);return old;}
+   if(this.db.one('SELECT egs_id FROM zatca_egs_units WHERE company_id=? AND environment=? AND serial=?',company,env,serial))throw issue('EGS serial already assigned in this environment',409);
    const at=stamp();this.db.exec('INSERT INTO zatca_egs_units VALUES(?,?,?,?,?,?,?,?)',company,env,egsId,serial,'STANDARD','LOCAL_REGISTERED',at,who);
    this.db.exec('INSERT INTO zatca_document_sequences VALUES(?,?,?,?,?,?)',company,env,egsId,0,INITIAL_PIH,at);
    this.audit(env,egsId,null,'local_egs_registered',who,{capability:'STANDARD'});
    return this.db.one('SELECT * FROM zatca_egs_units WHERE company_id=? AND environment=? AND egs_id=?',company,env,egsId);
+ }
+ saveLocalProfile(data,input,revision,who){
+  who=actor(who);
+  const allowed=['environment','commonName','manufacturer','model','serial','organizationalUnit','location','industry','baseRev'];
+  if(!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).some(k=>!allowed.includes(k)))throw issue('Only local business profile fields are accepted; no credentials or secrets',400);
+  if(!Number.isSafeInteger(revision)||revision<1||input.baseRev!==revision)throw issue('Company profile changed; validate the saved revision again',409);
+  const prepared=require('./zatca-onboarding-profile').prepareSavedCompany(data,input),result=prepared.output;
+  if(result.errors.length)return result;
+  const [company,env]=scope(prepared.environment);if(env==='production')throw issue('Production onboarding is disabled',409);
+  const egsId=text(prepared.record.commonName,100),serial=text(prepared.egsSerial,200);
+  if(!egsId||!serial)throw issue('Local identifier or serial exceeds storage limits',422);
+  const profile={business:prepared.record,seller:prepared.seller,environment:env,capability:'STANDARD',officialOnboardingVerified:false};
+  const json=JSON.stringify(profile),digest=hashBytes(json);
+  return this.db.tx(()=>{
+   const old=this.db.one('SELECT * FROM zatca_onboarding_profiles WHERE company_id=? AND environment=? AND egs_id=?',company,env,egsId);
+   if(old){
+    if(old.profile_hash!==digest||hashBytes(old.profile_json)!==old.profile_hash)throw issue('Saved EGS identity is immutable; do not replace a profile or reset its counter',409);
+    return {...result,status:'LOCAL_PROFILE_SAVED_NOT_ONBOARDED',unitId:egsId,environment:env,alreadySaved:true};
+   }
+   const unit=this.registerUnitInside(company,env,egsId,serial,who);
+   if(unit.status!=='LOCAL_REGISTERED'||this.sequence(env,egsId).icv!==0)throw issue('Existing fiscal unit requires formal reconciliation before profile binding',409);
+   this.db.exec('INSERT INTO zatca_onboarding_profiles VALUES(?,?,?,?,?,?,?,?)',company,env,egsId,revision,digest,json,stamp(),who);
+   this.audit(env,egsId,null,'local_egs_profile_saved',who,{erpRevision:revision,officialOnboardingVerified:false});
+   return {...result,status:'LOCAL_PROFILE_SAVED_NOT_ONBOARDED',unitId:egsId,environment:env,alreadySaved:false};
   });
  }
  sequence(environment,egsId){
@@ -261,7 +294,7 @@ class FiscalStore{
  diagnostics(){
   const version=this.db.one('SELECT MAX(version) AS version FROM zatca_schema_version')?.version||0;
   return {schemaVersion:version,productionEnabled:false,transmissionEnabled:false,
-   environments:ENVIRONMENTS.map(environment=>{const [c,e]=scope(environment);return {environment,units:this.db.rows('SELECT egs_id AS id,serial,status,capability FROM zatca_egs_units WHERE company_id=? AND environment=?',c,e),documentCount:Number(this.db.one('SELECT COUNT(*) AS n FROM zatca_documents WHERE company_id=? AND environment=?',c,e).n)};}),
+   environments:ENVIRONMENTS.map(environment=>{const [c,e]=scope(environment);return {environment,units:this.db.rows('SELECT u.egs_id AS id,u.serial,u.status,u.capability,p.erp_revision AS profileRevision FROM zatca_egs_units u LEFT JOIN zatca_onboarding_profiles p ON p.company_id=u.company_id AND p.environment=u.environment AND p.egs_id=u.egs_id WHERE u.company_id=? AND u.environment=?',c,e),documentCount:Number(this.db.one('SELECT COUNT(*) AS n FROM zatca_documents WHERE company_id=? AND environment=?',c,e).n)};}),
    readiness:{storage:'PASS',sellerBuyerFormats:'IMPLEMENTED_LOCAL',exactCalculation:'IMPLEMENTED_LOCAL',xmlOfficialSdk:'NOT_VERIFIED',credentials:'BLOCKED',apiClearance:'BLOCKED',pdfA3:'BLOCKED',production:'BLOCKED'}};
  }
  // Read-only administration metadata. Never return raw fiscal XML, QR,
