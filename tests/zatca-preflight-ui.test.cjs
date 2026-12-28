@@ -1,0 +1,44 @@
+'use strict';
+const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path');
+const {chromium}=require('playwright');
+const dir=fs.mkdtempSync(path.join(os.tmpdir(),'sumou-preflight-ui-'));
+process.env.DATA_DIR=dir;process.env.NODE_ENV='test';process.env.SECURE_COOKIES='0';
+const {server}=require('../server/server');
+(async()=>{
+ let browser;
+ try{
+ await new Promise(r=>server.listen(0,'127.0.0.1',r));const url='http://127.0.0.1:'+server.address().port,password='Local-test-password-123456';
+ const api=async(route,method='GET',body,cookie)=>{const response=await fetch(url+'/api/'+route,{method,headers:{'Content-Type':'application/json','X-ERP':'1',...(cookie?{Cookie:cookie}:{})},...(body===undefined?{}:{body:JSON.stringify(body)})});return {status:response.status,body:await response.json(),cookie:response.headers.get('set-cookie')?.split(';')[0]}};
+ const setup=await api('setup','POST',{username:'admin',name:'Administrator',password});assert.equal(setup.status,200);const admin=setup.cookie;
+ const seed=JSON.parse(fs.readFileSync(path.join(__dirname,'../seed/empty-company.json'),'utf8'));
+ seed.company={...seed.company,nameAr:'شركة اختبار',vatNo:'300000000000003',crn:'1234567890',city:'الخبر',street:'Original printed street',postal:'34425'};
+ seed.customers=[{id:'C1',name:'Synthetic customer',nameAr:'عميل الاختبار',vatNo:'300000000000013',city:'الخبر',crn:'9876543210',address:'Original commercial address',active:true}];
+ seed.directInvoiceDrafts=[{id:'D1',no:'IDR-0001',date:'2026-12-28',customerId:'C1',lines:[{desc:'Steel supply',qty:10,price:100,unit:'PCS',cat:'S',account:'4100'}],status:'draft'}];
+ assert.equal((await api('data','PUT',{baseRev:0,data:seed},admin)).status,200);
+ browser=await chromium.launch({headless:true,executablePath:process.env.CHROME_PATH,args:['--disable-background-networking']});
+ const page=await browser.newPage({viewport:{width:1440,height:900}}),errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto(url);await page.locator('input[name=username]').fill('admin');await page.locator('input[name=password]').fill(password);await page.locator('#submit').click();await page.waitForSelector('#clUser',{timeout:20000});await page.waitForFunction(()=>window.ERPCloud?.state?.lastLocal&&typeof VIEWS!=='undefined');
+ const idle=()=>page.waitForFunction(()=>!ERPCloud.state.pending&&!ERPCloud.state.sending);
+ const go=route=>page.evaluate(r=>go(r),route);
+ await go('set');await page.getByText('Phase 2 fiscal information (ZATCA)',{exact:true}).click();
+ for(const [k,v] of Object.entries({street:'Street for XML',building:'3241',district:'District',country:'SA',postal:'34425'}))await page.locator('[name=zatca_'+k+']').fill(v);
+ await page.getByRole('button',{name:'Save profile',exact:true}).click();await idle();
+ let d=(await api('data','GET',undefined,admin)).body.data;assert.equal(d.company.street,'Original printed street');assert.equal(d.company.zatcaProfile.street,'Street for XML');assert.equal(d.company.zatcaProfile.building,'3241');
+ await go('parties');await page.evaluate(()=>openPartyForm('cust',S.customers[0].id));const form=page.locator('#party-form-cust');await form.waitFor();
+ await form.getByText('Phase 2 fiscal information (ZATCA)',{exact:true}).click();
+ for(const [k,v] of Object.entries({street:'Buyer street',building:'1234',district:'Buyer district',country:'SA',postal:'34425'}))await form.locator('[name=zatca_'+k+']').fill(v);
+ await form.locator('[name=zatca_vatRegistered]').selectOption('yes');await form.getByRole('button',{name:'Save changes',exact:true}).click();await idle();
+ d=(await api('data','GET',undefined,admin)).body.data;assert.equal(d.customers[0].address,'Original commercial address');assert.equal(d.customers[0].zatcaProfile.street,'Buyer street');
+ await go('inv');await page.locator('[data-av="dd:D1"]').click();const chk=page.locator('[data-zatca-id=D1]');await chk.waitFor();await chk.click();
+ await page.getByRole('dialog',{name:'ZATCA draft validation'}).waitFor();assert.match(await page.getByRole('dialog').innerText(),/Actual supply date is required/);await page.getByRole('button',{name:'Close',exact:true}).click();
+ await page.locator('button[onclick="editDirectInvDraft(\'D1\')"]').click();
+ const draft=page.locator('form[onsubmit="return saveInvDirect(event)"]');await draft.waitFor();await draft.getByText('Phase 2 draft validation',{exact:true}).click();
+ await draft.locator('[name=zatca_transaction]').selectOption('standard');await draft.locator('[name=zatca_supplyDate]').fill('2026-12-28');
+ await draft.getByRole('button',{name:'Save as draft',exact:true}).click();await idle();
+ d=(await api('data','GET',undefined,admin)).body.data;assert.equal(d.directInvoiceDrafts[0].zatcaDraft.supplyDate,'2026-12-28');assert.equal(d.invoices.length,0);assert.equal(d.journal.length,0);
+ if(!(await page.locator('[data-zatca-id=D1]').count()))await page.locator('[data-av="dd:D1"]').click();
+ await page.locator('[data-zatca-id=D1]').click();await page.getByRole('dialog').waitFor();assert.match(await page.getByRole('dialog').innerText(),/Local data and totals passed/);assert.match(await page.getByRole('dialog').innerText(),/1150.00/);await page.getByRole('button',{name:'Close',exact:true}).click();
+ await page.locator('#erpLanguage').click();if(!(await page.locator('[data-zatca-id=D1]').count()))await page.locator('[data-av="dd:D1"]').click();await page.locator('[data-zatca-id=D1]').click();await page.getByRole('dialog').waitFor();assert.match(await page.getByRole('dialog').innerText(),/ليست موافقة/);await page.getByRole('button',{name:'إغلاق',exact:true}).click();
+ assert.deepEqual(errors,[]);
+ console.log('PASS actual company and customer fiscal form edits retained commercial address; saved material draft incomplete check then correct 1150 SAR; Arabic and English diagnostics; no invoice or journal posted');
+ }finally{await browser?.close();await new Promise(r=>server.close(r));fs.rmSync(dir,{recursive:true,force:true});}
+})().catch(e=>{console.error(e);process.exitCode=1});

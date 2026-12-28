@@ -252,6 +252,7 @@ function avInvoiceOpen(r){
     const review=d.status==='review';
     return avSheet(k,cfg,r,{title:avT('Draft','مسودة'),steps:[['Draft','مسودة'],['Posted','مرحّلة'],['Paid','مدفوعة']],current:0,
       actions:[isSo?(review?avBtn(avT('Approve and post','اعتماد وترحيل'),`approveInvDraft('${esc(d.id)}')`,true)+avBtn(avT('Back to draft','إعادة إلى مسودة'),`setInvDraftStatus('${esc(d.id)}','draft')`):avBtn(avT('Submit for approval','إرسال للاعتماد'),`setInvDraftStatus('${esc(d.id)}','review')`,true)+avBtn(avT('Edit','تعديل'),`editInvDraft('${esc(d.id)}')`)):avBtn(avT('Submit','إرسال'),`finalizeDirectInvDraft('${esc(d.id)}')`,true)+avBtn(avT('Edit','تعديل'),`editDirectInvDraft('${esc(d.id)}')`),
+        zatcaDraftButton(isSo?'so':'direct',d.id),
         erpPreviewButton(`printDraftDoc('${isSo?'so':'direct'}','${esc(d.id)}','draft',true)`),
         avBtn(avT('Cancel draft','إلغاء المسودة'),isSo?`deleteInvDraft('${esc(d.id)}')`:`deleteDirectInvDraft('${esc(d.id)}')`)],
       fields:[['Customer','العميل',esc(cust.name||'')],['Invoice Date','تاريخ الفاتورة',esc(d.date||'')],['Sales order','أمر البيع',esc(so?.no||'—')],['Reference','المرجع',esc(d.no||'')]],

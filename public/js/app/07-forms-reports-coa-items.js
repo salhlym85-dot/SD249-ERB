@@ -60,6 +60,7 @@ function addLine(id){
     ...(extra==='po'?[rentalBuyField()]:[]),
     ...(extra==='qt'?[f('lf-brand','Brand (optional)','<input class="lb" placeholder="Brand or manufacturer">'),f('lf-discount','Discount %','<input class="ldisc" type="number" min="0" max="100" step="0.01" placeholder="0">')]:[]),
     ...(doc?[f('lf-uom',ERPText.markupLabel("Unit of measure"),`<input class="lu" type="text" list="commercialUnitChoices" autocomplete="off" dir="auto" placeholder="${esc(ERPText.text('Select or type a unit'))}">`),f('lf-mob','MOB / DEMOB (SAR)','<input class="lm" type="number" min="0" step="0.01" placeholder="N/A">')]:[]),
+    ...(id==='dinvL'?[f('lf-uom',ERPText.markupLabel("Unit of measure"),`<input class="lu" type="text" list="commercialUnitChoices" autocomplete="off" dir="auto" placeholder="${esc(ERPText.text('Select or type a unit'))}">`)]:[]),
     f('lf-account','Ledger account',`<select class="la"><option value="">Account (optional)</option>${opts}</select>`),
     f('lf-tax','VAT category',`<select class="lc"><option value="S">S · ${Math.round(vatRate()*100)}%</option><option value="Z">Z · 0%</option><option value="E">${ERPText.markupLabel("E · exempt")}</option><option value="O">${ERPText.markupLabel("O · out of scope")}</option></select>`),
     f('lf-qty','Quantity','<input class="lq" type="number" step="any" min="0" value="1">'),
@@ -189,6 +190,7 @@ function saveInvDraft(d,status,existingId){
   const prev=existingId?invDrafts().find(x=>x.id===existingId):null;
   const rec={id:prev?prev.id:uid('idr'), no:prev?prev.no:nextNo('IDR'), soId:so.id, soNo:so.no, date:d.date, retPct,
     note:String(d.note||''), qtys, dnIds:d.dnIds||[], status, updatedOn:today(), whId:d.whId||'',custPoNo:String(d.custPoNo||'').trim(),custPoDate:d.custPoDate||'',...(extraLines.length?{extraLines}:{})};
+  if(d.zatcaDraft)rec.zatcaDraft=d.zatcaDraft;else if(prev?.zatcaDraft)rec.zatcaDraft=prev.zatcaDraft;
   const list=invDrafts(), i=prev?list.indexOf(prev):-1;
   if(i>=0) list[i]=rec; else list.push(rec);
   return rec;
@@ -230,7 +232,7 @@ function editInvDraft(id){
 }
 function fillInvDraftForm(r){
   const f=document.querySelector('form[onsubmit="return saveInv(event)"]'); if(!f) return;
-  f.elements.date.value=r.date; f.elements.retPct.value=r.retPct; f.elements.note.value=r.note||'';
+  f.elements.date.value=r.date; f.elements.retPct.value=r.retPct; f.elements.note.value=r.note||'';zatcaDraftFill(f,r);
   if(r.custPoNo)f.elements.custPoNo.value=r.custPoNo;if(r.custPoDate)f.elements.custPoDate.value=r.custPoDate;
   f.querySelectorAll('input[name^="q_"]').forEach(inp=>{inp.value=r.qtys[inp.name.slice(2)]||0;});
   for(const l of r.extraLines||[])invExtraAdd(f,l);
@@ -243,7 +245,7 @@ function invDraftsCard(){
       ?`<button onclick="approveInvDraft('${r.id}')">${ERPText.markupLabel("Approve &amp; issue")}</button> <button class="ghost" onclick="setInvDraftStatus('${r.id}','draft')">${ERPText.markupLabel("Back to draft")}</button>`
       :`<button onclick="finalizeInvDraft('${r.id}')">${ERPText.markupLabel("Finalize &amp; submit")}</button> <button class="ghost" onclick="editInvDraft('${r.id}')">${ERPText.markupLabel("Edit")}</button>`;
     return `<tr><td>${esc(r.no)}</td><td>${esc(r.soNo)}</td><td>${r.date}</td><td class="n">${n}</td><td>${statusPill(r.status)}</td>
-      <td class="inline">${act} ${erpPreviewButton(`printDraftDoc('so','${r.id}','draft',true)`)}<button class="ghost" onclick="printDraftDoc('so','${r.id}','draft')">${ERPText.markupLabel("Print draft")}</button> <button class="ghost" onclick="openEmailDoc('dso','${r.id}','draft')">${ERPText.markupLabel("Email")}</button> <button class="ghost" onclick="printDraftDoc('so','${r.id}','proforma')">${ERPText.markupLabel("Proforma")}</button> <button class="ghost" onclick="openEmailDoc('dso','${r.id}','proforma')">${ERPText.markupLabel("Email")}</button> <button class="ghost" onclick="deleteInvDraft('${r.id}')">${ERPText.markupLabel("Delete")}</button></td></tr>`;
+      <td class="inline">${act} ${zatcaDraftButton('so',r.id)} ${erpPreviewButton(`printDraftDoc('so','${r.id}','draft',true)`)}<button class="ghost" onclick="printDraftDoc('so','${r.id}','draft')">${ERPText.markupLabel("Print draft")}</button> <button class="ghost" onclick="openEmailDoc('dso','${r.id}','draft')">${ERPText.markupLabel("Email")}</button> <button class="ghost" onclick="printDraftDoc('so','${r.id}','proforma')">${ERPText.markupLabel("Proforma")}</button> <button class="ghost" onclick="openEmailDoc('dso','${r.id}','proforma')">${ERPText.markupLabel("Email")}</button> <button class="ghost" onclick="deleteInvDraft('${r.id}')">${ERPText.markupLabel("Delete")}</button></td></tr>`;
   }).join('');
   if(!rows) return '';
   return `<div class="card"><h3>${ERPText.markupLabel("Invoice drafts")}</h3><p class="muted">Drafts do not post to the ledger. Approving a reviewed draft issues the invoice and posts it.</p>
@@ -251,7 +253,7 @@ function invDraftsCard(){
 }
 function saveInv(e){e.preventDefault();const f=Object.fromEntries(new FormData(e.target));
   try{const action=e.submitter?.value||'draft';if(action==='printdraft'||action==='proforma'){dpOpen(dpHtml('so',{soId:f.soId,date:f.date,retPct:f.retPct,note:f.note,qtys:qtysFrom(f),custPoNo:f.custPoNo,extraLines:invExtraLines(invExtraRead(e.target))},action==='proforma'?'proforma':'draft'));}else if(action==='finalize'){const extraLines=invExtraRead(e.target);invExtraLines(extraLines);if(!invPoConfirmed(f))return false;const inv=atomicRun(()=>{const posted=createInvoice({soId:f.soId,date:f.date,retPct:f.retPct,note:f.note,qtys:qtysFrom(f),whId:f.whId,custPoNo:f.custPoNo,custPoDate:f.custPoDate,extraLines:invExtraRead(e.target),dnIds:(draft.dnInv&&draft.so===f.soId)?[draft.dnInv]:(invDrafts().find(x=>x.id===draft.invEdit)?.dnIds||[])});draft.dnInv='';draft.dnQ=null;if(draft.invEdit)S.invoiceDrafts=invDrafts().filter(x=>x.id!==draft.invEdit);draft.so='';draft.invEdit='';ui.newOpen.inv=false;return posted;});save();render();toast(`Invoice ${inv.no} finalized and posted`);}
-    else{const st=action==='review'?'review':'draft';const rec=saveInvDraft({soId:f.soId,date:f.date,retPct:f.retPct,note:f.note,qtys:qtysFrom(f),whId:f.whId,custPoNo:f.custPoNo,custPoDate:f.custPoDate,extraLines:invExtraRead(e.target),dnIds:draft.dnInv?[draft.dnInv]:(invDrafts().find(x=>x.id===draft.invEdit)?.dnIds||[])},st,draft.invEdit||'');draft.so='';draft.invEdit='';ui.newOpen.inv=false;save();render();toast(st==='review'?`${rec.no} submitted for review`:`${rec.no} saved as draft`);}
+    else{const st=action==='review'?'review':'draft';const rec=saveInvDraft({soId:f.soId,date:f.date,retPct:f.retPct,note:f.note,qtys:qtysFrom(f),whId:f.whId,custPoNo:f.custPoNo,custPoDate:f.custPoDate,extraLines:invExtraRead(e.target),zatcaDraft:zatcaDraftFromForm(f,invDrafts().find(x=>x.id===draft.invEdit)?.zatcaDraft),dnIds:draft.dnInv?[draft.dnInv]:(invDrafts().find(x=>x.id===draft.invEdit)?.dnIds||[])},st,draft.invEdit||'');draft.so='';draft.invEdit='';ui.newOpen.inv=false;save();render();toast(st==='review'?`${rec.no} submitted for review`:`${rec.no} saved as draft`);}
   }catch(err){toast(err.message,true);}return false;}
 function billDrafts(){return S.billDrafts||(S.billDrafts=[]);}
 let billDraftFileId='';
@@ -369,6 +371,7 @@ function saveCompany(e){
     S.company={...S.company,nameEn:f.nameEn.trim(),nameAr:f.nameAr.trim(),crn:f.crn.trim(),vatNo:vat,
       street:f.street.trim(),city:f.city.trim(),postal:f.postal.trim(),phone:f.phone.trim(),
       bank:{accName:String(f.bankAccName||'').trim(),accNo:String(f.bankAccNo||'').trim(),bank:String(f.bankName||'').trim(),iban:String(f.bankIban||'').replace(/\s+/g,'').toUpperCase()}};
+    const fiscal=zatcaProfileFromForm(f,S.company.zatcaProfile);if(fiscal)S.company.zatcaProfile=fiscal;
     if(f.fyStart) S.fyStart=f.fyStart;
     if(f.fyEnd!==undefined)S.fyEnd=f.fyEnd||'';
     save();render();toast('Company profile saved');

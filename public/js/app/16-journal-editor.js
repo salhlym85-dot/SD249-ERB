@@ -329,6 +329,64 @@ function manageParty(button,action){
   auditLog('contact',id,message);
   save(); render(); toast(message);
 }
+// Additional fiscal profile fields are intentionally independent of printed
+// commercial addresses. Existing company/client records keep their values.
+function zatcaProfileFields(record={},seller=false){
+ const z=record.zatcaProfile||{},ar=ERPText.language==='ar',L=(en,aa)=>ar?aa:en;
+ const f=(key,en,aa,value=z[key]||'',extra='')=>`<label>${esc(L(en,aa))}<input name="zatca_${key}" value="${esc(value)}" ${extra}></label>`;
+ const ids=seller?['CRN','MOM','MLS','700','SAG','OTH']:['TIN','CRN','MOM','MLS','700','SAG','NAT','GCC','IQA','PAS','OTH'];
+ const scheme=z.idScheme||(record.crn?'CRN':'');
+ return `<details class="card"><summary>${esc(L('Phase 2 fiscal information (ZATCA)','بيانات المرحلة الثانية للزكاة'))}</summary><p class="muted">${esc(L('Enter actual legal address and identification; incomplete information can be saved. VAT format is not official verification.','أدخل العنوان النظامي والمعرّف الفعلي. يمكن حفظ المعلومات الناقصة؛ صحة الصيغة ليست تحققًا رسميًا من التسجيل الضريبي.'))}</p><div class="grid">
+ ${f('street','Street name','اسم الشارع',z.street||(seller?record.street:''),'maxlength="1000"')}
+ ${f('building','Building number','رقم المبنى',z.building||'','maxlength="20" inputmode="numeric"')}
+ ${f('district','District','الحي',z.district||'','maxlength="127"')}
+ ${f('postal','Postal code','الرمز البريدي',z.postal||(seller?record.postal:''),'maxlength="20"')}
+ ${f('additional','Additional number','الرقم الإضافي',z.additional||'','maxlength="30"')}
+ ${f('region','Region','المنطقة',z.region||'','maxlength="127"')}
+ ${f('country','Country (ISO two-letter code)','الدولة (رمز ISO من حرفين)',z.country||'','maxlength="2" placeholder="SA" dir="ltr"')}
+ <label>${esc(L('Identification scheme','نوع المعرّف'))}<select name="zatca_idScheme"><option value="">${esc(L('Not specified','غير محدد'))}</option>${ids.map(x=>`<option ${scheme===x?'selected':''} value="${x}">${x}</option>`).join('')}</select></label>
+ ${f('idNumber','Identification number','رقم المعرّف',z.idNumber||(scheme==='CRN'?record.crn:''),'maxlength="100"')}
+ ${seller?'':`<label>${esc(L('VAT registration status','حالة التسجيل الضريبي'))}<select name="zatca_vatRegistered"><option value="">${esc(L('Not specified','غير محدد'))}</option><option value="yes" ${z.vatRegistered==='yes'?'selected':''}>${esc(L('Registered','مسجل'))}</option><option value="no" ${z.vatRegistered==='no'?'selected':''}>${esc(L('Not registered','غير مسجل'))}</option></select></label>`}
+ </div></details>`;
+}
+function zatcaDraftFields(existing={}){
+ const ar=ERPText.language==='ar',L=(en,aa)=>ar?aa:en;
+ return `<details class="card"><summary>${esc(L('Phase 2 draft validation','فحص المسودة للمرحلة الثانية'))}</summary><p class="muted">${esc(L('Save these actual supply details on the draft to check it. This does not activate ZATCA transmission or change the existing issuance workflow.','احفظ بيانات التوريد الفعلية في المسودة لفحصها. لا يُفعّل هذا الإرسال إلى الهيئة ولا يغيّر مسار الإصدار الحالي.'))}</p><div class="grid">
+ <label>${esc(L('Transaction type','نوع المعاملة'))}<select name="zatca_transaction"><option value="">${esc(L('Select type','حدد النوع'))}</option>${[['standard','Standard B2B','قياسية بين منشآت'],['export','Standard export','قياسية تصدير'],['simplified','Simplified (outside this scope)','مبسطة (خارج هذا النطاق)']].map(([v,en,aa])=>`<option value="${v}" ${existing.transaction===v?'selected':''}>${esc(L(en,aa))}</option>`).join('')}</select></label>
+ <label>${esc(L('Actual supply date','تاريخ التوريد الفعلي'))}<input type="date" name="zatca_supplyDate" value="${esc(existing.supplyDate||'')}"></label>
+ <label>${esc(L('End of supply period (if applicable)','نهاية فترة التوريد (إن وجدت)'))}<input type="date" name="zatca_supplyEndDate" value="${esc(existing.supplyEndDate||'')}"></label>
+ </div></details>`;
+}
+function zatcaDraftFromForm(fields,previous={}){
+ const out={...previous};let present=false;
+ for(const k of ['transaction','supplyDate','supplyEndDate'])if(Object.hasOwn(fields,'zatca_'+k)){out[k]=String(fields['zatca_'+k]||'');present=true;}
+ return present?out:undefined;
+}
+function zatcaDraftFill(form,record){for(const k of ['transaction','supplyDate','supplyEndDate'])if(form.elements['zatca_'+k])form.elements['zatca_'+k].value=record.zatcaDraft?.[k]||'';}
+function zatcaDraftButton(kind,id){
+ if(!window.ERPCloud?.active||!ERPAccess.can(ERPCloud.state.user,'sales'))return '';
+ return `<button type="button" class="ghost" data-zatca-kind="${esc(kind)}" data-zatca-id="${esc(id)}" onclick="zatcaCheckSavedDraft(this)">${ERPText.language==='ar'?'فحص زاتكا':'ZATCA check'}</button>`;
+}
+async function zatcaCheckSavedDraft(button){
+ if(button.disabled)return;const ar=ERPText.language==='ar',L=(en,aa)=>ar?aa:en;
+ button.disabled=true;let dlg;
+ try{
+  // The saved server revision is authoritative. A pending local edit must
+  // be saved before performing this diagnostic; do not validate stale data.
+  if(ERPCloud.state.pending||ERPCloud.state.sending)throw Error(L('Wait for the draft to finish saving, then retry.','انتظر اكتمال حفظ المسودة ثم أعد الفحص.'));
+  const response=await fetch('/api/zatca/preflight/'+encodeURIComponent(button.dataset.zatcaKind)+'/'+encodeURIComponent(button.dataset.zatcaId),{credentials:'same-origin',cache:'no-store',headers:{'X-ERP':'1'}});
+  if(!response.ok)throw Error(L('Unable to validate the saved draft. Check access and save status.','تعذر فحص المسودة المحفوظة. تحقق من الصلاحية وحالة الحفظ.'));
+  const result=await response.json();if(result.transmissionEnabled!==false||!Array.isArray(result.errors))throw Error(L('Unexpected fiscal diagnostic response','استجابة فحص غير متوقعة'));
+  dlg=document.createElement('dialog');dlg.className='card';dlg.setAttribute('aria-label',L('ZATCA draft validation','فحص مسودة زاتكا'));
+  const h=document.createElement('h3');h.textContent=L('ZATCA draft validation','فحص مسودة زاتكا');dlg.append(h);
+  const p=document.createElement('p');p.textContent=result.status==='LOCAL_PREFLIGHT_PASS_NOT_CLEARANCE'?L('Local data and totals passed. This is NOT clearance or official validation.','اجتازت البيانات والمبالغ الفحص المحلي؛ هذه ليست موافقة أو تحققًا رسميًا من الهيئة.'):result.status==='NOT_APPLICABLE_SIMPLIFIED'?L('Simplified invoices are outside the current B2B scope.','الفواتير المبسطة خارج نطاق الربط الحالي بين المنشآت.'):L('Correct the following fields before Phase 2 issuance. Transmission is disabled.','صحح الحقول التالية قبل الإصدار في المرحلة الثانية. الإرسال معطل.');dlg.append(p);
+  const schema=document.createElement('p');schema.className='muted';schema.textContent=result.structuralValidation==='PASS'?L('Local OASIS UBL 2.1 schema and C14N hash check: passed. ZATCA SDK not verified.','نجح فحص مخطط UBL 2.1 وبصمة C14N محليًا؛ لم يتحقق SDK الخاص بالهيئة.'):result.structuralValidation==='FAIL'?L('Local XML validation failed.','فشل التحقق المحلي من XML.'):L('Local XML schema has not yet been verified.','لم يُتحقق بعد من مخطط XML المحلي.');dlg.append(schema);
+  const rev=document.createElement('p');rev.className='muted';rev.textContent=L('Validated saved revision: ','تم فحص النسخة المحفوظة: ')+result.revision;dlg.append(rev);
+  if(result.calculation){const total=document.createElement('p');total.textContent=L('Fiscal subtotal / VAT / total (SAR): ','الإجمالي قبل الضريبة / الضريبة / الإجمالي (ريال): ')+[result.calculation.net,result.calculation.vat,result.calculation.total].join(' / ');dlg.append(total);}
+  const issues=document.createElement('ul');for(const e of result.errors){const li=document.createElement('li');li.textContent=(ar?e.ar:e.en)+' ('+e.rule+')';issues.append(li);}if(result.errors.length)dlg.append(issues);
+  const close=document.createElement('button');close.type='button';close.textContent=L('Close','إغلاق');close.addEventListener('click',()=>dlg.close());dlg.append(close);dlg.addEventListener('close',()=>dlg.remove(),{once:true});document.body.append(dlg);dlg.showModal();
+ }catch(e){dlg?.remove();toast(e.message,true);}finally{button.disabled=false;}
+}
 function partyForm(kind,p={},title){
   return `<form id="party-form-${kind}" class="card directory-form" onsubmit="return saveParty(event,'${kind}')">
     <h4>${esc(ERPText.text(title))}</h4><input type="hidden" name="partyId" value="${esc(p.id)}">
@@ -344,6 +402,7 @@ function partyForm(kind,p={},title){
       ${kind==='cust'?`<label>${ERPText.markupLabel("Credit limit (SAR, 0 = no limit)")}<input name="creditLimit" ${window.ERPCloud?.active&&!erpModuleAction("sales","approve")?"readonly":""} type="number" min="0" step="0.01" value="${esc(p.creditLimit??0)}"></label>`:''}
       <label class="directory-wide">${ERPText.markupLabel("Address")}<textarea name="address" rows="2" dir="auto">${esc(p.address)}</textarea></label>
     </div>
+    ${kind==='cust'?zatcaProfileFields(p):''}
     <div class="actions"><button>${p.id?ERPText.text("Save changes"):ERPText.text("Add")}</button><button type="button" class="ghost" onclick="closePartyForm('${kind}')">${ERPText.markupLabel("Cancel")}</button></div>
   </form>`;
 }
@@ -458,7 +517,7 @@ function vSet(){
       ${f('bankIban','IBAN',bk.iban,'maxlength="34"')}
       <label>${ERPText.markupLabel("Fiscal year start (Gregorian)")}<input type="date" name="fyStart" value="${S.fyStart}" ${erpModuleWrite('accounting')?'':'disabled'}></label>
       <label>${ERPText.markupLabel("Fiscal year end (Gregorian)")}<input type="date" name="fyEnd" value="${S.fyEnd||''}" ${erpModuleWrite('accounting')?'':'disabled'}></label>
-    </div><div class="actions"><button>${ERPText.markupLabel("Save profile")}</button></div></form></div>
+    </div>${zatcaProfileFields(c,true)}<div class="actions"><button>${ERPText.markupLabel("Save profile")}</button></div></form></div>
   ${letterheadCard()}
   ${lockCard()}
   ${taxCard()}
