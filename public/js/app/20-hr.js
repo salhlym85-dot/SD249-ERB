@@ -216,6 +216,7 @@ function xlsxBlob(sheet,headers,rows,numIdx,opts){
   opts=opts||{};
   if(!opts.keepHeaders) headers=headers.map(ERPText.text);
   sheet=ERPText.text(sheet);
+  if(!opts.plain)return reportXlsxBlob([listSheet(sheet,opts.title?ERPText.text(opts.title):sheet,[opts.subtitle||today()],headers,rows,numIdx)]);
   const enc=new TextEncoder();
   const x=v=>String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]));
   const col=i=>{let t='',n=i;do{t=String.fromCharCode(65+n%26)+t;n=Math.floor(n/26)-1;}while(n>=0);return t;};

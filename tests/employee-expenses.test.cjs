@@ -118,8 +118,8 @@ const {server}=require(repo+'/server/server');const {chromium}=require(process.e
  assert.match(await p.locator('.ex-flow').innerText(),/155\.00[\s\S]*Total expenses \(3\)[\s\S]*Paid/);
  await p.locator('.ex-filter select[name=by]').selectOption('cat');
  assert.match(await p.locator('.ex-report').innerText(),/\[FUL\] Fuel\s+1\s+115\.00[\s\S]*Total\s+3\s+155\.00/);
- const [dl]=await Promise.all([p.waitForEvent('download'),p.getByRole('button',{name:'Download Excel (.csv)'}).click()]);
- const csv=fs.readFileSync(await dl.path(),'utf8');assert.match(csv,/"Employee","Description"[\s\S]*Fuel- 6437 HTR/);
+ const [dl]=await Promise.all([p.waitForEvent('download'),p.getByRole('button',{name:'Download Excel'}).click()]);
+ const xl=require('./xlsx-read.cjs')(await dl.path());assert.deepEqual(xl[0].slice(1,3),['Employee','Description']);assert.ok(xl.some(r=>r.join(' ').includes('Fuel- 6437 HTR')));
  await shot('expense-report');
  await p.evaluate(()=>exGo('cats'));
  assert.match(await p.locator('#expenseAccounts').innerText(),/Code\s+Category\s+Expense account\s+Expenses\s+Total/);
@@ -127,7 +127,7 @@ const {server}=require(repo+'/server/server');const {chromium}=require(process.e
  await p.locator('#expenseAccounts button[type=submit]').click();await noConflict('category accounts');
  assert.equal(await p.evaluate(()=>S.settings.expenseAccounts.WSH),'5090');
  assert.equal(await p.evaluate(()=>S.settings.expenseAccounts.FUL),'5010','other mappings kept');
- console.log('PASS reports with grouping and CSV; categories with accounts');
+ console.log('PASS reports with grouping and Excel; categories with accounts');
 
  // Accounting > Transactions > Employee Expenses opens the same screen; Arabic.
  await p.evaluate(()=>go('dash','accounting'));

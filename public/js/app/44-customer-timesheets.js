@@ -29,11 +29,7 @@ const ctCfg={
 };
 const CT_HEAD=()=>[ctT('No.','الرقم'),ctT('Customer','العميل'),ctT('Sales order','أمر البيع'),ctT('Start','البداية'),ctT('End','النهاية'),ctT('Rows','الصفوف'),ctT('Quantity','الكمية'),ctT('Approval reference','مرجع الاعتماد'),ctT('Invoice','الفاتورة'),ctT('Status','الحالة')];
 const ctLine=r=>[r.rec.no,custName(r.rec.customerId),ctSo(r.rec)?.no||'',r.rec.startDate||'',r.rec.endDate||'',(r.rec.rows||[]).length,ctQty(r.rec),r.rec.ref||'',ctInvoices(r.rec).map(i=>i.no).join(' '),ctT(...ctCfg.status(r).slice(0,2))];
-function ctCsv(){
-  const q=v=>'"'+String(v).replace(/^(?=\s*[=+@-])/,"'").replace(/"/g,'""')+'"';
-  const csv='\ufeff'+[CT_HEAD(),...avRows('cts').map(ctLine)].map(r=>r.map(q).join(',')).join('\r\n');
-  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));a.download='Customer-timesheets.csv';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),30000);
-}
+function ctCsv(){listXlsx('Customer-timesheets.xlsx',ERPText.text('Customer timesheets'),CT_HEAD(),avRows('cts').map(ctLine));}
 function ctPrintList(){
   const rows=avRows('cts'),w=window.open('','_blank');if(!w)return toast(ctT('Allow pop-ups to print','اسمح بالنوافذ المنبثقة للطباعة'),true);
   w.document.write(sumouSheet(`<!doctype html><html dir="${document.documentElement.dir||'ltr'}"><head><meta charset="utf-8"><title>${esc(ctT('Customer timesheets','تايم شيت العملاء'))}</title><style>body{font:11px Arial;color:#0b2342;margin:20px}table{width:100%;border-collapse:collapse}td,th{border-bottom:1px solid #d9e1ea;padding:4px;text-align:start}th{background:#edf3f8}</style></head><body><h2>${esc(S.company?.nameEn||'')} · ${esc(ctT('Customer timesheets','تايم شيت العملاء'))}</h2><p>${rows.length}</p><table><thead><tr>${CT_HEAD().map(h=>`<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${rows.map(r=>`<tr>${ctLine(r).map(v=>`<td>${esc(v)}</td>`).join('')}</tr>`).join('')}</tbody></table></body></html>`));

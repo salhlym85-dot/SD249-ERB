@@ -100,6 +100,9 @@ async function readXlsxMatrix(buf){
     }
     rows.push(Array.from({length:r.length},(_,k)=>r[k]===undefined?'':r[k]));
   }
+  // A list downloaded from this ERP has a letterhead above its headings: read from the headings down.
+  const mark=wb&&[...wb.getElementsByTagName('definedName')].find(n=>n.getAttribute('name')==='SumouListHeader'),from=mark?Number(mark.textContent):0;
+  if(from>1){const at=[...sh.getElementsByTagName('row')].findIndex(r=>Number(r.getAttribute('r'))===from);if(at>0)return rows.slice(at);}
   return rows;
 }
 function readImportFile(file,cb){

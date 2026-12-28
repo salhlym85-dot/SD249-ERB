@@ -59,10 +59,10 @@ const password='UI-test-Sumou-2026';
  assert.equal(await p.locator('select.av-filter').nth(1).inputValue(),'s2','filter kept');
  await p.waitForFunction(id=>document.activeElement?.dataset?.av===id,next,{timeout:3000}).catch(()=>{});
  assert.equal(await p.evaluate(()=>document.activeElement?.dataset?.av),next,'focus on the last record');
- const [dl]=await Promise.all([p.waitForEvent('download'),p.getByRole('button',{name:'Export CSV (Excel)'}).click()]);
- const lines=fs.readFileSync(await dl.path(),'utf8').replace(/^\uFEFF/,'').trim().split('\r\n');
- assert.equal(lines.length,501,'CSV holds all filtered rows');
- assert.equal(lines[1].split(',')[0],'"'+expected.slice().reverse()[0].no+'"','CSV order matches the list');
+ const [dl]=await Promise.all([p.waitForEvent('download'),p.getByRole('button',{name:'Export Excel'}).click()]);
+ const lines=require('./xlsx-read.cjs')(await dl.path());
+ assert.equal(lines.length,501,'Excel holds all filtered rows');
+ assert.equal(lines[1][0],expected.slice().reverse()[0].no,'Excel order matches the list');
  console.log('PASS 1000 records: filters, totals, late page, previous/next, back with state, CSV');
 
  // 2. Edit, discard (nothing written), save: the day change and new total in the log.

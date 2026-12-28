@@ -20,7 +20,8 @@ function rxlStyles(){
   const all=[...S0.map(s=>xf(s,0)),...S0.map(s=>xf(s,4,true)),...S0.map(s=>xf(s,3,true))];
   return {n,xml:`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="${fonts.length}">${fonts.join('')}</fonts><fills count="${fills.length}">${fills.join('')}</fills><borders count="${borders.length}">${borders.join('')}</borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="${all.length}">${all.join('')}</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`};
 }
-function reportXlsx(filename,sheets){
+function reportXlsx(filename,sheets){saveFile(filename,reportXlsxBlob(sheets));}
+function reportXlsxBlob(sheets){
   const files=[],put=(name,xml)=>files.push({name,data:typeof xml==='string'?new TextEncoder().encode(xml):xml});
   const X='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>',ns='http://schemas.openxmlformats.org/',rels=ns+'officeDocument/2006/relationships',main=ns+'spreadsheetml/2006/main',mime='application/vnd.openxmlformats-officedocument.';
   const x=v=>String(v).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g,'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]));
@@ -66,7 +67,7 @@ function reportXlsx(filename,sheets){
     const foot=own?'&L&8Sumou Al Awael General Contracting Company Ltd.&C&8www.sumoua.com   +966 13 330 0199   info@sumoua.com&R&8Page &P of &N':`&L&8${x(String(company.nameEn||'').replace(/&/g,'&&'))}&R&8Page &P of &N`;
     // The headings stay in view when they sit near the top.
     const pane=head&&head<=14?`<pane ySplit="${head}" topLeftCell="A${head+1}" activePane="bottomLeft" state="frozen"/>`:'';
-    put(`xl/worksheets/sheet${n}.xml`,`${X}<worksheet xmlns="${main}" xmlns:r="${rels}"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><sheetViews><sheetView workbookViewId="0" showGridLines="0"${rtl?' rightToLeft="1"':''}>${pane}</sheetView></sheetViews><sheetFormatPr defaultRowHeight="15"/><cols>${widths.map((w,c)=>`<col min="${c+1}" max="${c+1}" width="${w}" customWidth="1"/>`).join('')}</cols><sheetData>${rows.join('')}</sheetData>${merges.length?`<mergeCells count="${merges.length}">${merges.map(m=>`<mergeCell ref="${m}"/>`).join('')}</mergeCells>`:''}<printOptions horizontalCentered="1"/><pageMargins left="0.4" right="0.4" top="0.4" bottom="0.6" header="0.2" footer="0.25"/><pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/><headerFooter><oddFooter>${foot.replace(/&/g,'&amp;')}</oddFooter></headerFooter>${own?'<drawing r:id="rId1"/>':''}</worksheet>`);
+    put(`xl/worksheets/sheet${n}.xml`,`${X}<worksheet xmlns="${main}" xmlns:r="${rels}"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><sheetViews><sheetView workbookViewId="0" showGridLines="0"${rtl?' rightToLeft="1"':''}>${pane}</sheetView></sheetViews><sheetFormatPr defaultRowHeight="15"/><cols>${widths.map((w,c)=>`<col min="${c+1}" max="${c+1}" width="${w}" customWidth="1"/>`).join('')}</cols><sheetData>${rows.join('')}</sheetData>${s.list&&head&&s.rows.length>1?`<autoFilter ref="A${head}:${col(W-1)}${head+s.rows.filter(z=>z.k!=='tot').length-1}"/>`:''}${merges.length?`<mergeCells count="${merges.length}">${merges.map(m=>`<mergeCell ref="${m}"/>`).join('')}</mergeCells>`:''}<printOptions horizontalCentered="1"/><pageMargins left="0.4" right="0.4" top="0.4" bottom="0.6" header="0.2" footer="0.25"/><pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/><headerFooter><oddFooter>${foot.replace(/&/g,'&amp;')}</oddFooter></headerFooter>${own?'<drawing r:id="rId1"/>':''}</worksheet>`);
     s.head=head;
     if(own){
       const E=9525,left=Math.round((total-imgW)/2);
@@ -80,8 +81,19 @@ function reportXlsx(filename,sheets){
   put('xl/styles.xml',st.xml);
   put('xl/_rels/workbook.xml.rels',links(sheets.map((_,i)=>link(i+1,'worksheet',`worksheets/sheet${i+1}.xml`)).join('')+link(sheets.length+1,'styles','styles.xml')));
   const titles=sheets.map((s,i)=>s.head?`<definedName name="_xlnm.Print_Titles" localSheetId="${i}">'${names[i].replace(/&apos;/g,"&apos;&apos;")}'!$${s.head}:$${s.head}</definedName>`:'').join('');
-  put('xl/workbook.xml',`${X}<workbook xmlns="${main}" xmlns:r="${rels}"><sheets>${names.map((name,i)=>`<sheet name="${name}" sheetId="${i+1}" r:id="rId${i+1}"/>`).join('')}</sheets>${titles?`<definedNames>${titles}</definedNames>`:''}</workbook>`);
+  const marker=sheets[0].list&&sheets[0].head?`<definedName name="SumouListHeader" hidden="1">${sheets[0].head}</definedName>`:'';
+  put('xl/workbook.xml',`${X}<workbook xmlns="${main}" xmlns:r="${rels}"><sheets>${names.map((name,i)=>`<sheet name="${name}" sheetId="${i+1}" r:id="rId${i+1}"/>`).join('')}</sheets>${titles||marker?`<definedNames>${marker}${titles}</definedNames>`:''}</workbook>`);
   const type=(part,t)=>`<Override PartName="/${part}" ContentType="${mime}${t}+xml"/>`;
   put('[Content_Types].xml',`${X}<Types xmlns="${ns}package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="jpeg" ContentType="image/jpeg"/>${type('xl/workbook.xml','spreadsheetml.sheet.main')}${type('xl/styles.xml','spreadsheetml.styles')}${sheets.map((_,i)=>type(`xl/worksheets/sheet${i+1}.xml`,'spreadsheetml.worksheet')+(own?type(`xl/drawings/drawing${i+1}.xml`,'drawing'):'')).join('')}</Types>`);
-  saveFile(filename,zipStore(files,mime+'spreadsheetml.sheet'));
+  return zipStore(files,mime+'spreadsheetml.sheet');
 }
+/* A list (headings and rows) as one sheet of the same design. amounts: the columns shown with two decimals; without it,
+   text that is written as a decimal amount becomes a number. A row may carry kind 'h' (section) or 't' (total). */
+function listSheet(name,title,sub,headers,rows,amounts){
+  return {name,title,sub,list:true,rows:[{k:'hdr',c:headers},...rows.map(row=>{
+    const c=Array.from({length:headers.length},(_,i)=>{const v=row[i]??'';return !amounts&&typeof v==='string'&&/^-?\d+\.\d{1,4}$/.test(v)?Number(v):v;});
+    const k=row.kind==='h'?'sec':row.kind==='t'||/^(total|grand total|الإجمالي)$/i.test(String(c[0]).trim())?'tot':'';
+    return {k,c:k==='sec'?[c[0]]:c,whole:amounts?c.map((_,i)=>amounts.includes(i)?-1:i).filter(i=>i>=0):false};
+  })]};
+}
+const listXlsx=(filename,title,headers,rows)=>reportXlsx(filename,[listSheet(title,title,[today()],headers,rows)]);

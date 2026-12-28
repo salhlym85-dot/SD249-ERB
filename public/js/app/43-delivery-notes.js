@@ -31,11 +31,7 @@ const dnCfg={
 /* ---- list export and print: the filtered results in their order ---- */
 const DN_HEAD=()=>[dnT('No.','الرقم'),dnT('Date','التاريخ'),dnT('Customer','العميل'),dnT('Sales order','أمر البيع'),dnT('Project','المشروع'),dnT('Vehicle','المركبة'),dnT('Quantity','الكمية'),dnT('Invoice','الفاتورة'),dnT('Status','الحالة')];
 const dnLine=r=>[r.rec.no,r.rec.date||'',custName(r.rec.customerId),dnSo(r.rec)?.no||'',r.rec.project||'',r.rec.vehicle||'',dnQtyOf(r.rec),dnInvoices(r.rec).map(i=>i.no).join(' ')||r.rec.billedInvNo||'',dnT(...dnCfg.status(r).slice(0,2))];
-function dnCsv(){
-  const q=v=>'"'+String(v).replace(/^(?=\s*[=+@-])/,"'").replace(/"/g,'""')+'"';
-  const csv='\ufeff'+[DN_HEAD(),...avRows('dnote').map(dnLine)].map(r=>r.map(q).join(',')).join('\r\n');
-  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));a.download='Delivery-notes.csv';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),30000);
-}
+function dnCsv(){listXlsx('Delivery-notes.xlsx',dnT('Delivery notes','سندات التسليم'),DN_HEAD(),avRows('dnote').map(dnLine));}
 function dnPrintList(){
   const rows=avRows('dnote'),w=window.open('','_blank');if(!w)return toast(dnT('Allow pop-ups to print','اسمح بالنوافذ المنبثقة للطباعة'),true);
   w.document.write(sumouSheet(`<!doctype html><html dir="${document.documentElement.dir||'ltr'}"><head><meta charset="utf-8"><title>${esc(dnT('Delivery notes','إشعارات التسليم'))}</title><style>body{font:11px Arial;color:#0b2342;margin:20px}table{width:100%;border-collapse:collapse}td,th{border-bottom:1px solid #d9e1ea;padding:4px;text-align:start}th{background:#edf3f8}.n{text-align:end}</style></head><body><h2>${esc(S.company?.nameEn||'')} · ${esc(dnT('Delivery notes','إشعارات التسليم'))}</h2><p>${rows.length}</p><table><thead><tr>${DN_HEAD().map(h=>`<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${rows.map(r=>`<tr>${dnLine(r).map((v,i)=>`<td class="${i===6?'n':''}">${esc(v)}</td>`).join('')}</tr>`).join('')}</tbody></table></body></html>`));

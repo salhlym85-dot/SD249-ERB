@@ -58,7 +58,7 @@ const password='UI-test-Sumou-2026';
  await p.locator('.od-crumb button',{hasText:'Quotations'}).click();await p.waitForTimeout(150);
  assert.deepEqual(await p.evaluate(()=>{const s=avState('qt');return [s.page,s.st,s.sort,document.activeElement?.dataset?.av];}),[1,'Approved','total',rowId]);
  const download=p.waitForEvent('download');await p.locator('.av-toolbar button',{hasText:'Export Excel'}).click();
- const csv=fs.readFileSync(await (await download).path(),'utf8').replace(/^\ufeff/,'').split('\r\n');assert.equal(csv.length,filtered.length+1);
+ const xl=require('./xlsx-read.cjs')(await (await download).path());assert.equal(xl.length,filtered.length+1);
  await p.evaluate(()=>{Object.assign(avState('qt'),{st:'',customer:'',sort:'new',page:0});});
  console.log('PASS list: no actions column, filters and sort, late page, Enter, back with state, export');
 
