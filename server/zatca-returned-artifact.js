@@ -78,7 +78,9 @@ function inspect(xmlBytes,expected,canonicalHash){
  if(signatureValues.length!==1)fail('Missing or ambiguous cryptographic stamp');
  // Only structural presence is confirmed here. Do not compare tag 7/8 bytes
  // with a guessed encoding or claim authenticity; official verification is a separate gate.
- decodeBase64(signatureValues[0].textContent.trim(),1024);
+ // XML Schema base64Binary allows XML whitespace (e.g. XMLSec line wrapping).
+ // Parse the signature value without changing the original returned XML bytes.
+ decodeBase64(signatureValues[0].textContent.replace(/[ \t\r\n]/g,''),1024);
  return {xmlBytes:bytes,qrPayload:qr,integrityHash:createHash('sha256').update(bytes).digest('hex'),invoiceHash:actualHash,structuralAssociation:'PASS',signatureVerified:false,officialClearanceVerified:false};
 }
 module.exports={inspect,decodeBase64};
