@@ -55,6 +55,25 @@ const {PDFDocument}=require('pdf-lib');
     other:sheet(inv(['EA'],'300000000000003')),bill:bill.includes(INVOICE_LETTERHEAD),letterhead:LETTERHEAD===LETTERHEAD_BUILTIN};
   });
   assert.deepEqual(scope,{mixed:true,blankVat:true,service:true,draft:true,proforma:true,other:false,bill:false,letterhead:true});
-  console.log('PASS bilingual invoice layouts, amounts, stamp area and PDF pagination');
+  const note=await app.evaluate(()=>{
+   const d={documentType:'383',draft:true,irn:'TEST-DEBIT-DRAFT',origIrn:'TEST-ORIGINAL',issueDate:'2026-12-28',issueTime:'12:00:00',seller:{vatNo:LETTERHEAD_BUILTIN_VAT},buyer:{name:'Synthetic customer',nameAr:'عميل اختبار'},reason:'Synthetic correction with <escaped> text',lines:[{desc:'Synthetic debit adjustment',descAr:'تصحيح مدين',unit:'EA',qty:10,price:100,net:1000,vat:150,cat:'S'}],net:1000,vat:150,total:1150,qr:'forged'};
+   const before=JSON.stringify(d),orig={irn:'TEST-ORIGINAL',issueDate:'2026-12-26'};
+   const html=SumouInvoicePrint.debitNoteDraft(d,orig);if(JSON.stringify(d)!==before)throw Error('Draft rendering mutated data');
+   for(const bad of [{...d,draft:false},{...d,origIrn:'OTHER'},{...d,total:1151},{...d,reason:''}]){
+    let rejected=false;try{SumouInvoicePrint.debitNoteDraft(bad,orig)}catch{rejected=true}if(!rejected)throw Error('Invalid debit draft accepted');
+   }
+   return html;
+  });
+  await output.setContent(note);
+  assert.equal(await output.locator('.inv-title h1').innerText(),'DRAFT DEBIT NOTE');
+  assert.match(await output.locator('.inv-title .ar').innerText(),/مسودة إشعار مدين/);
+  assert.match(await output.locator('.inv-notice').innerText(),/NOT CLEARED.*NOT A TAX INVOICE/);
+  assert.match(await output.locator('.cn-reason').innerText(),/<escaped>/);
+  assert.match(await output.locator('.inv-totals .due').innerText(),/1,150.00/);
+  assert.equal(await output.locator('.inv-qr svg,.inv-print button').count(),0);
+  assert.doesNotMatch(note,/forged|CREDIT NOTE/);
+  const debitPdf=await PDFDocument.load(await output.pdf({preferCSSPageSize:true,printBackground:true}));assert.equal(debitPdf.getPageCount(),1);
+  console.log('PASS bilingual invoice layouts, amounts, stamp area and PDF pagination; 383 internal draft only, no final print control or QR');
+
  }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});
