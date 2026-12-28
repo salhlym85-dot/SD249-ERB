@@ -60,6 +60,18 @@ const {server}=require('../server/server');
  await page.evaluate(()=>go('inv','accounting'));await check('accounting','Accounting');
  await page.evaluate(()=>go('bill','accounting'));await check('accounting','Accounting');
  await page.evaluate(()=>go('set'));await check('settings','Settings');
+ // Real authenticated diagnostics; no fake connection or activation controls.
+ await page.getByRole('button',{name:'Check readiness'}).click();
+ await page.waitForFunction(()=>document.querySelector('[data-zatca-readiness]')?.textContent.includes('Developer sandbox'));
+ const ready=page.locator('[data-zatca-readiness]');assert.match(await ready.innerText(),/transmission disabled/i);
+ assert.match(await ready.innerText(),/Simulation/);assert.match(await ready.innerText(),/Production/);
+ await page.locator('#erpLanguage').click();
+ await page.getByRole('button',{name:'فحص الجاهزية'}).click();
+ await page.waitForFunction(()=>document.querySelector('[data-zatca-readiness]')?.textContent.includes('بيئة المطور'));
+ assert.match(await ready.innerText(),/الإرسال معطل/);
+ await page.locator('#erpLanguage').click();
+ console.log('PASS authentic bilingual read-only ZATCA diagnostics, isolated environments and no activation');
+
  await open('hr');await check('hr','HR');assert.match(await menu(),/Payroll/);assert.doesNotMatch(await menu(),/Quotations|Users & permissions|Trial Balance/);
  // Seed diagnostic alerts in the in-memory test data; do not touch production records.
  await page.evaluate(()=>{S.hrNotices=[{id:'test-notice',ack:false,type:'iqama'}];S.journals.push({code:'TEST-MISSING',name:'Test missing',type:'bank',account:'999999999'});});
@@ -72,6 +84,7 @@ const {server}=require('../server/server');
   await p.locator('#app .tile[onclick*="'+k+'"]').click();assert.equal(await p.locator('#nav .appname').innerText(),label);
   await p.evaluate(v=>go(v),v);assert.equal(await p.locator('#nav .appname').innerText(),label);
   assert.equal(await p.locator('#nav .st-settings-users').count(),0);
+  assert.equal(await p.locator('[data-zatca-readiness]').count(),0);
   assert.ok(!(await p.locator('#clUser').innerText()).includes('Users & permissions'));
   await p.goto(url+'/admin.html');await p.waitForSelector('#tabs button[data-tab="password"]');assert.equal(await p.locator('#tabs button[data-tab="users"]').count(),0);await p.close();
   console.log('PASS restricted '+k+' workspace and admin UI denial');
