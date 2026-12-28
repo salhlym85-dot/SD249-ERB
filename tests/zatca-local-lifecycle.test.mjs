@@ -44,6 +44,9 @@ try{
  const claimed=claim(first.id);assert.ok(claimed);assert.equal(claim(first.id),null,'duplicate claim denied');
  assert.throws(()=>finish(first.id,claimed,{outcome:'CLEARED'}),/isolated/);
  assert.equal(finish(first.id,claimed,unknown).status,'CLEARANCE_UNKNOWN');
+ const counters=()=>store.diagnostics().environments.find(x=>x.environment===environment);
+ assert.equal(counters().reconciliationCount,1);assert.equal(counters().pendingCount,0);assert.equal(counters().rejectedCount,0);
+
  assert.equal(claim(first.id),null);assert.throws(()=>enqueue(first.id),/not eligible/);
  await assert.rejects(()=>create('TEST-1'),/already has/);
  await assert.rejects(()=>create('TEST-1'),/already has/);
@@ -54,6 +57,8 @@ try{
  const again=claim(first.id);assert.ok(again);const old=drow(first.id);assert.equal(again.uuid,old.uuid);assert.equal(again.icv,old.icv);assert.deepEqual(again.xml,Buffer.from(old.submitted_xml));assert.equal(again.invoiceHash,old.invoice_hash);
  assert.throws(()=>finish(first.id,again,{testOnly:true,outcome:'REJECTED',httpStatus:500,explicitRejection:true,code:'SYNTHETIC_5XX'}),/Explicit rejection evidence/);
  assert.equal(finish(first.id,again,rejection).status,'REJECTED');
+ assert.equal(counters().reconciliationCount,0);assert.equal(counters().rejectedCount,1);
+
  assert.throws(()=>finish(first.id,again,rejection),/no longer eligible/);
  const interleaved=await create('TEST-2');const revised=await create('TEST-1',{replacesId:first.id});
  assert.equal(revised.icv,interleaved.icv+1);assert.equal(drow(revised.id).pih,interleaved.invoiceHash);assert.notEqual(revised.uuid,old.uuid);
@@ -61,6 +66,8 @@ try{
  assert.throws(()=>finish(revised.id,corrected,{testOnly:true,outcome:'OFFICIAL_FALLBACK',httpStatus:503,explicitClearanceDisabled:true,code:'SYNTHETIC_NOT_303'}),/disablement/);
  assert.throws(()=>finish(revised.id,corrected,{testOnly:true,outcome:'OFFICIAL_FALLBACK',httpStatus:303,code:'SYNTHETIC_REDIRECT'}),/disablement/);
  assert.equal(finish(revised.id,corrected,{testOnly:true,outcome:'OFFICIAL_FALLBACK',httpStatus:303,explicitClearanceDisabled:true,code:'SYNTHETIC_OFFICIAL_DISABLEMENT'}).status,'OFFICIAL_FALLBACK_PENDING');
+ assert.equal(counters().documentCount,3);assert.equal(counters().pendingCount,2);assert.equal(counters().rejectedCount,1);
+
  assert.equal(claim(revised.id),null);
  // Official documented 303 is a distinct route. Only exact same persisted
  // bytes, never another fiscal invoice; no fake QR or clearance artifacts.

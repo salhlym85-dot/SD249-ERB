@@ -58,6 +58,9 @@ try{
  }
  const d=await api('data','GET',undefined,admin);assert.equal(d.body.rev,put.body.rev);assert.equal(d.body.data.invoices.length,0);assert.equal(d.body.data.journal.length,0);
  const fiscal=await api('zatca/status','GET',undefined,admin);assert.equal(fiscal.body.environments.reduce((n,e)=>n+e.documentCount,0),0);assert.equal(fiscal.body.productionEnabled,false);assert.equal(fiscal.body.environments.find(x=>x.environment==='simulation').units[0].id,'TEST-EGS');assert.equal(fiscal.body.environments.find(x=>x.environment==='simulation').units[0].profileRevision,put.body.rev);
+ assert.equal(fiscal.body.officialConnectionVerified,false);assert.equal(fiscal.body.customerDeliveryEnabled,false);assert.equal(fiscal.body.readiness.apiSpecification,'NOT_VERIFIED');
+ assert.ok(fiscal.body.environments.every(e=>[e.pendingCount,e.rejectedCount,e.reconciliationCount,e.missingStateCount,e.certificateCount].every(n=>n===0)&&e.officialCsidVerified===false));
+
  console.log('PASS actual Wrangler/workerd SQLite DO: 101 saved rental/material draft preflights, OASIS XSD and C14N hash PASS, 100 concurrent requests, authorized and anonymous denied, unchanged ERP revision/ledger/ICV, no XML exposed, no ZATCA submissions.');
 }catch(e){console.error(log);throw e;}finally{
  if(!exited)try{process.platform==='win32'?child.kill():process.kill(-child.pid,'SIGTERM');}catch(_){}

@@ -321,9 +321,16 @@ class FiscalStore{
  }
  diagnostics(){
   const version=this.db.one('SELECT MAX(version) AS version FROM zatca_schema_version')?.version||0;
-  return {schemaVersion:version,productionEnabled:false,transmissionEnabled:false,
-   environments:ENVIRONMENTS.map(environment=>{const [c,e]=scope(environment);return {environment,units:this.db.rows('SELECT u.egs_id AS id,u.serial,u.status,u.capability,p.erp_revision AS profileRevision FROM zatca_egs_units u LEFT JOIN zatca_onboarding_profiles p ON p.company_id=u.company_id AND p.environment=u.environment AND p.egs_id=u.egs_id WHERE u.company_id=? AND u.environment=?',c,e),documentCount:Number(this.db.one('SELECT COUNT(*) AS n FROM zatca_documents WHERE company_id=? AND environment=?',c,e).n)};}),
-   readiness:{storage:'PASS',sellerBuyerFormats:'IMPLEMENTED_LOCAL',exactCalculation:'IMPLEMENTED_LOCAL',xmlOfficialSdk:'NOT_VERIFIED',credentials:'BLOCKED',apiClearance:'BLOCKED',pdfA3:'BLOCKED',production:'BLOCKED'}};
+  return {schemaVersion:version,productionEnabled:false,transmissionEnabled:false,officialConnectionVerified:false,customerDeliveryEnabled:false,
+   environments:ENVIRONMENTS.map(environment=>{
+    const [c,e]=scope(environment);
+    const units=this.db.rows('SELECT u.egs_id AS id,u.serial,u.status,u.capability,p.erp_revision AS profileRevision FROM zatca_egs_units u LEFT JOIN zatca_onboarding_profiles p ON p.company_id=u.company_id AND p.environment=u.environment AND p.egs_id=u.egs_id WHERE u.company_id=? AND u.environment=? ORDER BY u.egs_id',c,e);
+    // Aggregate from persisted state, not the paginated history or test results.
+    const totals=this.db.one("SELECT COUNT(*) AS documents, COALESCE(SUM(CASE WHEN s.status IN ('READY_FOR_CLEARANCE','PENDING_CLEARANCE','SUBMITTING','RETRY_PENDING','OFFICIAL_FALLBACK_PENDING') THEN 1 ELSE 0 END),0) AS pending, COALESCE(SUM(CASE WHEN s.status='REJECTED' THEN 1 ELSE 0 END),0) AS rejected, COALESCE(SUM(CASE WHEN s.status='CLEARANCE_UNKNOWN' THEN 1 ELSE 0 END),0) AS reconciliation, COALESCE(SUM(CASE WHEN s.status IS NULL THEN 1 ELSE 0 END),0) AS missingState FROM zatca_documents d LEFT JOIN zatca_document_state s ON s.document_id=d.id WHERE d.company_id=? AND d.environment=?",c,e);
+    const certificateCount=Number(this.db.one('SELECT COUNT(*) AS n FROM zatca_certificates WHERE company_id=? AND environment=?',c,e).n);
+    return {environment,units,documentCount:Number(totals.documents),pendingCount:Number(totals.pending),rejectedCount:Number(totals.rejected),reconciliationCount:Number(totals.reconciliation),missingStateCount:Number(totals.missingState),certificateCount,officialCsidVerified:false};
+   }),
+   readiness:{storage:version===9?'PASS':'NOT_VERIFIED',sellerBuyerFormats:'IMPLEMENTED_LOCAL',exactCalculation:'IMPLEMENTED_LOCAL',xmlOfficialSdk:'NOT_VERIFIED',credentials:'BLOCKED',apiSpecification:'NOT_VERIFIED',apiClearance:'BLOCKED',accountingPosting:'IMPLEMENTED_LOCAL',pdfA3:'BLOCKED',production:'BLOCKED'}};
  }
  // Read-only administration metadata. Never return raw fiscal XML, QR,
  // snapshots, response bodies, credential handles or key handles here.

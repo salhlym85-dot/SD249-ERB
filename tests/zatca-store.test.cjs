@@ -61,6 +61,13 @@ const make=(environment,egsId,businessId,seq,other={})=>{const issuedAt=new Date
  assert.equal(cert.certificateCount,106);assert.equal(cert.certificatePage,5);assert.equal(cert.certificates.length,6);
  assert.ok(cert.certificates.every(c=>c.officialCsidVerified===false&&!('key_handle'in c)&&!('credential_handle'in c)));
  assert.equal(store.history('simulation').certificateCount,0);
+ const diag=store.diagnostics(),sandbox=diag.environments.find(x=>x.environment==='sandbox');
+ assert.equal(sandbox.documentCount,101);assert.equal(sandbox.pendingCount,101);assert.equal(sandbox.certificateCount,106);assert.equal(sandbox.rejectedCount,0);assert.equal(sandbox.reconciliationCount,0);assert.equal(sandbox.missingStateCount,0);
+ assert.equal(sandbox.officialCsidVerified,false);assert.equal(diag.officialConnectionVerified,false);assert.equal(diag.customerDeliveryEnabled,false);
+ assert.ok(diag.environments.filter(x=>x.environment!=='sandbox').every(x=>x.documentCount===0&&x.pendingCount===0&&x.certificateCount===0));
+ assert.doesNotMatch(JSON.stringify(diag),/private-handle|secret-handle|synthetic-fingerprint/);
+ assert.equal(diag.readiness.xmlOfficialSdk,'NOT_VERIFIED');assert.equal(diag.readiness.apiSpecification,'NOT_VERIFIED');assert.equal(diag.readiness.apiClearance,'BLOCKED');assert.equal(diag.readiness.production,'BLOCKED');
+
  assert.throws(()=>store.history('sandbox',{auditPage:0}),/filter/);assert.throws(()=>store.history('sandbox',{certificatePage:1.5}),/filter/);
 
  assert.throws(()=>store.history('sandbox',{page:0}),/filter/);assert.throws(()=>store.history('sandbox',{status:"' OR 1=1"}),/filter/);

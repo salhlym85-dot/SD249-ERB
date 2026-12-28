@@ -597,13 +597,25 @@ async function loadZatcaReadiness(button){
  try{
   const response=await fetch('/api/zatca/status',{credentials:'same-origin',headers:{'X-ERP':'1'},cache:'no-store'});
   if(!response.ok)throw Error('Status unavailable');
-  const x=await response.json();if(![1,2,3,4,5,6,7,8,9].includes(x.schemaVersion)||x.productionEnabled!==false||x.transmissionEnabled!==false||!Array.isArray(x.environments))throw Error('Unexpected fiscal status');
-  const messages={sandbox:ar?'بيئة المطور':'Developer sandbox',simulation:ar?'بيئة المحاكاة':'Simulation',production:ar?'الإنتاج':'Production'};
-  output.textContent=(ar?'قاعدة البيانات المالية: الإصدار ':'Fiscal database schema: version ')+x.schemaVersion+' | '+(ar?'الربط الرسمي غير متحقق؛ الإرسال معطل.':'Official connection not verified; transmission disabled.');
+  const x=await response.json(),L=(en,aa)=>ar?aa:en;
+  const messages={sandbox:L('Developer sandbox','بيئة المطور'),simulation:L('Simulation','بيئة المحاكاة'),production:L('Production','الإنتاج')};
+  const stages={storage:L('Fiscal storage schema','بنية التخزين المالي'),sellerBuyerFormats:L('Seller and buyer validation','التحقق من بيانات البائع والمشتري'),exactCalculation:L('Exact monetary calculations','الحسابات المالية الدقيقة'),xmlOfficialSdk:L('Current official SDK verification','التحقق بأحدث حزمة ZATCA الرسمية'),credentials:L('Official credentials and onboarding','بيانات الربط والتسجيل الرسمي'),apiSpecification:L('Current official API specification','مواصفات واجهة الربط الرسمية الحالية'),apiClearance:L('Live clearance and reconciliation','الاعتماد والتسوية الفعلية'),accountingPosting:L('Accounting integration (local)','التكامل المحاسبي (محلي)'),pdfA3:L('Authoritative PDF/A-3 and QR delivery','تسليم PDF/A-3 ورمز QR المعتمد'),production:L('Production activation','تفعيل الإنتاج')};
+  const labels={PASS:L('Local check passed','نجح الفحص المحلي'),IMPLEMENTED_LOCAL:L('Local implementation only','تنفيذ محلي فقط'),NOT_VERIFIED:L('Not verified','غير متحقق'),BLOCKED:L('Blocked','غير متاح')};
+  const counts=['documentCount','pendingCount','rejectedCount','reconciliationCount','missingStateCount','certificateCount'];
+  const count=n=>Number.isSafeInteger(n)&&n>=0;
+  if(!Number.isSafeInteger(x.schemaVersion)||x.schemaVersion<1||x.productionEnabled!==false||x.transmissionEnabled!==false||x.officialConnectionVerified!==false||x.customerDeliveryEnabled!==false||!Array.isArray(x.environments)||x.environments.length!==3||new Set(x.environments.map(r=>r.environment)).size!==3||x.environments.some(r=>!Object.hasOwn(messages,r.environment)||!Array.isArray(r.units)||!counts.every(k=>count(r[k]))||r.officialCsidVerified!==false||r.pendingCount+r.rejectedCount+r.reconciliationCount+r.missingStateCount>r.documentCount)||!x.readiness||Object.keys(stages).some(k=>!Object.hasOwn(labels,x.readiness[k])))throw Error('Unexpected fiscal status');
+  output.textContent=L('Fiscal database schema: version ','قاعدة البيانات المالية: الإصدار ')+x.schemaVersion+' | '+L('Official connection not verified; transmission disabled. Customer delivery disabled.','الربط الرسمي غير متحقق؛ الإرسال معطل. التسليم للعملاء معطل.');
+  const section=(title,attribute)=>{const box=document.createElement('div');box.setAttribute(attribute,'');const h=document.createElement('h4');h.textContent=title;box.appendChild(h);output.appendChild(box);return box;};
+  const line=(parent,text)=>{const p=document.createElement('p');p.className='muted';p.textContent=text;parent.appendChild(p);return p;};
+  const matrix=section(L('Readiness checks — no official approval','فحوص الجاهزية – لا تعني اعتماد الهيئة'),'data-zatca-readiness-matrix');
+  for(const [key,label] of Object.entries(stages)){const p=line(matrix,label+' — '+labels[x.readiness[key]]);p.dataset.zatcaGate=key;}
   for(const row of x.environments){
-   if(!Object.hasOwn(messages,row.environment)||!Array.isArray(row.units)||!Number.isSafeInteger(row.documentCount))continue;
-   const p=document.createElement('p');p.className='muted';p.textContent=messages[row.environment]+' — '+(ar?'الوحدات المحلية: ':'Local units: ')+row.units.length+' | '+(ar?'المستندات المحلية: ':'Local documents: ')+row.documentCount;output.appendChild(p);
-   for(const u of row.units){const detail=document.createElement('p');detail.className='muted';detail.textContent=u.id+' · '+(u.profileRevision?(ar?'ملف محلي محفوظ: مراجعة ':'Local profile saved: revision ')+u.profileRevision:(ar?'وحدة محلية دون ملف محفوظ':'Local unit without saved profile'))+' · '+(ar?'غير مسجلة لدى الهيئة':'Not registered with ZATCA');output.appendChild(detail);}
+   const box=section(messages[row.environment],'data-zatca-environment-summary');box.dataset.environment=row.environment;
+   line(box,L('Local units: ','الوحدات المحلية: ')+row.units.length+' | '+L('Local documents: ','المستندات المحلية: ')+row.documentCount);
+   const metrics=line(box,L('Pending: ','قيد الانتظار: ')+row.pendingCount+' | '+L('Rejected: ','المرفوضة: ')+row.rejectedCount+' | '+L('Needs reconciliation: ','تحتاج تسوية: ')+row.reconciliationCount);metrics.dataset.zatcaCounts='';
+   if(row.missingStateCount)line(box,L('Records missing lifecycle state — investigate: ','سجلات دون حالة دورة حياة – تحتاج مراجعة: ')+row.missingStateCount);
+   line(box,L('Local certificate records: ','سجلات الشهادات المحلية: ')+row.certificateCount+' | '+L('Official CSID not verified','شهادة الربط الرسمية غير متحققة'));
+   for(const u of row.units)line(box,u.id+' · '+(u.profileRevision?L('Local profile saved: revision ','ملف محلي محفوظ: مراجعة ')+u.profileRevision:L('Local unit without saved profile','وحدة محلية دون ملف محفوظ'))+' · '+L('Not registered with ZATCA','غير مسجلة لدى الهيئة'));
   }
  }catch(_){output.textContent=ar?'تعذر قراءة حالة الجاهزية. لا يوجد تأكيد للاتصال بالهيئة.':'Could not read readiness. No verified ZATCA connection.';}finally{button.disabled=false;}
 }
