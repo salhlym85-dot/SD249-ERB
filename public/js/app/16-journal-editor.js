@@ -583,23 +583,26 @@ async function zatcaFetchHistory(button,page){
 }
 function zatcaOnboardingCheckForm(ar){
  const L=(en,aa)=>ar?aa:en,field=(name,en,aa)=>`<label>${L(en,aa)}<input name="${name}" maxlength="1000" required dir="auto"></label>`;
- return `<details class="card"><summary>${L('Onboarding step 1 — validate the saved company and EGS details','التهيئة — الخطوة الأولى: فحص بيانات المنشأة والوحدة')}</summary><p class="muted">${L('Only a local validation of business inputs. No key, OTP, certificate, onboarding or external transmission. Company name, VAT number and country come from the saved profile.','فحص محلي للبيانات فقط. لا يتم إنشاء مفتاح أو طلب رمز أو شهادة أو تهيئة أو إرسال خارجي. يُقرأ اسم المنشأة ورقم الضريبة والدولة من الملف المحفوظ.')}</p><form data-zatca-onboarding onsubmit="return zatcaValidateOnboarding(event)"><div class="grid">
+ return `<details class="card"><summary>${L('Onboarding — local company profile and EGS unit','التهيئة — بيانات المنشأة ووحدة الفوترة المحلية')}</summary><p class="muted">${L('Validate and optionally save an internal sandbox/simulation EGS profile. It is NOT a ZATCA registration. No key, OTP, certificate or external transmission. Company name, VAT number and country come from the saved profile.','فحص البيانات وحفظ ملف وحدة داخلي اختياري لبيئة المطور أو المحاكاة. ليس تسجيلًا لدى الهيئة. لا يتم إنشاء مفتاح أو طلب رمز أو شهادة أو إرسال خارجي. تُقرأ بيانات المنشأة من الملف المحفوظ.')}</p><ol class="muted"><li>${L('Validate saved company and buyer/seller details','فحص بيانات المنشأة والبائع والمشتري')}</li><li>${L('Save sandbox or simulation unit profile locally','حفظ ملف الوحدة محليًا في المطور أو المحاكاة')}</li><li>${L('Protected key and official CSR — blocked pending verified SDK and provider','المفتاح المحمي وطلب الشهادة الرسمي — بانتظار التحقق من الأداة ومزود المفاتيح')}</li><li>${L('OTP, Compliance CSID and compliance tests — disabled','رمز التحقق وشهادة الامتثال واختباراتها — معطلة')}</li><li>${L('Production CSID, certificate renewal and activation — disabled','شهادة الإنتاج وتجديدها والتفعيل — معطلة')}</li></ol><form data-zatca-onboarding onsubmit="return zatcaValidateOnboarding(event)"><div class="grid">
  <label>${L('Environment','البيئة')}<select name="environment"><option value="sandbox">${L('Developer sandbox','بيئة المطور')}</option><option value="simulation">${L('Simulation','المحاكاة')}</option><option value="production">${L('Production — validation only','الإنتاج — فحص فقط')}</option></select></label>
  ${field('commonName','Unique EGS name','اسم الوحدة الفريد')}${field('manufacturer','Solution manufacturer','مصنع أو مطور النظام')}${field('model','Solution model/version','طراز أو إصدار النظام')}${field('serial','Manufacturer serial','الرقم التسلسلي للوحدة')}${field('organizationalUnit','Branch or group-member TIN','الفرع أو الرقم الضريبي لعضو المجموعة')}${field('location','Actual branch location','الموقع الفعلي للفرع')}${field('industry','Industry or sector','القطاع أو النشاط')}
- </div><div class="actions"><button type="submit">${L('Validate onboarding inputs','فحص بيانات التهيئة')}</button></div><div aria-live="polite" data-zatca-onboarding-result></div></form></details>`;
+ </div><div class="actions"><button type="submit" value="validate">${L('Validate onboarding inputs','فحص بيانات التهيئة')}</button><button type="submit" value="saveLocal" class="ghost">${L('Save local EGS profile (not ZATCA registration)','حفظ ملف الوحدة المحلي (ليس تسجيلًا لدى الهيئة)')}</button></div><div aria-live="polite" data-zatca-onboarding-result></div></form></details>`;
 }
 async function zatcaValidateOnboarding(event){
- event.preventDefault();const form=event.currentTarget,button=form.querySelector('button[type=submit]'),out=form.querySelector('[data-zatca-onboarding-result]'),ar=document.documentElement?.lang==='ar';
- if(button.disabled)return false;button.disabled=true;out.textContent=ar?'جارٍ الفحص…':'Validating…';
+ event.preventDefault();const form=event.currentTarget,button=event.submitter||form.querySelector('button[type=submit]'),out=form.querySelector('[data-zatca-onboarding-result]'),ar=document.documentElement?.lang==='ar',saving=button.value==='saveLocal',buttons=[...form.querySelectorAll('button[type=submit]')];
+ if(button.disabled)return false;buttons.forEach(b=>b.disabled=true);out.textContent=ar?'جارٍ الفحص…':'Validating…';
  try{
   if(ERPCloud.state.pending||ERPCloud.state.sending)throw Error('Unsaved profile');
-  const response=await fetch('/api/zatca/onboarding/validate',{method:'POST',credentials:'same-origin',headers:{'X-ERP':'1','Content-Type':'application/json'},body:JSON.stringify(Object.fromEntries(new FormData(form)))});
-  if(!response.ok)throw Error('Request failed');
-  const r=await response.json();if(r.transmissionEnabled!==false||r.officialOnboardingVerified!==false||!Array.isArray(r.errors))throw Error('Unexpected diagnostic');
+  const payload=Object.fromEntries(new FormData(form));if(saving)payload.baseRev=ERPCloud.state.rev;
+  if(saving&&payload.environment==='production')throw Error('Production onboarding is disabled');
+  const response=await fetch('/api/zatca/onboarding/'+(saving?'profile':'validate'),{method:'POST',credentials:'same-origin',headers:{'X-ERP':'1','Content-Type':'application/json'},body:JSON.stringify(payload)});
+  const r=await response.json();if(!response.ok)throw Error(r.error||'Request failed');if(r.transmissionEnabled!==false||r.officialOnboardingVerified!==false||!Array.isArray(r.errors))throw Error('Unexpected diagnostic');
+  if(r.status==='LOCAL_PROFILE_SAVED_NOT_ONBOARDED'){out.textContent=(ar?'تم حفظ ملف الوحدة محليًا؛ لم تسجل لدى الهيئة: ':'Local unit profile saved; NOT registered with ZATCA: ')+r.unitId;return false;}
   out.textContent=r.status==='LOCAL_PROFILE_VALID_NOT_ONBOARDED'?(ar?'نجح فحص البيانات محليًا؛ لم تتم التهيئة لدى الهيئة.':'Local inputs passed; NOT onboarded with ZATCA.'):(ar?'صحح البيانات التالية:':'Correct the following inputs:');
   if(r.errors.length){const ul=document.createElement('ul');for(const error of r.errors){const li=document.createElement('li');li.textContent=ar?error.ar:error.en;ul.append(li);}out.append(ul);}
- }catch(_){out.textContent=ar?'تعذر الفحص. تأكد من حفظ بيانات الشركة والصلاحية.':'Unable to validate. Check saved company profile and authorization.';}
- finally{button.disabled=false;}return false;
+ }catch(e){const m=String(e?.message||''),translation=m.includes('Production onboarding')?'تهيئة الإنتاج معطلة.':m.includes('Company profile changed')?'تغيّر ملف المنشأة؛ أعد تحميل البيانات وفحصها.':m.includes('serial already assigned')?'الرقم التسلسلي مستخدم في هذه البيئة.':m.includes('immutable')?'ملف الوحدة ثابت؛ لا يمكن استبداله أو إعادة العداد.':m.includes('cannot be reassigned')?'لا يمكن إعادة تعيين الرقم التسلسلي للوحدة.':m.includes('Unsaved profile')?'احفظ بيانات المنشأة أولًا.':'تعذر الإجراء. تحقق من البيانات والصلاحية.';
+ out.textContent=ar?translation+(saving&&m?' ('+m+')':''):(saving?m:'Unable to validate. Check saved company profile and authorization.');}
+ finally{buttons.forEach(b=>b.disabled=false);}return false;
 }
 async function loadZatcaReadiness(button){
  const ar=document.documentElement?.lang==='ar',output=button.closest('.card')?.querySelector('[data-zatca-readiness]');
@@ -607,12 +610,13 @@ async function loadZatcaReadiness(button){
  try{
   const response=await fetch('/api/zatca/status',{credentials:'same-origin',headers:{'X-ERP':'1'},cache:'no-store'});
   if(!response.ok)throw Error('Status unavailable');
-  const x=await response.json();if(![1,2,3,4,5,6].includes(x.schemaVersion)||x.productionEnabled!==false||x.transmissionEnabled!==false||!Array.isArray(x.environments))throw Error('Unexpected fiscal status');
+  const x=await response.json();if(![1,2,3,4,5,6,7].includes(x.schemaVersion)||x.productionEnabled!==false||x.transmissionEnabled!==false||!Array.isArray(x.environments))throw Error('Unexpected fiscal status');
   const messages={sandbox:ar?'بيئة المطور':'Developer sandbox',simulation:ar?'بيئة المحاكاة':'Simulation',production:ar?'الإنتاج':'Production'};
   output.textContent=(ar?'قاعدة البيانات المالية: الإصدار ':'Fiscal database schema: version ')+x.schemaVersion+' | '+(ar?'الربط الرسمي غير متحقق؛ الإرسال معطل.':'Official connection not verified; transmission disabled.');
   for(const row of x.environments){
    if(!Object.hasOwn(messages,row.environment)||!Array.isArray(row.units)||!Number.isSafeInteger(row.documentCount))continue;
    const p=document.createElement('p');p.className='muted';p.textContent=messages[row.environment]+' — '+(ar?'الوحدات المحلية: ':'Local units: ')+row.units.length+' | '+(ar?'المستندات المحلية: ':'Local documents: ')+row.documentCount;output.appendChild(p);
+   for(const u of row.units){const detail=document.createElement('p');detail.className='muted';detail.textContent=u.id+' · '+(u.profileRevision?(ar?'ملف محلي محفوظ: مراجعة ':'Local profile saved: revision ')+u.profileRevision:(ar?'وحدة محلية دون ملف محفوظ':'Local unit without saved profile'))+' · '+(ar?'غير مسجلة لدى الهيئة':'Not registered with ZATCA');output.appendChild(detail);}
   }
  }catch(_){output.textContent=ar?'تعذر قراءة حالة الجاهزية. لا يوجد تأكيد للاتصال بالهيئة.':'Could not read readiness. No verified ZATCA connection.';}finally{button.disabled=false;}
 }

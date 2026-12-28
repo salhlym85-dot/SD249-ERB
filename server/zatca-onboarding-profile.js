@@ -36,7 +36,7 @@ function validate(input){
 }
 // Derive legal taxpayer identity from the persisted company record. The
 // administrator's temporary EGS inputs are validated, not used for onboarding.
-function validateSavedCompany(data,input){
+function prepareSavedCompany(data,input){
  const seller=profile(data?.company,true),companyErrors=checkSeller(seller).map(x=>({...x,field:'seller.'+x.field}));
  const provided=input&&typeof input==='object'&&!Array.isArray(input)?input:{};
  const environment=provided.environment;
@@ -44,6 +44,8 @@ function validateSavedCompany(data,input){
   commonName:provided.commonName,manufacturer:provided.manufacturer,model:provided.model,serial:provided.serial,
   organizationalUnit:provided.organizationalUnit,location:provided.location,industry:provided.industry});
  const errors=[...companyErrors,...result.errors];if(!['sandbox','simulation','production'].includes(environment))errors.push({field:'environment',rule:'ZATCA_ENVIRONMENT',en:'Select a valid environment.',ar:'اختر بيئة صالحة.'});
- return {status:errors.length?'LOCAL_PROFILE_VALIDATION_FAILED':'LOCAL_PROFILE_VALID_NOT_ONBOARDED',errors,officialCsrVerified:false,officialOnboardingVerified:false,transmissionEnabled:false,productionEnabled:false};
+ const output={status:errors.length?'LOCAL_PROFILE_VALIDATION_FAILED':'LOCAL_PROFILE_VALID_NOT_ONBOARDED',errors,officialCsrVerified:false,officialOnboardingVerified:false,transmissionEnabled:false,productionEnabled:false};
+ return {output,environment,record:result.record,egsSerial:result.egsSerial,seller};
 }
-module.exports={validate,validateSavedCompany};
+function validateSavedCompany(data,input){return prepareSavedCompany(data,input).output;}
+module.exports={validate,validateSavedCompany,prepareSavedCompany};

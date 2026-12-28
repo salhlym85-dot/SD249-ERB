@@ -27,6 +27,21 @@ const tests=async(raw,label,expectedSchema)=>{
  const on=await api(onboarding,'POST',egs,admin);assert.equal(on.status,200,JSON.stringify(on.body));assert.equal(on.body.status,'LOCAL_PROFILE_VALID_NOT_ONBOARDED',JSON.stringify(on.body));assert.equal(on.body.officialOnboardingVerified,false);
  const onBad=await api(onboarding,'POST',{...egs,serial:'bad|separator'},admin);assert.equal(onBad.body.status,'LOCAL_PROFILE_VALIDATION_FAILED');assert.ok(onBad.body.errors.some(e=>e.field==='serial'));
  const status=await api('zatca/status','GET',undefined,admin);assert.ok(status.body.environments.every(e=>e.units.length===0&&e.documentCount===0));
+ const saveProfile='zatca/onboarding/profile',profile={...egs,baseRev:saved.body.rev};
+ assert.equal((await api(saveProfile,'POST',profile)).status,401);assert.equal((await api(saveProfile,'POST',profile,sales)).status,403);
+ assert.equal((await api(saveProfile,'POST',{...profile,baseRev:0},admin)).status,409);
+ assert.equal((await api(saveProfile,'POST',{...profile,otp:'SYNTHETIC-MUST-NOT-ACCEPT'},admin)).status,400);
+ assert.equal((await api(saveProfile,'POST',{...profile,environment:'production'},admin)).status,409);
+ const invalidProfile=await api(saveProfile,'POST',{...profile,serial:'bad|separator'},admin);assert.equal(invalidProfile.body.status,'LOCAL_PROFILE_VALIDATION_FAILED');
+ const profileSaved=await api(saveProfile,'POST',profile,admin);assert.equal(profileSaved.status,200,JSON.stringify(profileSaved.body));assert.equal(profileSaved.body.status,'LOCAL_PROFILE_SAVED_NOT_ONBOARDED');assert.equal(profileSaved.body.officialOnboardingVerified,false);assert.equal(profileSaved.body.alreadySaved,false);
+ const repeat=await api(saveProfile,'POST',profile,admin);assert.equal(repeat.body.alreadySaved,true);
+ assert.equal((await api(saveProfile,'POST',{...profile,industry:'Changed industry'},admin)).status,409);
+ assert.equal((await api(saveProfile,'POST',{...profile,commonName:'Another local unit'},admin)).status,409);
+ const sandbox=await api(saveProfile,'POST',{...profile,environment:'sandbox'},admin);assert.equal(sandbox.status,200);assert.equal(sandbox.body.status,'LOCAL_PROFILE_SAVED_NOT_ONBOARDED');
+ const scoped=await api('zatca/status','GET',undefined,admin);assert.equal(scoped.body.environments.find(x=>x.environment==='simulation').units.length,1);assert.equal(scoped.body.environments.find(x=>x.environment==='sandbox').units.length,1);assert.equal(scoped.body.environments.find(x=>x.environment==='production').units.length,0);
+ assert.ok(scoped.body.environments.every(e=>e.documentCount===0));assert.equal(scoped.body.environments.find(x=>x.environment==='simulation').units[0].profileRevision,saved.body.rev);
+ assert.equal((await api('data','GET',undefined,admin)).body.rev,saved.body.rev);
+
  const history='zatca/history?environment=simulation';
  assert.equal((await api(history)).status,401);assert.equal((await api(history,'GET',undefined,sales)).status,403);
  const h=await api(history,'GET',undefined,admin);assert.equal(h.status,200);assert.equal(h.body.count,0);assert.equal(h.body.customerDeliveryEnabled,false);
@@ -41,11 +56,12 @@ const tests=async(raw,label,expectedSchema)=>{
  assert.notEqual((await api(route,'POST',{fake:true},sales)).status,200);
  let current=await api('data','GET',undefined,admin);assert.equal(current.body.rev,saved.body.rev);assert.equal(current.body.data.journal.length,0);assert.equal(current.body.data.invoices.length,0);
  const next=await api('data','PATCH',{baseRev:current.body.rev,changes:{customers:[{...fixture.customers[0],zatcaProfile:{...p,building:'',vatRegistered:'yes'}}]},remove:[]},admin);assert.equal(next.status,200,JSON.stringify(next.body));
+ assert.equal((await api(saveProfile,'POST',profile,admin)).status,409);
  const invalid=await api(route,'GET',undefined,sales);assert.equal(invalid.body.status,'LOCAL_VALIDATION_FAILED');assert.ok(invalid.body.errors.some(e=>e.field==='buyer.building'));assert.equal(invalid.body.revision,next.body.rev);
  current=await api('data','GET',undefined,admin);assert.equal(current.body.rev,next.body.rev);
  const disabled=await api('data','PATCH',{baseRev:current.body.rev,changes:{settings:{...current.body.data.settings,disabledWorkspaces:['sales']}},remove:[]},admin);assert.equal(disabled.status,200,JSON.stringify(disabled.body));
  assert.equal((await api(route,'GET',undefined,sales)).status,403);
- console.log('PASS '+label+': actual saved draft, salary-only denial, anonymous denial, live revision revalidation, workspace disabled, no fiscal or accounting mutations');
+ console.log('PASS '+label+': actual saved draft, salary-only denial, anonymous denial, live revision revalidation, workspace disabled, isolated profile save/read only; no fiscal documents or accounting mutations');
 };
 let h;
 try{

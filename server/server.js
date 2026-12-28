@@ -198,6 +198,11 @@ async function api(req,res,route){
     const fresh=sessionUser(req);if(!fresh)return send(res,401,{error:'Session expired'});if(fresh.u.role!=='admin')return send(res,403,{error:'Administrator only'});
     return send(res,200,ZatcaOnboarding.validateSavedCompany(committed.data,draft));
   }
+  if(route==='zatca/onboarding/profile'&&method==='POST'){
+    if(!need('admin'))return;const draft=await readBody(req,16*1024);await writing;
+    const fresh=sessionUser(req);if(!fresh)return send(res,401,{error:'Session expired'});if(fresh.u.role!=='admin')return send(res,403,{error:'Administrator only'});
+    try{return send(res,200,zatcaFiscalStore().saveLocalProfile(committed.data,draft,meta.rev,fresh.u.username));}catch(e){if([400,409,422].includes(e.code))return send(res,e.code,{error:e.message});throw e;}
+  }
   if(route==='zatca/history'&&method==='GET'){
     if(!need('admin'))return;await writing;const fresh=sessionUser(req);if(!fresh)return send(res,401,{error:'Session expired'});if(fresh.u.role!=='admin')return send(res,403,{error:'Administrator only'});
     try{const q=new URL(req.url,'http://localhost').searchParams;return send(res,200,zatcaFiscalStore().history(q.get('environment'),{page:Number(q.get('page')||1),status:q.get('status')||'ALL'}));}catch(e){if([400,422].includes(e.code))return send(res,e.code,{error:e.message});throw e;}

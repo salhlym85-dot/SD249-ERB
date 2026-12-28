@@ -355,6 +355,11 @@ export class ErpEngine{
     const denied=need('admin');if(denied)return denied;if(recheck().role!=='admin')return fail(403,'Administrator only');
     return response(200,ZatcaOnboarding.validateSavedCompany(S.current().data,input()));
    }
+   if(route==='zatca/onboarding/profile'&&method==='POST'){
+    const denied=need('admin');if(denied)return denied;const actor=recheck();if(actor.role!=='admin')return fail(403,'Administrator only');
+    const draft=input(),company=S.current();
+    try{return response(200,S.zatca.saveLocalProfile(company.data,draft,company.meta.rev,actor.username));}catch(e){if([400,409,422].includes(e.code))return fail(e.code,e.message);throw e;}
+   }
    if(route==='zatca/history'&&method==='GET'){
     const denied=need('admin');if(denied)return denied;if(recheck().role!=='admin')return fail(403,'Administrator only');
     try{return response(200,S.zatca.history(url.searchParams.get('environment'),{page:Number(url.searchParams.get('page')||1),status:url.searchParams.get('status')||'ALL'}));}catch(e){if([400,422].includes(e.code))return fail(e.code,e.message);throw e;}
