@@ -62,7 +62,7 @@ function editQuotation(id){ draft.qtEdit=id; ui.newOpen.qt=true; render(); fillQ
 function fillQuotationForm(id){
   const q=S.quotations.find(x=>x.id===id), f=document.querySelector('form[onsubmit="return saveQT(event)"]'); if(!q||!f) return;
   const el=n=>f.elements[n];
-  el('customerId').value=q.customerId; el('qkind').value=q.kind||'EQ'; el('attention').value=q.attention||''; el('subject').value=q.subject||''; el('date').value=q.date||''; el('validUntil').value=q.validUntil||''; el('payTerms').innerHTML=commercialPaymentOptions(q.payTerms); refreshCommercialPayment(f); el('vatShow').checked=!!q.vatShow;
+  el('customerId').value=q.customerId; el('qkind').value=q.kind||'EQ'; el('attention').value=q.attention||''; el('subject').value=q.subject||''; el('date').value=q.date||''; el('validUntil').value=q.validUntil||''; el('payTerms').innerHTML=commercialPaymentOptions(q.payTerms,true); refreshCommercialPayment(f); el('vatShow').checked=!!q.vatShow;
   el('note').value=q.note||''; el('conditions').value=q.conditions||''; el('transport').value=q.transport||'';
   const ci=qtCfg().contacts.findIndex(c=>q.contact&&c.name===q.contact.name&&(c.email||'')===(q.contact.email||''));
   if(ci>=0) el('contactIdx').value=String(ci);
@@ -105,7 +105,7 @@ function vQT(){
         <label>${ERPText.markupLabel("Contact person (ours)")}<select name="contactIdx">${qtCfg().contacts.map((c,k)=>`<option value="${k}">${esc(c.name)}</option>`).join('')||'<option value="">None yet: add under Sales &gt; Sales persons</option>'}</select></label>
         <label>${ERPText.markupLabel("Quotation date")}<input type="date" name="date" value="${t}" required></label>
         <label>${ERPText.markupLabel("Valid until")}<input type="date" name="validUntil" value="${addDays(t,30)}"></label>
-        ${commercialPaymentField()}
+        ${commercialPaymentField('','sales',false,true)}
         <label class="chk"><input type="checkbox" name="vatShow" value="1"> ${ERPText.markupLabel("Show VAT separately (subtotal, VAT, grand total)")}</label>
         <label>${ERPText.markupLabel("Note")}<input name="note"></label>
       </div>
@@ -128,7 +128,7 @@ function vQT(){
     </form></div>`:'';
   const qcfg=qtCfg();
   const qtCard=erpModuleWrite('settings')?`<details class="card workspace-settings"><summary>${ERPText.markupLabel("Quotation print settings &amp; standard terms")}</summary><p class="muted">Sales persons are added under Sales &gt; Sales persons.</p>
-    <p class="muted">${ERPText.markupLabel("Saved terms apply to old and new quotations when opened or exported.")}</p>
+    <p class="muted">${ERPText.markupLabel("Saved terms apply to new and draft quotations. An approved quotation keeps the terms it was approved with.")}</p>
     <form onsubmit="return saveQTSettings(event)">
       <label>${ERPText.markupLabel("Equipment quotation terms")}<textarea name="terms" rows="9" style="width:100%" required>${esc(qcfg.terms)}</textarea></label>
       <label>${ERPText.markupLabel("Material quotation terms")}<textarea name="materialTerms" rows="9" style="width:100%" required>${esc(qcfg.materialTerms||QT_MT_TERMS)}</textarea></label>

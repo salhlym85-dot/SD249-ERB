@@ -168,109 +168,129 @@ async function downloadPOWord(id){
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(()=>URL.revokeObjectURL(a.href),1000);
 }
+/* Word file in the same design as the print (owner's quotation PDFs, 28 Dec 2026). Poppins is embedded in the file. */
+const QT_WORD_KEY='{8F2B6A31-4C9D-4E57-9A1B-7D3E5C0F2A64}';
+function qtObfuscatedFont(b64){ // the Office "obfuscated font" form: the first 32 bytes XORed with the font key
+  const data=dataUriBytes(','+b64), key=QT_WORD_KEY.replace(/[{}-]/g,'').match(/../g).map(h=>parseInt(h,16)).reverse();
+  for(let i=0;i<32;i++)data[i]^=key[i%16];
+  return data;
+}
 function qtDocxBlob(d){
   d=customerCopy(d);
   const cfg=qtCfg(), cu=custById(d.customerId)||{}, ct=d.contact||cfg.contacts[0]||{name:'',title:'',email:''};
-  const s=S.company||{}, isMT=d.kind==='MT';
+  const isMT=d.kind==='MT', builtin=letterheadSource()==='builtin';
   const paras=t=>String(t||'').split('\n').map(x=>x.trim()).filter(Boolean);
-  const TEXT=9906, NAVY='173B63', TINT='DCE5EE', ZEBRA='F8FAFC', LABEL='EEF2F6', GREY='5B6876', RULE='B7C4D2';
-  const bar=(t,newPage=false)=>wPara(t,{b:true,color:NAVY,sz:22,before:newPage?0:240,after:100,shade:'EEF2F6',keep:true,ind:80,pb:newPage});
-  const lbl=t=>wPara(t,{b:true,color:GREY,sz:16,after:20});
-  const txt=(t,o={})=>wPara(String(t??''),{sz:18,after:20,...o});
-
-  const lhBytes=dataUriBytes(LETTERHEAD), dv=new DataView(lhBytes.buffer,lhBytes.byteOffset);
-  const lhCx=TEXT*635, lhCy=Math.round(lhCx*dv.getUint32(20)/dv.getUint32(16));
-  // header block: number and QUOTATION box
-  const hdrTbl=wTable(wRow(wCell(wPara((isMT?'MATERIAL SUPPLY':'EQUIPMENT SUPPLY')+' · COMMERCIAL OFFER',{b:true,color:GREY,sz:16,after:30})+wPara(ERPText.text("QUOTATION"),{b:true,color:NAVY,sz:45,after:30}),6906)
-      +wCell(wPara('QUOTATION NO.',{b:true,color:GREY,sz:16,align:'right',after:30})+wPara(String(d.no||''),{b:true,color:NAVY,sz:24,align:'right',after:30}),3000,{fill:LABEL}),false,true),[6906,3000],'FFFFFF');
-  const rule=`<w:p><w:pPr><w:pBdr><w:bottom w:val="single" w:sz="12" w:space="1" w:color="D98129"/></w:pBdr><w:spacing w:before="0" w:after="160"/></w:pPr></w:p>`;
-  // details strip
-  const custLines=wPara(String(cu.name||''),{b:true,sz:18,after:20})+(cu.nameAr?wPara(cu.nameAr,{rtl:true,align:'right',sz:18,after:20}):'')
-    +paras(cu.address).map(x=>txt(x)).join('')+(cu.vatNo?txt('VAT No. '+cu.vatNo):'');
-  const strip=wTable(wRow(
-      wCell(custLines+wordCommercialParty(cu,d.attention),3700,{fill:LABEL})
-     +wCell(lbl('Sumou contact')+wPara(String(ct.name||''),{b:true,sz:18,after:20})+(ct.title?txt('Designation: '+ct.title):'')+(ct.email?txt('Email: '+ct.email):'')+(ct.phone?txt('Contact no.: '+ct.phone):''),3000,{fill:LABEL})
-     +wCell(lbl('Date')+txt(qtDMY(d.date))+lbl('Expire date')+txt(qtDMY(d.validUntil))+lbl('Revise no.')+txt(qtRevNo(d)),3206,{fill:LABEL})),[3700,3000,3206],RULE);
-  // price schedule
-  const hd=(arr,W,al)=>arr.map((t,i)=>wCell(wPara(t,{b:true,color:'FFFFFF',sz:18,align:al[i],after:20}),W[i],{fill:NAVY})).join('');
-  const grid=(hdr,W,al,rows)=>wTable(wRow(hd(hdr,W,al),true)+rows.map((cells,ri)=>wRow(cells.map((c,i)=>wCell(c,W[i],ri%2===1?{fill:ZEBRA}:{})).join(''),false,true)).join(''),W,RULE);
-  const uomEq=u=>commercialUnitLabel(u,true);
-  const descCell=l=>(l.descAr?wPara(l.descAr,{rtl:true,align:'right',sz:18,after:20}):'')+txt(l.desc,{});
+  const W=11046, NAVY='002A5C', HEAD='DCE3ED', BAR='E8ECF3', GREY='5C6773', RULE='B8C4D4', INK='222B36';
+  const run=(t,o={})=>wRun(t,{color:INK,sz:18,...o}).replace('w:ascii="Calibri" w:hAnsi="Calibri"','w:ascii="Poppins" w:hAnsi="Poppins"');
+  const riyal=(white)=>`<w:r><w:rPr><w:position w:val="-1"/></w:rPr><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="86000" cy="96000"/><wp:docPr id="${++pic}" name="Riyal${pic}" descr="SAR"/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="${pic}" name="riyal.png"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${white?'rIdRiyalW':'rIdRiyal'}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="86000" cy="96000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>`;
+  let pic=10;
+  // One paragraph from ready-made runs.
+  const P=(runs,o={})=>`<w:p><w:pPr>${o.keep?'<w:keepNext/>':''}${o.rtl?'<w:bidi/>':''}${o.hang?`<w:tabs><w:tab w:val="left" w:pos="${o.ind}"/></w:tabs>`:''}<w:spacing w:before="${o.before||0}" w:after="${o.after||0}" w:line="${o.line||240}" w:lineRule="auto"/>${o.ind?`<w:ind w:left="${o.ind}" w:hanging="${o.hang||0}"/>`:''}<w:jc w:val="${o.align||'left'}"/></w:pPr>${runs}</w:p>`;
+  const T=(t,o={})=>P(run(String(t??''),{...o,rtl:/[\u0600-\u06FF]/.test(String(t??''))||undefined}),o);
+  const money=(v,o={})=>P(riyal(o.white)+run(' '+(typeof v==='number'?fmt(v):v),o),o);
+  const border=(v,c,sz=6)=>`<w:${v} w:val="${c?'single':'nil'}"${c?` w:sz="${sz}" w:space="0" w:color="${c}"`:''}/>`;
+  const cell=(xml,w,o={})=>`<w:tc><w:tcPr><w:tcW w:w="${w}" w:type="dxa"/>${o.span?`<w:gridSpan w:val="${o.span}"/>`:''}${o.borders?`<w:tcBorders>${['top','left','bottom','right'].map(v=>border(v,o.borders[v])).join('')}</w:tcBorders>`:''}${o.fill?`<w:shd w:val="clear" w:color="auto" w:fill="${o.fill}"/>`:''}<w:tcMar><w:top w:w="${o.pad??40}" w:type="dxa"/><w:bottom w:w="${o.pad??40}" w:type="dxa"/></w:tcMar><w:vAlign w:val="${o.valign||'top'}"/></w:tcPr>${xml||P('')}</w:tc>`;
+  const table=(rows,widths,o={})=>`<w:tbl><w:tblPr><w:tblW w:w="${widths.reduce((n,c)=>n+c,0)}" w:type="dxa"/>${o.right?'<w:jc w:val="right"/>':'<w:tblInd w:w="0" w:type="dxa"/>'}<w:tblBorders>${['top','left','bottom','right','insideH','insideV'].map(v=>border(v,null)).join('')}</w:tblBorders><w:tblLayout w:type="fixed"/><w:tblCellMar><w:left w:w="${o.side??120}" w:type="dxa"/><w:right w:w="${o.side??120}" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid>${widths.map(w=>`<w:gridCol w:w="${w}"/>`).join('')}</w:tblGrid>${rows}</w:tbl>`;
+  const gap=(h=100)=>`<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="${h}" w:lineRule="exact"/></w:pPr></w:p>`;
+  const all=c=>({top:c,left:c,bottom:c,right:c});
+  // Title line with the number and dates.
+  const meta=(label,value)=>T(label,{sz:16});
+  const val=v=>T(v,{sz:16,b:true,color:NAVY});
+  const top=table(wRow(
+      cell(T(ERPText.text('Quotation'),{b:true,color:NAVY,sz:28}),5156,{valign:'bottom'})
+     +cell(meta('Quotation no.')+meta('Expire date'),1250,{})+cell(val(d.no)+val(qtDMY(d.validUntil)),2250)
+     +cell(meta('Date')+meta('Revise no.'),1050)+cell(val(qtDMY(d.date))+val(qtRevNo(d)),1340)),[5156,1250,2250,1050,1340],{side:40});
+  // Customer and contact boxes.
+  const half=Math.floor((W-160)/2);
+  const boxes=(leftTitle,leftBody,rightTitle,rightBody,height=0)=>{
+    const head=t=>cell(T(t,{b:true,color:NAVY,sz:18,keep:true}),half,{fill:HEAD,borders:{top:RULE,left:RULE,right:RULE,bottom:null},pad:60});
+    const body=x=>cell(x,half,{borders:{top:null,left:RULE,right:RULE,bottom:RULE},pad:80});
+    const space=cell(P(''),160);
+    return table(wRow(head(leftTitle)+space+head(rightTitle),false,true)+wRow(body(leftBody)+space+body(rightBody),false,true,height),[half,160,half]);
+  };
+  const extra=commercialPartyFields(cu,d.attention), attention=extra.find(([k])=>k==='Attention');
+  const ids=[cu.vatNo?'VAT No. '+cu.vatNo:'',...extra.filter(([k])=>k!=='Attention').map(([k,v])=>k+' '+v)].filter(Boolean).join('     ');
+  const party=T(cu.name||'',{b:true,color:NAVY})+(cu.nameAr?T(cu.nameAr,{align:'left'}):'')+paras(cu.address).map(x=>T(x)).join('')+(ids?T(ids):'')
+    +(attention?P(run('Attention: ')+run(attention[1],{b:true})):'');
+  const contact=T(ct.name||'',{b:true,color:NAVY})+(ct.title?T('Designation: '+ct.title):'')+(ct.email?T('Email: '+ct.email):'')+(ct.phone?T('Contact no.: '+ct.phone):'');
+  // Price table.
+  const grid=(hdr,widths,al,rows)=>table(wRow(hdr.map((t,i)=>cell(T(t,{b:true,color:'FFFFFF',sz:17,align:al[i]}),widths[i],{fill:NAVY,pad:80,valign:'center'})).join(''),true)
+    +rows.map(cells=>wRow(cells.map((c,i)=>cell(c,widths[i],{borders:{bottom:RULE},pad:90,valign:'center'})).join(''),false,true)).join(''),widths);
+  const share=list=>{const w=list.map(x=>Math.floor(W*x/100));w[1]+=W-w.reduce((n,c)=>n+c,0);return w;};
+  const t19=(t,al)=>T(t,{sz:19,align:al});
+  const desc=l=>(l.descAr?T(l.descAr,{sz:19,align:'left'}):'')+t19(l.desc);
+  const price=v=>money(v,{sz:19,align:'right'});
+  const mob=v=>v?(isNaN(Number(v))?t19(v,'center'):money(Number(v),{sz:19,align:'center'})):t19('N/A','center');
   const priceTbl=isMT
-    ? grid(['SL NO.','PRODUCT','BRAND','QUANTITY','UOM','PRICE','TOTAL PRICE'],[700,2900,1300,1100,1200,1300,1406],['center','left','center','center','center','right','right'],
-        [...d.lines.map((l,i)=>[txt(String(i+1),{align:'center'}),descCell(l),txt(l.brand||'',{align:'center'}),txt(l.qty,{align:'center'}),
-          txt(commercialUnitLabel(l.unit),{align:'center'}),txt('SAR '+fmt(l.price),{align:'right'}),
-          txt('SAR '+fmt(r2(Number(l.qty)*Number(l.price))),{align:'right'})]),
-          ...(d.transport?[[txt(''),txt('Transportation charges'),txt(''),txt(''),txt(''),txt(''),txt('SAR '+fmt(d.transport),{align:'right'})]]:[])])
-    : grid(['SL NO.','DESCRIPTION','UOM','PRICE','MOB DE MOB'],[700,4300,1300,1900,1706],['center','left','center','right','center'],
-        d.lines.map((l,i)=>[txt(String(i+1),{align:'center'}),descCell(l),txt(uomEq(l.unit),{align:'center'}),txt('SAR '+fmt(l.price),{align:'right'}),
-          txt(l.mob?('SAR '+(isNaN(Number(l.mob))?l.mob:fmt(Number(l.mob)))):'N/A',{align:'center'})]));
-  // VAT totals (only when the VAT-shown option is ticked)
-  const vatRow=(l,v,bold)=>wRow(wCell(txt(ERPText.text(l),{b:bold,color:bold?'FFFFFF':NAVY,keep:!bold}),3000,{fill:bold?NAVY:ZEBRA})+wCell(txt('SAR '+fmt(v),{align:'right',b:bold,color:bold?'FFFFFF':NAVY,keep:!bold}),2000,{fill:bold?NAVY:ZEBRA}),false,true);
-  const vatTbl=d.vatShow?wTable(vatRow('Subtotal (excl. VAT)',d.net)+vatRow('VAT',d.vat)+vatRow('GRAND TOTAL (incl. VAT)',d.total,true),[3000,2000],RULE).replace('<w:tblBorders>','<w:jc w:val="right"/><w:tblBorders>'):'';
-  // timesheet
+    ?grid(['Sl no.','Product','Brand','Quantity','UOM','Price','Total price'],share([7,35,10,10,12,12,14]),['center','left','center','center','center','right','right'],
+      [...d.lines.map((l,i)=>[t19(String(i+1),'center'),desc(l),t19(l.brand||'','center'),t19(l.qty,'center'),t19(commercialUnitLabel(l.unit),'center'),price(l.price),price(r2(Number(l.qty)*Number(l.price)))]),
+       ...(d.transport?[[t19(''),t19(ERPText.text('Transportation charges')),t19(''),t19(''),t19(''),t19(''),price(d.transport)]]:[])])
+    :grid(['Sl no.','Description','UOM','Price','Mob de mob'],share([9,48.5,10,18,14.5]),['center','left','center','right','center'],
+      d.lines.map((l,i)=>[t19(String(i+1),'center'),desc(l),t19(commercialUnitLabel(l.unit,true),'center'),price(l.price),mob(l.mob)]));
+  const totalRow=(label,v,grand)=>{const o=grand?{fill:NAVY,pad:80,valign:'center'}:{borders:{bottom:RULE},pad:50};const c=grand?'FFFFFF':INK,sz=grand?22:19;
+    return wRow(cell(T(label,{sz,b:grand,color:c,keep:true}),2900,o)+cell(money(v,{sz,b:grand,color:c,white:grand,align:'right',keep:true}),2040,o),false,true);};
+  const totals=d.vatShow?gap()+table(totalRow('Subtotal (excl. VAT)',d.net)+totalRow('VAT',d.vat)+totalRow('Grand total (incl. VAT)',d.total,true),[2900,2040],{right:true}):'';
   const tsTbl=(d.useTimesheet&&d.timesheet&&d.timesheet.length)
-    ? wPara(ERPText.text("Timesheet"),{b:true,color:NAVY,before:240,after:60,sz:20,keep:true})+grid(['Date','Equipment','Basis','Qty','Rate','Amount','Remarks'],[1300,1900,1000,800,1100,1300,2506],['left','left','left','right','right','right','left'],
-        d.timesheet.map(r=>[txt(r.date),txt(r.equipment),txt(BASIS_LABEL[r.basis]||''),txt(r.qty,{align:'right'}),txt(fmt(r.rate),{align:'right'}),txt(fmt(r2(r.qty*r.rate)),{align:'right'}),txt(r.remarks||'')]))
-    : '';
-  // terms, numbered
+    ?T(ERPText.text('Timesheet'),{b:true,color:NAVY,before:160,after:60,keep:true})+grid(['Date','Equipment','Basis','Qty','Rate','Amount','Remarks'],[1400,2200,1100,800,1100,1400,3046],['left','left','left','right','right','right','left'],
+      d.timesheet.map(r=>[T(r.date),T(r.equipment),T(BASIS_LABEL[r.basis]||''),T(r.qty,{align:'right'}),T(fmt(r.rate),{align:'right'}),T(fmt(r2(r.qty*r.rate)),{align:'right'}),T(r.remarks||'')]))
+    :'';
+  // Terms, numbered 01, 02, ... with the clause title in bold.
   const {items:termsList,closing}=quotationDocumentTerms(d,cfg);
-  // Measure text wrapping conservatively, reserving room for signatures and the closing note.
-  const measure=typeof document!=='undefined'?document.createElement('canvas').getContext('2d'):null;
-  function termLines(text,halfPoints){
-    const px=halfPoints*2/3,max=580;
-    if(!measure)return Math.max(1,Math.ceil(String(text).length/(max/(px*.62))));
-    measure.font=px+'px Calibri, Arial, sans-serif';
-    let lines=1,current=0;
-    for(const word of String(text).split(/\s+/)){
-      const width=measure.measureText(word).width,space=measure.measureText(' ').width;
-      if(width>max){if(current){lines++;current=0;}lines+=Math.floor(width/max);current=width%max;}
-      else if(current&&current+space+width>max){lines++;current=width;}
-      else current+=width+(current?space:0);
-    }
-    return lines;
-  }
-  let termSz=18,termAfter=60,termLine=264;
-  const estimate=()=>[...termsList,...closing].reduce((total,x)=>total+x.split('\n').reduce((sum,line)=>sum+termLines(line,termSz),0)*(termSz/2)*(termLine/240)*1.23+termAfter/20,0);
-  while(estimate()>620&&termSz>14){termSz--;termAfter=30;termLine=240;}
-  if(estimate()>620)throw new Error('The quotation terms are too long to fit on one readable A4 Word page. Use Print / Save as PDF or shorten the custom conditions.');
-  const termXml=termsList.map((x,i)=>'<w:p><w:pPr><w:keepLines/>'+(i<termsList.length-1?'<w:keepNext/>':'')+'<w:tabs><w:tab w:val="left" w:pos="567"/></w:tabs><w:spacing w:before="0" w:after="'+termAfter+'" w:line="'+termLine+'" w:lineRule="auto"/><w:ind w:left="567" w:hanging="567"/></w:pPr>'+wRun(String(i+1)+'.',{b:true,color:NAVY,sz:termSz})+'<w:r><w:tab/></w:r>'+wordTermRuns(x,{sz:termSz})+'</w:p>').join('');
-  // sign-off
-  const SW=[4953,4953];
-  const signTbl=wTable(wRow(wCell(wPara(ERPText.text("PREPARED BY"),{b:true,color:NAVY,sz:18}),SW[0],{fill:TINT})+wCell(wPara(ERPText.text("APPROVED BY"),{b:true,color:NAVY,sz:18}),SW[1],{fill:TINT}),true)
-    +wRow(wCell(wPara(''),SW[0])+wCell(wPara(''),SW[1]),false,true,900),SW,RULE);
-  // Word's native pagination places the complete terms/signature group wherever it fits.
-  const termsBlock=wTable(wRow(wCell(bar('TERMS & CONDITIONS')+termXml+closing.map((x,i)=>wPara(x,{sz:termSz,before:i===0?120:0,after:25})).join('')+wPara('',{after:120})+signTbl+
-    wPara(ERPText.text("This document is not a tax invoice and does not post to the ledger."),{before:100,color:GREY,sz:16}),TEXT),false,true),[TEXT],'FFFFFF')
-    .replace('<w:tblCellMar><w:left w:w="90" w:type="dxa"/><w:right w:w="90" w:type="dxa"/></w:tblCellMar>','<w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:left w:w="0" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/><w:right w:w="0" w:type="dxa"/></w:tblCellMar>');
-  const body=[
-    `<w:p><w:pPr><w:spacing w:before="0" w:after="80"/></w:pPr>${wordInlinePng('rIdImg1',1,'Letterhead',lhCx,lhCy)}</w:p>`, hdrTbl, rule, strip,
-    wPara('We are pleased to submit our commercial quotation for the supply of '+(isMT?'materials':'equipment')+' as per your requirements.',{after:80,sz:20}),
-    priceTbl,
-    vatTbl?wPara('',{after:0})+vatTbl:'',
-    tsTbl,
-    termsBlock,
-  ].join('');
+  const chars=[...termsList,...closing].reduce((n,x)=>n+x.length,0);
+  if(chars>7000)throw new Error('The quotation terms are too long to fit on one readable A4 Word page. Use Print / Save as PDF or shorten the custom conditions.');
+  const tight=[...termsList,...closing].reduce((n,x)=>n+Math.ceil(x.length/140),0)>23; // long lists close up to keep one page
+  const tsz=chars>4300?14:chars>3400?15:16, after=tight?12:40;
+  const lines=x=>x.split('\n').map(y=>run(y,{sz:tsz})).join('<w:r><w:br/></w:r>');
+  const clause=x=>{const m=String(x).match(/^([^:\n]{2,60}:)(\s[\s\S]*)$/);return m?run(m[1],{sz:tsz,b:true})+lines(m[2]):lines(String(x));};
+  const termXml=termsList.map((x,i)=>P(run(String(i+1).padStart(2,'0'),{sz:tsz,b:true,color:NAVY})+'<w:r><w:tab/></w:r>'+clause(x),{ind:520,hang:520,after,line:tight?212:228,keep:i<termsList.length-1})).join('')
+    +closing.map(x=>P(lines(x),{ind:520,after:20})).join('');
+  const terms=table(wRow(cell(T(ERPText.text('Terms and conditions'),{b:true,color:NAVY,sz:22,keep:true}),W,{fill:BAR,borders:all(RULE),pad:60}),false,true)
+    +wRow(cell(termXml,W,{borders:all(RULE),pad:60}),false,true),[W]);
+  const signs=boxes(ERPText.text('Prepared by'),P(''),ERPText.text('Approved by'),P(''),tight?680:900);
+  const body=[top,gap(80),boxes(ERPText.text('Customer'),party,ERPText.text('Sumou contact'),contact),
+    T('We are pleased to submit our commercial quotation for the supply of '+(isMT?'materials':'equipment')+' as per your requirements.',{sz:18,before:80,after:80}),
+    priceTbl,totals,tsTbl,gap(),terms,gap(),signs].join('');
+  // Letterhead: the header, footer and watermark art sit at fixed places on every page.
+  const EMU=36000, pageW=210*EMU;
+  const art=(rid,uri,id,width,x,y,behind=true)=>{const bytes=dataUriBytes(uri),png=bytes[0]===0x89,dv=new DataView(bytes.buffer,bytes.byteOffset);let pw,ph;
+    if(png){pw=dv.getUint32(16);ph=dv.getUint32(20);}else{for(let i=2;i<bytes.length-8;){const m=bytes[i+1],len=dv.getUint16(i+2);if(m>=0xC0&&m<=0xC3){ph=dv.getUint16(i+5);pw=dv.getUint16(i+7);break;}i+=2+len;}}
+    const cx=Math.round(width),cy=Math.round(width*ph/pw),top=typeof y==='function'?y(cy):y;
+    return {bytes,png,xml:`<w:r><w:drawing><wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="${id}" behindDoc="${behind?1:0}" locked="0" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="page"><wp:posOffset>${Math.round(x)}</wp:posOffset></wp:positionH><wp:positionV relativeFrom="page"><wp:posOffset>${Math.round(top)}</wp:posOffset></wp:positionV><wp:extent cx="${cx}" cy="${cy}"/><wp:wrapNone/><wp:docPr id="${id}" name="Art${id}" descr="Company letterhead"/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="${id}" name="art${id}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${rid}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:anchor></w:drawing></w:r>`};};
+  const head=art('rIdHead',builtin?SUMOU_HEAD:LETTERHEAD,1,builtin?pageW:pageW-15*EMU,builtin?0:7.5*EMU,0);
+  const foot=builtin?art('rIdFoot',SUMOU_FOOT,2,pageW,0,cy=>297*EMU-cy):null;
+  const mark=builtin?art('rIdMark',SUMOU_MARK,3,112*EMU,49*EMU,95*EMU):null;
+  const ext=a=>a.png?'png':'jpg';
   const NS='xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"';
   const X='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
-  const fld=code=>`<w:fldSimple w:instr=" ${code} "><w:r><w:rPr><w:color w:val="${GREY}"/><w:sz w:val="16"/></w:rPr><w:t>1</w:t></w:r></w:fldSimple>`;
-  const ftrXml=X+`<w:ftr ${NS}><w:p><w:pPr><w:spacing w:before="0" w:after="0"/><w:jc w:val="center"/></w:pPr>${wRun('Page ',{color:GREY,sz:16})}${fld('PAGE')}${wRun(' of ',{color:GREY,sz:16})}${fld('NUMPAGES')}</w:p></w:ftr>`;
-  const headerXml=X+`<w:hdr ${NS}><w:p/></w:hdr>`;
-  const blankHdr=X+`<w:hdr ${NS}><w:p/></w:hdr>`;
-  const documentXml=X+`<w:document ${NS}><w:body>${body}<w:sectPr><w:headerReference w:type="default" r:id="rIdHdr2"/><w:headerReference w:type="first" r:id="rIdHdr1"/><w:footerReference w:type="default" r:id="rIdFtr1"/><w:footerReference w:type="first" r:id="rIdFtr2"/><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="850" w:right="1000" w:bottom="850" w:left="1000" w:header="500" w:footer="500" w:gutter="0"/><w:titlePg/></w:sectPr></w:body></w:document>`;
+  const fld=code=>`<w:fldSimple w:instr=" ${code} ">${run('1',{sz:17,color:GREY})}</w:fldSimple>`;
+  const note=P(run('Page ',{sz:17,color:GREY})+fld('PAGE')+run(' of ',{sz:17,color:GREY})+fld('NUMPAGES')+run(' · '+ERPText.text('This document is not a tax invoice and does not post to the ledger.'),{sz:17,color:GREY}),{align:'center'});
+  const headMm=builtin?31:Math.ceil((Number(head.xml.match(/<wp:extent cx="\d+" cy="(\d+)"/)[1])/EMU)+4);
+  const headerXml=X+`<w:hdr ${NS}>${P(head.xml+(mark?mark.xml:''))}</w:hdr>`;
+  const footerXml=X+`<w:ftr ${NS}>${P(run('',{sz:2})+(foot?foot.xml:''),{line:20})}${note}</w:ftr>`;
+  const documentXml=X+`<w:document ${NS}><w:body>${body}<w:sectPr><w:headerReference w:type="default" r:id="rIdHdr"/><w:footerReference w:type="default" r:id="rIdFtr"/><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="${Math.round(headMm*56.7)}" w:right="430" w:bottom="${builtin?1120:850}" w:left="430" w:header="0" w:footer="${builtin?907:397}" w:gutter="0"/></w:sectPr></w:body></w:document>`;
   const REL='http://schemas.openxmlformats.org/officeDocument/2006/relationships/';
+  const rels=list=>X+'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'+list.map(([id,type,target])=>`<Relationship Id="${id}" Type="${REL}${type}" Target="${target}"/>`).join('')+'</Relationships>';
   const enc=t=>new TextEncoder().encode(t);
+  const WM='application/vnd.openxmlformats-officedocument.wordprocessingml.';
   const files=[
-    {name:'[Content_Types].xml',data:enc(X+`<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/header1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml"/><Override PartName="/word/header2.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml"/><Override PartName="/word/footer1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/><Override PartName="/word/footer2.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/></Types>`)},
-    {name:'_rels/.rels',data:enc(X+`<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${REL}officeDocument" Target="word/document.xml"/></Relationships>`)},
-    {name:'word/_rels/document.xml.rels',data:enc(X+`<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdImg1" Type="${REL}image" Target="media/letterhead.png"/><Relationship Id="rIdHdr1" Type="${REL}header" Target="header1.xml"/><Relationship Id="rIdHdr2" Type="${REL}header" Target="header2.xml"/><Relationship Id="rIdFtr1" Type="${REL}footer" Target="footer1.xml"/><Relationship Id="rIdFtr2" Type="${REL}footer" Target="footer2.xml"/></Relationships>`)},
+    {name:'[Content_Types].xml',data:enc(X+`<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Default Extension="jpg" ContentType="image/jpeg"/><Default Extension="odttf" ContentType="application/vnd.openxmlformats-officedocument.obfuscatedFont"/><Override PartName="/word/document.xml" ContentType="${WM}document.main+xml"/><Override PartName="/word/header1.xml" ContentType="${WM}header+xml"/><Override PartName="/word/footer1.xml" ContentType="${WM}footer+xml"/><Override PartName="/word/settings.xml" ContentType="${WM}settings+xml"/><Override PartName="/word/fontTable.xml" ContentType="${WM}fontTable+xml"/></Types>`)},
+    {name:'_rels/.rels',data:enc(rels([['rId1','officeDocument','word/document.xml']]))},
+    {name:'word/_rels/document.xml.rels',data:enc(rels([['rIdHdr','header','header1.xml'],['rIdFtr','footer','footer1.xml'],['rIdSet','settings','settings.xml'],['rIdFonts','fontTable','fontTable.xml'],['rIdRiyal','image','media/riyal.png'],['rIdRiyalW','image','media/riyal-white.png']]))},
+    {name:'word/settings.xml',data:enc(X+`<w:settings ${NS}><w:embedTrueTypeFonts/></w:settings>`)},
+    {name:'word/fontTable.xml',data:enc(X+`<w:fonts ${NS}><w:font w:name="Poppins"><w:charset w:val="00"/><w:family w:val="swiss"/><w:pitch w:val="variable"/><w:embedRegular r:id="rIdF1" w:fontKey="${QT_WORD_KEY}"/><w:embedBold r:id="rIdF2" w:fontKey="${QT_WORD_KEY}"/></w:font></w:fonts>`)},
+    {name:'word/_rels/fontTable.xml.rels',data:enc(rels([['rIdF1','font','fonts/regular.odttf'],['rIdF2','font','fonts/bold.odttf']]))},
+    {name:'word/fonts/regular.odttf',data:qtObfuscatedFont(QT_WORD_FONTS.regular)},
+    {name:'word/fonts/bold.odttf',data:qtObfuscatedFont(QT_WORD_FONTS.bold)},
     {name:'word/header1.xml',data:enc(headerXml)},
-    {name:'word/header2.xml',data:enc(blankHdr)},
-    {name:'word/_rels/header1.xml.rels',data:enc(X+`<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdImg1" Type="${REL}image" Target="media/letterhead.png"/></Relationships>`)},
-    {name:'word/footer1.xml',data:enc(ftrXml)},
-    {name:'word/footer2.xml',data:enc(ftrXml)},
+    {name:'word/_rels/header1.xml.rels',data:enc(rels([['rIdHead','image','media/head.'+ext(head)],...(mark?[['rIdMark','image','media/mark.'+ext(mark)]]:[])]))},
+    {name:'word/footer1.xml',data:enc(footerXml)},
+    {name:'word/_rels/footer1.xml.rels',data:enc(rels(foot?[['rIdFoot','image','media/foot.'+ext(foot)]]:[]))},
     {name:'word/document.xml',data:enc(documentXml)},
-    {name:'word/media/letterhead.png',data:lhBytes}
+    {name:'word/media/riyal.png',data:dataUriBytes(','+QT_RIYAL_PNG.navy)},
+    {name:'word/media/riyal-white.png',data:dataUriBytes(','+QT_RIYAL_PNG.white)},
+    {name:'word/media/head.'+ext(head),data:head.bytes},
+    ...(mark?[{name:'word/media/mark.'+ext(mark),data:mark.bytes}]:[]),
+    ...(foot?[{name:'word/media/foot.'+ext(foot),data:foot.bytes}]:[])
   ];
   return zipStore(files);
 }
@@ -349,7 +369,9 @@ function vPO(){
   ${wordingCard?`<details><summary>${ERPText.text("Purchase order wording")}</summary>${wordingCard}</details>`:""}`;
 }
 /* ---------- quotation print: contact person and standard terms (editable on the Quotations screen) ---------- */
-const QT_TERMS="Working Hours: The quoted rates are based on 10 working hours per day, 6 days per week, equivalent to 260 working hours per month.\nMinimum Daily Charge: Any working period of less than 10 hours per day shall be considered and charged as a full working day.\nFuel & Maintenance: Fuel shall be provided by the Client. Equipment maintenance shall be the responsibility of Sumou Al Awael Company.\nFood, Accommodation & Transportation: The Client shall provide food, accommodation, and site transportation for equipment operators/personnel.\nVAT: All quoted prices are exclusive of VAT. VAT at the applicable rate of 15% shall be added to the invoice.\nMobilization: Equipment shall be mobilized within three (3) days from the date of receipt of the Purchase Order (P.O.).\nStandby & Delay Charges: Any delays, standby time, or work stoppages caused by circumstances beyond the control of Sumou Al Awael Company, including but not limited to waiting for client permission, work permits, gate passes, cargo arrival, or adverse weather conditions such as rain, heavy winds, or floods, shall be considered chargeable working hours.\nPayment Terms: Payment shall be made within thirty (30) days from the invoice date.";
+// Standard terms from the owner's quotation PDFs (28 Dec 2026). The V1 texts stay for quotations approved before that.
+const QT_TERMS_V1="Working Hours: The quoted rates are based on 10 working hours per day, 6 days per week, equivalent to 260 working hours per month.\nMinimum Daily Charge: Any working period of less than 10 hours per day shall be considered and charged as a full working day.\nFuel & Maintenance: Fuel shall be provided by the Client. Equipment maintenance shall be the responsibility of Sumou Al Awael Company.\nFood, Accommodation & Transportation: The Client shall provide food, accommodation, and site transportation for equipment operators/personnel.\nVAT: All quoted prices are exclusive of VAT. VAT at the applicable rate of 15% shall be added to the invoice.\nMobilization: Equipment shall be mobilized within three (3) days from the date of receipt of the Purchase Order (P.O.).\nStandby & Delay Charges: Any delays, standby time, or work stoppages caused by circumstances beyond the control of Sumou Al Awael Company, including but not limited to waiting for client permission, work permits, gate passes, cargo arrival, or adverse weather conditions such as rain, heavy winds, or floods, shall be considered chargeable working hours.\nPayment Terms: Payment shall be made within thirty (30) days from the invoice date.";
+const QT_TERMS="Quotation Validity: This quotation is valid for thirty (30) calendar days from the date of issue. Prices and equipment availability are subject to change after the validity period.\nPrice Terms: All prices are quoted in Saudi Riyals (SAR) and are based on the quantities and specifications stated in this quotation. Prices are subject to revision in the event of any changes to the scope of supply, quantities, specifications, or prevailing market conditions prior to order confirmation.\nWorking Hours: The quoted rates are based on 10 working hours per day, 6 days per week, equivalent to 260 working hours per month.\nMinimum Daily Charge: Any working period of less than 10 hours per day shall be considered and charged as a full working day.\nFuel & Maintenance: Fuel shall be provided by the Client. Equipment maintenance shall be the responsibility of the Company (Sumou).\nFood, Accommodation & Transportation: The Client shall provide food, accommodation, and site transportation for equipment operators/personnel.\nMobilization: Equipment shall be mobilized within three (3) days from the date of receipt of the Purchase Order (PO).\nStandby & Delay Charges: Any delays, standby time, or work stoppages caused by circumstances beyond the control of the Company, including but not limited to waiting for client permission, work permits, gate passes, cargo arrival, or adverse weather conditions such as rain, heavy winds, or floods, shall be considered chargeable working hours.\nVAT: All quoted prices are exclusive of VAT. VAT at the applicable rate of 15% shall be added to the invoice.\nPayment Terms: Payment shall be made within thirty (30) days from the invoice date.\nPurchase Order (PO) Condition: The Client shall issue an official Purchase Order (PO) to Sumou in accordance with this quotation to confirm the order. Any changes to the quoted prices, quantities, or specifications must be mutually agreed upon in writing.\nAcceptance of Terms: Issuance of a Purchase Order by the Client in accordance with this quotation constitutes acceptance of these Terms & Conditions, subject to applicable law and any mutually agreed written amendments.";
 const QT_DEFAULT={
   contacts:[],
   terms:QT_TERMS
@@ -358,9 +380,26 @@ function qtCfg(){
   const saved=S.settings?.qt||{};
   return {
     ...saved,
-    terms:typeof saved.terms==='string'&&saved.terms.trim()?saved.terms:QT_DEFAULT.terms,
+    terms:saved.termsSet===2&&typeof saved.terms==='string'&&saved.terms.trim()?saved.terms:QT_DEFAULT.terms,
+    materialTerms:saved.termsSet===2?saved.materialTerms:'',
     contacts:Array.isArray(saved.contacts)?saved.contacts:QT_DEFAULT.contacts
   };
+}
+// An approved quotation keeps the standard text it was approved with, whatever is edited in settings later.
+function qtFreezeTerms(q){
+  const c=qtCfg(),kind=q.kind==='MT';
+  q.termsSet=2;q.stdTerms=kind?String(c.materialTerms||'').trim()||QT_MT_TERMS:c.terms;
+}
+// Those approved before the new terms keep the old text.
+const qtKeepsOldTerms=d=>!d.termsSet&&docStatus(d)==='approved';
+function qtOldTerms(){
+  const q=S.settings?.qt||{},own=q.termsSet===2;
+  return {terms:String((own?q.legacyTerms:q.terms)||'').trim()||QT_TERMS_V1,materialTerms:String((own?q.legacyMaterialTerms:q.materialTerms)||'').trim()||QT_MT_TERMS_V1};
+}
+// What must be stored with the settings so that the old texts are not lost.
+function qtTermsStamp(){
+  const q=S.settings?.qt||{};
+  return q.termsSet===2?{}:{termsSet:2,legacyTerms:q.terms||'',legacyMaterialTerms:q.materialTerms||''};
 }
 function saveQTSettings(e){
   e.preventDefault();
@@ -373,7 +412,7 @@ function saveQTSettings(e){
     return false;
   }
   const settings=S.settings;
-  S.settings={...settings,qt:{...config,terms,materialTerms}};
+  S.settings={...settings,qt:{...config,...qtTermsStamp(),terms,materialTerms}};
   if(!save()){S.settings=settings;return false;}
   const view=e.target.closest('details');
   if(view)view.open=true;
@@ -384,10 +423,10 @@ function saveQTContact(e){e.preventDefault();const f=Object.fromEntries(new Form
   const c={name:String(f.name||'').trim(),title:String(f.title||'').trim(),email:String(f.email||'').trim(),phone:String(f.phone||'').trim()};
   if(!c.name){toast('Contact name is required',true);return false;}
   const cfg=qtCfg();
-  S.settings={...S.settings,qt:{...cfg,contacts:[...cfg.contacts,c]}}; save(); render(); toast('Contact person added'); return false;}
+  S.settings={...S.settings,qt:{...(S.settings?.qt||{}),contacts:[...cfg.contacts,c]}}; save(); render(); toast('Contact person added'); return false;}
 function removeQTContact(i){const cfg=qtCfg();
   if(typeof avState==='function')avState('sper').open='';
-  S.settings={...S.settings,qt:{...cfg,contacts:cfg.contacts.filter((_,j)=>j!==i)}}; save(); render(); toast('Contact person removed');}
+  S.settings={...S.settings,qt:{...(S.settings?.qt||{}),contacts:cfg.contacts.filter((_,j)=>j!==i)}}; save(); render(); toast('Contact person removed');}
 const MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 function fmtDMY(v){if(!v) return ''; const [y,m,dd]=String(v).split('-'); return `${Number(dd)}-${MON[Number(m)-1]}-${String(y).slice(2)}`;}
 const QT_UOM_LIST=[['MONTHLY','Monthly'],['WEEKLY','Weekly'],['DAILY','Daily'],['HOURLY','Hourly'],['MTR','Meter (mtr)'],['PLOT','Plot'],['M2','Square meter (m²)'],['M3','Cubic meter (m³)'],['KG','Kilogram (kg)'],['TON','Ton'],['LTR','Litre (ltr)'],['SET','Set'],['PCS','Piece (pcs)'],['EA','Each (EA)'],['TRIP','Trip'],['LUMP','Lump sum'],['MINUTES','Minutes'],['DOZENS','Dozens'],['MM','Millimetre (mm)'],['CM','Centimetre (cm)'],['KM','Kilometre (km)'],['G','Gram (g)'],['LB','Pound (lb)'],['OZ','Ounce (oz)'],['IN','Inch (in)'],['FT','Foot (ft)'],['YD','Yard (yd)'],['MI','Mile (mi)'],['FT2','Square foot (ft²)'],['ML','Millilitre (ml)'],['FLOZ_US','Fluid ounce (US)'],['QT_US','Quart (US)'],['GAL_US','Gallon (US)'],['IN3','Cubic inch (in³)'],['FT3','Cubic foot (ft³)'],['KWH','kWh'],['UNITS','Units'],['PACK6','Pack of 6']];
@@ -417,7 +456,8 @@ function commercialUnitChoices(){
   return '<datalist id="commercialUnitChoices">'+QT_UOM_LIST.map(([,label])=>'<option value="'+esc(ERPText.text(label))+'"></option>').join('')+'</datalist>';
 }
 const QT_FOOTER_IMG="data:image/png;base64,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";
-const QT_MT_TERMS="Quotation Validity: This quotation is valid for seven (7) calendar days from the date of issue. Prices and material availability are subject to change after the validity period.\nPrice Terms: All prices are quoted in Saudi Riyals (SAR) and are based on the quantities and specifications stated in this quotation. Prices are subject to revision in the event of any changes to the scope of supply, quantities, specifications, or prevailing market conditions prior to order confirmation.\nDelivery Charges: All delivery and transportation charges to the agreed delivery location are included in the quoted prices. No additional delivery charges shall apply unless any change in the delivery location or special delivery requirements is mutually agreed upon in writing by both parties.\nMaterial Specifications: Materials shall be supplied according to the specifications and descriptions stated in the approved quotation or purchase order. Any changes requested by the Buyer may result in additional costs and revised delivery dates.\nInspection and Claims: The Buyer shall inspect the materials upon delivery. Any shortage, visible damage, or discrepancy shall be reported in writing within three (3) calendar days of delivery. This does not affect rights relating to latent defects or mandatory legal protections.\nReturns and Cancellation: Confirmed orders cannot be cancelled or returned without the Supplier's written approval, except where otherwise required by applicable law. Customized, specially ordered, or non-returnable materials are not eligible for return.\nOrder Confirmation: Orders shall be considered confirmed upon receipt of the official Purchase Order (PO) and/or advance payment, as applicable.\nPurchase Order (PO) Condition: The Client shall issue an official Purchase Order (PO) to SUMOU in accordance with this quotation to confirm the order. SUMOU's delivery commitment of 1-2 calendar days shall commence upon receipt of the Client's official PO, subject to material availability and the agreed payment terms. Any changes to the quoted prices, quantities, or specifications must be mutually agreed upon in writing.\nPayment Terms: Payment shall be made within sixty (60) calendar days from the invoice date.\nAcceptance of Terms: Issuance of a Purchase Order by the Client in accordance with this quotation constitutes acceptance of these Terms & Conditions, subject to applicable law and any mutually agreed written amendments.";
+const QT_MT_TERMS_V1="Quotation Validity: This quotation is valid for seven (7) calendar days from the date of issue. Prices and material availability are subject to change after the validity period.\nPrice Terms: All prices are quoted in Saudi Riyals (SAR) and are based on the quantities and specifications stated in this quotation. Prices are subject to revision in the event of any changes to the scope of supply, quantities, specifications, or prevailing market conditions prior to order confirmation.\nDelivery Charges: All delivery and transportation charges to the agreed delivery location are included in the quoted prices. No additional delivery charges shall apply unless any change in the delivery location or special delivery requirements is mutually agreed upon in writing by both parties.\nMaterial Specifications: Materials shall be supplied according to the specifications and descriptions stated in the approved quotation or purchase order. Any changes requested by the Buyer may result in additional costs and revised delivery dates.\nInspection and Claims: The Buyer shall inspect the materials upon delivery. Any shortage, visible damage, or discrepancy shall be reported in writing within three (3) calendar days of delivery. This does not affect rights relating to latent defects or mandatory legal protections.\nReturns and Cancellation: Confirmed orders cannot be cancelled or returned without the Supplier's written approval, except where otherwise required by applicable law. Customized, specially ordered, or non-returnable materials are not eligible for return.\nOrder Confirmation: Orders shall be considered confirmed upon receipt of the official Purchase Order (PO) and/or advance payment, as applicable.\nPurchase Order (PO) Condition: The Client shall issue an official Purchase Order (PO) to SUMOU in accordance with this quotation to confirm the order. SUMOU's delivery commitment of 1-2 calendar days shall commence upon receipt of the Client's official PO, subject to material availability and the agreed payment terms. Any changes to the quoted prices, quantities, or specifications must be mutually agreed upon in writing.\nPayment Terms: Payment shall be made within sixty (60) calendar days from the invoice date.\nAcceptance of Terms: Issuance of a Purchase Order by the Client in accordance with this quotation constitutes acceptance of these Terms & Conditions, subject to applicable law and any mutually agreed written amendments.";
+const QT_MT_TERMS="Quotation Validity: This quotation is valid for seven (7) calendar days from the date of issue. Prices and material availability are subject to change after the validity period.\nPrice Terms: All prices are quoted in Saudi Riyals (SAR) and are based on the quantities and specifications stated in this quotation. Prices are subject to revision in the event of any changes to the scope of supply, quantities, specifications, or prevailing market conditions prior to order confirmation.\nDelivery Charges: All delivery and transportation charges to the agreed delivery location are included in the quoted prices. No additional delivery charges shall apply unless any change in the delivery location or special delivery requirements is mutually agreed upon in writing by both parties.\nMaterial Specifications: Materials shall be supplied according to the specifications and descriptions stated in the approved quotation or purchase order. Any changes requested by the Buyer may result in additional costs and revised delivery dates.\nInspection and Claims: The Buyer shall inspect the materials upon delivery. Any shortage, visible damage, or discrepancy shall be reported in writing within three (3) calendar days of delivery. This does not affect rights relating to latent defects or mandatory legal protections.\nReturns and Cancellation: Confirmed orders cannot be cancelled or returned without the Supplier's written approval, except where otherwise required by applicable law. Customized, specially ordered, or non-returnable materials are not eligible for return.\nOrder Confirmation: Orders shall be considered confirmed upon receipt of the official Purchase Order (PO) and/or advance payment, as applicable.\nPurchase Order (PO) Condition: The Client shall issue an official Purchase Order (PO) to SUMOU in accordance with this quotation to confirm the order. SUMOU's delivery commitment of 1-3 calendar days shall commence upon receipt of the Client's official PO, subject to material availability and the agreed payment terms. Any changes to the quoted prices, quantities, or specifications must be mutually agreed upon in writing.\nPayment Terms: Payment shall be made within sixty (60) calendar days from the invoice date.\nAcceptance of Terms: Issuance of a Purchase Order by the Client in accordance with this quotation constitutes acceptance of these Terms & Conditions, subject to applicable law and any mutually agreed written amendments.\nDelivery Time: Delivery can be given within 1-3 days after issuing purchase order.";
 // material terms: when a transportation charge is entered, the delivery clause says it is charged in addition
 const QT_MT_TERMS_TRANSPORT=QT_MT_TERMS.split("All delivery and transportation charges to the agreed delivery location are included in the quoted prices. No additional delivery charges shall apply unless any change in the delivery location or special delivery requirements is mutually agreed upon in writing by both parties.").join("Transportation charges to the agreed delivery location are shown separately in the price schedule and are charged in addition to the material prices. Any change in the delivery location or special delivery requirements must be mutually agreed upon in writing by both parties.");
 function mtTermsFor(d,cfg=qtCfg()){
@@ -443,10 +483,14 @@ function quotationTermsAndClosing(text,contacts){
 }
 function quotationDocumentTerms(d,cfg=qtCfg()){
   const contacts=[d.contact,...cfg.contacts];
-  const template=quotationTermsAndClosing(d.kind==='MT'?mtTermsFor(d,cfg):cfg.terms,contacts);
+  const old=qtKeepsOldTerms(d),kept=docStatus(d)==='approved'&&String(d.stdTerms||'').trim();
+  const use=old?{...cfg,...qtOldTerms()}:kept?{...cfg,terms:kept,materialTerms:kept}:cfg;
+  const template=quotationTermsAndClosing(d.kind==='MT'?mtTermsFor(d,use):use.terms,contacts);
   const special=quotationTermsAndClosing(d.conditions,contacts);
   // A quotation can leave out or change standard clauses for itself (59-quote-terms).
-  const standard=commercialVatItems(typeof qteApply==='function'?qteApply(d,commercialTermItems(template.terms)):commercialTermItems(template.terms),d.vatShow).map(text=>qtDMY(d.validUntil)?text.replace(/^Quotation Validity: This quotation is valid for seven \(7\) calendar days from the date of issue\./i,'Quotation Validity: This quotation is valid until '+qtDMY(d.validUntil)+'.'):text);
+  const own=typeof qteApply==='function'?qteApply(d,commercialTermItems(template.terms)):commercialTermItems(template.terms);
+  // Equipment quotations print their VAT clause also when the VAT is shown in the totals.
+  const standard=(!old&&d.kind!=='MT'&&own.some(vatLine)?own:commercialVatItems(own,d.vatShow)).map(text=>qtDMY(d.validUntil)?text.replace(/^Quotation Validity: This quotation is valid for [a-z-]+ \(\d+\) calendar days from the date of issue\./i,'Quotation Validity: This quotation is valid until '+qtDMY(d.validUntil)+'.'):text);
   const additional=commercialTermItems(special.terms).filter(text=>!d.vatShow||!vatLine(text));
   const items=commercialApplyPayment([...standard,...additional],d.payTerms);
   return {items,closing:[...new Set([...template.closing,...special.closing])]};
@@ -456,143 +500,131 @@ const QT_PAY_SENTENCE={ADVANCE:'Full payment shall be made in advance, before co
 const QT_PAY_LABEL=Object.fromEntries(QT_PAY_TERMS.filter(x=>x[0]).map(([v,l])=>[v,l]));
 const qtDMY=x=>{const s=String(x||''); return /^\d{4}-\d{2}-\d{2}$/.test(s)?s.slice(8,10)+'/'+s.slice(5,7)+'/'+s.slice(0,4):'';};
 const qtRevNo=q=>((q&&q.rev)||0)>0?String(q.rev).padStart(4,'0'):'-';
+/* Quotation print: the owner's design (quotation PDFs, 28 Dec 2026). Sizes are taken from those files. */
+function qtTermItem(text){
+  const m=String(text).match(/^([^:\n]{2,60}:)(\s[\s\S]*)$/);
+  return m?'<b>'+esc(m[1])+'</b>'+commercialTermHtml(m[2]):commercialTermHtml(String(text));
+}
 function qtHtml(d){
   d=customerCopy(d);
   const cfg=qtCfg(), cu=custById(d.customerId)||{}, ct=d.contact||cfg.contacts[0]||{name:'',title:'',email:''};
-  const paras=t=>String(t||'').split('\n').map(x=>x.trim()).filter(Boolean);
-  const units=[...new Set(d.lines.map(l=>String(l.unit||'').toUpperCase()).filter(Boolean))];
-  const priceHead='PRICE';
-  const rows=d.lines.map((l,i)=>`<tr><td class="c">${i+1}</td><td>${l.descAr?`<span dir="auto">${esc(l.descAr)}</span><br>`:''}${esc(l.desc)}</td><td class="c">${esc(commercialUnitLabel(l.unit,true))}</td><td class="r">${SR}${fmt(l.price)}</td><td class="c">${l.mob?SR+(isNaN(Number(l.mob))?esc(l.mob):fmt(Number(l.mob))):'N/A'}</td></tr>`).join('');
-  const tsBlock=(d.useTimesheet&&d.timesheet&&d.timesheet.length)?`<div class="band">${ERPText.markupLabel("Timesheet")}</div><table class="tbl"><thead><tr><th>${ERPText.markupLabel("Date")}</th><th>${ERPText.markupLabel("Equipment")}</th><th>${ERPText.markupLabel("Basis")}</th><th class="r">${ERPText.markupLabel("Qty")}</th><th class="r">${ERPText.markupLabel("Rate")}</th><th class="r">${ERPText.markupLabel("Amount")}</th><th>${ERPText.markupLabel("Remarks")}</th></tr></thead><tbody>
-    ${d.timesheet.map(r=>`<tr><td>${r.date}</td><td>${esc(r.equipment)}</td><td>${BASIS_LABEL[r.basis]}</td><td class="r">${r.qty}</td><td class="r">${fmt(r.rate)}</td><td class="r">${fmt(r2(r.qty*r.rate))}</td><td>${esc(r.remarks||'')}</td></tr>`).join('')}</tbody></table>`:'';
+  const L=t=>ERPText.markupLabel(t), isMT=d.kind==='MT';
+  const desc=l=>(l.descAr?`<span dir="auto">${esc(l.descAr)}</span><br>`:'')+esc(l.desc);
+  const money=v=>SR+fmt(v);
+  const mob=v=>v?(isNaN(Number(v))?esc(v):money(Number(v))):'N/A';
+  const th=(cls,w,t)=>`<th class="${cls}" style="width:${w}%">${L(t)}</th>`;
+  const eqTable=`<table class="qt-items"><thead><tr>${th('c',9,'Sl no.')}${th('',48.5,'Description')}${th('c',10,'UOM')}${th('r',18,'Price')}${th('c',14.5,'Mob de mob')}</tr></thead><tbody>${d.lines.map((l,i)=>`<tr><td class="c">${i+1}</td><td>${desc(l)}</td><td class="c">${esc(commercialUnitLabel(l.unit,true))}</td><td class="r">${money(l.price)}</td><td class="c">${mob(l.mob)}</td></tr>`).join('')}</tbody></table>`;
+  const tRow=d.transport?`<tr><td class="c"></td><td>${L('Transportation charges')}</td><td></td><td></td><td></td><td></td><td class="r">${money(d.transport)}</td></tr>`:'';
+  const mtTable=`<table class="qt-items"><thead><tr>${th('c',7,'Sl no.')}${th('',35,'Product')}${th('c',10,'Brand')}${th('c',10,'Quantity')}${th('c',12,'UOM')}${th('r',12,'Price')}${th('r',14,'Total price')}</tr></thead><tbody>${d.lines.map((l,i)=>`<tr><td class="c">${i+1}</td><td>${desc(l)}</td><td class="c">${esc(l.brand||'')}</td><td class="c">${esc(l.qty)}</td><td class="c">${esc(commercialUnitLabel(l.unit))}</td><td class="r">${money(l.price)}</td><td class="r">${money(r2(Number(l.qty)*Number(l.price)))}</td></tr>`).join('')}${tRow}</tbody></table>`;
+  const tot=(label,v,grand)=>`<tr${grand?' class="grand"':''}><td>${L(label)}</td><td>${money(v)}</td></tr>`;
+  const totals=d.vatShow?`<table class="qt-totals"><tbody>${tot('Subtotal (excl. VAT)',d.net)}${tot('VAT',d.vat)}${tot('Grand total (incl. VAT)',d.total,true)}</tbody></table>`:'';
+  const tsBlock=(d.useTimesheet&&d.timesheet&&d.timesheet.length)?`<div class="qt-sub">${L('Timesheet')}</div><table class="qt-items"><thead><tr><th>${L('Date')}</th><th>${L('Equipment')}</th><th>${L('Basis')}</th><th class="r">${L('Qty')}</th><th class="r">${L('Rate')}</th><th class="r">${L('Amount')}</th><th>${L('Remarks')}</th></tr></thead><tbody>${d.timesheet.map(r=>`<tr><td>${r.date}</td><td>${esc(r.equipment)}</td><td>${BASIS_LABEL[r.basis]}</td><td class="r">${r.qty}</td><td class="r">${fmt(r.rate)}</td><td class="r">${fmt(r2(r.qty*r.rate))}</td><td>${esc(r.remarks||'')}</td></tr>`).join('')}</tbody></table>`:'';
   const {items,closing}=quotationDocumentTerms(d,cfg);
-  const termsList=commercialList(items);
+  const termsList=items.map(t=>'<li dir="auto">'+qtTermItem(t)+'</li>').join('');
   const closingHtml=closing.length?'<div class="qt-closing" dir="auto">'+commercialTermHtml(closing.join('\n'))+'</div>':'';
-  const isMT=d.kind==='MT';
-  const eqTable=`<table class="tbl"><thead><tr><th class="c" style="width:5%">${ERPText.markupLabel("NO.")}</th><th>${ERPText.markupLabel("DESCRIPTION")}</th><th class="c" style="width:10%">${ERPText.markupLabel("UOM")}</th><th class="c" style="width:18%">${priceHead}</th><th class="c" style="width:18%">MOB / DEMOB</th></tr></thead><tbody>\n    ${rows}\n  </tbody></table>`;
-  const mtRows=d.lines.map((l,i)=>`<tr><td class="c">${i+1}</td><td>${l.descAr?`<span dir="auto">${esc(l.descAr)}</span><br>`:''}${esc(l.desc)}</td><td class="c">${esc(l.brand||'')}</td><td class="c">${esc(l.qty)}</td><td class="c">${esc(commercialUnitLabel(l.unit))}</td><td class="r">${SR}${fmt(l.price)}</td><td class="r">${SR}${fmt(r2(Number(l.qty)*Number(l.price)))}</td></tr>`).join('');
-  const tRow=d.transport?`<tr><td class="c"></td><td>${ERPText.markupLabel("Transportation charges")}</td><td class="c"></td><td class="c"></td><td class="c"></td><td class="r"></td><td class="r">${SR}${fmt(d.transport)}</td></tr>`:'';
-  const mtTable=`<table class="tbl"><thead><tr><th class="c" style="width:5%">${ERPText.markupLabel("NO.")}</th><th>${ERPText.markupLabel("PRODUCT")}</th><th class="c" style="width:12%">${ERPText.markupLabel("BRAND")}</th><th class="c" style="width:9%">${ERPText.markupLabel("QTY")}</th><th class="c" style="width:10%">${ERPText.markupLabel("UOM")}</th><th class="r" style="width:15%">${ERPText.markupLabel("PRICE")}</th><th class="r" style="width:18%">${ERPText.markupLabel("TOTAL PRICE")}</th></tr></thead><tbody>${mtRows}${tRow}</tbody></table>`;
+  const ids=[cu.vatNo?`<span>${L('VAT No.')} <bdi>${esc(cu.vatNo)}</bdi></span>`:'',...commercialPartyFields(cu,d.attention).filter(([k])=>k!=='Attention').map(([k,v])=>`<span>${k} <bdi>${esc(v)}</bdi></span>`)].join('');
+  const attention=commercialPartyFields(cu,d.attention).find(([k])=>k==='Attention');
+  const party=`<div class="nm">${esc(cu.name||'')}</div>${cu.nameAr?`<div dir="rtl" class="ar">${esc(cu.nameAr)}</div>`:''}${cu.address?`<div>${esc(cu.address).replace(/\n/g,'<br>')}</div>`:''}${ids?`<div class="ids">${ids}</div>`:''}${attention?`<div>Attention: <b><bdi>${esc(attention[1])}</bdi></b></div>`:''}`;
+  const contact=`<div class="nm">${esc(ct.name)}</div>${ct.title?`<div>${L('Designation:')} ${esc(ct.title)}</div>`:''}${ct.email?`<div>${L('Email:')} ${esc(ct.email)}</div>`:''}${ct.phone?`<div>${L('Contact no.:')} ${esc(ct.phone)}</div>`:''}`;
+  const note=L('This document is not a tax invoice and does not post to the ledger.');
   return sumouSheet(`<!doctype html><html lang="${ERPText.language}" dir="${ERPText.direction}"><head><meta charset="utf-8"><title>${esc(d.no)}</title><style>
+  ${QT_FONT_CSS}
   @page{size:A4;margin:10mm 12mm 18mm;
-    @bottom-center{content:"Page " counter(page) " of " counter(pages);white-space:pre;text-align:center;font-size:8.5px;line-height:1.5;color:#657383;font-family:Calibri,Carlito,Arial,sans-serif}}
-  *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
-  body{font-family:Calibri,Carlito,Arial,sans-serif;color:#263442;font-size:12px;margin:0;padding:0 6px}
+    @bottom-center{content:"Page " counter(page) " of " counter(pages);white-space:pre;text-align:center;font-size:8px;color:#657383;font-family:QtPoppins,Arial,sans-serif}}
+  *{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  body{font-family:QtPoppins,Calibri,Carlito,Arial,sans-serif;color:#222b36;font-size:11.8px;line-height:1.5;margin:0;padding:0 6px}
+  table.sl-frame>tbody>tr>td{padding:0 7.6mm!important}
+  img.sl-mark{opacity:.5!important}
   .lh{width:100%;display:block}
-  .rule{height:3px;background:#173B63;margin-top:6px}
-  .hbar{display:flex;justify-content:space-between;align-items:flex-end;margin-top:12px}
-  .qbox{background:#173B63;color:#fff;font-size:20px;font-weight:bold;letter-spacing:.5px;padding:12px 22px}
-  .qno .val{font-size:14px}
-  .gap{height:8px}
-  .strip{background:#EEF2F6;border:1px solid #DCE5EE;padding:8px 12px;margin-top:10px}
-  .strip table{width:100%;border-collapse:collapse}
-  .strip td{vertical-align:top;padding:5px 8px;width:25%}
-  .lbl{font-size:9.5px;color:#657383;letter-spacing:.4px;font-weight:bold;text-transform:uppercase}
-  .val{font-size:12px;color:#263442;margin-top:3px;line-height:1.45}
-  .sec{background:#173B63;color:#fff;font-weight:bold;font-size:12px;letter-spacing:.4px;padding:6px 10px;margin-top:16px}
-  .subject{margin-top:14px;font-size:12.5px;color:#263442}
-  .intro{margin:6px 0 0;font-size:12px;line-height:1.5;color:#263442}
-  table.tbl{width:100%;border-collapse:collapse}
-  table.tbl th{background:#DCE5EE;color:#173B63;font-size:11px;padding:6px;border:1px solid #DCE5EE}
-  table.tbl td{padding:6px;border-bottom:1px solid #DCE5EE;vertical-align:middle;font-size:11.5px}
-  table.tbl tr:nth-child(even) td{background:#F8FAFC}
-  .c{text-align:center} .r{text-align:right;white-space:nowrap} .tot td{font-weight:bold}
-  .terms{padding:8px 12px;border:1px solid #DCE5EE;border-top:0;background:#F8FAFC}
-  .terms ol{margin:0;padding-left:20px} .terms li{margin:var(--qt-term-gap,4px) 0;font-size:var(--qt-term-size,11.5px);line-height:var(--qt-term-leading,1.45);overflow-wrap:anywhere;break-inside:avoid;page-break-inside:avoid}
-  .qt-terms-page{margin-top:18px;display:flow-root}.qt-terms-inner{display:flow-root;zoom:var(--qt-term-zoom,1);box-sizing:border-box}.qt-terms-inner>.sec{margin-top:0}.qt-terms-inner table.sign{margin-top:var(--qt-sign-gap,26px)}.qt-fit-warning{padding:8px 12px;margin:8px 0;background:#fff5dc;color:#805517;border:1px solid #e9cf99;font-size:12px}
-  table.sign{width:100%;border-collapse:collapse;margin-top:26px} table.sign td{width:50%;vertical-align:top;padding:0 12px}
-  .sign .h{color:#173B63;font-weight:bold;font-size:11px;letter-spacing:.4px;border-bottom:1px solid #DCE5EE;padding-bottom:4px;margin-bottom:12px}
-  .line{border-bottom:1px solid #263442;height:28px}
-  .note{font-size:10px;color:#657383;margin-top:14px}
-  .qfoot{display:block;width:100%;margin-top:16px}
-  @media print{.noprint{display:none!important}.qt-terms-page{break-before:auto;page-break-before:auto;break-inside:avoid-page;page-break-inside:avoid;margin:0}.qt-terms-inner{break-inside:avoid-page;page-break-inside:avoid}table.tbl tr{break-inside:avoid-page;page-break-inside:avoid}.sec{break-after:avoid-page;page-break-after:avoid}}
-  ${commercialDocumentCss()}
-  .strip{background:white;border:1px solid var(--line);border-radius:5px;padding:0;margin:0 0 12px;break-inside:avoid-page}
-  .strip table{table-layout:fixed}.strip td{padding:10px;overflow-wrap:anywhere}.strip td+td{border-left:1px solid var(--line)}
-  .strip td:last-child{background:var(--pale)}.lbl{font-size:10px;color:#65788B;letter-spacing:.5px}.val{font-size:12px;margin-top:2px;line-height:1.45}
-  .subject{background:var(--pale);padding:10px 12px;border-left:3px solid var(--ink);margin-top:12px;overflow-wrap:anywhere;break-inside:avoid-page}
-  .subject b{color:var(--ink)}.intro{line-height:1.5;margin:9px 0 0}
-  .qt-terms-inner .doc-cont{margin-bottom:8px}
-  table.sign{border:1px solid var(--line);table-layout:fixed;break-inside:avoid-page}table.sign td{padding:10px 12px}.sign td+td{border-left:1px solid var(--line)}
-  .sign .h{margin:0 0 8px;padding-bottom:5px}.line{height:29px;border-bottom:1px solid #AEBECD}
-  /* The print browser is the paginator. The terms block is indivisible but not forced to a new page. */
-  .qt-commercial{display:flow-root}
-  .qt-commercial .intro{margin:9px 0 10px}
-  .qt-commercial .doc-heading{margin:11px 0 9px;padding-bottom:8px}
-  .qt-commercial .strip{margin-bottom:9px}
-  .qt-commercial .strip td{padding:8px 10px}
-  .qt-commercial .gap{height:5px}
-  .qt-terms-page{margin:0;padding:12px 0 0;border:0;display:flow-root;break-inside:avoid-page;page-break-inside:avoid}
-  .qt-terms-inner{display:flow-root;break-inside:avoid-page;page-break-inside:avoid}
-  .qt-terms-heading{display:flex;align-items:center;justify-content:space-between;gap:10px}
-  .qt-terms-heading span:last-child{font-size:10px;color:#65788B;font-weight:600;letter-spacing:0;overflow-wrap:anywhere}
-  .qt-terms-inner .sec{margin:0 0 5px;padding-top:4px;padding-bottom:4px}
-  .qt-terms-inner .terms{padding:6px 10px}
-  .qt-closing{margin:8px 0 0;padding-inline-start:10px;color:#43576A;font-size:var(--qt-term-size,11.5px);line-height:var(--qt-term-leading,1.45);overflow-wrap:anywhere;break-inside:avoid}
-  .qt-terms-inner table.sign td{padding:7px 10px}
-  .qt-terms-inner .line{height:23px}
-  .qt-terms-inner .note{margin-top:8px}
-  @media print{.qt-terms-page{margin:0;padding:12px 0 0;border:0;break-before:auto;page-break-before:auto;break-inside:avoid-page;page-break-inside:avoid}}
-
+  .qt-top{display:flex;justify-content:space-between;align-items:flex-start;gap:14px;margin:0 0 5px}
+  .qt-top h1{font-size:18.5px;color:#002A5C;margin:7px 0 0;line-height:1.3}
+  .qt-meta{display:grid;grid-template-columns:auto auto auto auto;column-gap:10px;font-size:11px;line-height:16px;white-space:nowrap}
+  .qt-meta b{color:#002A5C}
+  .qt-boxes{display:grid;grid-template-columns:1fr 1fr;gap:2.8mm;break-inside:avoid-page}
+  .qt-box{border:1px solid #B8C4D4;min-width:0}
+  .qt-box h3{margin:0;background:#DCE3ED;color:#002A5C;font-size:11.8px;line-height:16px;padding:5px 12px}
+  .qt-box>div{padding:7px 12px 8px;line-height:18px;overflow-wrap:anywhere}
+  .qt-box .nm{font-weight:700;color:#002A5C}.qt-box .ar{text-align:left}
+  .qt-box .ids span{display:inline-block;margin-inline-end:14px}
+  .qt-intro{margin:7px 0}
+  table.qt-items,table.qt-totals{border-collapse:collapse}
+  table.qt-items{width:100%}
+  table.qt-items th{background:#002A5C;color:#fff;font-size:11.4px;padding:6px 8px;line-height:16px;text-align:start}
+  table.qt-items td{padding:6px 8px;border-bottom:1px solid #B8C4D4;font-size:12.6px;line-height:19px;vertical-align:middle;overflow-wrap:anywhere}
+  table.qt-items .c{text-align:center}table.qt-items .r{text-align:end;white-space:nowrap}
+  table.qt-totals{width:44.7%;margin:8px 0 0;margin-inline-start:auto;break-inside:avoid-page}
+  table.qt-totals td{padding:4px 12px;font-size:12.6px;line-height:18px;border-bottom:1px solid #B8C4D4}
+  table.qt-totals td+td{text-align:end;white-space:nowrap}
+  table.qt-totals .grand td{background:#002A5C;color:#fff;font-weight:700;font-size:14.4px;padding:6px 12px;border:0}
+  .qt-sub{color:#002A5C;font-weight:700;margin:10px 0 4px}
+  .qt-terms-page{margin:0;padding:8px 0 0;display:flow-root;break-inside:avoid-page;page-break-inside:avoid}
+  .qt-terms-inner{display:flow-root;zoom:var(--qt-term-zoom,1);break-inside:avoid-page;page-break-inside:avoid}
+  .qt-terms-box{border:1px solid #B8C4D4}
+  .qt-terms-heading{background:#E8ECF3;color:#002A5C;font-weight:700;font-size:14.4px;line-height:18px;padding:5px 11px;border-bottom:1px solid #B8C4D4}
+  .terms{padding:5px 12px 3px}
+  .terms ol{margin:0;padding:0;list-style:none;counter-reset:qt}
+  .terms li{counter-increment:qt;position:relative;padding-inline-start:35px;margin:0 0 var(--qt-term-gap,3px);font-size:var(--qt-term-size,11px);line-height:var(--qt-term-leading,1.35);overflow-wrap:anywhere;break-inside:avoid}
+  .terms li::before{content:counter(qt,decimal-leading-zero);position:absolute;inset-inline-start:0;font-weight:700;color:#002A5C}
+  .terms li b{color:#111a26}
+  .qt-closing{margin:2px 0 6px;padding-inline-start:35px;font-size:var(--qt-term-size,11px);line-height:var(--qt-term-leading,1.35);overflow-wrap:anywhere;break-inside:avoid}
+  .qt-signs{margin-top:var(--qt-sign-gap,9px)}
+  .qt-signs .qt-box>div{height:var(--qt-sign-height,23mm)}
+  .note{font-size:11.8px;color:#5c6773;text-align:center;margin:10px 0 0}
+  .qt-fit-warning{padding:8px 12px;margin:8px 0;background:#fff5dc;color:#805517;border:1px solid #e9cf99;font-size:12px}
+  .doc-toolbar{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:8px 7.6mm}
+  @media print{.noprint{display:none!important}table.qt-items tr{break-inside:avoid-page;page-break-inside:avoid}}
   </style></head><body>
-  <div class="noprint doc-toolbar"><span>Quotation print preview · A4</span><button onclick="fitQuotationTerms();window.print()">${ERPText.markupLabel("Print / Save as PDF")}</button></div><div class="noprint qt-fit-warning" id="qtFitWarning" hidden></div>
-  <div id="qtCommercial" class="qt-commercial"><img class="lh" src="${LETTERHEAD}" alt="${ERPText.markupLabel("Company letterhead")}">
-  <div class="rule"></div>
-  <div class="doc-heading"><div><div class="doc-kicker">${isMT?ERPText.text("Material supply"):'Equipment supply'} · Commercial offer</div><h1 class="doc-title">${ERPText.markupLabel("QUOTATION")}</h1></div><div class="doc-ref"><div class="doc-label">Quotation no.</div><strong>${esc(d.no)}</strong></div></div>
-  <div class="strip"><table><tr>
-    <td style="width:38%"><div class="lbl">${ERPText.markupLabel("Customer")}</div><div class="val"><b>${esc(cu.name||'')}</b>${cu.nameAr?`<div dir="rtl" style="text-align:left">${esc(cu.nameAr)}</div>`:''}${cu.address?`<div>${esc(cu.address).replace(/\n/g,'<br>')}</div>`:''}${cu.vatNo?`<div>${ERPText.markupLabel("VAT No.")} ${esc(cu.vatNo)}</div>`:''}${commercialPartyHtml(cu,d.attention)}</div></td>
-    <td style="width:32%"><div class="lbl">${ERPText.markupLabel("Sumou contact")}</div><div class="val"><b>${esc(ct.name)}</b>${ct.title?("<br>"+ERPText.markupLabel("Designation:")+" ")+esc(ct.title):''}${ct.email?("<br>"+ERPText.markupLabel("Email:")+" ")+esc(ct.email):''}${ct.phone?("<br>"+ERPText.markupLabel("Contact no.:")+" ")+esc(ct.phone):''}</div></td>
-    <td style="width:30%"><div class="lbl">${ERPText.markupLabel("Date")}</div><div class="val">${qtDMY(d.date)}</div>
-        <div class="gap"></div><div class="lbl">${ERPText.markupLabel("Expire date")}</div><div class="val">${qtDMY(d.validUntil)}</div>
-        <div class="gap"></div><div class="lbl">${ERPText.markupLabel("Revise no.")}</div><div class="val">${qtRevNo(d)}</div></td>
-  </tr></table></div>
-  <p class="intro">We are pleased to submit our commercial quotation for the supply of ${isMT?'materials':ERPText.text("equipment")} as per your requirements.</p>
+  <div class="noprint doc-toolbar"><span>Quotation print preview · A4</span><button onclick="fitQuotationTerms();window.print()">${L('Print / Save as PDF')}</button></div><div class="noprint qt-fit-warning" id="qtFitWarning" hidden></div>
+  <div id="qtCommercial" class="qt-commercial" style="display:flow-root"><img class="lh" src="${LETTERHEAD}" alt="${L('Company letterhead')}">
+  <div class="qt-top"><h1>${L('Quotation')}</h1><div class="qt-meta"><span>${L('Quotation no.')}</span><b>${esc(d.no)}</b><span>${L('Date')}</span><b>${qtDMY(d.date)}</b><span>${L('Expire date')}</span><b>${qtDMY(d.validUntil)}</b><span>${L('Revise no.')}</span><b>${qtRevNo(d)}</b></div></div>
+  <div class="qt-boxes"><div class="qt-box"><h3>${L('Customer')}</h3><div>${party}</div></div><div class="qt-box"><h3>${L('Sumou contact')}</h3><div>${contact}</div></div></div>
+  <p class="qt-intro">We are pleased to submit our commercial quotation for the supply of ${isMT?'materials':'equipment'} as per your requirements.</p>
   ${isMT?mtTable:eqTable}
-  ${commercialTotals(d)}
+  ${totals}
   ${tsBlock}</div>
   <section class="qt-terms-page" aria-label="Quotation terms and conditions"><div class="qt-terms-inner" id="qtTermsInner">
-  <div class="sec qt-terms-heading"><span>${ERPText.markupLabel("TERMS &amp; CONDITIONS")}</span><span>${esc(d.no)}</span></div>
-  <div class="terms"><ol>${termsList}</ol></div>${closingHtml}
-  <table class="sign"><tr><td><div class="h">${ERPText.markupLabel("PREPARED BY")}</div><div class="line"></div></td><td><div class="h">${ERPText.markupLabel("APPROVED BY")}</div><div class="line"></div></td></tr></table>
-  <p class="note">${ERPText.markupLabel("This document is not a tax invoice and does not post to the ledger.")}</p>
+  <div class="qt-terms-box"><div class="qt-terms-heading">${L('Terms and conditions')}</div><div class="terms"><ol>${termsList}</ol>${closingHtml}</div></div>
+  <div class="qt-boxes qt-signs"><div class="qt-box"><h3>${L('Prepared by')}</h3><div></div></div><div class="qt-box"><h3>${L('Approved by')}</h3><div></div></div></div>
+  <p class="note"><span id="qtOnePage" hidden>Page 1 of 1 · </span>${note}</p>
   </div></section>
   <script>
   function fitQuotationTerms(){
     const section=document.getElementById('qtTermsInner'), commercial=document.getElementById('qtCommercial');
     if(!section||!commercial)return;
-    const warning=document.getElementById('qtFitWarning');
+    const warning=document.getElementById('qtFitWarning'), frame=!!document.querySelector('.sl-frame');
     // Measure at the actual printable A4 width, using rendered text and image dimensions, not row counts.
     const probe=document.createElement('div');
-    probe.style.cssText='position:absolute;left:-100000px;top:0;visibility:hidden;width:calc('+(document.querySelector('.sl-frame')?188:186)+'mm - 12px);box-sizing:border-box;pointer-events:none;';
+    probe.style.cssText='position:absolute;left:-100000px;top:0;visibility:hidden;width:calc('+(frame?'194.8mm':'186mm - 12px')+');box-sizing:border-box;pointer-events:none;';
     const pricing=commercial.cloneNode(true);pricing.removeAttribute('id');
     const termsPage=section.parentElement.cloneNode(true);
     const clone=termsPage.querySelector('.qt-terms-inner');clone.removeAttribute('id');
     probe.append(pricing,termsPage);document.body.appendChild(probe);
-    const ruler=document.createElement('div');ruler.style.height=document.querySelector('.sl-frame')?'240mm':'265mm'; /* less room with the Sumou letterhead */ probe.appendChild(ruler);
-    const maxHeight=ruler.getBoundingClientRect().height;ruler.remove();
+    const mm=h=>{const r=document.createElement('div');r.style.height=h+'mm';probe.appendChild(r);const px=r.getBoundingClientRect().height;r.remove();return px;};
+    const onePage=mm(frame?250:265), laterPage=mm(frame?240:265);
     const pricingHeight=pricing.getBoundingClientRect().height;
-    const styles=[[11.5,1.45,4,18],[11.5,1.38,3,14],[11,1.35,2.5,12],[10.5,1.32,2,10]];
-    function apply(el,style,zoom=1){const [size,leading,gap,signGap]=style;el.style.setProperty('--qt-term-size',size+'px');el.style.setProperty('--qt-term-leading',String(leading));el.style.setProperty('--qt-term-gap',gap+'px');el.style.setProperty('--qt-sign-gap',signGap+'px');el.style.setProperty('--qt-term-zoom',String(zoom));}
+    const total=()=>pricingHeight+termsPage.getBoundingClientRect().height;
+    const styles=[[11,1.35,3,9],[11,1.3,2,7,21],[10.5,1.28,2,6,19],[10,1.25,1.5,5,17]];
+    function apply(el,style,zoom=1){const [size,leading,gap,signGap,signHeight=23]=style;el.style.setProperty('--qt-sign-height',signHeight+'mm');el.style.setProperty('--qt-term-size',size+'px');el.style.setProperty('--qt-term-leading',String(leading));el.style.setProperty('--qt-term-gap',gap+'px');el.style.setProperty('--qt-sign-gap',signGap+'px');el.style.setProperty('--qt-term-zoom',String(zoom));}
     let style=styles[0],zoom=1;
     apply(clone,style);
-    // Prefer the regular type size; use modest compaction only if this avoids an extra page.
-    if(pricingHeight+termsPage.getBoundingClientRect().height>maxHeight&&pricingHeight<maxHeight){
-      for(const candidate of styles.slice(1)){
-        apply(clone,candidate);
-        if(pricingHeight+termsPage.getBoundingClientRect().height<=maxHeight){style=candidate;break;}
-      }
+    // Prefer the regular type size; use modest compaction only if this keeps the quotation on one page.
+    if(total()>onePage&&pricingHeight<onePage){
+      for(const candidate of styles.slice(1)){apply(clone,candidate);if(total()<=onePage){style=candidate;break;}}
       apply(clone,style);
     }
+    const single=total()<=onePage;
     // A long terms block must fit a full page, regardless of the preceding commercial pages.
-    if(termsPage.getBoundingClientRect().height>maxHeight){
-      for(let size=11;size>=9.5;size-=.5){
-        style=[size,1.28,2,10];apply(clone,style);
-        if(termsPage.getBoundingClientRect().height<=maxHeight)break;
-      }
-      const topGap=12, height=clone.getBoundingClientRect().height;
-      if(height+topGap>maxHeight)zoom=Math.min(1,(maxHeight-topGap-4)/height);
+    if(!single&&termsPage.getBoundingClientRect().height>laterPage){
+      for(let size=10;size>=9;size-=.5){style=[size,1.22,1.5,5];apply(clone,style);if(termsPage.getBoundingClientRect().height<=laterPage)break;}
+      const height=clone.getBoundingClientRect().height;
+      if(height+8>laterPage)zoom=Math.min(1,(laterPage-12)/height);
     }
     apply(section,style,zoom);probe.remove();
+    // One page: the page line is in the closing note, and the footer art sits at the foot of the sheet.
+    document.getElementById('qtOnePage').hidden=!single;
+    let one=document.getElementById('qtOne');
+    if(single&&!one){one=document.createElement('style');one.id='qtOne';one.textContent='@page{mar'+'gin:0;@bottom-center{content:none}}'; /* word split: sumouSheet strips it otherwise */document.head.appendChild(one);}
+    else if(!single&&one)one.remove();
     if(warning){warning.hidden=zoom===1;warning.textContent=zoom<1?'Long custom terms have been scaled to keep every condition on a single page. Review legibility before printing.':'';}
   }
   window.addEventListener('beforeprint',fitQuotationTerms);

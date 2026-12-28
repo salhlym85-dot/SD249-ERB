@@ -78,7 +78,7 @@ const password='UI-test-Sumou-2026',PNG=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAE
   for(const re of [/Monthly\s+30,000\.00/,/Monthly\s+27,000\.00/,/Daily\s+1,500\.00/,/95\.00/])assert.match(qText,re);
   assert.doesNotMatch(qText,/115\.38|103\.85|150\.00(?!\d)/,'no hourly price beside the monthly one');
   const qWord=await word(async id=>[...new Uint8Array(await qtDocxBlob(S.quotations.find(x=>x.id===id)).arrayBuffer())],qid,'qt');
-  assert.match(qWord,/SAR 30,000\.00/);assert.match(qWord,/SAR 27,000\.00/);assert.doesNotMatch(qWord,/115\.38|103\.85/);
+  assert.match(qWord,/30,000\.00/);assert.match(qWord,/27,000\.00/);assert.doesNotMatch(qWord,/115\.38|103\.85/);
   if(OUT){const w=await p.context().newPage();await w.setViewportSize({width:860,height:900});await w.setContent(await p.evaluate(id=>qtHtml(S.quotations.find(x=>x.id===id)),qid));await w.screenshot({path:path.join(OUT,'qt-print.png')});await w.close();}
   // Older quotations kept the monthly rate before the discount beside the discounted hourly price.
   assert.deepEqual(await p.evaluate(()=>[copyLine({price:103.85,monthRate:30000,disc:10,qty:260,unit:'HR'}),copyLine({price:120,monthRate:30000,qty:260,unit:'HR'}),copyLine({price:80,qty:5,unit:'HR'})].map(l=>[l.unit,l.price,l.qty])),[['MONTHLY',27000,1],['MONTHLY',31200,1],['HR',80,5]]);

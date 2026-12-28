@@ -86,7 +86,7 @@ function project(data,user){
   if(can(user,'hr'))for(const key of ['gosiCap','annualLeaveDays','hrApprover'])if(Object.hasOwn(data.settings,key))out.settings[key]=data.settings[key];
   // Commercial modules need the current print templates even for users without Settings access.
   if(can(user,'sales')){
-   if(obj(data.settings.qt))out.settings.qt=Object.fromEntries(Object.entries(data.settings.qt).filter(([k])=>['terms','materialTerms','contacts'].includes(k)));
+   if(obj(data.settings.qt))out.settings.qt=Object.fromEntries(Object.entries(data.settings.qt).filter(([k])=>['terms','materialTerms','termsSet','legacyTerms','legacyMaterialTerms','contacts'].includes(k)));
    if(obj(data.settings.invoiceFiles))out.settings.invoiceFiles=data.settings.invoiceFiles;
    if(typeof data.settings.terms==='string')out.settings.terms=data.settings.terms;
   }
