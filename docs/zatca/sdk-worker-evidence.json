@@ -1,0 +1,90 @@
+{
+  "runtime": "actual local workerd",
+  "officialCurrentComplianceVerified": false,
+  "results": [
+    {
+      "name": "rental",
+      "sdkHash": "9Ca9ZHBYxbd4NMNVP/d/Lanf2+fo7YQU+lSI9uo8dmc=",
+      "workerHash": "9Ca9ZHBYxbd4NMNVP/d/Lanf2+fo7YQU+lSI9uo8dmc=",
+      "structuralValidation": "PASS"
+    },
+    {
+      "name": "material",
+      "sdkHash": "nOuq0kiZEKQDJ6T/PlvUHQwaETreOmPi/uNiidT3tfI=",
+      "workerHash": "nOuq0kiZEKQDJ6T/PlvUHQwaETreOmPi/uNiidT3tfI=",
+      "structuralValidation": "PASS"
+    },
+    {
+      "name": "credit",
+      "sdkHash": "fc11XQS9Wc7YTmO8W2zoKpwiTERWhxhgEgbC+W2aP5o=",
+      "workerHash": "fc11XQS9Wc7YTmO8W2zoKpwiTERWhxhgEgbC+W2aP5o=",
+      "structuralValidation": "PASS"
+    },
+    {
+      "name": "debit",
+      "sdkHash": "vwqNBOesMY5By15+/XVvfy3Uryid8OOUtbTMzgr9Zeg=",
+      "workerHash": "vwqNBOesMY5By15+/XVvfy3Uryid8OOUtbTMzgr9Zeg=",
+      "structuralValidation": "PASS"
+    },
+    {
+      "name": "fraction-discount",
+      "sdkHash": "OcmGTUVd0ZYGSdjMwWm7Bd26OgtMUVh+Ckx9p0BEU5I=",
+      "workerHash": "OcmGTUVd0ZYGSdjMwWm7Bd26OgtMUVh+Ckx9p0BEU5I=",
+      "structuralValidation": "PASS"
+    },
+    {
+      "name": "fraction-two-decimal",
+      "sdkHash": "F3z0SWgSiyEz2Lc7sn+RtW4qoUspENONuNcINfgEZ5A=",
+      "workerHash": "F3z0SWgSiyEz2Lc7sn+RtW4qoUspENONuNcINfgEZ5A=",
+      "structuralValidation": "PASS"
+    },
+    {
+      "name": "tax-inclusive",
+      "sdkHash": "vOeMQY7Gi0+5wn2jO+yxjDxdLltiuyvKzDQZ1qOrQ2Q=",
+      "workerHash": "vOeMQY7Gi0+5wn2jO+yxjDxdLltiuyvKzDQZ1qOrQ2Q=",
+      "structuralValidation": "PASS"
+    },
+    {
+      "name": "exempt",
+      "sdkHash": "hlEuQo9tXZY3F2vrOQwslRhAXjaLKjXAYqLaPbAvAUg=",
+      "workerHash": "hlEuQo9tXZY3F2vrOQwslRhAXjaLKjXAYqLaPbAvAUg=",
+      "structuralValidation": "PASS"
+    },
+    {
+      "name": "zero-rated",
+      "sdkHash": "PlZHeXii5ABBI/FVla6CZWpJ2rX7Fc2t+g2HnWLcUEE=",
+      "workerHash": "PlZHeXii5ABBI/FVla6CZWpJ2rX7Fc2t+g2HnWLcUEE=",
+      "structuralValidation": "PASS"
+    },
+    {
+      "name": "out-of-scope",
+      "sdkHash": "DiyaMYzxi384Tkgt0qgKaAF77TCUPSMH/DqORoJD7JQ=",
+      "workerHash": "DiyaMYzxi384Tkgt0qgKaAF77TCUPSMH/DqORoJD7JQ=",
+      "structuralValidation": "PASS"
+    },
+    {
+      "name": "document-adjustment",
+      "sdkHash": "GdglWuE8VlJ52ejHB173jZYohoSHmwOWfuZwmFBEHOU=",
+      "workerHash": "GdglWuE8VlJ52ejHB173jZYohoSHmwOWfuZwmFBEHOU=",
+      "structuralValidation": "PASS"
+    },
+    {
+      "name": "document-allowance",
+      "sdkHash": "g3csWBNPq91/NaQDSW2wB8YAx8EWH2X+ZRHnYcD+Pbc=",
+      "workerHash": "g3csWBNPq91/NaQDSW2wB8YAx8EWH2X+ZRHnYcD+Pbc=",
+      "structuralValidation": "PASS"
+    },
+    {
+      "name": "document-charge",
+      "sdkHash": "oGIZqbpPHPqvzMu/AnWbmo7eTz28JUFJ4h6OTk+h0yY=",
+      "workerHash": "oGIZqbpPHPqvzMu/AnWbmo7eTz28JUFJ4h6OTk+h0yY=",
+      "structuralValidation": "PASS"
+    },
+    {
+      "name": "export",
+      "sdkHash": "Sz2nFd4fiqWVud3BAIVpuV5kut5vNLl5hVvT1qVWuHs=",
+      "workerHash": "Sz2nFd4fiqWVud3BAIVpuV5kut5vNLl5hVvT1qVWuHs=",
+      "structuralValidation": "PASS"
+    }
+  ]
+}

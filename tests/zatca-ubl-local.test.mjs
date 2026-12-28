@@ -31,6 +31,18 @@ const exportBuyer={...party,vatNo:'',country:'AE',building:'',postal:'',district
 const exp=parser.parseFromString(make({...input,buyer:exportBuyer,flags:{...flags,exported:true}}).xml,'application/xml');
 assert.equal(one(exp,'cbc','InvoiceTypeCode').getAttribute('name'),'0100100');
 assert.equal(one(exp,'cac','AccountingCustomerParty').getElementsByTagNameNS(NS.cbc,'CompanyID').length,0);
+// Exact official text is selected by statutory code. Preserve user narrative
+// in the source snapshot; XML maps BT-120 without modifying ledger amounts.
+const exemptInput={...input,financial:{lines:[{description:'Financial services',unitCode:'EA',quantity:'1',unitPrice:'500',category:'E',rate:'0',reasonCode:'VATEX-SA-29',reason:'Financial services'}]},storedTotals:{net:'500.00',vat:'0.00',total:'500.00'},paymentMeans:'1'};
+const exempt=make(exemptInput),exemptDoc=parser.parseFromString(exempt.xml,'application/xml');
+assert.equal(one(exemptDoc,'cbc','TaxExemptionReason').textContent,'Financial services mentioned in Article 29 of the VAT Regulations');
+assert.equal(exempt.calculation.breakdown[0].reason,'Financial services');
+assert.equal(exemptInput.financial.lines[0].reason,'Financial services');assert.equal(one(exemptDoc,'cbc','PaymentMeansCode').textContent,'1');
+if(xsd)assert.equal(xsd(exempt.xml).status,'PASS');
+const zero=make({...exemptInput,financial:{lines:[{...exemptInput.financial.lines[0],category:'Z',reasonCode:'VATEX-SA-35',reason:''}]}});
+assert.equal(one(parser.parseFromString(zero.xml,'application/xml'),'cbc','TaxExemptionReason').textContent,'Medicines and medical equipment');
+const oos=make({...exemptInput,financial:{lines:[{...exemptInput.financial.lines[0],category:'O',reasonCode:'VATEX-SA-OOS',reason:'Actual out-of-scope reason'}]}});
+assert.equal(one(parser.parseFromString(oos.xml,'application/xml'),'cbc','TaxExemptionReason').textContent,'Actual out-of-scope reason');
 assert.throws(()=>make({...input,buyer:{...party,postal:'oops'}}),/incomplete/);
 assert.throws(()=>make({...input,storedTotals:{...input.storedTotals,total:'97751.00'}}),/differ/);
 assert.throws(()=>make({...input,documentType:'381'}),/originalNumber/);

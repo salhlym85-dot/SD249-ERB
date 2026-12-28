@@ -4,11 +4,11 @@
 | Repository/branch and nine official linked documents reviewed | PASS |
 | Additive fiscal schema, local sequence/immutability tests | PASS local |
 | Seller/buyer format and exact decimal computation | PASS local |
-| UBL 2.1 standard 388/381/383 local XSD | PASS local, no official SDK |
-| Canonicalization / hash | PASS Node + actual local Worker; official SDK/vector NOT VERIFIED |
+| UBL 2.1 standard 388/381/383 local XSD | PASS local and four baseline cases in supplied SDK 3.0.8; not latest Schematron or official clearance |
+| Canonicalization / hash | PASS Node + actual local Worker; actual SDK 3.0.8 Arabic digest matched; current official transmission NOT VERIFIED |
 | Saved rental/material draft and party-data preflight (no issuance) | PASS local |
 | Live ERP invoice posting mapping, delivery guards and journal posting | Isolated direct service/material, linked rental and previously delivered material recovery PASS; partial correction accounting reservation and isolated posting recovery PASS; read-only correction AR, statements, VAT and profit reconciliation PASS in isolated authenticated browser; verified mutable receipt and advance allocation plus paid-original note recovery PASS in isolated authenticated browser; isolated paid-credit refund and report reconciliation PASS; actual official execution, coordinated archival/recovery and tax-point workflow BLOCKED |
-| Official SDK/Schematron/hash vectors | NOT VERIFIED |
+| Officially linked SDK/Schematron/hash vectors | Actual SDK 3.0.8 received and executed; 10/14 global PASS, 4/14 legacy failures, 3/3 negative rejected, 14/14 Node/workerd digests match; August 2021 rule set rejects some current 2023 cases, latest rules and official API BLOCKED |
 | Current FATOORA API schemas, auth/clearance/303/reconciliation | Offline published examples tested; current Swagger and live operation BLOCKED |
 | Secured key/CSR, OTP workflow, compliance & production CSID | Local seller/EGS data validation and immutable local sandbox/simulation profile PASS; official CSR/OTP/CSID BLOCKED; free local SoftHSM2 candidate demonstrated nonexportability at API level in isolated tests, no ZATCA validation/operational provider |
 | Actual official sandbox and simulation | NOT VERIFIED |
