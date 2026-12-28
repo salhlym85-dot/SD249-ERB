@@ -13,7 +13,7 @@
 | Secured key/CSR, OTP workflow, compliance & production CSID | BLOCKED; free local SoftHSM2 candidate demonstrated nonexportability at API level in isolated tests, no ZATCA validation/operational provider |
 | Actual official sandbox and simulation | NOT VERIFIED |
 | Exact cleared XML/QR & validated PDF/A-3 artifacts | Synthetic structural association and independent veraPDF 3b proof PASS; 383 internal draft layout implemented; official response/trust/PAdES and final 383 archive BLOCKED |
-| Coordinated recovery after official submission | Isolated durable lifecycle and actual Node pointer/Worker SQLite posting recovery PASS; live recovery BLOCKED |
+| Coordinated recovery after official submission | Isolated durable lifecycle, pointer/Worker SQLite accounting recovery, exact coherent checkpoint and authenticated encrypted Node restore PASS; operational independent anchor/key, attachments/Cloudflare and live reconciliation BLOCKED |
 | Production onboarded | NOT VERIFIED |
 | Production activated | NOT APPLICABLE — hard disabled |
 No operation may claim official ZATCA approval or compliance until the authoritative gates pass. The administrator card is read-only; legacy ERP workflows are not converted to Phase 2 by this increment.
