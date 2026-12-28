@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
-import {mkdtempSync,rmSync,readFileSync} from 'node:fs';
+import {mkdtempSync,rmSync,readFileSync,writeFileSync,existsSync} from 'node:fs';
+import {randomBytes} from 'node:crypto';
 import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
 import {Buffer} from 'node:buffer';
@@ -14,6 +15,8 @@ import Access from '../public/js/access-policy.js';
 import Report from '../public/js/fiscal-note-report.js';
 import Receipt from '../server/zatca-posting-receipt.js';
 import Payments from '../server/zatca-payment-control.js';
+import Recovery from '../server/zatca-recovery-checkpoint.js';
+import {exportBackup,restoreBackup,sqliteAdapter} from '../server/zatca-local-recovery-backup.mjs';
 import {localIssuer} from '../server/zatca-local-issue.mjs';
 import {invoiceHash} from '../server/zatca-hash-node.mjs';
 const require=createRequire(import.meta.url);
@@ -181,9 +184,33 @@ try{
  const changedRefund=structuredClone(rf2.data);changedRefund.invoices[0].fiscalRefunds[0].date=prev;assert.throws(()=>State.commit(folder,changedRefund,rf2.meta,user,'refund date forge'),/refund.*journal|refund.*changed/);
  assert.deepEqual(errors,[]);
  await browser.close();browser=null;await new Promise(r=>server.close(r));server=null;
+ const recoveryOptions={isolatedTest:true,canonicalHash:invoiceHash},backupKey=randomBytes(32),oldFile=join(folder,'old.enc'),latestFile=join(folder,'latest.enc');
+ const oldAnchor=(await exportBackup({store,db,erpDirectory:folder,output:oldFile,key:backupKey,options:recoveryOptions})).anchor;
  const candidate=await note('381',1,850,'TEST-AFTER-REFUND',false);
  const candidatePlan=JSON.parse(store.db.one('SELECT plan_json FROM zatca_note_reservations WHERE document_id=?',candidate.id).plan_json);
  assert.equal(candidatePlan.customerCreditExposure,'977.50');assert.equal(State.loadState(folder).meta.rev,rf2.meta.rev);
+ const lost=new lifecycle.LocalFiscalLifecycle(store,{canonicalHash:invoiceHash,isolatedTest:true});lost.queue(environment,candidate.id,actor);const lostClaim=lost.claim(environment,candidate.id,actor);lost.finish(environment,candidate.id,lostClaim.attemptId,{testOnly:true,outcome:'UNKNOWN',code:'SYNTHETIC_TIMEOUT'},actor);
+ const latest=await exportBackup({store,db,erpDirectory:folder,output:latestFile,key:backupKey,options:recoveryOptions});
+ assert.notEqual(latest.anchor,oldAnchor);
+ const current=Recovery.checkpoint(store,State.loadState(folder),recoveryOptions);assert.equal(current.anchor,latest.anchor);assert.equal(current.requiresReconciliation,1);
+ const noDest=join(folder,'stale-denied');assert.throws(()=>restoreBackup({file:oldFile,destination:noDest,trustedAnchor:latest.anchor,key:backupKey,options:recoveryOptions}),/latest anchor/);assert.equal(existsSync(noDest),false);
+ assert.throws(()=>restoreBackup({file:latestFile,destination:join(folder,'wrong-key'),trustedAnchor:latest.anchor,key:randomBytes(32),options:recoveryOptions}),/authentication failed/);
+ const bad=JSON.parse(readFileSync(latestFile,'utf8'));bad.ciphertext=(bad.ciphertext[0]==='A'?'B':'A')+bad.ciphertext.slice(1);const badFile=join(folder,'bad.enc');writeFileSync(badFile,JSON.stringify(bad));
+ assert.throws(()=>restoreBackup({file:badFile,destination:join(folder,'bad-backup'),trustedAnchor:latest.anchor,key:backupKey,options:recoveryOptions}),/authentication failed/);
+ assert.throws(()=>restoreBackup({file:latestFile,destination:folder,trustedAnchor:latest.anchor,key:backupKey,options:recoveryOptions}),/EEXIST/);
+ const dest=join(folder,'isolated-restored'),restored=restoreBackup({file:latestFile,destination:dest,trustedAnchor:latest.anchor,key:backupKey,options:recoveryOptions});
+ assert.equal(restored.anchor,current.anchor);assert.equal(restored.requiresReconciliation,1);
+ const copydb=new DatabaseSync(join(dest,'zatca-fiscal.sqlite')),copy=new storage.FiscalStore(sqliteAdapter(copydb));
+ assert.deepEqual(copy.sequence(environment,egsId),store.sequence(environment,egsId));
+ assert.equal(copy.db.one('SELECT status FROM zatca_document_state WHERE document_id=?',candidate.id).status,'CLEARANCE_UNKNOWN');
+ assert.equal(copy.db.one('SELECT COUNT(*) AS n FROM zatca_submission_attempts WHERE document_id=?',candidate.id).n,1);
+ assert.equal(Receipt.hash(State.loadState(dest).data),Receipt.hash(State.loadState(folder).data));
+ // Tamper only the independent replica, never the original store.
+ copydb.exec('DROP TRIGGER zatca_documents_no_update');copydb.prepare('UPDATE zatca_documents SET submitted_xml=? WHERE id=?').run(Buffer.from('<bad/>'),original.id);
+ assert.throws(()=>Recovery.checkpoint(copy,State.loadState(dest),recoveryOptions),/Submitted XML/);copydb.close();
+ assert.equal(Recovery.checkpoint(store,State.loadState(folder),recoveryOptions).anchor,latest.anchor);
+ console.log('PASS real encrypted SQLite + ERP revision backup and isolated restore, latest independent checkpoint required, same ICV/hash/bytes/accounting, unknown preserved, stale backup, wrong key, tamper and overwrite denied.');
+
  console.log('PASS actual authenticated refund of paid-original fiscal credit: two cash refunds 5,000 and 4,775 split trade 8,797.50/retention 977.50, exact ledger and statements zero, original core unchanged, over-refund and changed refund denied.');
 
 

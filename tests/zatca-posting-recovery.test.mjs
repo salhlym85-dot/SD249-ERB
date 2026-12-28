@@ -10,6 +10,7 @@ import posting from '../server/zatca-local-posting.js';
 import preflight from '../server/zatca-erp-preflight.js';
 import State from '../server/state.js';
 import Receipt from '../server/zatca-posting-receipt.js';
+import Recovery from '../server/zatca-recovery-checkpoint.js';
 import {localIssuer} from '../server/zatca-local-issue.mjs';
 import {invoiceHash} from '../server/zatca-hash-node.mjs';
 import {ErpStore} from '../worker/engine.mjs';
@@ -73,6 +74,7 @@ try{
  assert.equal(store.db.one('SELECT COUNT(*) AS n FROM zatca_posting_intents').n,1);
  assert.throws(()=>posting.applyNode(store,environment,id,actor,{...auth,failAfterNodeCommit:true},dir,user),/Injected crash/);
  const afterPointer=State.loadState(dir);assert.equal(afterPointer.meta.rev,2);assert.equal(afterPointer.data.invoices.length,1);assert.equal(store.db.one('SELECT COUNT(*) AS n FROM zatca_posting_receipts').n,0);
+ assert.throws(()=>Recovery.checkpoint(store,afterPointer,{isolatedTest:true,canonicalHash:invoiceHash}),/Accounting recovery required/);
  sql.db.close();sql=adapter(dbPath);store=new storage.FiscalStore(sql);
  const recovered=await Promise.all(Array.from({length:100},async()=>{await new Promise(r=>setImmediate(r));return posting.applyNode(store,environment,id,actor,auth,dir,user);}));
  assert.ok(recovered.every(x=>x.status==='LOCAL_TEST_ALREADY_POSTED'));
@@ -159,6 +161,7 @@ try{
  assert.equal(Receipt.noteRows(worker.current().data).length,2);assert.equal(worker.current().data.journal.length,3);assert.equal(Receipt.hash(worker.current().data.invoices[0]),originalHash);
  const gl=worker.current().data.journal.flatMap(j=>j.lines);const bal=code=>gl.filter(l=>l.account===code).reduce((n,l)=>n+l.debit-l.credit,0);
  assert.equal(bal('1200'),36225);assert.equal(bal('1210'),4025);assert.equal(bal('4100'),-35000);assert.equal(bal('2100'),-5250);
+ const workerCheckpoint=Recovery.checkpoint(worker.zatca,worker.current(),{isolatedTest:true,canonicalHash:invoiceHash});assert.equal(workerCheckpoint.erpRevision,worker.current().meta.rev);assert.equal(workerCheckpoint.tableDigests.zatca_posting_receipts.count,3);assert.equal(Recovery.assertRestored(worker.zatca,worker.current(),workerCheckpoint.anchor,{isolatedTest:true,canonicalHash:invoiceHash}).anchor,workerCheckpoint.anchor);
  console.log('PASS actual isolated partial note posting with atomic rollback, 100 retries, original unchanged, debit and credit, balanced AR/retention/VAT/revenue; no report/delivery route.');
  assert.throws(()=>worker.exec('DELETE FROM zatca_note_reservations'),/Immutable correction/);
  console.log('PASS 100 concurrent partial-credit requests across EGS against a posted original, one accepted reservation, unknown holds after restart, rejection releases, debit candidate, immutable plan and isolated correction posting only, no delivery.');
