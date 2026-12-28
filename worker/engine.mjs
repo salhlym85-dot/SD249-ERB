@@ -15,6 +15,8 @@ import attachments from '../server/document-attachments.js';
 import Files from '../server/invoice-files.js';
 import YearArchive from '../server/year-archive.js';
 import ZatcaStore from '../server/zatca-store.js';
+import ZatcaPreflight from '../server/zatca-erp-preflight.js';
+import ZatcaPreflightXml from '../server/zatca-preflight-xml.js';
 
 export const LIMITS=Object.freeze({dataBytes:12*1024*1024,bodyBytes:16*1024*1024,authBytes:16*1024,historyBytes:256*1024*1024,revisions:300,daily:400,sessions:8,securityLogs:10000,rateKeys:15000,users:250});
 const SESSION_MS=12*3600e3, WINDOW_MS=15*60e3, COOKIE='__Host-erp_sid';
@@ -327,6 +329,20 @@ export class ErpEngine{
    const logged=u=>response(200,{user:publicUser(u)},{'Set-Cookie':cookie(S.newSession(u.username),SESSION_MS/1000)});
    const input=()=>parsed;
    const recheck=()=>{const fresh=S.session(req);if(!fresh)throw problem(401,'Session expired');return fresh.u};
+   const zDraft=/^zatca\/preflight\/(so|direct)\/([A-Za-z0-9_.-]{1,200})$/.exec(route);
+   if(zDraft&&method==='GET'){
+    const denied=need();if(denied)return denied;
+    const company=S.current();
+    if(!Access.can(Access.workspaceUser(recheck(),company.data),'sales'))return fail(403,'Sales access required');
+    try{
+     const prepared=ZatcaPreflight.prepare(company.data,zDraft[1],zDraft[2],company.meta.rev);
+     const out=await ZatcaPreflightXml.validate(prepared,this.zatcaVerifier);
+     const latest=S.current();if(!Access.can(Access.workspaceUser(recheck(),latest.data),'sales'))return fail(403,'Sales access required');
+     if(latest.meta.rev!==out.revision)return fail(409,'Draft changed during validation; check again');
+     return response(200,out);
+    }
+    catch(e){if([400,404].includes(e.code))return fail(e.code,e.message);throw e;}
+   }
    if(route==='zatca/status'&&method==='GET'){const x=need('admin');if(x)return x;return response(200,S.zatca.diagnostics());}
    if(route==='status'&&method==='GET')return response(200,{cloud:true,version:2,needsSetup:S.countUsers()===0,setupTokenRequired:true,freeHosting:true,authKdf:'scrypt-32768-8-3',pollAfterMs:45000,maxDataBytes:LIMITS.dataBytes});
    if(route==='setup'&&method==='POST'){

@@ -247,6 +247,7 @@ function vInv(){
         <label>📎 ${esc(ERPText.language==='ar'?'المرفقات (اختياري)':'Attachments (optional)')}<input type="file" name="invFiles" data-inv-file accept="${ivuAccept()}"${ivuOn()?' multiple':''}></label>${ivuHint()}
       </div>
       <div class="grid"><label>${ERPText.markupLabel("Ship from warehouse")}<select name="whId">${whOptions(invCfg().defaultWh)}</select></label></div>
+      ${zatcaDraftFields(invDrafts().find(x=>x.id===draft.invEdit)?.zatcaDraft)}
       <h3>${ERPText.markupLabel("Lines from")} ${so.no} (quantity to invoice now, excl. VAT)</h3>${draft.dnInv&&draft.so===so.id?`<p class="muted">Quantities taken from delivery note ${esc(((S.deliveryNotes||[]).find(x=>x.id===draft.dnInv)||{}).no||'')}. It will be marked as invoiced.</p>`:''}
       <table><tr><th>${ERPText.markupLabel("Line")}</th><th class="n">${ERPText.markupLabel("Rate")}</th><th class="n">${ERPText.markupLabel("Ordered")}</th><th class="n">${ERPText.markupLabel("Already invoiced")}</th><th class="n">${ERPText.markupLabel("Invoice qty")}</th></tr>
         ${so.lines.map(l=>{const rem=q4(l.qty-(l.invoicedQty||0));return rem>0?`<tr><td>${esc(l.desc)}</td><td class="n">${fmt(l.price)}</td><td class="n">${l.qty}</td><td class="n">${l.invoicedQty||0}</td>

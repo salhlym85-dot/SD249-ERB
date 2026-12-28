@@ -3,7 +3,9 @@ WORKDIR /app
 COPY server ./server
 COPY public ./public
 COPY package.json package-lock.json ./
-RUN npm ci --omit=dev --no-audit --no-fund
+COPY tools/prepare-zatca-runtime.mjs ./tools/prepare-zatca-runtime.mjs
+COPY third_party/oasis-ubl-2.1-invoice-xsd.zip ./third_party/oasis-ubl-2.1-invoice-xsd.zip
+RUN npm ci --omit=dev --no-audit --no-fund && node tools/prepare-zatca-runtime.mjs
 ENV PORT=8080 HOST=0.0.0.0 DATA_DIR=/data NODE_ENV=production SECURE_COOKIES=1
 RUN mkdir -p /data && chown -R node:node /data
 USER node

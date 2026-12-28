@@ -256,6 +256,11 @@ function partyChoices(list,currentId=''){
 function checkPartyActive(p,currentId=''){
   if(p?.active===false&&p.id!==currentId) throw Error('This contact is inactive. Reactivate it to start a new transaction.');
 }
+function zatcaProfileFromForm(fields,previous={}){
+ const keys=['street','building','district','postal','additional','region','country','idScheme','idNumber','vatRegistered'],out={...previous};
+ let present=false;for(const k of keys){if(!Object.hasOwn(fields,'zatca_'+k))continue;present=true;out[k]=String(fields['zatca_'+k]||'').trim();if(k==='country'||k==='idScheme')out[k]=out[k].toUpperCase();}
+ return present?out:undefined;
+}
 function addParty(kind,d,existing){
   const name=String(d.name||'').trim();
   if(!name) throw Error('Name is required');
@@ -274,6 +279,7 @@ function addParty(kind,d,existing){
     address:String(d.address||'').trim(),attention:String(d.attention||'').trim(),
     creditLimit:kind==='cust'?Math.max(0,Number(d.creditLimit)||0):existing?.creditLimit||0
   };
+  if(kind==='cust'){const fiscal=zatcaProfileFromForm(d,existing?.zatcaProfile);if(fiscal)p.zatcaProfile=fiscal;}
   const list=partyList(kind);
   if(existing) list[list.indexOf(existing)]=p;
   else list.push(p);
