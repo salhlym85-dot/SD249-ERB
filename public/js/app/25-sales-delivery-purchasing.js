@@ -81,7 +81,7 @@ function createSOFromQuote(d){
   if(Number(q.transport)>0) lines.push({desc:'Transportation charges',descAr:'رسوم النقل',itemId:'',account:fallback,cat:'S',reason:'',unit:'LUMP',qty:1,price:r2(q.transport)});
   const c0=calcLines(lines.map(l=>({...l,qty:Number(l.qty),price:Number(l.price),cat:l.cat||'S'})));
   if(d.gate) g1SalesGate({customerId:q.customerId,total:c0.total,stage:'sales order',ref:q.no,checkPrice:false});
-  const no=nextNo('SO');
+  const no=nextNo('SO',d.date||today());
   const so={id:no,no,date:d.date,plannedFrom:d.date,status:'draft',kind:q.kind==='MT'?'materials':'service',payTerms:q.payTerms||'',projectId:q.projectId||'',customerId:q.customerId,cpoId:'',cpoNo:ref,quotationId:q.id,quotationNo:q.no,note:String(d.note||''),conditions:q.conditions||'',
     lines:lines.map((l,i)=>({id:`${no}-L${i+1}`,cpoLineId:null,itemId:l.itemId||'',desc:l.desc,descAr:l.descAr||'',account:String(l.account||''),cat:l.cat||'S',reason:l.reason||'',unit:l.unit||'EA',qty:Number(l.qty),price:Number(l.price),disc:l.disc||0,listPrice:l.listPrice||null,invoicedQty:0}))};
   const c=calcLines(so.lines); so.net=c.net; so.vat=c.vat; so.total=c.total;

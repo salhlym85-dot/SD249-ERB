@@ -126,7 +126,7 @@ function createInvoiceCore(d){
   jl.push({account:'2100',credit:c.vat});
   checkCredit(buyer.id,c.total);
   const je=post(d.date,`Sales invoice – ${buyer.name}`,jl,'INV');
-  const cj=cogsLines.length?post(d.date,`Cost of sales – ${buyer.name}`,cogsLines,'COGS'):null;
+  const cj=cogsLines.length?post(d.date,`Cost of sales – ${buyer.name}`,cogsLines,'COGS','',docJournalId(d.date,je.id,'COGS')):null;
   const irn=je.id;
   const stockMoveIds=applyInvoiceStock(stockIssues,d.date,irn);
   const doc=finalizeDoc({kind:'INV',subtype,irn,uuid:newUuid(),icv:S.icv+1,pih:S.lastHash,
@@ -172,9 +172,9 @@ function createCreditNote(invId,reason,opts={}){
   if(day>today()||day<inv.date) throw new Error('The credit note date must be between the invoice date and today');
   const note=String(opts.note||'').trim();
   const orig=S.journal.find(j=>j.id===inv.jeId);
-  const cnJe=post(day,`Credit note against ${inv.no}`,orig.lines.map(l=>({account:l.account,debit:l.credit,credit:l.debit,partner:l.partner})),'CN');
-  let cnCogsJe=null;if(inv.cogsJeId){const cj=S.journal.find(j=>j.id===inv.cogsJeId); if(cj) cnCogsJe=post(day,`Credit note – cost of sales reversal ${inv.no}`,cj.lines.map(l=>({account:l.account,debit:l.credit,credit:l.debit,partner:l.partner})),'CN');}
-  const irn=nextNo('CN');
+  const irn=nextNo('CN',day);
+  const cnJe=post(day,`Credit note against ${inv.no}`,orig.lines.map(l=>({account:l.account,debit:l.credit,credit:l.debit,partner:l.partner})),'CN','',docJournalId(day,irn));
+  let cnCogsJe=null;if(inv.cogsJeId){const cj=S.journal.find(j=>j.id===inv.cogsJeId); if(cj) cnCogsJe=post(day,`Credit note – cost of sales reversal ${inv.no}`,cj.lines.map(l=>({account:l.account,debit:l.credit,credit:l.debit,partner:l.partner})),'CN','',docJournalId(day,irn,'COGS'));}
   const doc=finalizeDoc({kind:'CN',subtype:inv.subtype,irn,origIrn:inv.no,reason:why,uuid:newUuid(),
     icv:S.icv+1,pih:S.lastHash,issueDate:day,issueTime:nowTime(),seller:inv.seller,buyer:inv.buyer,
     lines:inv.lines,net:inv.net,vat:inv.vat,total:inv.total,byCat:inv.byCat,ret:inv.ret,retPct:inv.retPct,...(note?{note}:{})});

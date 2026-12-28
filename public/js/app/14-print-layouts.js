@@ -354,8 +354,8 @@ function saveBillEdit(ev,id){
     if(newLock) throw new Error(`Corrected bill date is in a locked period (${newLock.name} lock up to ${newLock.date}).`);
     if(newLines.some(l=>!acc(l.account)||acc(l.account).active===false)) throw new Error('The corrected bill contains an inactive or missing ledger account.');
     // Reverse the old posting in the current open period, then post the corrected bill.
-    post(today(),`Reversal of edited vendor bill ${b.no}`,oldJe.lines.map(l=>({account:l.account,debit:l.credit,credit:l.debit,partner:l.partner,desc:`Reversal: ${l.desc||''}`})),'BILL');
-    const newJe=post(f.date,`Supplier bill – ${su.name} (${sInv}) [edited ${b.no}]`,newLines,'BILL');
+    post(today(),`Reversal of edited vendor bill ${b.no}`,oldJe.lines.map(l=>({account:l.account,debit:l.credit,credit:l.debit,partner:l.partner,desc:`Reversal: ${l.desc||''}`})),'BILL','',docJournalId(today(),b.no,'REV'));
+    const newJe=post(f.date,`Supplier bill – ${su.name} (${sInv}) [edited ${b.no}]`,newLines,'BILL','',docJournalId(f.date,b.no,'EDIT'));
     if(po){
       const oldBy={},newBy={}; b.lines.forEach(l=>{if(l.poLineId) oldBy[l.poLineId]=(oldBy[l.poLineId]||0)+Number(l.qty||0);});
       rows.forEach(l=>{if(l.poLineId) newBy[l.poLineId]=(newBy[l.poLineId]||0)+Number(l.qty||0);});

@@ -516,7 +516,7 @@ function makeSalesOrder(po,lines,date,note,gate){
   if(!wfConfirmed(po))throw Error('Confirm the customer PO first');
   const plannedFrom=date<po.validFrom?po.validFrom:date;
   if(po.validTo&&date>po.validTo) throw new Error(`Customer PO ${po.custPoNo} expired on ${po.validTo}`);
-  const no=nextNo('SO');
+  const no=nextNo('SO',date);
   const so={id:no,no,date,plannedFrom,status:'draft',kind:po.kind||'materials',projectId:po.projectId||'',site:po.site||'',payTerms:po.payTerms||'',quotationId:po.quotationId||'',customerId:po.customerId,cpoId:po.id,cpoNo:po.custPoNo,note:String(note||''),conditions:po.conditions||'',
     lines:lines.map((l,i)=>({id:`${no}-L${i+1}`,cpoLineId:l.cpoLineId||null,itemId:l.itemId||'',desc:l.desc,descAr:l.descAr||'',
       account:String(l.account),cat:l.cat,reason:l.reason||'',unit:l.unit||'EA',qty:Number(l.qty),price:Number(l.price),invoicedQty:0,

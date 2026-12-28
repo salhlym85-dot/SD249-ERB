@@ -195,7 +195,7 @@ function createStockReceipt(o){
     const no=nextSeqNo('SR');
     doc=stkDocNew('receipt',no,o.date,o.whId,{memo:String(o.memo||'')});
     const total=r2(Object.values(jl).reduce((s,v)=>s+v,0));
-    if(total>0){ const je=post(o.date,`Stock receipt ${no}${o.memo?' – '+o.memo:''}`,[...Object.entries(jl).map(([a,v])=>({account:a,debit:v})),{account:offset,credit:total}],'STK'); doc.jeId=je.id; }
+    if(total>0){ const je=post(o.date,`Stock receipt ${no}${o.memo?' – '+o.memo:''}`,[...Object.entries(jl).map(([a,v])=>({account:a,debit:v})),{account:offset,credit:total}],'STK','',docJournalId(o.date,no)); doc.jeId=je.id; }
     prepared.forEach(p=>{
       const cert={type:(p.line.cert||{}).type,ref:(p.line.cert||{}).ref,date:o.date};
       const r=stkApplyReceipt(p.it,o.whId,{qty:p.base,unitCost:p.unitCost,date:o.date,src:'SR:'+doc.id,ref:no,type:'receipt',lotNo:p.line.lotNo,expiry:p.line.expiry,cert,serials:p.line.serials});
@@ -227,7 +227,7 @@ function createStockIssue(o){
     });
     const no=nextSeqNo('SI');
     doc=stkDocNew('issue',no,o.date,o.whId,{memo:String(o.memo||''),costAcc});
-    if(total>0){ const je=post(o.date,`Stock issue ${no}${o.memo?' – '+o.memo:''}`,[{account:costAcc,debit:total},...Object.entries(jl).map(([a,v])=>({account:a,credit:v}))],'STK'); doc.jeId=je.id; }
+    if(total>0){ const je=post(o.date,`Stock issue ${no}${o.memo?' – '+o.memo:''}`,[{account:costAcc,debit:total},...Object.entries(jl).map(([a,v])=>({account:a,credit:v}))],'STK','',docJournalId(o.date,no)); doc.jeId=je.id; }
     plans.forEach(({it,plan})=>{
       stkApplyIssue(plan,{type:'issue',date:o.date,src:'SI:'+doc.id,ref:no});
       doc.lines.push({itemId:it.id,itemName:it.name,qty:plan.qty,unit:it.unit,value:plan.value}); doc.value=r2(doc.value+plan.value);
@@ -303,7 +303,7 @@ function createStockCount(o){
       if(lossTotal>0)jl.push({account:adjustment,debit:lossTotal});
       if(gainTotal>0)jl.push({account:adjustment,credit:gainTotal});
     }
-    if(jl.some(x=>(x.debit||0)>0||(x.credit||0)>0)){ const je=post(o.date,`Stock count ${no}${o.memo?' – '+o.memo:''}`,jl,'STK'); doc.jeId=je.id; }
+    if(jl.some(x=>(x.debit||0)>0||(x.credit||0)>0)){ const je=post(o.date,`Stock count ${no}${o.memo?' – '+o.memo:''}`,jl,'STK','',docJournalId(o.date,no)); doc.jeId=je.id; }
     plans.forEach(p=>{
       if(p.kind==='out'){
         stkApplyIssue(p.plan,{type:'count-out',date:o.date,src:'SC:'+doc.id,ref:no});
