@@ -5,6 +5,7 @@
 // Do not enable any network transport on the strength of these examples.
 const {Buffer}=require('node:buffer');
 const {decodeBase64}=require('./zatca-returned-artifact');
+const CsrWire=require('./zatca-csr-wire');
 const ROOT=Object.freeze({
  simulation:'https://gw-fatoora.zatca.gov.sa/e-invoicing/simulation',
  production:'https://gw-fatoora.zatca.gov.sa/e-invoicing/core'
@@ -21,6 +22,11 @@ const fail=message=>{throw Object.assign(Error(message),{code:'ZATCA_OFFLINE_CON
 const goodAscii=(s,max)=>typeof s==='string'&&s.length>0&&s.length<=max&&/^[\x21-\x7e]+$/.test(s);
 const uuid4=s=>typeof s==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(s);
 const ops=Object.keys(OPERATIONS);
+// This old documented hostname is descriptive evidence only. It is not
+// admitted to the transport contract pending current official Sandbox Swagger.
+function describeHistoricalSandboxCompliance(){
+ return Object.freeze({method:'POST',url:'https://gw-apic-gov.gazt.gov.sa/e-invoicing/developer-portal/compliance',documentationVersion:'November 2022',historicalExampleOnly:true,liveEnabled:false,currentSwaggerVerified:false});
+}
 function describe(operation,environment){
  if(!ops.includes(operation)||!Object.hasOwn(ROOT,environment))fail('Unknown or unverified operation/environment');
  const o=OPERATIONS[operation];
@@ -41,7 +47,7 @@ function prepare(operation,environment,input={}){
   headers.Authorization='Basic '+Buffer.from(c.binarySecurityToken+':'+c.secret,'utf8').toString('base64');
  }
  let body;
- if(o.body==='csr'){decodeBase64(input.csr,20000);body={csr:input.csr};}
+ if(o.body==='csr'){CsrWire.inspect(input.csr);body={csr:input.csr};}
  else if(o.body==='request'){if(!goodAscii(input.complianceRequestId,128))fail('Invalid compliance request ID');body={compliance_request_id:input.complianceRequestId};}
  else {
   if(!uuid4(input.uuid)||decodeBase64(input.invoiceHash,32).length!==32)fail('Invalid fiscal identity');
@@ -78,7 +84,7 @@ function classifyClearance(httpStatus,body){
  const validation=parseValidation(body);
  if(!validation)return unknown('UNVERIFIED_RESPONSE_SCHEMA');
  if([200,202].includes(httpStatus)&&body.clearanceStatus==='CLEARED'&&['PASS','WARNING'].includes(validation.status)&&!validation.errors.length){
-  if((validation.status==='WARNING')!==Boolean(validation.warnings.length))return unknown('INCONSISTENT_WARNING_STATUS');
+  if((validation.status==='WARNING')!==Boolean(validation.warnings.length)||(httpStatus===202)!==(validation.status==='WARNING'))return unknown('INCONSISTENT_WARNING_STATUS');
   let xmlBytes;try{xmlBytes=decodeBase64(body.clearedInvoice);}catch{return unknown('MISSING_OR_INVALID_CLEARED_XML');}
   return {...base,classification:'CLEARANCE_CANDIDATE',warnings:validation.warnings,xmlBytes,validation};
  }
@@ -86,4 +92,4 @@ function classifyClearance(httpStatus,body){
   return {...base,classification:'REJECTION_CANDIDATE',validation};
  return unknown('INCONSISTENT_RESPONSE_FIELDS');
 }
-module.exports={describe,prepare,classifyClearance,parseValidation};
+module.exports={describe,describeHistoricalSandboxCompliance,prepare,classifyClearance,parseValidation};

@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import {randomUUID,createHash} from 'node:crypto';
+import {readFileSync} from 'node:fs';
+import CsrWire from '../server/zatca-csr-wire.js';
 import api from '../server/zatca-http-transport.js';
 const {createLocalTransport}=api;
 const env='simulation',testOnly=true,uuid=randomUUID(),xml=Buffer.from('<Invoice>synthetic fixture</Invoice>'),invoiceHash=createHash('sha256').update(xml).digest('base64');
@@ -25,9 +27,11 @@ assert.equal((await test(new Response('{}',{status:200,headers:{'Content-Type':'
 assert.equal((await test(new Response('{',{status:200,headers:{'Content-Type':'application/json'}}))).reason,'INVALID_OR_OVERSIZED_RESPONSE');
 const huge=new ReadableStream({start(c){c.enqueue(new Uint8Array(4*1024*1024));c.enqueue(new Uint8Array(1));c.close();}});
 assert.equal((await test(new Response(huge,{status:200,headers:{'Content-Type':'application/json'}}))).reason,'INVALID_OR_OVERSIZED_RESPONSE');
-const p=await test(json({requestID:123,dispositionMessage:'ISSUED',binarySecurityToken:'synthetic-public-certificate',secret:'synthetic-provisioning-secret'}),'complianceCsid',{testOnly,otp:'000000',csr:Buffer.from('synthetic csr').toString('base64')});
+const csr=CsrWire.encodePem(readFileSync(new URL('./fixtures/zatca-synthetic-public.csr.pem',import.meta.url)));
+const p=await test(json({requestID:123,dispositionMessage:'ISSUED',binarySecurityToken:'synthetic-public-certificate',secret:'synthetic-provisioning-secret'}),'complianceCsid',{testOnly,otp:'000000',csr});
 assert.equal(p.classification,'PROVISIONING_CANDIDATE');assert.equal(p.officialOperationVerified,false);assert.ok(!JSON.stringify(p).includes('synthetic-provisioning-secret'));
 const reporting=await test(json({reportingStatus:'REPORTED',validationResults:valid}),'reporting',{...input,explicitClearanceDisabledTestEvidence:true});assert.equal(reporting.classification,'REPORTING_CANDIDATE');assert.equal(reporting.permitsFinalization,false);
+assert.equal((await test(json({reportingStatus:'REPORTED',validationResults:valid},202),'reporting',{...input,explicitClearanceDisabledTestEvidence:true})).classification,'OUTCOME_UNKNOWN');
 const timed=createLocalTransport({isolatedTest:true,timeoutMs:25,fetchFixture:async()=>new Promise(()=>{})});assert.equal((await timed('clearance',env,input)).reason,'NETWORK_TIMEOUT_UNKNOWN');
 const net=createLocalTransport({isolatedTest:true,fetchFixture:async()=>{throw Error('sensitive synthetic error never logged')}});const failure=await net('clearance',env,input);assert.equal(failure.reason,'NETWORK_OUTCOME_UNCERTAIN');assert.ok(!JSON.stringify(failure).includes('sensitive'));
 console.log('PASS bounded isolated transport for documented API contract: exact request bytes/headers, redirect disabled, 303/401/429/5xx unknown, malformed/oversized JSON, timeout, secret redaction, no actual network or official finalization.');

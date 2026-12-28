@@ -28,7 +28,7 @@ function classify(operation,status,body){
  if(!validation)return unknown('UNVERIFIED_VALIDATION_SCHEMA',status);
  if([200,202].includes(status)&&['PASS','WARNING'].includes(validation.status)&&!validation.errors.length){
   if(operation==='reporting'&&body.reportingStatus!=='REPORTED')return unknown('REPORTING_NOT_CONFIRMED',status);
-  if((validation.status==='WARNING')!==Boolean(validation.warnings.length))return unknown('INCONSISTENT_WARNING_STATUS',status);
+  if((validation.status==='WARNING')!==Boolean(validation.warnings.length)||(status===202)!==(validation.status==='WARNING'))return unknown('INCONSISTENT_WARNING_STATUS',status);
   return {...candidateBase,httpStatus:status,classification:operation==='reporting'?'REPORTING_CANDIDATE':'COMPLIANCE_CANDIDATE',validation};
  }
  if(status===400&&validation.status==='ERROR'&&validation.errors.length)return {...candidateBase,httpStatus:status,classification:'REJECTION_CANDIDATE',validation};
