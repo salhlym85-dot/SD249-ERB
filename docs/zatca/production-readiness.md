@@ -17,3 +17,5 @@
 | Production onboarded | NOT VERIFIED |
 | Production activated | NOT APPLICABLE — hard disabled |
 No operation may claim official ZATCA approval or compliance until the authoritative gates pass. The administrator card is read-only; legacy ERP workflows are not converted to Phase 2 by this increment.
+
+Additional local stock-evidence regression: an ordinary ERP write previously accepted a second movement referencing a posted fiscal invoice. The server now checks exact issue references, rejects unverified reversals and sold-serial reactivation, and preserves the physical delivery evidence used in the cost-of-sales calculation. An unrelated inventory receipt remains permitted. New isolated receipts persist the evidence hash; older markers retain their original encoding and receive transition checks. Physical returns and live fiscal fulfillment remain blocked pending an explicit verified return workflow.
