@@ -5,6 +5,7 @@ import {DurableObject} from 'cloudflare:workers';
 import {ErpStore} from '../../worker/engine.mjs';
 import Advance from '../../server/zatca-advance-reservation.js';
 import Source from '../../server/zatca-advance-source.js';
+import Stock from '../../server/zatca-stock-candidate.js';
 import Recognition from '../../server/zatca-local-advance-recognition.js';
 import Record from '../../server/zatca-advance-recognition-record.js';
 import Reports from '../../public/js/fiscal-note-report.js';
@@ -113,10 +114,23 @@ export class RecognitionTestObject extends DurableObject{
    }
    if(path==='/verify')return Response.json(verify(w));
    if(path==='/extend-source'){
-    const input=await request.json(),sameCustomer=input.sameCustomer===true,customerId=sameCustomer?'C1':'C2',current=w.current(),next=structuredClone(current.data),profile=next.customers[0].zatcaProfile;
+    const input=await request.json(),sameCustomer=input.sameCustomer===true,material=input.material===true,customerId=sameCustomer?'C1':'C2',current=w.current(),next=structuredClone(current.data),profile=next.customers[0].zatcaProfile;
     check(!next.directInvoiceDrafts.some(d=>d.id==='D2'),'Second draft already exists');
     if(!sameCustomer)next.customers.push({id:'C2',name:'Independent synthetic buyer',vatNo:'300000000000023',city:'الخبر',active:true,zatcaProfile:{...profile,idNumber:'9876543211'}});
-    next.directInvoiceDrafts.push({...structuredClone(next.directInvoiceDrafts[0]),id:'D2',no:'D2',customerId,lines:[{...next.directInvoiceDrafts[0].lines[0],price:500}]});
+    if(material){
+     next.invSettings={...next.invSettings,nonStock:false,defaultWh:'WH-M',costing:'fifo'};next.settings.g1={...next.settings.g1,deliveredOnly:true};
+     next.coa.push({code:'1498',name:'Synthetic material inventory',type:'asset'},{code:'5198',name:'Synthetic material cost of sales',type:'expense'});
+     next.warehouses=[{id:'WH-M',name:'Synthetic material warehouse',active:true}];next.items=[{id:'MAT-M',name:'Synthetic material',type:'material',unit:'PCS',trackSerial:false,inventoryAccount:'1498',expenseAccount:'5198',salesAccount:'4100'}];
+     next.stockLots=[{id:'LOT-M',itemId:'MAT-M',whId:'WH-M',receivedOn:'2026-12-26',unitCost:40}];next.stockMoves=[{id:'MV-OPEN',seq:1,itemId:'MAT-M',whId:'WH-M',lotId:'LOT-M',date:'2026-12-26',qty:2,value:80,unitCost:40,type:'opening'}];next.stockSerials=[];next.stockSeq=1;
+     next.journal.push({id:'GL-OPEN-M',date:'2026-12-26',source:'OPEN',memo:'Synthetic opening material cost',lines:[{account:'1498',debit:80,credit:0},{account:'3000',debit:0,credit:80}]});
+     next.salesOrders=[{id:'SO-M',no:'SO-M',kind:'materials',customerId,status:'confirmed',lines:[{id:'L-M',desc:'Synthetic delivered material',itemId:'MAT-M',unit:'PCS',qty:2,invoicedQty:0,price:250,cat:'S',account:'4100'}]}];
+     const stock=Stock.plan(next,{itemId:'MAT-M',warehouseId:'WH-M',quantity:'2',unit:'PCS',date:'2026-12-28'});
+     check(stock.totalCost==='80.00'&&stock.allocations.length===1,'Existing stock planner did not confirm material issue');
+     for(const [i,a] of stock.allocations.entries())next.stockMoves.push({id:'MV-DN-'+i,seq:++next.stockSeq,itemId:a.itemId,whId:a.warehouseId,lotId:a.lotId,date:'2026-12-28',qty:-Number(a.quantity),value:-Number(a.value),unitCost:Number(a.unitCost),type:'delivery',src:'DN:SD-M',ref:'DN-M',serials:[],serialIds:[]});
+     next.deliveryNotes=[{id:'DN-M',no:'DN-M',soId:'SO-M',customerId,status:'delivered',date:'2026-12-28',deliveredOn:'2026-12-28',physicalId:'SD-M',stockWh:'WH-M',rows:[{soLineId:'L-M',qty:2}]}];
+     next.stockDocs=[{id:'SD-M',sourceId:'DN-M',type:'delivery',whId:'WH-M',date:'2026-12-28',value:80,lines:[{itemId:'MAT-M',lineId:'L-M',orderQty:2,qty:2,value:80,moves:next.stockMoves.filter(m=>m.src==='DN:SD-M').map(m=>m.id)}]}];
+     next.invoiceDrafts=[{id:'D2',no:'D2',date:'2026-12-28',soId:'SO-M',qtys:{'L-M':2},dnIds:['DN-M'],retPct:0,zatcaDraft:{transaction:'standard',supplyDate:'2026-12-28'}}];
+    }else next.directInvoiceDrafts.push({...structuredClone(next.directInvoiceDrafts[0]),id:'D2',no:'D2',customerId,lines:[{...next.directInvoiceDrafts[0].lines[0],price:500}]});
     const id='RCPT-3',date='2026-12-01';next.payments.push({id,no:id,kind:'in',date,partnerId:customerId,amount:230,account:'1100',journal:'BANK',jeId:id,allocations:[],advance:230});next.journal.push({id,date,source:'RCPT',journal:'BANK',memo:'Independent synthetic unallocated receipt',lines:[{account:'1100',debit:230,credit:0},{account:'2290',partner:customerId,debit:0,credit:230}]});
     w.commit(next,current,user,'Independent second synthetic customer');
     const revision=w.current().meta.rev,source=Advance.registerWorker(w.zatca,env,{...registerInput(3,revision),draftId:'D2',taxable:'200.00',vat:'30.00'},actor,auth,w,user);
@@ -201,7 +215,7 @@ export class StageTestObject extends DurableObject{
      for(const row of rows){check(!sources.has(row.id),'Source reused across independent plans');sources.add(row.id);}
      const done=marks.filter(x=>x.reservationId===imported.id);
      if(!done.length){Advance.readVerifiedReservation(thisStore,env,imported.id,erp);continue;}
-     check(done.length===1&&!erp.data.directInvoiceDrafts.some(x=>x.id===origin.row.draft_id),'Consumed plan must have one posting and no draft');
+     check(done.length===1&&![...(erp.data.directInvoiceDrafts||[]),...(erp.data.invoiceDrafts||[])].some(x=>x.id===origin.row.draft_id),'Consumed plan must have one posting and no draft');
      const marker=done[0],bound=final.checkedFinal(env,marker.documentId),posted=postings.find(x=>x.documentId===marker.documentId),receipt=db.one('SELECT * FROM zatca_final_advance_settlement_receipts WHERE document_id=?',marker.documentId),intent=db.one('SELECT * FROM zatca_final_advance_settlement_intents WHERE document_id=?',marker.documentId);
      check(bound.binding.reservation_id===imported.id&&bound.binding.plan_hash===origin.row.plan_hash&&Receipt.hash(bound.manifest)===Receipt.hash(marker.manifest)&&posted&&receipt&&intent&&receipt.plan_hash===intent.plan_hash&&receipt.marker_hash===Receipt.hash(marker)&&receipt.posting_hash===Receipt.hash(posted)&&receipt.erp_revision===marker.erpRevision&&intent.marker_hash===receipt.marker_hash&&intent.posting_hash===receipt.posting_hash&&db.one('SELECT status,accounting_state FROM zatca_document_state WHERE document_id=?',marker.documentId)?.accounting_state==='POSTED'&&db.one('SELECT status FROM zatca_document_state WHERE document_id=?',marker.documentId)?.status==='CLEARED','Consumed plan evidence differs');
      Receipt.confirmLinked(erp.data,posted);
@@ -269,6 +283,16 @@ export class StageTestObject extends DurableObject{
     verifyStageERP(erp);
     check(intent?.expected_revision===erp.meta.rev&&state?.accounting_state==='UNPOSTED'&&!db.one('SELECT document_id FROM zatca_final_advance_settlement_receipts WHERE document_id=?',input.documentId),'Atomic rollback or pending intent differs');
     return Response.json({status:'PREPARED_ROLLBACK_VERIFIED',revision:erp.meta.rev,officialClearanceVerified:false});
+   }
+   if(path==='/stage/probe-material'){
+    const input=await request.json(),erp=readERP(),data=structuredClone(erp.data),source=db.one("SELECT * FROM zatca_advance_sources WHERE receipt_id='RCPT-3'");
+    check(data.stockDocs.some(x=>x.id==='SD-M'),'No material evidence');
+    if(input.tamper===true){data.stockMoves.find(x=>x.src==='DN:SD-M').value=-79;data.stockDocs[0].value=79;data.stockDocs[0].lines[0].value=79;}
+    if(input.replaceReservation===true){const r=db.one("SELECT * FROM zatca_fulfillment_reservations WHERE order_id='SO-M' ORDER BY rowid DESC LIMIT 1");check(r,'No material reservation');throws(()=>db.exec('INSERT OR REPLACE INTO zatca_fulfillment_reservations VALUES(?,?,?,?,?,?,?,?)',r.document_id,r.company_id,r.environment,r.order_id,r.source_revision,r.plan_hash,r.plan_json,r.created_at),/replacement prohibited|Immutable fulfillment|Linked material fulfillment conflicts/);}
+    const marker=Settlement.rows(data).find(m=>m.manifest.some(a=>a.sourceId===source.id));
+    if(marker){const r=Receipt.rows(data).find(x=>x.documentId===marker.documentId);Receipt.confirmLinked(data,r);}
+    else Source.revalidateSource({data,meta:erp.meta},Advance.readSource(source));
+    return Response.json({stockHash:Receipt.hash({docs:data.stockDocs,moves:data.stockMoves,serials:data.stockSerials,seq:data.stockSeq}),stockMoves:data.stockMoves.length,cogsCount:data.journal.filter(j=>j.source==='COGS').length,cogs:ledger(data,'5198')/100,inventory:ledger(data,'1498')/100,invoicedQty:data.salesOrders[0].lines[0].invoicedQty,invoiceIssued:data.salesOrders[0].lines[0].invoiceIssued||0,linkedDrafts:data.invoiceDrafts.length});
    }
    if(path==='/stage/probe-source'){
     const input=await request.json(),erp=readERP();verifyStageERP(erp);

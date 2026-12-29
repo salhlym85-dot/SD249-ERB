@@ -52,7 +52,7 @@ function normalizeAllocations(input){
  if(!Array.isArray(input)||!input.length||input.length>500)fail('Explicit bounded advance allocations required',400);
  const seen=new Set();return input.map(a=>{allowed(a,['sourceId','taxable','vat']);const id=key(a.sourceId,'advance source identifier');if(seen.has(id))fail('Duplicate advance allocation source');seen.add(id);const n=cent(a.taxable),v=cent(a.vat);if(n<=0n)fail('Positive advance taxable amount required');return {sourceId:id,taxable:money(n),vat:money(v)};}).sort((a,b)=>a.sourceId.localeCompare(b.sourceId));
 }
-function draftHash(d){const {revision,planIntegrityHash,...plan}=d.plan;return bodyHash({snapshot:d.snapshot,plan});}
+function draftHash(d){const {revision,planIntegrityHash,...plan}=d.plan;return bodyHash({snapshot:d.snapshot,plan,...(d.linkedDeliveryHash?{linkedDeliveryHash:d.linkedDeliveryHash}:{})});}
 function activeUsage(db,id,exclude){return db.rows('SELECT a.net_cents,a.vat_cents FROM zatca_advance_allocations a LEFT JOIN zatca_advance_reservation_cancellations c ON c.reservation_id=a.reservation_id WHERE a.source_id=? AND a.reservation_id<>? AND c.reservation_id IS NULL',id,exclude||'');}
 function allocationCheck(B,V,rate,P,Q,x,y){
  for(const n of [B,V,rate,P,Q,x,y])safe(n);
@@ -75,7 +75,7 @@ function calculatePlan(db,env,erp,draftId,allocations,id,revision=erp.meta.rev){
  const settlementJournalLines=[Source.line('2290',d.customerId,allocatedNet,0n),...(allocatedVat?[Source.line('2100','',allocatedVat,0n)]:[]),Source.line('1200',d.customerId,0n,gross)];
  // No journal is written: plan totals are durable evidence for a later,
  // properly issued and officially verified 386/388 workflow.
- return {draftId,sourceRevision:revision,draftHash:draftHash(d),sourceRefs,allocations,allocationCents:allocations.map(a=>({sourceId:a.sourceId,netCents:safe(cent(a.taxable)),vatCents:safe(cent(a.vat))})),rateBp:safe(rate),net:d.plan.net,vat:d.plan.vat,total:d.plan.total,retention:d.plan.retention,allocatedNet:money(allocatedNet),allocatedVat:money(allocatedVat),advanceApplied:money(gross),tradeReceivable:money(total-ret-gross),remainingAdvanceLiability:money(allNet-allocatedNet),advanceVatClassified:money(allVat),currentSupplyVatNet:money(supplyVat-allocatedVat),fullSupplyJournalLines:d.plan.journalLines,settlementJournalLines,...flags};
+ return {draftId,sourceRevision:revision,draftHash:draftHash(d),...(d.linkedDeliveryHash?{linkedDeliveryHash:d.linkedDeliveryHash}:{}),sourceRefs,allocations,allocationCents:allocations.map(a=>({sourceId:a.sourceId,netCents:safe(cent(a.taxable)),vatCents:safe(cent(a.vat))})),rateBp:safe(rate),net:d.plan.net,vat:d.plan.vat,total:d.plan.total,retention:d.plan.retention,allocatedNet:money(allocatedNet),allocatedVat:money(allocatedVat),advanceApplied:money(gross),tradeReceivable:money(total-ret-gross),remainingAdvanceLiability:money(allNet-allocatedNet),advanceVatClassified:money(allVat),currentSupplyVatNet:money(supplyVat-allocatedVat),fullSupplyJournalLines:d.plan.journalLines,settlementJournalLines,...flags};
 }
 function readReservation(db,r){
  if(!r||r.company_id!==COMPANY||!envOK(r.environment)||r.mode!==MODE)fail('Unissued advance reservation scope differs');

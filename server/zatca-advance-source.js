@@ -31,14 +31,44 @@ function scope(classification){
  const fields=['kind','vatBasis','refundableDeposit','continuousSupply','governmentContract','previousTaxInvoice','supplyPerformedAtReceipt','contractReference'];
  if(!classification||Object.keys(classification).some(k=>!fields.includes(k))||classification.kind!=='ORDINARY_PRIVATE_DOMESTIC_ONE_OFF_CONSIDERATION'||classification.vatBasis!=='invoice'||classification.refundableDeposit!==false||classification.continuousSupply!==false||classification.governmentContract!==false||classification.previousTaxInvoice!==false||classification.supplyPerformedAtReceipt!==false||typeof classification.contractReference!=='string'||!classification.contractReference.trim()||classification.contractReference.length>120)fail('Explicit eligible contractual advance and tax policy required; review other cases separately');
 }
+// Scope limited to a whole, previously delivered, unbilled material order.
+// Existing delivery policy creates physical movements only. The existing
+// invoice-time posting service must later recognize its COGS exactly once.
+function stableLinkedDelivery(fulfillment,stockEvidenceHash){
+ const {revision,integrityHash,...body}=fulfillment;
+ return Receipt.hash({fulfillment:body,stockEvidenceHash});
+}
+function linkedDelivery(data,p,plan,reserved=[]){
+ if(process.env.NODE_ENV!=='test'||!plan.stockAccountingRequired||data.settings?.g1?.deliveredOnly!==true||data.invSettings?.nonStock!==false)fail('Isolated previously delivered material order required');
+ const source=p.source,order=one(data.salesOrders,source.orderId,'Saved sales order'),saved=one(data.invoiceDrafts,source.draftId,'Linked material draft');
+ if(order.kind!=='materials'||arr(saved.extraLines).length||arr(saved.dnIds).length!==1||arr(data.invoices).some(i=>i.soId===order.id)||arr(data.invoiceDrafts).some(x=>x.soId===order.id&&x.id!==saved.id))fail('Only one complete previously delivered and unbilled material order supported');
+ const delivery=one(data.deliveryNotes,saved.dnIds[0],'Confirmed delivery');
+ if((delivery.deliveredOn||delivery.date)!==p.snapshot.supplyDate||delivery.invId||delivery.billedInvId||!delivery.physicalId)fail('Actual delivery date and unbilled physical evidence required');
+ const physical=one(data.stockDocs,delivery.physicalId,'Physical delivery');
+ if(physical.date!==p.snapshot.supplyDate||source.lines.length!==arr(order.lines).length||arr(physical.lines).length!==source.lines.length)fail('Complete same-day delivery evidence required');
+ const q=v=>rounded(decimal(v,'order quantity',4),4);
+ for(const [index,m] of source.lines.entries()){
+  const l=one(order.lines,m.orderLineId,'Material order line'),item=one(data.items,m.itemId,'Material item');
+  if(!m.isOrderLine||item.type!=='material'||item.trackSerial===true||q(l.invoicedQty??0)!==0n||q(l.invoiceIssued??0)!==0n||q(l.qty)!==q(p.snapshot.financial.lines[index].quantity))fail('Partial, serialized or previously billed material delivery requires separate policy');
+ }
+ const Fulfillment=require('./zatca-fulfillment-candidate'),fulfillment=Fulfillment.plan(data,'so',source.draftId,p.output.revision,{reserved});
+ if(fulfillment.status!=='LOCAL_FULFILLMENT_CANDIDATE'||fulfillment.newStockIssueRequired||fulfillment.stockPlans.length||cents(fulfillment.newStockCost)!==0n||cents(fulfillment.existingDeliveryCost)<=0n||!fulfillment.cogsJournalLines.length||fulfillment.allocations.length!==source.lines.length||fulfillment.orderClaims.length!==source.lines.length||fulfillment.allocations.some(a=>a.kind!=='dn'||a.id!==delivery.id||a.stockDocId!==physical.id))fail('Full existing physical delivery cost required; no new physical issue');
+ for(const claim of fulfillment.orderClaims){const a=fulfillment.allocations.find(x=>x.lineId===claim.lineId);if(!a||q(a.quantity)!==q(claim.quantity))fail('Delivered material quantity differs from order claim');}
+ const provisional={id:'UNISSUED-ADV-'+source.draftId,soId:order.id,customerId:source.customerId,fulfillment:fulfillment.allocations.map(a=>({...a,qty:Number(a.quantity)})),stockMoveIds:[]};
+ const stockEvidenceHash=Receipt.stockEvidence(data,provisional);
+ return {fulfillment,stockEvidenceHash,linkedDeliveryHash:stableLinkedDelivery(fulfillment,stockEvidenceHash)};
+}
 function draft(erp,draftId,today){
  if(!erp?.data||!Number.isSafeInteger(erp.meta?.rev)||erp.meta.rev<1)fail('Persisted ERP revision required');
- const p=preflight.prepare(erp.data,'direct',draftId,erp.meta.rev);
- if(!p.snapshot||!p.source||p.output.errors.length||p.snapshot.flags?.exported)fail('Saved ordinary domestic direct supply draft required');
- const plan=accounting.plan(erp.data,'direct',draftId,erp.meta.rev,{today});
+ const direct=arr(erp.data.directInvoiceDrafts).filter(x=>x.id===draftId),linked=arr(erp.data.invoiceDrafts).filter(x=>x.id===draftId);
+ if(direct.length+linked.length!==1)fail('Saved supply draft missing or ambiguous');
+ const kind=linked.length?'so':'direct',saved=(linked.length?linked:direct)[0],p=preflight.prepare(erp.data,kind,draftId,erp.meta.rev);
+ if(!p.snapshot||!p.source||p.output.errors.length||p.snapshot.flags?.exported)fail('Saved ordinary domestic supply draft required');
+ const plan=accounting.plan(erp.data,kind,draftId,erp.meta.rev,{today});
  if(!validDate(p.snapshot.supplyDate)||p.snapshot.supplyEndDate||p.source.accountingDate!==p.snapshot.supplyDate)fail('This one-off workflow requires accounting date equal to actual supply date');
  if(p.snapshot.financial.lines.some(l=>l.category!=='S'||l.rate!==p.snapshot.financial.lines[0].rate))fail('Only a single standard VAT rate is supported by this accounting candidate');
- return {snapshot:p.snapshot,plan,customerId:p.source.customerId,supplyDate:p.snapshot.supplyDate};
+ const evidence=kind==='so'?linkedDelivery(erp.data,p,plan):null;
+ return {snapshot:p.snapshot,plan,customerId:p.source.customerId,supplyDate:p.snapshot.supplyDate,kind,saved,prepared:p,...(evidence||{})};
 }
 function receiptEvidence(data,id,customerId,supplyDate,today,{allowRecognizedHistory=false}={}){
  const r=one(data.payments,id,'Posted customer advance receipt');
@@ -83,7 +113,7 @@ function prepareSource(erp,input,today=todaySaudi(),options={}){
  const rate=d.snapshot.financial.lines[0].rate,net=cents(input.taxable,'taxable'),vat=cents(input.vat,'VAT');
  if(net<=0n||net+vat!==e.gross||vat!==rounded({n:net*cents(rate,'rate'),d:10000n},0))fail('Receipt and exact taxable/VAT amount differ');
  const classification=structuredClone(input.classification);
- const result={receiptId:e.receipt.id,receiptHash:Receipt.hash(e.receipt),receiptJournalId:e.journal.id,receiptJournalHash:Receipt.hash(e.journal),draftId:input.draftId,customerId:d.customerId,partyHash:Receipt.hash({seller:d.snapshot.seller,buyer:d.snapshot.buyer}),sourceRevision:erp.meta.rev,classification,taxPoint:e.receipt.date,supplyDate:d.supplyDate,rate,net:money(net),vat:money(vat),gross:money(e.gross),remainingAdvanceLiability:money(net),recognitionJournalLines:vat?[line('2290',d.customerId,vat,0n),line('2100','',0n,vat)]:[]};
+ const result={receiptId:e.receipt.id,receiptHash:Receipt.hash(e.receipt),receiptJournalId:e.journal.id,receiptJournalHash:Receipt.hash(e.journal),draftId:input.draftId,customerId:d.customerId,partyHash:Receipt.hash({seller:d.snapshot.seller,buyer:d.snapshot.buyer}),sourceRevision:erp.meta.rev,...(d.linkedDeliveryHash?{linkedDeliveryHash:d.linkedDeliveryHash}:{}),classification,taxPoint:e.receipt.date,supplyDate:d.supplyDate,rate,net:money(net),vat:money(vat),gross:money(e.gross),remainingAdvanceLiability:money(net),recognitionJournalLines:vat?[line('2290',d.customerId,vat,0n),line('2100','',0n,vat)]:[]};
  return {d,e,result,net,vat,rate};
 }
 function revalidateSource(erp,source,today=todaySaudi()){
@@ -96,4 +126,4 @@ function revalidateSource(erp,source,today=todaySaudi()){
  if(Receipt.hash({...result,sourceRevision:source.sourceRevision})!==Receipt.hash(source))fail('Advance classification evidence changed');
  return d;
 }
-module.exports={fail,cents,line,todaySaudi,scope,draft,receiptEvidence,prepareSource,revalidateSource};
+module.exports={fail,cents,line,todaySaudi,scope,draft,receiptEvidence,prepareSource,revalidateSource,linkedDelivery,stableLinkedDelivery};

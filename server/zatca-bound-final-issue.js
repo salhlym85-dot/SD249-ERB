@@ -71,14 +71,21 @@ function createBoundFinal(store,{isolatedTest,validate,invoiceHash}={}){
     allocations.push({advanceId:original.uuid,category:'S',rate:source.s.financial.lines[0].rate,taxable:a.taxable,vat:a.vat});
     manifest.push({sourceId:a.sourceId,documentId:original.id,uuid:original.uuid,invoiceHash:original.invoice_hash,clearedHash:source.clearedHash,netCents:Number(n),vatCents:Number(v)});
    }
+   let linked=null;
+   if(d.fulfillment){
+    const active=db.rows("SELECT r.plan_json,r.plan_hash FROM zatca_fulfillment_reservations r JOIN zatca_document_state s ON s.document_id=r.document_id WHERE r.company_id=? AND r.order_id=? AND s.status<>'REJECTED' AND s.accounting_state<>'POSTED'",Store.COMPANY,d.fulfillment.orderId).map(r=>{if(sha(r.plan_json)!==r.plan_hash)fail('Fulfillment reservation integrity differs');return JSON.parse(r.plan_json);});
+    linked=Source.linkedDelivery(erp.data,d.prepared,d.plan,active);
+    if(linked.linkedDeliveryHash!==p.linkedDeliveryHash)fail('Linked delivery reservation differs from immutable advance plan');
+   }else if(p.linkedDeliveryHash)fail('Missing linked delivery source');
    const input={...d.snapshot,businessNumber:'FINAL-'+Receipt.hash({reservationId}).slice(0,24)+'-'+(prior.length+1)};
    const final=session.final(input,identity,allocations);
    if(final.validation.status!=='PASS'||final.calculation.net!==p.net||final.calculation.vat!==p.vat||final.calculation.total!==p.total||final.calculation.prepaid!==p.advanceApplied||Source.cents(final.calculation.payable)!==Source.cents(p.total)-Source.cents(p.advanceApplied))fail('Final XML differs from persisted exact settlement plan');
-   const manifestHash=Receipt.hash(manifest),snapshot={...input,financial:{...input.financial,prepayments:final.prepayments},calculation:final.calculation,privateAllocations:final.privateAllocations,finalAdvanceBinding:{reservationId,planHash:r.plan_hash,manifestHash},erpAnchor,isolatedTestOnly:true,officialClearanceVerified:false};
+   const manifestHash=Receipt.hash(manifest),snapshot={...input,financial:{...input.financial,prepayments:final.prepayments},calculation:final.calculation,privateAllocations:final.privateAllocations,finalAdvanceBinding:{reservationId,planHash:r.plan_hash,manifestHash},erpAnchor,...(linked?{fulfillmentReservationHash:linked.fulfillment.integrityHash,linkedStockEvidenceHash:linked.stockEvidenceHash}:{}),isolatedTestOnly:true,officialClearanceVerified:false};
    if(Receipt.hash(Money.calculate(snapshot.financial))!==Receipt.hash(snapshot.calculation))fail('Final immutable calculation differs');
    const id=randomUUID(),xml=Buffer.from(final.xml);
    db.exec('INSERT INTO zatca_documents VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',id,Store.COMPANY,environment,egsId,r.draft_id,input.businessNumber,'388',identity.uuid,identity.icv,identity.pih,final.invoiceHash,now,identity.issueDate,identity.issueTime,JSON.stringify(snapshot),xml,sha(xml),replacesId,null,null,actor);
    db.exec('INSERT INTO zatca_final_advance_bindings VALUES(?,?,?,?,?)',id,reservationId,r.plan_hash,JSON.stringify(manifest),manifestHash);
+   if(linked){const json=JSON.stringify(linked.fulfillment);db.exec('INSERT INTO zatca_fulfillment_reservations VALUES(?,?,?,?,?,?,?,?)',id,Store.COMPANY,environment,linked.fulfillment.orderId,linked.fulfillment.revision,sha(json),json,now);}
    db.exec('UPDATE zatca_document_sequences SET icv=?,last_hash=?,updated_at=? WHERE company_id=? AND environment=? AND egs_id=?',identity.icv,final.invoiceHash,now,Store.COMPANY,environment,egsId);
    db.exec("INSERT INTO zatca_document_state VALUES(?,'READY_FOR_CLEARANCE','UNPOSTED','PENDING',?)",id,now);
    db.exec("INSERT INTO zatca_outbox VALUES(?,'DISABLED',0,NULL,?)",id,now);
@@ -94,6 +101,11 @@ function createBoundFinal(store,{isolatedTest,validate,invoiceHash}={}){
   if(Receipt.hash(manifest)!==binding.manifest_hash||snapshot.finalAdvanceBinding?.manifestHash!==binding.manifest_hash||snapshot.finalAdvanceBinding?.planHash!==binding.plan_hash||snapshot.finalAdvanceBinding?.reservationId!==binding.reservation_id||sha(xml)!==d.xml_integrity_hash||invoiceHash(xml.toString('utf8'))!==d.invoice_hash||Receipt.hash(Money.calculate(snapshot.financial))!==Receipt.hash(snapshot.calculation))fail('Final document binding or immutable financial evidence differs');
   const reservation=db.one('SELECT * FROM zatca_advance_reservations WHERE id=?',binding.reservation_id),plan=JSON.parse(reservation?.plan_json||'{}');
   if(!reservation||Receipt.hash(plan)!==binding.plan_hash||reservation.draft_id!==d.business_id||reservation.environment!==d.environment||plan.allocations?.length!==manifest.length||db.one('SELECT reservation_id FROM zatca_advance_reservation_cancellations WHERE reservation_id=?',reservation.id))fail('Final saved reservation differs');
+  const linkedRow=db.one('SELECT * FROM zatca_fulfillment_reservations WHERE document_id=?',id);
+  if(plan.linkedDeliveryHash){
+   const f=JSON.parse(linkedRow?.plan_json||'{}'),{integrityHash,...body}=f;
+   if(!linkedRow||linkedRow.company_id!==d.company_id||linkedRow.environment!==d.environment||linkedRow.order_id!==f.orderId||linkedRow.source_revision!==f.revision||f.draftId!==d.business_id||sha(linkedRow.plan_json)!==linkedRow.plan_hash||integrityHash!==sha(JSON.stringify(body))||snapshot.fulfillmentReservationHash!==integrityHash||Source.stableLinkedDelivery(f,snapshot.linkedStockEvidenceHash)!==plan.linkedDeliveryHash||f.newStockIssueRequired||f.stockPlans?.length)fail('Immutable linked fulfillment reservation differs');
+  }else if(linkedRow||snapshot.fulfillmentReservationHash)fail('Unexpected linked fulfillment reservation');
   const session=Prepayment.createPrepaymentCandidate({isolatedTest:true,environment,validate,invoiceHash}),allocations=[];
   for(const m of manifest){
    const a=checkedCleared(environment,m.documentId),allocation=plan.allocations.find(x=>x.sourceId===m.sourceId);
