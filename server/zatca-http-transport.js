@@ -50,7 +50,7 @@ function sandboxCertificateResponse(operation,status,body,input){
  const credential=sandboxCredentialCandidate(value,kind,input.egsId,input.expectedSPKI);
  if(!credential)return fail('UNVERIFIED_PROVISIONING_RESPONSE');
  if(operation==='productionCsid'&&input.credential.publicKeyFingerprint!==credential.publicKeyFingerprint)return fail('COMPLIANCE_KEY_ASSOCIATION_MISMATCH');
- const result={...candidateBase,httpStatus:status,sandboxRenderedSwaggerDocumented:true,classification:recheck?'RENEWAL_COMPLIANCE_REQUIRED_CANDIDATE':'PROVISIONING_CANDIDATE',operation,requestID:credential.requestID,priorRequestID:input?.credential?.requestID??null,certificateTrustVerified:false,permitsCredentialReplacement:false};
+ const result={...candidateBase,httpStatus:status,sandboxRenderedSwaggerDocumented:true,classification:recheck?'RENEWAL_COMPLIANCE_REQUIRED_CANDIDATE':'PROVISIONING_CANDIDATE',operation,requestID:credential.requestID,priorRequestID:input?.credential?.requestID??null,certificateTrustVerified:false,permitsCredentialReplacement:false,...(input.csrEvidence?{csrEvidence:input.csrEvidence}:{})};
  Object.defineProperty(result,'credentialCandidate',{value:credential});return Object.freeze(result);
 }
 function sandboxInvoiceResponse(operation,status,body){
@@ -110,7 +110,7 @@ function createLocalTransport({isolatedTest,fetchFixture,timeoutMs=5000}={}){
  if(process.env.NODE_ENV!=='test'||isolatedTest!==true||typeof fetchFixture!=='function'||!Number.isInteger(timeoutMs)||timeoutMs<20||timeoutMs>30000)fail('Only explicit isolated API transport is enabled');
  return async function request(operation,environment,input){
   const req=contract.prepare(operation,environment,input);
-  const context={egsId:input?.egsId,expectedSPKI:input?.expectedSPKI instanceof Uint8Array?Buffer.from(input.expectedSPKI):null,credential:input?.credential?{requestID:input.credential.requestID,publicKeyFingerprint:input.credential.publicKeyFingerprint}:null};
+  const context={egsId:input?.egsId,csrEvidence:req.csrEvidence||null,expectedSPKI:req.verifiedSPKI?Buffer.from(req.verifiedSPKI):input?.expectedSPKI instanceof Uint8Array?Buffer.from(input.expectedSPKI):null,credential:input?.credential?{requestID:input.credential.requestID,publicKeyFingerprint:input.credential.publicKeyFingerprint}:null};
   const controller=new AbortController();let timer;
   const execute=async()=>{
    let response;

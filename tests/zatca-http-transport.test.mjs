@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {randomUUID,createHash,createPublicKey,X509Certificate} from 'node:crypto';
 import {readFileSync,mkdtempSync,rmSync} from 'node:fs';
-import {execFileSync} from 'node:child_process';
+import {execFileSync,spawnSync} from 'node:child_process';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import CsrWire from '../server/zatca-csr-wire.js';
@@ -31,7 +31,8 @@ assert.equal((await test(new Response('{',{status:200,headers:{'Content-Type':'a
 const huge=new ReadableStream({start(c){c.enqueue(new Uint8Array(4*1024*1024));c.enqueue(new Uint8Array(1));c.close();}});
 assert.equal((await test(new Response(huge,{status:200,headers:{'Content-Type':'application/json'}}))).reason,'INVALID_OR_OVERSIZED_RESPONSE');
 const csr=CsrWire.encodePem(readFileSync(new URL('./fixtures/zatca-synthetic-public.csr.pem',import.meta.url)));
-const p=await test(json({requestID:123,dispositionMessage:'ISSUED',binarySecurityToken:'synthetic-public-certificate',secret:'synthetic-provisioning-secret'}),'complianceCsid',{testOnly,otp:'000000',csr});
+const oldPublic=spawnSync('openssl',['req','-inform','DER','-pubkey','-noout'],{input:CsrWire.inspect(csr).derBytes});assert.equal(oldPublic.status,0);const oldSPKI=createPublicKey(oldPublic.stdout).export({format:'der',type:'spki'});
+const p=await test(json({requestID:123,dispositionMessage:'ISSUED',binarySecurityToken:'synthetic-public-certificate',secret:'synthetic-provisioning-secret'}),'complianceCsid',{testOnly,otp:'000000',csr,expectedSPKI:oldSPKI});
 assert.equal(p.classification,'PROVISIONING_CANDIDATE');assert.equal(p.officialOperationVerified,false);assert.ok(!JSON.stringify(p).includes('synthetic-provisioning-secret'));
 const reporting=await test(json({reportingStatus:'REPORTED',validationResults:valid}),'reporting',{...input,explicitClearanceDisabledTestEvidence:true});assert.equal(reporting.classification,'REPORTING_CANDIDATE');assert.equal(reporting.permitsFinalization,false);
 assert.equal((await test(json({reportingStatus:'REPORTED',validationResults:valid},202),'reporting',{...input,explicitClearanceDisabledTestEvidence:true})).classification,'OUTCOME_UNKNOWN');
@@ -87,8 +88,8 @@ for(const [op,payload,expectedKind] of [['complianceCsid',provision,'COMPLIANCE'
  assert.equal((await fixture(op,{...body,errors:[{code:'Invalid-OTP',message:'bad'}]},400,payload)).classification,'OUTCOME_UNKNOWN');
 }
 assert.equal((await fixture('renewCsid',issued,200,renewal)).classification,'OUTCOME_UNKNOWN');
-assert.equal((await fixture('complianceCsid',issued,200,{...provision,expectedSPKI:undefined})).classification,'OUTCOME_UNKNOWN');
-assert.equal((await fixture('complianceCsid',issued,200,{...provision,expectedSPKI:Buffer.alloc(88)})).classification,'OUTCOME_UNKNOWN');
+await assert.rejects(()=>fixture('complianceCsid',issued,200,{...provision,expectedSPKI:undefined}),/expected CSR public SPKI/);
+await assert.rejects(()=>fixture('complianceCsid',issued,200,{...provision,expectedSPKI:Buffer.alloc(88)}),/does not match/);
 assert.equal((await fixture('productionCsid',issued,200,{...issuance,credential:{...compliance,publicKeyFingerprint:'not-matching'}})).reason,'COMPLIANCE_KEY_ASSOCIATION_MISMATCH');
 assert.equal((await fixture('complianceCsid',{...issued,binarySecurityToken:Buffer.from('arbitrary content').toString('base64')},200,provision)).classification,'OUTCOME_UNKNOWN');
 const recheckBody={value:{...issued,dispositionMessage:'NOT_COMPLIANT',tokenType:null,errors:null}};
@@ -111,3 +112,13 @@ assert.equal((await fixture('complianceInvoice',{status:'Not Reported',invoiceHa
 assert.equal((await fixture('complianceInvoice',report,202,sandCompliance)).classification,'OUTCOME_UNKNOWN');
 assert.equal((await fixture('renewCsid',{},406,renewal)).requiresVersionReview,true);
 console.log('PASS supplied Sandbox five-operation documentary contract: numeric identity, credential scope/redaction, 428 recheck, strict rejection and 409 unknown, unresolved standard compliance success and no official activation.');
+
+let csrCalls=0;
+const csrClient=createLocalTransport({isolatedTest:true,fetchFixture:async()=>{csrCalls++;return json(issued);}});
+await assert.rejects(()=>csrClient('complianceCsid','sandbox',{...provision,csr}),/does not match/);
+await assert.rejects(()=>csrClient('renewCsid','sandbox',{...renewal,csr}),/does not match/);
+await assert.rejects(()=>csrClient('complianceCsid','simulation',{...provision,credential:undefined,csr}),/does not match/);
+assert.equal(csrCalls,0);
+const verifiedCandidate=await csrClient('complianceCsid','sandbox',provision);
+assert.equal(csrCalls,1);assert.equal(verifiedCandidate.csrEvidence.signatureVerified,true);assert.equal(verifiedCandidate.csrEvidence.publicKeyMatches,true);assert.equal(verifiedCandidate.csrEvidence.protectedProviderVerified,false);assert.equal(verifiedCandidate.officialOperationVerified,false);
+console.log('PASS invalid CSR requests never reach fixture transport in Sandbox or simulation; exact signed CSR fingerprint and key association carried into response candidate.');
