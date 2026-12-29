@@ -1,6 +1,6 @@
 'use strict';
 const assert=require('node:assert/strict'), fs=require('node:fs'),os=require('node:os'),path=require('node:path'),{spawnSync}=require('node:child_process'),{X509Certificate}=require('node:crypto');
-const {classify,safeShape}=require('../tools/zatca/sandbox-csid-trial.cjs');
+const {classify,safeShape,publicCertificateDiagnostic}=require('../tools/zatca/sandbox-csid-trial.cjs');
 const root=fs.mkdtempSync(path.join(os.tmpdir(),'sumou-synthetic-csid-response-'));
 const exe=(...a)=>{const r=spawnSync('openssl',a,{encoding:'utf8'});assert.equal(r.status,0,r.stderr);return r.stdout;};
 try{
@@ -21,6 +21,9 @@ try{
  assert.equal(safeShape({...sample,binarySecurityToken:cert.raw.toString('base64')},spki).certificateEncoding,'DIRECT_DER_BASE64');
  assert.equal(safeShape({...sample,binarySecurityToken:fs.readFileSync(pem).toString('base64')},spki).certificateEncoding,'PEM_BASE64');
  assert.equal(safeShape(sample,Buffer.from('unrelated')).certificateObservation,'NOT_VERIFIED');
+ const mismatch=publicCertificateDiagnostic(syntheticToken,Buffer.from('unrelated'));assert.equal(mismatch.certificateParsed,true);assert.equal(mismatch.publicKeyMatches,false);assert.equal(mismatch.encoding,'DOCUMENTED_NESTED_BASE64');assert.notEqual(mismatch.returnedPublicKeyFingerprint,mismatch.expectedPublicKeyFingerprint);assert.ok(!JSON.stringify(mismatch).includes(syntheticToken));
+ assert.equal(publicCertificateDiagnostic(syntheticToken,spki).publicKeyMatches,true);
+ assert.equal(publicCertificateDiagnostic('invalid',spki).certificateParsed,false);
 
  assert.equal(classify(200,{...sample,secret:''},spki).outcome,'HTTP_200_UNVERIFIED_RESPONSE');
  assert.equal(classify(200,{...sample,binarySecurityToken:'a'},spki).outcome,'HTTP_200_CERTIFICATE_RESPONSE_UNVERIFIED');

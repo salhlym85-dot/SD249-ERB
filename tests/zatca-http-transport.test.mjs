@@ -102,6 +102,17 @@ assert.ok(!JSON.stringify(observedCsid).includes(issued.secret)&&!JSON.stringify
 for(const errors of [[],{},'null',false,[{code:'Invalid-CSR'}]])assert.equal((await fixture('complianceCsid',{...issued,errors},200,provision)).classification,'OUTCOME_UNKNOWN');
 assert.equal((await fixture('complianceCsid',{...issued,errors:null,unknown:true},200,provision)).classification,'OUTCOME_UNKNOWN');
 assert.equal((await fixture('productionCsid',{...issued,errors:null},200,issuance)).classification,'OUTCOME_UNKNOWN');
+// Actual Sandbox PCSID 200 included the known X509 tokenType but returned a
+// certificate for a different public key. Accept the observed envelope only
+// when the independent expected public key exactly matches; fail closed otherwise.
+const actualPcsidShape={...issued,tokenType:tlsType};
+const pcMatched=await fixture('productionCsid',actualPcsidShape,200,issuance);
+assert.equal(pcMatched.classification,'PROVISIONING_CANDIDATE');assert.equal(pcMatched.permitsCredentialReplacement,false);
+assert.equal((await fixture('productionCsid',{...actualPcsidShape,tokenType:'unknown'},200,issuance)).classification,'OUTCOME_UNKNOWN');
+const mismatch=await fixture('productionCsid',actualPcsidShape,200,{...issuance,expectedSPKI:oldSPKI});
+assert.equal(mismatch.classification,'OUTCOME_UNKNOWN');assert.equal(mismatch.reason,'SANDBOX_CSID_PUBLIC_KEY_MISMATCH');assert.equal(mismatch.credentialCandidate,undefined);assert.equal(mismatch.permitsFinalization,false);
+assert.ok(!JSON.stringify(mismatch).includes(issued.secret)&&!JSON.stringify(mismatch).includes(token));
+
 assert.equal((await fixture('renewCsid',issued,200,renewal)).classification,'OUTCOME_UNKNOWN');
 await assert.rejects(()=>fixture('complianceCsid',issued,200,{...provision,expectedSPKI:undefined}),/expected CSR public SPKI/);
 await assert.rejects(()=>fixture('complianceCsid',issued,200,{...provision,expectedSPKI:Buffer.alloc(88)}),/does not match/);
@@ -150,7 +161,7 @@ for(const type of ['388','383','381']){
 }
 
 assert.equal((await fixture('renewCsid',{},406,renewal)).requiresVersionReview,true);
-console.log('PASS supplied Sandbox five-operation documentary contract: numeric identity, credential scope/redaction, 428 recheck, strict rejection and 409 unknown, unresolved standard compliance success and no official activation.');
+console.log('PASS supplied Sandbox five-operation documentary contract: numeric identity, credential scope/redaction, 428 recheck, strict rejection and 409 unknown, observed standard compliance envelope/identity, explicit PCSID mismatch and no official activation.');
 
 let csrCalls=0;
 const csrClient=createLocalTransport({isolatedTest:true,fetchFixture:async()=>{csrCalls++;return json(issued);}});
