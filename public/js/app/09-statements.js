@@ -49,7 +49,7 @@ function documentOutstandingAt(kind,doc,asOf){
   const credited=kind==='cust'&&doc.creditedBy&&S.creditNotes.find(n=>n.id===doc.creditedBy||n.no===doc.creditedBy||n.irn===doc.creditedBy);
   if(credited&&(credited.issueDate||credited.date)<=asOf)return 0;
   const applied=(doc.payments||[]).reduce((sum,p)=>p.date&&p.date<=asOf?sum+(Number(p.applied??p.amount)||0):sum,0);
-  return r2(doc.total-applied+(kind==='cust'?FiscalNoteReport.delta(S,doc,asOf).total+FiscalNoteReport.refundDelta(doc,asOf).total:0));
+  return r2(doc.total-applied+(kind==='cust'?FiscalNoteReport.delta(S,doc,asOf).total+FiscalNoteReport.refundDelta(doc,asOf).total-FiscalNoteReport.advanceApplied(S,doc,asOf):0));
 }
 function openItems(kind,id,asOf=today()){
   const customer=kind==='cust';

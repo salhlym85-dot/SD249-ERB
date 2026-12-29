@@ -2,9 +2,10 @@
 function invCalc(inv){
   if(inv.creditedBy) return {outTrade:0,outRet:0,out:0,status:'credited'};
   const adjustment=FiscalNoteReport.delta(S,inv),refunded=FiscalNoteReport.refundDelta(inv),trade=r2(inv.total-inv.ret+adjustment.trade);
-  const outTrade=r2(trade-inv.paidTrade+refunded.trade), outRet=r2(inv.ret+adjustment.retention-inv.paidRet+refunded.retention);
+  const appliedAdvance=FiscalNoteReport.advanceApplied(S,inv);
+  const outTrade=r2(trade-inv.paidTrade-appliedAdvance+refunded.trade), outRet=r2(inv.ret+adjustment.retention-inv.paidRet+refunded.retention);
   const out=r2(outTrade+outRet);
-  return {outTrade,outRet,out,status:out<-.005&&adjustment.total!==0?'credit':out<=0.005?'paid':(inv.paidTrade+inv.paidRet>0?'partial':'open')};
+  return {outTrade,outRet,out,status:out<-.005&&adjustment.total!==0?'credit':out<=0.005?'paid':(inv.paidTrade+inv.paidRet+appliedAdvance>0?'partial':'open')};
 }
 // direct posting: the typed lines become an in-memory order, so the same checks and posting run
 function directSO(customerId,lines){
@@ -151,6 +152,7 @@ function receivePayment(id,{amount,date,account,kind='trade'}){
   if(!bankJournals().some(j=>j.account===String(account))) throw new Error('Choose a bank or cash journal');
   ensureAdvanceAccounts();
   const applied=r2(Math.min(amt_,max)), excess=r2(amt_-applied);
+  if(excess>0&&FiscalNoteReport.advanceApplied(S,inv)>0)throw new Error('Amount exceeds the settled fiscal invoice outstanding; record new advances separately when supported.');
   const lines=[{account,debit:amt_}];
   if(applied>0) lines.push({account:kind==='ret'?'1210':'1200',credit:applied,partner:inv.customerId});
   if(excess>0) lines.push({account:'2290',credit:excess,partner:inv.customerId});

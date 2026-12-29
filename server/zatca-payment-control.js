@@ -80,6 +80,13 @@ function refunds(data,inv){
  if(trade!==cents(inv.fiscalRefundedTrade,'refunded trade')||retention!==cents(inv.fiscalRefundedRet,'refunded retention'))fail('Fiscal refund counters differ from verified journals');
  return {trade,retention,events};
 }
+function settledAdvance(data,inv,asOf='9999-12-31'){
+ const rows=arr(data?.fiscalAdvanceSettlements).filter(x=>x.invoiceId===inv.id);
+ if(!rows.length)return 0n;
+ require('./zatca-advance-settlement-record').validate(data);
+ if(rows.length!==1||rows[0].customerId!==inv.customerId)fail('Fiscal advance settlement source differs');
+ return rows[0].date<=asOf?cents(rows[0].appliedGross):0n;
+}
 function validate(data,inv){
  if(!Array.isArray(inv.payments)||!dateOK(inv.date)||typeof inv.paidTrade!=='number'||typeof inv.paidRet!=='number'||!Number.isFinite(inv.paidTrade)||!Number.isFinite(inv.paidRet))fail('Fiscal invoice payment counters, list or accounting date missing');
  const events=[],seen=new Set();let trade=0n,retention=0n;
@@ -98,11 +105,12 @@ function validate(data,inv){
  if(trade!==cents(inv.paidTrade??0,'paid trade')||retention!==cents(inv.paidRet??0,'paid retention'))fail('Fiscal payment counters differ from linked allocations');
  // Credits issued after payment may create a genuine customer credit. Only
  // previously posted debit increments may increase the original upper cap.
- const gross=cents(inv.total),ret=cents(inv.ret??0),debit=FiscalNoteReport.forInvoice(data,inv).filter(n=>n.documentType==='383');
+ const gross=cents(inv.total),ret=cents(inv.ret??0),settled=settledAdvance(data,inv),debit=FiscalNoteReport.forInvoice(data,inv).filter(n=>n.documentType==='383');
  const plusTrade=debit.reduce((n,x)=>n+cents(x.total)-cents(x.ret??0),0n),plusRet=debit.reduce((n,x)=>n+cents(x.ret??0),0n);
- if(trade>gross-ret+plusTrade||retention>ret+plusRet)fail('Fiscal payment exceeds original plus posted debit entitlement');
+ if(trade>gross-ret+plusTrade-settled||retention>ret+plusRet)fail('Fiscal payment exceeds original plus posted debit entitlement');
  if(events.some(e=>e.advanceApplication)&&(advanceBalance(data,inv.customerId,null)<0n||events.filter(e=>e.advanceApplication).some(e=>advanceBalance(data,inv.customerId,e.date)<0n)))fail('A verified fiscal advance application has insufficient backing credit');
  const refund=refunds(data,inv);
+ if(settled&&(events.some(e=>e.advanceApplication||cents(e.receipt.advance??0)>0n)||refund.events.length||FiscalNoteReport.forInvoice(data,inv).length))fail('Bound advance requires verified adjustment/refund policy; ordinary cash collection only');
  if(refund.events.some(e=>events.some(p=>p.id===e.id)))fail('Fiscal receipt/refund journal reused');
  return {trade,retention,events,refund};
 }
@@ -130,7 +138,7 @@ function guardTransition(next,old,inv){
   // allocations. Existing payments remain undisturbed after later credits.
   const d=FiscalNoteReport.delta(next,inv,e.date),all=FiscalNoteReport.delta(next,inv);
   const paidRefundTrade=oldRefund.filter(x=>x.date<=e.date).reduce((n,x)=>n+x.trade,0n),paidRefundRet=oldRefund.filter(x=>x.date<=e.date).reduce((n,x)=>n+x.retention,0n);
-  const t=gross-ret-trade+signed(d.trade)+paidRefundTrade,tAll=gross-ret-trade+signed(all.trade)+before.refund.trade,r=ret-retention+signed(d.retention)+paidRefundRet,rAll=ret-retention+signed(all.retention)+before.refund.retention;
+  const t=gross-ret-trade-settledAdvance(next,inv,e.date)+signed(d.trade)+paidRefundTrade,tAll=gross-ret-trade-settledAdvance(next,inv)+signed(all.trade)+before.refund.trade,r=ret-retention+signed(d.retention)+paidRefundRet,rAll=ret-retention+signed(all.retention)+before.refund.retention;
   const available=e.kind==='ret'?(r<rAll?r:rAll):(t<tAll?t:tAll);
   if(e.applied>(available>0n?available:0n))fail('New fiscal payment exceeds the verified outstanding amount');
   if(!e.advanceApplication&&(!arr(next.journals).some(j=>j.code===e.receipt.journal&&j.account===e.receipt.account&&j.active!==false)||!arr(next.coa).some(a=>a.code===e.receipt.account&&a.active!==false)))fail('New fiscal receipt requires active cash/bank account and journal');
@@ -147,7 +155,7 @@ function guardTransition(next,old,inv){
   const at=(asOf)=>{
    const d=FiscalNoteReport.delta(next,inv,asOf||'9999-12-31');
    const paid=before.events.filter(p=>!asOf||p.date<=asOf),refund=processed.filter(p=>!asOf||p.date<=asOf);
-   const t=gross-ret+signed(d.trade)-paid.filter(p=>p.kind==='trade').reduce((n,p)=>n+p.applied,0n)+refund.reduce((n,p)=>n+p.trade,0n);
+   const t=gross-ret-settledAdvance(next,inv,asOf||'9999-12-31')+signed(d.trade)-paid.filter(p=>p.kind==='trade').reduce((n,p)=>n+p.applied,0n)+refund.reduce((n,p)=>n+p.trade,0n);
    const r=ret+signed(d.retention)-paid.filter(p=>p.kind==='ret').reduce((n,p)=>n+p.applied,0n)+refund.reduce((n,p)=>n+p.retention,0n);
    return {t,r};
   };

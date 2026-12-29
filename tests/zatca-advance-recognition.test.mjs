@@ -11,6 +11,7 @@ import {FiscalStore,INITIAL_PIH} from '../server/zatca-store.js';
 import Advance from '../server/zatca-advance-reservation.js';
 import Recognition from '../server/zatca-local-advance-recognition.js';
 import Record from '../server/zatca-advance-recognition-record.js';
+import Settlement from '../server/zatca-advance-settlement-record.js';
 import Reports from '../public/js/fiscal-note-report.js';
 import Recovery from '../server/zatca-recovery-checkpoint.js';
 import {exportBackup,restoreBackup,sqliteAdapter} from '../server/zatca-local-recovery-backup.mjs';
@@ -182,6 +183,64 @@ try{
    assert.throws(()=>stage.db.prepare('INSERT INTO zatca_posting_intents VALUES(?,?,?,?,?,?,?,?)').run(finalCorrected.id,'LOCAL_TEST_ONLY','fake',1,'fake','fake','{}',new Date().toISOString()),/separate settlement/);
    assert.equal(stage.db.prepare("SELECT accounting_state FROM zatca_document_state WHERE document_id=?").get(finalCorrected.id).accounting_state,'UNPOSTED');
    assert.equal(stage.db.prepare("SELECT COUNT(*) AS n FROM zatca_posting_receipts").get().n,0);
+   const accounting=bound.createAccountingClone(savedERP);try{
+    assert.throws(()=>bound.createAccountingClone(savedERP),/Only one/);
+    assert.throws(()=>bound.prepareSettlement(env,finalDocument.id,accounting,actor),/Cleared/);
+    const intent=bound.prepareSettlement(env,finalCorrected.id,accounting,actor);
+    assert.equal(intent.officialClearanceVerified,false);
+    assert.throws(()=>stage.db.prepare('INSERT INTO zatca_final_advance_settlement_receipts VALUES(?,?,?,?,?,?)').run(finalCorrected.id,intent.planHash,savedERP.meta.rev+1,'forged','forged',new Date().toISOString()),/receipt differs/);
+    assert.throws(()=>bound.applySettlement(env,finalCorrected.id,accounting,actor,{failAfterPointer:true}),/Injected failure/);
+    const saved=State.loadState(accounting.directory);assert.equal(saved.meta.rev,savedERP.meta.rev+1);
+    assert.equal(stage.db.prepare('SELECT COUNT(*) AS n FROM zatca_final_advance_settlement_receipts').get().n,0);
+    const post=await Promise.all(Array.from({length:100},()=>new Promise(done=>setImmediate(done)).then(()=>bound.applySettlement(env,finalCorrected.id,accounting,actor))));
+    assert.ok(post.every(x=>x.status==='LOCAL_TEST_SETTLEMENT_ALREADY_POSTED'));
+    assert.equal(stage.db.prepare('SELECT COUNT(*) AS n FROM zatca_final_advance_settlement_receipts').get().n,1);
+    assert.equal(stage.db.prepare('SELECT accounting_state FROM zatca_document_state WHERE document_id=?').get(finalCorrected.id).accounting_state,'POSTED');
+    const state=State.loadState(accounting.directory);assert.equal(state.meta.rev,saved.meta.rev);assert.equal(state.data.invoices.length,1);
+    const inv=state.data.invoices[0],rec=Settlement.validate(state.data)[0];assert.equal(inv.paidTrade,0);assert.equal(inv.payments.length,0);assert.equal(rec.appliedGross,'172.50');
+    assert.equal(ledger(state.data,'1100')+ledger(state.data,'1000'),23000);assert.equal(ledger(state.data,'2290'),-5000);assert.equal(ledger(state.data,'2100'),-15750);assert.equal(ledger(state.data,'4100'),-100000);assert.equal(ledger(state.data,'1200'),97750);
+    assert.equal(Reports.advanceApplied(state.data,inv),172.5);assert.equal(Reports.advanceApplied({...state.data,journal:undefined},inv),172.5);assert.equal(Reports.advanceApplied(state.data,inv,'2026-11-30'),0);
+    const taxes=Reports.advanceTaxRows(state.data,'2026-12-01','2026-12-31');assert.equal(taxes.invalid.length,0);assert.equal(taxes.valid.length,1);assert.deepEqual(taxes.valid[0].byCat.S,{taxable:150,vat:22.5});assert.equal(taxes.valid[0].sign,-1);
+    const mutated=structuredClone(state.data);mutated.journal.find(j=>j.id===rec.journalId).lines[0].debit=149;assert.throws(()=>State.commit(accounting.directory,mutated,state.meta,user,'mutate settlement'),/settlement journal/i);
+    const removed=structuredClone(state.data);removed.fiscalAdvanceSettlements=[];assert.throws(()=>State.commit(accounting.directory,removed,state.meta,user,'remove settlement'),/cannot be removed/i);
+    const forged=structuredClone(state.data);forged.fiscalAdvanceSettlements.push({...rec,id:'forged'});assert.throws(()=>State.commit(accounting.directory,forged,state.meta,user,'forge settlement'),/server-owned/i);
+    assert.equal(State.loadState(accounting.directory).meta.rev,state.meta.rev);
+    console.log('PASS separate actual isolated Node settlement: trade AR977.50, advance liability50, cumulative VAT157.50, cash230 unchanged, 100 idempotent recovery calls after ERP pointer.');
+    const req=createRequire(import.meta.url),modulePath=req.resolve('../server/server');process.env.DATA_DIR=accounting.directory;process.env.SECURE_COOKIES='0';const {server:cloneServer}=req(modulePath);let cloneBrowser;
+    await new Promise(done=>cloneServer.listen(0,'127.0.0.1',done));
+    try{
+     const {chromium}=req(process.env.PLAYWRIGHT_MODULE||'playwright');cloneBrowser=await chromium.launch({headless:true,executablePath:process.env.CHROME_PATH});
+     const page=await cloneBrowser.newPage({baseURL:'http://127.0.0.1:'+cloneServer.address().port,viewport:{width:1440,height:960}}),errors=[];page.on('pageerror',e=>errors.push(e.message));
+     const setup=await page.request.post('/api/setup',{headers:{'X-ERP':'1'},data:{username:'taxadmin',name:'Synthetic Admin',password:'Local-only-synthetic-password'}});assert.equal(setup.status(),200);await page.goto('/');await page.waitForFunction(()=>window.ERPCloud?.state?.lastLocal&&S?.fiscalAdvanceSettlements?.length===1,{},{timeout:20000});
+     const ui=await page.evaluate(()=>{const t=taxDocumentTotals('2026-12-01','2026-12-31'),m=ERPReturnForm.model('2026-12-01','2026-12-31'),nov=ERPReturnForm.model('2026-11-01','2026-11-30'),i=S.invoices[0],calc=invCalc(i),all=SumouSoaLandscape.calculate(soaLandscapeData('cust','C1','all','2026-11-01','2026-12-31')),open=SumouSoaLandscape.calculate(soaLandscapeData('cust','C1','outstanding','','2026-12-31'));return {ar:calc.outTrade,paid:i.paidTrade,liability:partnerAdvanceAvailable('in','C1'),all:all.balance/100,open:open.balance/100,free:open.free/100,ledgerBalance:foPartyLedgerBalance('cust','C1','2026-12-31'),subledger:foPartySubledgerBalance('cust','C1','2026-12-31'),net:t.sales.S.taxable,vat:t.sales.S.vat,unclassified:t.unclassified,ledger:m.ledger,docNet:m.docNet,difference:m.difference,nov:nov.docNet,novDifference:nov.difference};});
+     assert.deepEqual(ui,{ar:977.5,paid:0,liability:50,all:927.5,open:927.5,free:50,ledgerBalance:927.5,subledger:927.5,net:850,vat:127.5,unclassified:0,ledger:127.5,docNet:127.5,difference:0,nov:30,novDifference:0});assert.deepEqual(errors,[]);
+     const data=await (await page.request.get('/api/data')).json();const edited=structuredClone(data.data.fiscalAdvanceSettlements);edited[0].allocatedVat='1.00';
+     const patch=await page.request.patch('/api/data',{headers:{'X-ERP':'1'},data:{baseRev:data.rev,changes:{fiscalAdvanceSettlements:edited},remove:[]}});assert.notEqual(patch.status(),200);
+     for(const [username,permissions,visible] of [['settlesales',{sales:'read'},true],['settlehr',{hr:'read'},false]]){const created=await page.request.post('/api/users',{headers:{'X-ERP':'1'},data:{username,name:username,password:'Local-only-synthetic-password',role:'custom',permissions}});assert.equal(created.status(),200);const ctx=await cloneBrowser.newContext({baseURL:'http://127.0.0.1:'+cloneServer.address().port});try{assert.equal((await ctx.request.post('/api/login',{headers:{'X-ERP':'1'},data:{username,password:'Local-only-synthetic-password'}})).status(),200);const projection=await (await ctx.request.get('/api/data')).json();assert.equal(Array.isArray(projection.data.fiscalAdvanceSettlements),visible);const write=await ctx.request.patch('/api/data',{headers:{'X-ERP':'1'},data:{baseRev:data.rev,changes:{fiscalAdvanceSettlements:edited},remove:[]}});assert.notEqual(write.status(),200);}finally{await ctx.close();}}
+     assert.equal(State.loadState(accounting.directory).meta.rev,state.meta.rev);
+     console.log('PASS authenticated actual Chromium final invoice outstanding AR977.50, free liability50, all/outstanding statements927.50, December VAT127.50 and taxable850, November VAT30, both ledger differences0.');
+     // Exercise the real authenticated API, not just UI arithmetic. A valid
+     // cash/journal link must not allocate beyond the settled trade amount.
+     function paymentChange(cash,applied=cash){
+      const n=structuredClone(data.data),i=n.invoices[0],id='SETTLEMENT-CASH-TEST',date='2026-12-29',excess=Math.round((cash-applied)*100)/100;
+      const j={id,date,source:'RCPT',journal:'BANK',memo:'Synthetic final cash collection',lines:[{account:'1100',debit:cash,credit:0},{account:'1200',partner:i.customerId,debit:0,credit:applied},...(excess?[{account:'2290',partner:i.customerId,debit:0,credit:excess}]:[])]};
+      i.paidTrade=applied;i.payments.push({date,amount:cash,applied,advance:excess,account:'1100',kind:'trade',paymentNo:id,jeId:id});n.payments.push({id,no:id,kind:'in',date,partnerId:i.customerId,amount:cash,account:'1100',journal:'BANK',jeId:id,allocations:[{docId:i.id,docNo:i.no,amount:applied,allocationKind:'trade'}],advance:excess,directInvoice:true});n.journal.push(j);
+      return {baseRev:data.rev,changes:{invoices:n.invoices,payments:n.payments,journal:n.journal},remove:[]};
+     }
+     const over=await page.request.patch('/api/data',{headers:{'X-ERP':'1'},data:paymentChange(977.51)});assert.notEqual(over.status(),200);
+     const excess=await page.request.patch('/api/data',{headers:{'X-ERP':'1'},data:paymentChange(977.51,977.50)});assert.notEqual(excess.status(),200);
+     assert.equal(State.loadState(accounting.directory).meta.rev,state.meta.rev);
+     const exact=await page.request.patch('/api/data',{headers:{'X-ERP':'1'},data:paymentChange(977.5)});assert.equal(exact.status(),200,await exact.text());
+     const collected=State.loadState(accounting.directory);assert.equal(ledger(collected.data,'1200'),0);assert.equal(ledger(collected.data,'2290'),-5000);assert.equal(ledger(collected.data,'1100')+ledger(collected.data,'1000'),120750);assert.equal(collected.data.invoices[0].paidTrade,977.5);
+     await page.reload();await page.waitForFunction(()=>S?.invoices?.[0]?.paidTrade===977.5);
+     const afterPayment=await page.evaluate(()=>({out:invCalc(S.invoices[0]).out,party:foPartyLedgerBalance('cust','C1','2026-12-31'),subLedger:foPartySubledgerBalance('cust','C1','2026-12-31'),vt:ERPReturnForm.model('2026-12-01','2026-12-31').difference}));assert.deepEqual(afterPayment,{out:0,party:-50,subLedger:-50,vt:0});
+     assert.equal(bound.applySettlement(env,finalCorrected.id,accounting,actor).status,'LOCAL_TEST_SETTLEMENT_ALREADY_POSTED');
+     console.log('PASS real API rejects 977.51 over-allocation and excess, accepts exact 977.50 cash receipt, AR zero, remaining advance liability50, no duplicate settlement.');
+
+    }finally{await cloneBrowser?.close();await new Promise(done=>cloneServer.close(done));delete req.cache[modulePath];}
+
+   }finally{bound.closeAccountingClone(accounting);}
+
    assert.equal(Receipt.hash(read()),beforeERP);noFiscal(store);
    console.log('PASS structurally associated synthetic 386 returns and persisted final reservation: 172.50 prepaid, 977.50 payable, exact source XML references, rejection, uncertainty, and no ordinary accounting posting.');
 
