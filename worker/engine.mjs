@@ -38,7 +38,7 @@ const cookie=(id,seconds)=>COOKIE+'='+id+'; Path=/; HttpOnly; Secure; SameSite=S
 const validUsername=u=>typeof u==='string'&&/^[A-Za-z0-9._-]{3,40}$/.test(u);
 const validPassword=p=>typeof p==='string'&&p.length>=10&&p.length<=200;
 const validData=d=>d&&typeof d==='object'&&!Array.isArray(d)&&Array.isArray(d.coa)&&Array.isArray(d.journal);
-const publicUser=u=>({username:u.username,name:u.name,role:u.role,disabledWorkspaces:u.disabledWorkspaces||[],permissions:Access.permissions(u),actionPermissions:Access.actionPermissions(u),disabled:!!u.disabled,createdAt:u.createdAt,lastLogin:u.lastLogin||''});
+const publicUser=u=>({employeeId:u.employeeId||'',username:u.username,name:u.name,role:u.role,disabledWorkspaces:u.disabledWorkspaces||[],permissions:Access.permissions(u),actionPermissions:Access.actionPermissions(u),disabled:!!u.disabled,createdAt:u.createdAt,lastLogin:u.lastLogin||''});
 const digest=x=>createHash('sha256').update(x).digest('hex');
 const safeEqual=(a,b)=>typeof a==='string'&&typeof b==='string'&&timingSafeEqual(Buffer.from(digest(a),'hex'),Buffer.from(digest(b),'hex'));
 const stamp=()=>new Date().toISOString();
@@ -335,6 +335,8 @@ export class ErpEngine{
    if(!url.pathname.startsWith('/api/'))return fail(404,'Not found');
    const invalid=hardenRequest(req);if(invalid)return invalid;
    let sess=S.session(req);me=sess?.u;
+   if(me?.role==='employee'&&!Access.employeeRoute(method,route))return fail(403,'Not available to employee logins');
+   if(route==='self/profile'&&method==='GET'){if(!me)return fail(401,'Please sign in');return response(200,Access.selfProfile(S.current().data,me));}
    const need=role=>!me?fail(401,'Please sign in'):role==='admin'&&me.role!=='admin'?fail(403,'Administrator only'):role==='edit'&&!Object.keys(Access.modules).some(m=>Access.can(me,m,'write'))?fail(403,'View-only users cannot save changes'):null;
    const ip=String(req.headers.get('cf-connecting-ip')||'unknown').slice(0,64);
    const logged=u=>response(200,{user:publicUser(u)},{'Set-Cookie':cookie(S.newSession(u.username),SESSION_MS/1000)});
@@ -557,7 +559,7 @@ export class ErpEngine{
     return response(200,old.data,{'Content-Disposition':'attachment; filename="sumou-company-archive.json"'});
    }
    if(route==='integrity'&&method==='GET'){const x=need('admin');if(x)return x;const old=S.current(),issues=old.data?Integrity.inspect(old.data):[];return response(200,{rev:old.meta.rev,initialized:!!old.data,count:issues.length,issues})}
-   if(route==='users'&&method==='GET'){const x=need('admin');return x||response(200,{users:S.users().map(publicUser)})}
+   if(route==='users'&&method==='GET'){const x=need('admin');return x||response(200,{employees:Access.employeeChoices(S.current().data),users:S.users().map(publicUser)})}
    if(route==='users'&&method==='POST'){
     const x=need('admin');if(x)return x;const b=await input();me=recheck();
     if(me.role!=='admin')return fail(403,'Administrator only');
@@ -565,7 +567,8 @@ export class ErpEngine{
     if(!Access.roles.includes(b.role)||b.role==='custom'&&!Access.validPermissions(b.permissions)||b.actionPermissions!==undefined&&!Access.validActionPermissions(b.actionPermissions))return fail(400,'Invalid role or permissions');
     if(S.user(b.username))return fail(409,'That user name already exists');
     if(S.countUsers()>=LIMITS.users)return fail(409,'Free deployment account limit reached');
-    const u={username:b.username,name:String(b.name||b.username).slice(0,80),role:b.role,permissions:b.role==='custom'?Access.permissions(b):undefined,actionPermissions:['editor','custom'].includes(b.role)?Access.actionPermissions(b):undefined,pw:hashPassword(b.password),createdAt:stamp(),disabled:false};
+    const bad=Access.linkError(S.current().data,S.users(),b.username,b.employeeId,b.role);if(bad)return fail(400,bad);
+    const u={employeeId:b.employeeId||undefined,username:b.username,name:String(b.name||b.username).slice(0,80),role:b.role,permissions:b.role==='custom'?Access.permissions(b):undefined,actionPermissions:['editor','custom'].includes(b.role)?Access.actionPermissions(b):undefined,pw:hashPassword(b.password),createdAt:stamp(),disabled:false};
     S.tx(()=>{S.saveUser(u);S.audit('user_created',me.username,u.username,JSON.stringify(Access.permissions(u)))});return response(200,{user:publicUser(u)});
    }
    const um=/^users\/([A-Za-z0-9._-]{3,40})$/.exec(route);
@@ -575,6 +578,8 @@ export class ErpEngine{
     const role=b.role??u.role,perms=b.permissions===undefined?u.permissions:b.permissions;
     if(!Access.roles.includes(role)||b.disabled!==undefined&&typeof b.disabled!=='boolean'||b.password!==undefined&&!validPassword(b.password)||(role==='custom'&&!Access.validPermissions(perms))||(b.permissions!==undefined&&role!=='custom')||b.actionPermissions!==undefined&&!Access.validActionPermissions(b.actionPermissions))return fail(400,'Invalid role, account status or permissions');
     const next={...u,role,disabled:b.disabled===undefined?!!u.disabled:b.disabled,permissions:role==='custom'?Access.permissions({role,permissions:perms}):undefined,actionPermissions:['editor','custom'].includes(role)?Access.actionPermissions({role,permissions:perms,actionPermissions:b.actionPermissions??(u.role===role?u.actionPermissions:{})}):undefined};
+    if(b.employeeId!==undefined)next.employeeId=b.employeeId||undefined;
+    if(b.employeeId!==undefined&&b.employeeId!==(u.employeeId||'')||role!==u.role){const bad=Access.linkError(S.current().data,S.users(),u.username,next.employeeId,role);if(bad)return fail(400,bad);}
     if(b.name!==undefined)next.name=String(b.name).slice(0,80);if(b.password!==undefined)next.pw=hashPassword(b.password);
     if(userKey(u.username)===userKey(me.username)&&(next.role!=='admin'||next.disabled))return fail(400,'You cannot disable or demote your own administrator account');
     if(![...S.users().filter(o=>userKey(o.username)!==userKey(u.username)),next].some(o=>o.role==='admin'&&!o.disabled))return fail(400,'Keep at least one active administrator');

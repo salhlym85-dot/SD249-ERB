@@ -62,6 +62,9 @@ function addEmployee(d,existing){
     jobTitle:String(d.jobTitle||'').trim(),department:String(d.department||'').trim(),mobile,email,iban,
     hireDate:d.hireDate,iqamaExpiry,exitReentryExpiry,exitReentryIssue,basic,housing,transport,other,
     gosiEmpPct:emp,gosiErPct:er,gosiCategory:String(d.gosiCategory??existing?.gosiCategory??'').trim(),leaveDays:Number(d.leaveDays)>0?Number(d.leaveDays):hrLeaveDefault()};
+  const managerId=String((d.managerId!==undefined?d.managerId:existing?.managerId)||'');
+  if(managerId&&managerId!==existing?.managerId&&typeof ERPAccess!=='undefined'){const bad=ERPAccess.managerError(S.employees,existing?.id,managerId);if(bad)throw new Error(bad);}
+  if(managerId||existing?.managerId)rec.managerId=managerId;
   if(existing){ const first=(existing.salaryHistory||[])[0]; Object.assign(existing,rec); if(rec.hireDate&&first&&!first.effective&&existing.salaryHistory.length===1) first.effective=rec.hireDate;
     if(salChange) empApplySalaryEdit(existing,salChange,d.salaryEffective);
     return existing; }
@@ -495,7 +498,7 @@ function editEmployee(id){ draft.empEdit=id; ui.newOpen.emp=true; render(); fill
 function cancelEmpEdit(){ draft.empEdit=''; ui.newOpen.emp=false; render(); }
 function fillEmpForm(id){
   const e=S.employees.find(x=>x.id===id), f=document.getElementById('empForm'); if(!e||!f) return;
-  ['name','nameAr','identityType','identityNo','nationality','mobile','email','iban','jobTitle','department','gosiCategory','hireDate','iqamaExpiry','exitReentryIssue','exitReentryExpiry','basic','housing','transport','other','gosiEmpPct','gosiErPct','leaveDays']
+  ['name','nameAr','identityType','identityNo','nationality','mobile','email','iban','jobTitle','department','managerId','gosiCategory','hireDate','iqamaExpiry','exitReentryIssue','exitReentryExpiry','basic','housing','transport','other','gosiEmpPct','gosiErPct','leaveDays']
     .forEach(k=>{ if(f.elements[k]) f.elements[k].value=(e[k]===undefined||e[k]===null)?'':e[k]; });
   if(f.elements.identityType) f.elements.identityType.value=e.identityType||'nid';
   empTotalUpdate(f);
@@ -529,6 +532,7 @@ function vEmp(){
       <div class="grid">
         <label>${ERPText.markupLabel("Designation")}<input name="jobTitle"></label>
         <label>${ERPText.markupLabel("Department")}<input name="department"></label>
+        <label>${ERPText.markupLabel("Direct manager")}<select name="managerId"><option value="">${ERPText.markupLabel("Not assigned")}</option>${S.employees.filter(x=>(x.status==='active'||x.id===v0.managerId)&&x.id!==ed?.id).map(x=>`<option value="${esc(x.id)}" ${v0.managerId===x.id?'selected':''}>${esc(x.name)}</option>`).join('')}</select></label>
         <label>${ERPText.markupLabel("Joining date")}<input type="date" name="hireDate" value="${ed?'':t}"></label>
         <label>${ERPText.markupLabel("Annual leave days")}<input type="number" name="leaveDays" min="0" placeholder="${ERPText.markupLabel("default")}"></label>
         <label>${ERPText.markupLabel("GOSI employee %")}<input type="number" name="gosiEmpPct" step="0.01" min="0" max="100" placeholder="${ERPText.markupLabel("default")}"></label>
