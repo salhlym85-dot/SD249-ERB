@@ -38,6 +38,11 @@ const {server}=require('../server/server');
  const profileBase={environment:'sandbox',manufacturer:'Synthetic manufacturer',model:'test',organizationalUnit:'Khobar',location:'Synthetic address',industry:'Rental',baseRev:(await api('data','GET',undefined,admin)).body.rev};
  for(let i=2;i<=15;i++){const r=await api('zatca/onboarding/profile','POST',{...profileBase,commonName:'TEST-EGS-'+i,serial:'TEST-'+i},admin);assert.equal(r.status,200,JSON.stringify(r.body));}
 
+ // Test-only local metadata injected into the isolated database, never a real certificate or API claim.
+ const {DatabaseSync}=require('node:sqlite'),{randomUUID}=require('node:crypto'),{COMPANY}=require('../server/zatca-store');
+ const localFiscalDb=new DatabaseSync(path.join(dir,'zatca-fiscal.sqlite'));
+ const day=d=>new Date(Date.now()+d*86400000).toISOString();
+ try{for(const [start,end] of [[day(-30),day(-1)],[day(-1),day(5)]])localFiscalDb.prepare('INSERT INTO zatca_certificates VALUES(?,?,?,?,?,?,?,?,?,?,?,?)').run(randomUUID(),COMPANY,'sandbox','TEST-EGS','COMPLIANCE','synthetic-fingerprint','synthetic-key-handle','synthetic-secret-handle',start,end,'LOCAL_TEST_ONLY',day(0));}finally{localFiscalDb.close();}
  await page.getByRole('button',{name:'Check readiness',exact:true}).click();
  const matrix=page.locator('[data-zatca-readiness-matrix]');
  await matrix.locator('[data-zatca-gate=apiSpecification]').getByText('Current official API specification — Not verified',{exact:true}).waitFor();
@@ -45,6 +50,9 @@ const {server}=require('../server/server');
  const envSummary=page.locator('[data-zatca-environment-summary][data-environment=sandbox]');
  assert.match(await envSummary.innerText(),/Local units: 15/);assert.match(await envSummary.locator('[data-zatca-counts]').innerText(),/Pending: 0.*Rejected: 0.*Needs reconciliation: 0/);
  assert.match(await envSummary.innerText(),/Official CSID not verified/);
+ assert.match(await envSummary.locator('[data-zatca-certificate-windows]').innerText(),/Stored expiry passed: 1.*Stored expiry within 30 days: 1/);
+ assert.doesNotMatch(await envSummary.innerText(),/synthetic-key-handle|synthetic-secret-handle/);
+
  // A malformed or unsafe API response must never leave the last successful
  // diagnostic matrix visible as if it were current.
  await page.route('**/api/zatca/status',route=>route.fulfill({status:200,json:{...status,transmissionEnabled:true}}));
@@ -56,6 +64,8 @@ const {server}=require('../server/server');
  const acceptLanguageDialog=dialog=>dialog.accept();page.on('dialog',acceptLanguageDialog);await page.locator('#erpLanguage').click();await page.waitForFunction(()=>document.documentElement.lang==='ar'&&window.ERPCloud?.state?.lastLocal);await go('set');await page.getByRole('button',{name:'فحص الجاهزية',exact:true}).click();
  await matrix.locator('[data-zatca-gate=apiSpecification]').getByText('مواصفات واجهة الربط الرسمية الحالية — غير متحقق',{exact:true}).waitFor();
  assert.match(await envSummary.locator('[data-zatca-counts]').innerText(),/قيد الانتظار: 0.*المرفوضة: 0.*تحتاج تسوية: 0/);
+ assert.match(await envSummary.locator('[data-zatca-certificate-windows]').innerText(),/انقضى تاريخ الانتهاء المحفوظ: 1.*تاريخ الانتهاء المحفوظ خلال 30 يومًا: 1/);
+
  await page.locator('#erpLanguage').click();await page.waitForFunction(()=>document.documentElement.lang==='en'&&window.ERPCloud?.state?.lastLocal);await go('set');page.off('dialog',acceptLanguageDialog);
  const diagnostics=page.getByText('Fiscal history and diagnostics',{exact:true});await diagnostics.click();
  await page.locator('[data-zatca-history-status]').selectOption('REJECTED');
@@ -66,6 +76,9 @@ const {server}=require('../server/server');
  await auditNext.click();await page.locator('[data-zatca-history-output]').getByText('Page 2 / 2 · 30 records',{exact:true}).waitFor();
  const audit=(await api('zatca/history?environment=sandbox&status=REJECTED&auditPage=2','GET',undefined,admin)).body;
  assert.equal(audit.count,0);assert.equal(audit.auditCount,30);assert.equal(audit.audits.length,5);
+ assert.equal(audit.certificateCount,2);assert.equal(audit.certificates.filter(c=>c.storedDateWindow==='EXPIRED').length,1);assert.ok(audit.certificates.every(c=>c.officialCsidVerified===false));
+ await page.locator('[data-zatca-history-output]').getByText('Stored expiry passed',{exact:true}).waitFor();
+
  await page.locator('[data-zatca-history-page=audit]').filter({hasText:'Previous'}).click();await page.locator('[data-zatca-history-output]').getByText('Page 1 / 2 · 30 records',{exact:true}).waitFor();
  await page.locator('[data-zatca-history-env]').selectOption('simulation');
  await page.locator('[data-zatca-history-output]').getByText('Filters changed; load again.',{exact:true}).waitFor();

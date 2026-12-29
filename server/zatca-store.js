@@ -31,6 +31,11 @@ const DDL=[
 const IMMUTABLE=['zatca_schema_version','zatca_documents','zatca_document_artifacts','zatca_validation_results','zatca_audit_logs'];
 const text=(v,n)=>typeof v==='string'&&v.trim()&&v.length<=n?v.trim():'';
 const stamp=()=>new Date().toISOString();
+// Stored metadata dates are not proof of certificate trust or CSID validity.
+// Use the same server-controlled observation for summary and page rows.
+const certificateWindowSql="CASE WHEN strftime('%Y-%m-%dT%H:%M:%fZ',not_before) IS NULL OR strftime('%Y-%m-%dT%H:%M:%fZ',not_after) IS NULL OR strftime('%Y-%m-%dT%H:%M:%fZ',not_before)<>not_before OR strftime('%Y-%m-%dT%H:%M:%fZ',not_after)<>not_after OR not_after<=not_before THEN 'INVALID_DATES' WHEN not_before>? THEN 'NOT_YET_VALID' WHEN not_after<=? THEN 'EXPIRED' WHEN not_after<=? THEN 'EXPIRING_WITHIN_30_DAYS' ELSE 'WITHIN_STORED_DATES' END";
+const certificateWindowParams=now=>[now,now,new Date(Date.parse(now)+30*86400000).toISOString()];
+
 const issue=(message,code=422)=>Object.assign(Error(message),{code});
 const hashBytes=b=>createHash('sha256').update(b).digest('hex');
 const bytes=v=>{if(typeof v==='string')return new TextEncoder().encode(v);if(v instanceof Uint8Array)return v;if(v instanceof ArrayBuffer)return new Uint8Array(v);throw issue('Exact XML bytes are required');};
@@ -321,14 +326,17 @@ class FiscalStore{
  }
  diagnostics(){
   const version=this.db.one('SELECT MAX(version) AS version FROM zatca_schema_version')?.version||0;
+  const observedAt=stamp(),certificateParams=certificateWindowParams(observedAt);
   return {schemaVersion:version,productionEnabled:false,transmissionEnabled:false,officialConnectionVerified:false,customerDeliveryEnabled:false,
-   environments:ENVIRONMENTS.map(environment=>{
+   observedAt,environments:ENVIRONMENTS.map(environment=>{
     const [c,e]=scope(environment);
     const units=this.db.rows('SELECT u.egs_id AS id,u.serial,u.status,u.capability,p.erp_revision AS profileRevision FROM zatca_egs_units u LEFT JOIN zatca_onboarding_profiles p ON p.company_id=u.company_id AND p.environment=u.environment AND p.egs_id=u.egs_id WHERE u.company_id=? AND u.environment=? ORDER BY u.egs_id',c,e);
     // Aggregate from persisted state, not the paginated history or test results.
     const totals=this.db.one("SELECT COUNT(*) AS documents, COALESCE(SUM(CASE WHEN s.status IN ('READY_FOR_CLEARANCE','PENDING_CLEARANCE','SUBMITTING','RETRY_PENDING','OFFICIAL_FALLBACK_PENDING') THEN 1 ELSE 0 END),0) AS pending, COALESCE(SUM(CASE WHEN s.status='REJECTED' THEN 1 ELSE 0 END),0) AS rejected, COALESCE(SUM(CASE WHEN s.status='CLEARANCE_UNKNOWN' THEN 1 ELSE 0 END),0) AS reconciliation, COALESCE(SUM(CASE WHEN s.status IS NULL THEN 1 ELSE 0 END),0) AS missingState FROM zatca_documents d LEFT JOIN zatca_document_state s ON s.document_id=d.id WHERE d.company_id=? AND d.environment=?",c,e);
-    const certificateCount=Number(this.db.one('SELECT COUNT(*) AS n FROM zatca_certificates WHERE company_id=? AND environment=?',c,e).n);
-    return {environment,units,documentCount:Number(totals.documents),pendingCount:Number(totals.pending),rejectedCount:Number(totals.rejected),reconciliationCount:Number(totals.reconciliation),missingStateCount:Number(totals.missingState),certificateCount,officialCsidVerified:false};
+    const certificateWindows={INVALID_DATES:0,NOT_YET_VALID:0,EXPIRED:0,EXPIRING_WITHIN_30_DAYS:0,WITHIN_STORED_DATES:0};
+    for(const row of this.db.rows('SELECT '+certificateWindowSql+' AS window, COUNT(*) AS n FROM zatca_certificates WHERE company_id=? AND environment=? GROUP BY window',...certificateParams,c,e))certificateWindows[row.window]=Number(row.n);
+    const certificateCount=Object.values(certificateWindows).reduce((sum,n)=>sum+n,0);
+    return {environment,units,documentCount:Number(totals.documents),pendingCount:Number(totals.pending),rejectedCount:Number(totals.rejected),reconciliationCount:Number(totals.reconciliation),missingStateCount:Number(totals.missingState),certificateCount,certificateWindows,officialCsidVerified:false};
    }),
    readiness:{storage:version===9?'PASS':'NOT_VERIFIED',sellerBuyerFormats:'IMPLEMENTED_LOCAL',exactCalculation:'IMPLEMENTED_LOCAL',xmlOfficialSdk:'NOT_VERIFIED',credentials:'BLOCKED',apiSpecification:'NOT_VERIFIED',apiClearance:'BLOCKED',accountingPosting:'IMPLEMENTED_LOCAL',pdfA3:'BLOCKED',production:'BLOCKED'}};
  }
@@ -344,10 +352,11 @@ class FiscalStore{
   const count=Number(this.db.one('SELECT COUNT(*) AS n FROM zatca_documents d JOIN zatca_document_state s ON s.document_id=d.id WHERE '+where,...bindings).n);
   const documents=this.db.rows('SELECT d.id,d.business_number AS number,d.document_type AS type,d.egs_id AS unitId,d.icv,d.issued_at AS issuedAt,s.status,s.accounting_state AS accountingState,s.artifact_state AS artifactState,s.updated_at AS updatedAt, o.attempts FROM zatca_documents d JOIN zatca_document_state s ON s.document_id=d.id LEFT JOIN zatca_outbox o ON o.document_id=d.id WHERE '+where+' ORDER BY d.issued_at DESC,d.id DESC LIMIT 25 OFFSET ?',...bindings,(page-1)*25);
   const certificateCount=Number(this.db.one('SELECT COUNT(*) AS n FROM zatca_certificates WHERE company_id=? AND environment=?',c,e).n);
-  const certificates=this.db.rows('SELECT id,egs_id AS unitId,certificate_kind AS kind,certificate_fingerprint AS fingerprint,not_before AS notBefore,not_after AS notAfter,status FROM zatca_certificates WHERE company_id=? AND environment=? ORDER BY created_at DESC,id DESC LIMIT 25 OFFSET ?',c,e,(certificatePage-1)*25).map(x=>({...x,officialCsidVerified:false}));
+  const observedAt=stamp();
+  const certificates=this.db.rows('SELECT id,egs_id AS unitId,certificate_kind AS kind,certificate_fingerprint AS fingerprint,not_before AS notBefore,not_after AS notAfter,status, '+certificateWindowSql+' AS storedDateWindow FROM zatca_certificates WHERE company_id=? AND environment=? ORDER BY created_at DESC,id DESC LIMIT 25 OFFSET ?',...certificateWindowParams(observedAt),c,e,(certificatePage-1)*25).map(x=>({...x,officialCsidVerified:false}));
   const auditCount=Number(this.db.one('SELECT COUNT(*) AS n FROM zatca_audit_logs WHERE company_id=? AND environment=?',c,e).n);
   const audits=this.db.rows('SELECT action,actor,at,egs_id AS unitId,document_id AS documentId FROM zatca_audit_logs WHERE company_id=? AND environment=? ORDER BY at DESC,id DESC LIMIT 25 OFFSET ?',c,e,(auditPage-1)*25);
-  return {environment,page,pageSize:25,auditPage,auditCount,certificatePage,certificateCount,status,count,summary,documents,certificates,audits,officialClearanceVerified:false,transmissionEnabled:false,productionEnabled:false,customerDeliveryEnabled:false};
+  return {environment,page,pageSize:25,auditPage,auditCount,certificatePage,certificateCount,observedAt,status,count,summary,documents,certificates,audits,officialClearanceVerified:false,transmissionEnabled:false,productionEnabled:false,customerDeliveryEnabled:false};
  }
  // No fiscal artifact is deliverable while official integration is disabled.
  // DO NOT expose this via a legacy invoice's downloadable XML or print route.
