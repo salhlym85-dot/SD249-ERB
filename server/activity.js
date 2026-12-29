@@ -165,7 +165,7 @@ function cpoEvents(old,next,emit){
 
 /* ---- quotations, with the customer POs and sales orders made from them ---- */
 const QT_FIELDS=['customerId','kind','date','validUntil','attention','subject','payTerms','vatShow','note','conditions','transport','useTimesheet','closeReason'];
-const QT_LINE=['desc','descAr','itemId','brand','unit','qty','listPrice','disc','price','mob','cat','reason','account'];
+const QT_LINE=['desc','descAr','itemId','brand','leadTime','unit','qty','listPrice','disc','price','mob','cat','reason','account'];
 const qtStatus=q=>q?.status||'approved';
 function qtEvents(old,next,emit){
  const A=new Map(arr(old.quotations).map(o=>[o.id,o])),B=new Map(arr(next.quotations).map(o=>[o.id,o]));

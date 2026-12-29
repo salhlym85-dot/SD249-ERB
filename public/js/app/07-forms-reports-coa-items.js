@@ -58,7 +58,7 @@ function addLine(id){
     // Equipment quotations name the machine (code and plate) and its rental rate; the hourly rate comes from it.
     ...(extra==='qt'&&typeof rentalMachineField==='function'?rentalMachineField():[]),
     ...(extra==='po'?[rentalBuyField()]:[]),
-    ...(extra==='qt'?[f('lf-brand','Brand (optional)','<input class="lb" placeholder="Brand or manufacturer">'),f('lf-discount','Discount %','<input class="ldisc" type="number" min="0" max="100" step="0.01" placeholder="0">')]:[]),
+    ...(extra==='qt'?[f('lf-brand','Brand (optional)','<input class="lb" placeholder="Brand or manufacturer">'),f('lf-lead','Lead time (material quotation, optional)','<input class="llt" dir="auto" maxlength="60" placeholder="e.g. 1-3 days">'),f('lf-discount','Discount %','<input class="ldisc" type="number" min="0" max="100" step="0.01" placeholder="0">')]:[]),
     ...(doc?[f('lf-uom',ERPText.markupLabel("Unit of measure"),`<input class="lu" type="text" list="commercialUnitChoices" autocomplete="off" dir="auto" placeholder="${esc(ERPText.text('Select or type a unit'))}">`),f('lf-mob','MOB / DEMOB (SAR)','<input class="lm" type="number" min="0" step="0.01" placeholder="N/A">')]:[]),
     ...(id==='dinvL'?[f('lf-uom',ERPText.markupLabel("Unit of measure"),`<input class="lu" type="text" list="commercialUnitChoices" autocomplete="off" dir="auto" placeholder="${esc(ERPText.text('Select or type a unit'))}">`)]:[]),
     f('lf-account','Ledger account',`<select class="la"><option value="">Account (optional)</option>${opts}</select>`),
@@ -99,7 +99,7 @@ function readLines(id){
     const it=S.items.find(x=>x.id===sel)||S.items.find(x=>x.name===desc);
     return {desc,descAr:v(r,'.lda'),account:v(r,'.la'),cat:v(r,'.lc'),
       qty:Number(v(r,'.lq'))||0,price:Number(v(r,'.lp'))||0,reason:v(r,'.lr'),
-      unit:r.querySelector('.lu')?qtUnitCode(v(r,'.lu')):'',mob:r.querySelector('.lm')?v(r,'.lm'):'',disc:r.querySelector('.ldisc')?v(r,'.ldisc'):'',brand:r.querySelector('.lb')?v(r,'.lb'):'',itemId:it?it.id:'',
+      unit:r.querySelector('.lu')?qtUnitCode(v(r,'.lu')):'',mob:r.querySelector('.lm')?v(r,'.lm'):'',disc:r.querySelector('.ldisc')?v(r,'.ldisc'):'',brand:r.querySelector('.lb')?v(r,'.lb'):'',leadTime:r.querySelector('.llt')?v(r,'.llt'):'',itemId:it?it.id:'',
       ...(r.querySelector('.lmc')?.value?{unitId:r.querySelector('.lmc').value}:{}),...(r.querySelector('.lmr')?rentalReadRate(r):{})};
   }).filter(l=>l.desc||l.price);
 }
@@ -295,7 +295,7 @@ function editBillDraft(id){
 }
 function fillLineEditor(id,lines){const box=document.getElementById(id);if(!box)return;box.innerHTML='';(lines||[]).forEach(l=>{addLine(id);const r=box.lastElementChild;
   {const sel=r.querySelector('.li'),it=l.itemId&&(S.items||[]).find(x=>x.id===l.itemId);if(sel&&it&&!sel.querySelector(`option[value="${CSS.escape(it.id)}"]`))sel.insertAdjacentHTML('beforeend',`<option value="${esc(it.id)}">${esc(it.code)} · ${esc(it.name)} (${ERPText.text('archived')})</option>`);}
-  r.querySelector('.li').value=l.itemId||'';r.querySelector('.ld').value=l.desc||'';r.querySelector('.lda').value=l.descAr||'';r.querySelector('.la').value=l.account||'';r.querySelector('.lc').value=l.cat||'S';r.querySelector('.lq').value=l.qty??1;r.querySelector('.lp').value=l.price??0;r.querySelector('.lr').value=l.reason||''; if(r.querySelector('.lb')) r.querySelector('.lb').value=l.brand||'';
+  r.querySelector('.li').value=l.itemId||'';r.querySelector('.ld').value=l.desc||'';r.querySelector('.lda').value=l.descAr||'';r.querySelector('.la').value=l.account||'';r.querySelector('.lc').value=l.cat||'S';r.querySelector('.lq').value=l.qty??1;r.querySelector('.lp').value=l.price??0;r.querySelector('.lr').value=l.reason||''; if(r.querySelector('.lb')) r.querySelector('.lb').value=l.brand||''; if(r.querySelector('.llt')) r.querySelector('.llt').value=l.leadTime||'';
   if(r.querySelector('.lu'))r.querySelector('.lu').value=l.unit||'';if(r.querySelector('.lm'))r.querySelector('.lm').value=l.mob||'';
   if(typeof rentalFillMachine==='function')rentalFillMachine(r,l);
 });}
