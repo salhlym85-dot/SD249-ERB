@@ -1,9 +1,9 @@
-name: One isolated standard Sandbox compliance invoice
+name: One isolated standard Sandbox suite and clearance trial
 # The exact explicitly selected one-shot branch cannot trigger this on main,
 # PR, schedule, or a subsequent push. A re-run is denied. Synthetic invoice only.
 on:
   push:
-    branches: [dot/zatca-sandbox-standard-invoice-20261229-guard-fixed]
+    branches: [dot/zatca-sandbox-standard-suite-20261229]
 permissions:
   contents: read
 jobs:
@@ -44,6 +44,6 @@ jobs:
           node tests/zatca-sandbox-authority-trial.test.cjs
           node tests/zatca-sandbox-standard-invoice.test.mjs
           "$RUNNER_TEMP/sumou-sandbox-venv/bin/python" -B tools/zatca/pkcs11-provider/sandbox_authority_trial.py
-      - name: Single synthetic EGS CSID then one standard compliance request (no credential output)
+      - name: Single synthetic EGS standard suite and conditional Sandbox clearance (no credential output)
         run: |
           "$RUNNER_TEMP/sumou-sandbox-venv/bin/python" -B tools/zatca/pkcs11-provider/sandbox_authority_trial.py --submit-sandbox-once
