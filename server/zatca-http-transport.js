@@ -26,12 +26,16 @@ function parseProvisioning(status,body){
 // bytes, public-key match and validity, not actual authority trust, protected
 // provider binding or revocation. Never enumerate token or secret.
 function sandboxCredentialCandidate(body,kind,egsId,expectedSPKI){
- if(!body||!contract.requestId(body.requestID)||!isAscii(body.binarySecurityToken,12000)||!isAscii(body.secret,2000))return null;
- let inspection;try{inspection=parseSandboxToken(body.binarySecurityToken,expectedSPKI);}catch{return null;}
- if(inspection.validity!=='WITHIN_VALIDITY')return null;
+ if(!body||!contract.requestId(body.requestID)||!isAscii(body.binarySecurityToken,12000)||!isAscii(body.secret,2000))return {reason:'UNVERIFIED_PROVISIONING_RESPONSE'};
+ let inspection;try{inspection=parseSandboxToken(body.binarySecurityToken,expectedSPKI);}catch(err){
+  // Never expose remote strings, certificate contents, OTP or secrets. An
+  // independently verified X509 public-key mismatch is a distinct hard stop.
+  return {reason:err?.rule==='ZATCA_CERTIFICATE_LOCAL'&&err.message==='Certificate public key does not match protected key'?'SANDBOX_CSID_PUBLIC_KEY_MISMATCH':'UNVERIFIED_PROVISIONING_RESPONSE'};
+ }
+ if(inspection.validity!=='WITHIN_VALIDITY')return {reason:'SANDBOX_CSID_CERTIFICATE_NOT_CURRENT'};
  const c={testOnly:true,environment:'sandbox',kind,egsId,requestID:body.requestID,publicKeyFingerprint:inspection.publicKeyFingerprint,certificateFingerprint:inspection.certificateFingerprint};
  Object.defineProperties(c,{binarySecurityToken:{value:body.binarySecurityToken},secret:{value:body.secret}});
- return Object.freeze(c);
+ return {credential:Object.freeze(c)};
 }
 function sandboxCertificateResponse(operation,status,body,input){
  const fail=reason=>unknown(reason,status);
@@ -47,13 +51,13 @@ function sandboxCertificateResponse(operation,status,body,input){
  // Actual Developer Sandbox CSID HTTP 200 (29 Dec 2026) contains errors:null.
  // Accept only that observed optional null field for compliance issuance; no
  // new interpretation for renewals or production CSID.
- const allowed=['requestID','dispositionMessage','binarySecurityToken','secret',...(operation==='renewCsid'?['tokenType']:[]),...((recheck||operation==='complianceCsid')?['errors']:[])];
+ const allowed=['requestID','dispositionMessage','binarySecurityToken','secret',...(['renewCsid','productionCsid'].includes(operation)?['tokenType']:[]),...((recheck||operation==='complianceCsid')?['errors']:[])];
  if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).some(k=>!allowed.includes(k)))return fail('UNVERIFIED_PROVISIONING_RESPONSE');
  if(recheck&&(Object.keys(body||{}).length!==1||value?.dispositionMessage!=='NOT_COMPLIANT'||value.tokenType!==null||value.errors!==null))return fail('UNVERIFIED_RENEWAL_RECHECK');
- if(!recheck&&(status!==200||value?.dispositionMessage!=='ISSUED'||Object.hasOwn(value,'errors')&&value.errors!==null||operation==='renewCsid'&&value.tokenType!==RENEWAL_X509))return fail('UNVERIFIED_PROVISIONING_RESPONSE');
+ if(!recheck&&(status!==200||value?.dispositionMessage!=='ISSUED'||Object.hasOwn(value,'errors')&&value.errors!==null||operation==='renewCsid'&&value.tokenType!==RENEWAL_X509||operation==='productionCsid'&&Object.hasOwn(value,'tokenType')&&value.tokenType!==RENEWAL_X509))return fail('UNVERIFIED_PROVISIONING_RESPONSE');
  const kind=operation==='complianceCsid'||recheck?'COMPLIANCE':'PRODUCTION';
- const credential=sandboxCredentialCandidate(value,kind,input.egsId,input.expectedSPKI);
- if(!credential)return fail('UNVERIFIED_PROVISIONING_RESPONSE');
+ const {credential,reason}=sandboxCredentialCandidate(value,kind,input.egsId,input.expectedSPKI);
+ if(!credential)return fail(reason);
  if(operation==='productionCsid'&&input.credential.publicKeyFingerprint!==credential.publicKeyFingerprint)return fail('COMPLIANCE_KEY_ASSOCIATION_MISMATCH');
  const result={...candidateBase,httpStatus:status,sandboxRenderedSwaggerDocumented:true,classification:recheck?'RENEWAL_COMPLIANCE_REQUIRED_CANDIDATE':'PROVISIONING_CANDIDATE',operation,requestID:credential.requestID,priorRequestID:input?.credential?.requestID??null,certificateTrustVerified:false,permitsCredentialReplacement:false,...(input.csrEvidence?{csrEvidence:input.csrEvidence}:{})};
  Object.defineProperty(result,'credentialCandidate',{value:credential});return Object.freeze(result);
