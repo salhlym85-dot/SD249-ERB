@@ -309,7 +309,7 @@ function soaLandscapeData(kind,partyId,mode,from,to,ageing=false,ledgerBalance=f
       const type=SOA_TYPE[e.type];if(!type)throw Error('Unknown ERP transaction type: '+e.type);
       return {date:e.date,type,adds:e.amount>0,reference:/advance$/.test(e.type)?'':e.ref,dueDate:type==='invoice'?due[e.ref]:'',amount:Math.abs(e.amount),
         details:type==='adjustment'||type==='debit'?[e.ref,e.desc].filter(Boolean).join(' - '):''};}),
-    adjustments:net(events.filter(e=>e.type==='Journal entry'&&e.date<=to)),
+    adjustments:net(events.filter(e=>e.type==='Journal entry'&&e.date<=to&&!e.advanceTaxPoint&&!e.advanceSettlement)),
     fiscalCreditExposure:cust?r2(docs.filter(i=>FiscalNoteReport.forInvoice(S,i,to).length).reduce((n,i)=>n+Math.min(0,documentOutstandingAt(kind,i,to)),0)):0,
     openInvoices:docs.filter(i=>documentOutstandingAt(kind,i,to)>0.005).map(i=>{const adjusted=r2(i.total+(cust?FiscalNoteReport.delta(S,i,to).total:0));return {date:i.date,reference:number(i),dueDate:i.due||i.date,amount:adjusted,paid:r2(adjusted-documentOutstandingAt(kind,i,to))};})};
 }

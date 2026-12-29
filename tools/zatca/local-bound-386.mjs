@@ -12,10 +12,16 @@ import Receipt from '../../server/zatca-posting-receipt.js';
 import Life from '../../server/zatca-local-lifecycle.js';
 import Returned from '../../server/zatca-returned-artifact.js';
 import Money from '../../server/zatca-money.js';
+import State from '../../server/state.js';
+import Accounting from '../../server/zatca-accounting-plan.js';
+import Settlement from '../../server/zatca-advance-settlement-record.js';
+import {mkdtempSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
 import {invoiceHash} from '../../server/zatca-hash-node.mjs';
 import {createPrepaymentCandidate} from './local-prepayment-xml.mjs';
 const fail=m=>{throw Error(m);},sha=b=>createHash('sha256').update(b).digest('hex');
-const opened=new WeakSet(),envOK=e=>['sandbox','simulation'].includes(e);
+const opened=new WeakSet(),clones=new WeakMap(),envOK=e=>['sandbox','simulation'].includes(e);
 const flags={officialClearanceVerified:false,transmissionEnabled:false,customerDeliveryEnabled:false,accountingReposted:false};
 function schema(db){
  db.exec("CREATE TABLE zatca_advance_document_bindings(document_id TEXT PRIMARY KEY,source_id TEXT NOT NULL,source_hash TEXT NOT NULL,plan_hash TEXT NOT NULL,marker_hash TEXT NOT NULL,receipt_hash TEXT NOT NULL,FOREIGN KEY(document_id) REFERENCES zatca_documents(id),FOREIGN KEY(source_id) REFERENCES zatca_advance_recognition_receipts(source_id))");
@@ -34,6 +40,20 @@ function schema(db){
  AND NOT EXISTS(SELECT 1 FROM zatca_advance_document_bindings b LEFT JOIN zatca_document_state st ON st.document_id=b.document_id WHERE b.source_id=s.id AND COALESCE(st.status,'MISSING')<>'REJECTED')
  ) BEGIN SELECT RAISE(ABORT,'Advance recognition binding scope or active fiscal document differs'); END`);
  db.exec(`CREATE TRIGGER zatca_advance_bound_sequence BEFORE UPDATE ON zatca_document_sequences WHEN EXISTS(SELECT 1 FROM zatca_documents d WHERE d.company_id=NEW.company_id AND d.environment=NEW.environment AND d.egs_id=NEW.egs_id AND d.icv=NEW.icv AND d.document_type='386' AND NOT EXISTS(SELECT 1 FROM zatca_advance_document_bindings b WHERE b.document_id=d.id)) BEGIN SELECT RAISE(ABORT,'Advance fiscal sequence requires recognition binding'); END`);
+}
+function settlementSchema(db){
+ db.exec("CREATE TABLE zatca_final_advance_settlement_intents(document_id TEXT PRIMARY KEY,mode TEXT NOT NULL CHECK(mode='LOCAL_TEST_ONLY'),plan_hash TEXT NOT NULL,expected_revision INTEGER NOT NULL,payload_json TEXT NOT NULL,marker_hash TEXT NOT NULL,posting_hash TEXT NOT NULL,created_at TEXT NOT NULL,FOREIGN KEY(document_id) REFERENCES zatca_final_advance_bindings(document_id))");
+ db.exec("CREATE TABLE zatca_final_advance_settlement_receipts(document_id TEXT PRIMARY KEY,plan_hash TEXT NOT NULL,erp_revision INTEGER NOT NULL,marker_hash TEXT NOT NULL,posting_hash TEXT NOT NULL,created_at TEXT NOT NULL,FOREIGN KEY(document_id) REFERENCES zatca_final_advance_settlement_intents(document_id))");
+ for(const t of ['zatca_final_advance_settlement_intents','zatca_final_advance_settlement_receipts']){
+  for(const op of ['UPDATE','DELETE'])db.exec("CREATE TRIGGER "+t+"_no_"+op.toLowerCase()+" BEFORE "+op+" ON "+t+" BEGIN SELECT RAISE(ABORT,'Immutable final advance settlement'); END");
+  db.exec("CREATE TRIGGER "+t+"_no_replace BEFORE INSERT ON "+t+" WHEN EXISTS(SELECT 1 FROM "+t+" x WHERE x.document_id=NEW.document_id) BEGIN SELECT RAISE(ABORT,'Final advance settlement replacement prohibited'); END");
+ }
+ db.exec("CREATE TRIGGER zatca_final_settlement_intent_scope BEFORE INSERT ON zatca_final_advance_settlement_intents WHEN NOT EXISTS(SELECT 1 FROM zatca_document_state s WHERE s.document_id=NEW.document_id AND s.status='CLEARED' AND s.accounting_state='UNPOSTED') BEGIN SELECT RAISE(ABORT,'Cleared isolated bound final required'); END");
+ db.exec("CREATE TRIGGER zatca_final_settlement_receipt_scope BEFORE INSERT ON zatca_final_advance_settlement_receipts WHEN NOT EXISTS(SELECT 1 FROM zatca_final_advance_settlement_intents i WHERE i.document_id=NEW.document_id AND i.plan_hash=NEW.plan_hash AND i.expected_revision+1=NEW.erp_revision AND i.marker_hash=NEW.marker_hash AND i.posting_hash=NEW.posting_hash) BEGIN SELECT RAISE(ABORT,'Final settlement receipt differs from intent'); END");
+ // Replace only the ordinary posting-state gate in the isolated v12 stage;
+ // ordinary v11 and standard posting receipt schema remain exactly unchanged.
+ db.exec('DROP TRIGGER zatca_posting_state_v3');
+ db.exec("CREATE TRIGGER zatca_posting_state_v12_test BEFORE UPDATE OF accounting_state ON zatca_document_state WHEN (NEW.accounting_state='POSTED' AND NOT EXISTS(SELECT 1 FROM zatca_posting_receipts r WHERE r.document_id=NEW.document_id) AND NOT EXISTS(SELECT 1 FROM zatca_final_advance_settlement_receipts r WHERE r.document_id=NEW.document_id)) OR (OLD.accounting_state='POSTED' AND NEW.accounting_state<>'POSTED') BEGIN SELECT RAISE(ABORT,'Verified isolated settlement or posting receipt required; posted state immutable'); END");
 }
 function finalSchema(db){
  db.exec("CREATE TABLE zatca_final_advance_bindings(document_id TEXT PRIMARY KEY,reservation_id TEXT NOT NULL,plan_hash TEXT NOT NULL,manifest_json TEXT NOT NULL,manifest_hash TEXT NOT NULL,FOREIGN KEY(document_id) REFERENCES zatca_documents(id),FOREIGN KEY(reservation_id) REFERENCES zatca_advance_reservations(id))");
@@ -62,7 +82,7 @@ function finalSchema(db){
 export function openBound386Stage(stage,{schemaDir,isolatedTest}={}){
  if(!hasBoundStageERP(stage)||isolatedTest!==true||opened.has(stage))fail('Verified isolated v12 fiscal stage required');
  const db=sqliteAdapter(stage.db);
- db.tx(()=>{schema(db);finalSchema(db);});opened.add(stage);
+ db.tx(()=>{schema(db);finalSchema(db);settlementSchema(db);});opened.add(stage);
  const store={db,audit(environment,egs,doc,action,actor,detail){db.exec('INSERT INTO zatca_audit_logs VALUES(?,?,?,?,?,?,?,?,?)',randomUUID(),Store.COMPANY,environment,egs,doc,action,actor,new Date().toISOString(),JSON.stringify(detail));}};
  const lifecycle=new Life.LocalFiscalLifecycle(store,{canonicalHash:invoiceHash,isolatedTest:true});
  function issue({environment,egsId,sourceId,replacesId=null},erp,actor){
@@ -173,8 +193,7 @@ export function openBound386Stage(stage,{schemaDir,isolatedTest}={}){
    return {id,uuid:identity.uuid,icv:identity.icv,invoiceHash:final.invoiceHash,status:'READY_FOR_CLEARANCE',...flags};
   });
  }
- function recordFinalSynthetic(environment,id,actor,outcome,clearedXml,{reconcile=false}={}){
-  if(!['REJECTED','UNKNOWN','CLEARED'].includes(outcome))fail('Only explicit isolated synthetic outcome supported');
+ function checkedFinal(environment,id){
   const d=db.one('SELECT * FROM zatca_documents WHERE id=? AND environment=? AND document_type=?',id,environment,'388'),binding=db.one('SELECT * FROM zatca_final_advance_bindings WHERE document_id=?',id);
   if(!d||!binding)fail('Bound final document required');
   const snapshot=JSON.parse(d.snapshot_json),manifest=JSON.parse(binding.manifest_json),xml=Buffer.from(d.submitted_xml);
@@ -192,11 +211,87 @@ export function openBound386Stage(stage,{schemaDir,isolatedTest}={}){
   const {prepayments,...baseFinancial}=snapshot.financial;
   const regenerated=session.final({...snapshot,financial:baseFinancial},{uuid:d.uuid,icv:d.icv,pih:d.pih,issueDate:d.issue_date,issueTime:d.issue_time},allocations);
   if(!Buffer.from(regenerated.xml).equals(xml)||Receipt.hash(regenerated.calculation)!==Receipt.hash(snapshot.calculation)||Receipt.hash(regenerated.prepayments)!==Receipt.hash(prepayments)||Receipt.hash(regenerated.privateAllocations)!==Receipt.hash(snapshot.privateAllocations)||regenerated.calculation.prepaid!==plan.advanceApplied)fail('Final XML document references or payable amounts differ from immutable reservation');
+  return {d,binding,snapshot,manifest,plan};
+ }
+ function recordFinalSynthetic(environment,id,actor,outcome,clearedXml,{reconcile=false}={}){
+  if(!['REJECTED','UNKNOWN','CLEARED'].includes(outcome))fail('Only explicit isolated synthetic outcome supported');
+  const {d}=checkedFinal(environment,id);
   if(outcome==='CLEARED')Returned.inspect(clearedXml,d,invoiceHash);
   const result={testOnly:true,outcome,explicitRejection:outcome==='REJECTED',httpStatus:outcome==='REJECTED'?400:outcome==='CLEARED'?200:null,mockAuthorityConfirmed:outcome==='CLEARED',clearedXml,code:'SYNTHETIC_'+outcome};
   if(reconcile)return lifecycle.reconcile(environment,id,{...result,reconciliationEvidence:true},actor);
   lifecycle.queue(environment,id,actor);const a=lifecycle.claim(environment,id,actor);
   return lifecycle.finish(environment,id,a.attemptId,result,actor);
  }
- return Object.freeze({issue,recordSynthetic,issueFinal,recordFinalSynthetic});
+ let accountingCloneCreated=false;
+ function createAccountingClone(erp){
+  if(accountingCloneCreated)fail('Only one isolated accounting clone per stage');
+  verifyBoundStageERP(stage,erp);const dir=mkdtempSync(join(tmpdir(),'sumou-bound-final-accounting-'));
+  try{State.atomicWrite(join(dir,'erp-state.json'),JSON.stringify(erp));const clone=Object.freeze({directory:dir});clones.set(clone,{stage,dir});accountingCloneCreated=true;return clone;}catch(e){rmSync(dir,{recursive:true,force:true});throw e;}
+ }
+ const cloneDir=clone=>{const c=clones.get(clone);if(process.env.NODE_ENV!=='test'||c?.stage!==stage)fail('Verified isolated accounting clone required');return c.dir;};
+ function closeAccountingClone(clone){const dir=cloneDir(clone);rmSync(dir,{recursive:true,force:true});clones.delete(clone);}
+ function postingFor(payload,planHash){
+  return {documentId:payload.settlement.record.documentId,mode:'LOCAL_TEST_ONLY',planHash,erpRevision:payload.expectedRevision+1,invoiceId:payload.invoice.id,journalId:payload.journal.id,invoiceHash:Receipt.invoiceFingerprint(payload.invoice,Receipt.REFUND_SCOPE),invoiceHashScope:Receipt.REFUND_SCOPE,journalHash:Receipt.hash(payload.journal)};
+ }
+ function prepareSettlement(environment,id,clone,actor){
+  const dir=cloneDir(clone);if(typeof actor!=='string'||!actor.trim())fail('Isolated actor required');
+  return db.tx(()=>{
+   const {d,binding,snapshot,manifest,plan}=checkedFinal(environment,id),state=db.one('SELECT status,accounting_state FROM zatca_document_state WHERE document_id=?',id);
+   const old=db.one('SELECT * FROM zatca_final_advance_settlement_intents WHERE document_id=?',id);
+   if(old)return {documentId:id,planHash:old.plan_hash,officialClearanceVerified:false};
+   const erp=State.loadState(dir);verifyBoundStageERP(stage,erp);
+   if(state?.status!=='CLEARED'||state.accounting_state!=='UNPOSTED')fail('Cleared isolated final document required');
+   const last=db.one('SELECT * FROM zatca_submission_attempts WHERE document_id=? ORDER BY attempt_number DESC LIMIT 1',id);
+   const files=new Map(db.rows('SELECT * FROM zatca_document_artifacts WHERE document_id=?',id).map(x=>[x.kind,x]));
+   if(last?.outcome!=='CLEARED'||JSON.parse(last.response_json||'{}').testOnly!==true||!db.one("SELECT id FROM zatca_validation_results WHERE document_id=? AND validator='SYNTHETIC_CONTRACT_TEST_ONLY' AND json_extract(result_json,'$.officialClearanceVerified')=0",id)||!['CLEARED_XML','RETURNED_QR','OFFICIAL_RESPONSE'].every(k=>files.has(k)&&sha(Buffer.from(files.get(k).bytes))===files.get(k).integrity_hash))fail('Synthetic final clearance evidence required');
+   const associated=Returned.inspect(Buffer.from(files.get('CLEARED_XML').bytes),d,invoiceHash);
+   if(!Buffer.from(files.get('RETURNED_QR').bytes).equals(Buffer.from(associated.qrPayload,'utf8'))||!Buffer.from(files.get('OFFICIAL_RESPONSE').bytes).equals(Buffer.from(last.response_json,'utf8')))fail('Final cleared artifact association differs');
+   const settled=Advance.readVerifiedReservation(store,environment,binding.reservation_id,erp),supply=Source.draft(erp,d.business_id,Source.todaySaudi());
+   if(settled.row.plan_hash!==binding.plan_hash||supply.plan.stockAccountingRequired)fail('Bound final stock/COGS or changed reservation requires separate verified policy');
+   const draft=erp.data.directInvoiceDrafts.find(x=>x.id===d.business_id),invoiceId='TEST-'+d.uuid.replace(/-/g,'').slice(0,24),journalId='JE-'+d.uuid.replace(/-/g,'').slice(0,24),p=supply.plan;
+   const invoice={id:invoiceId,no:d.business_number,date:p.date,customerId:p.customerId,jeId:journalId,net:Number(p.net),vat:Number(p.vat),total:Number(p.total),ret:Number(p.retention),paidTrade:0,paidRet:0,payments:[],fiscalRefundedTrade:0,fiscalRefundedRet:0,fiscalRefunds:[],lines:draft.lines.map((l,i)=>({...l,net:Number(snapshot.calculation.lines[i].net),vat:Number(snapshot.calculation.lines[i].vat),total:Number(snapshot.calculation.lines[i].total)})),subtype:'standard',fiscalIssueDate:d.issue_date,localFiscalTestOnly:true};
+   const journal={id:journalId,date:p.date,source:'INV',memo:'ISOLATED BOUND FINAL SUPPLY',lines:p.journalLines.map(l=>({...l,debit:Number(l.debit),credit:Number(l.credit)}))};
+   Accounting.reconcileCandidate(p,invoice,journal,erp.data);
+   const settlement=Settlement.make({documentId:id,environment,reservationId:binding.reservation_id,planHash:binding.plan_hash,manifest,invoice,erpRevision:erp.meta.rev+1,actor,createdAt:new Date().toISOString()});
+   if(Receipt.hash(settlement.journal.lines)!==Receipt.hash(plan.settlementJournalLines.map(l=>({...l,debit:Number(l.debit),credit:Number(l.credit)}))))fail('Settlement journal differs from exact persisted reservation');
+   const payload={invoice,journal,settlement,fiscalXmlHash:d.xml_integrity_hash,clearedXmlHash:files.get('CLEARED_XML').integrity_hash,draftId:d.business_id,expectedRevision:erp.meta.rev},planHash=Receipt.hash(payload);
+   db.exec('INSERT INTO zatca_final_advance_settlement_intents VALUES(?,?,?,?,?,?,?,?)',id,'LOCAL_TEST_ONLY',planHash,erp.meta.rev,JSON.stringify(payload),Receipt.hash(settlement.record),Receipt.hash(postingFor(payload,planHash)),new Date().toISOString());
+   store.audit(environment,d.egs_id,id,'isolated_final_settlement_prepared',actor,{planHash});
+   return {documentId:id,planHash,officialClearanceVerified:false};
+  });
+ }
+ function applySettlement(environment,id,clone,actor,{failAfterPointer=false}={}){
+  const dir=cloneDir(clone),current=State.loadState(dir),intent=db.one('SELECT * FROM zatca_final_advance_settlement_intents WHERE document_id=?',id);
+  if(!intent)fail('Durable isolated settlement intent required');
+  const {d,binding}=checkedFinal(environment,id),payload=JSON.parse(intent.payload_json),r=payload.settlement.record;
+  const cleared=db.one("SELECT bytes,integrity_hash FROM zatca_document_artifacts WHERE document_id=? AND kind='CLEARED_XML'",id);
+  if(!cleared||sha(Buffer.from(cleared.bytes))!==cleared.integrity_hash||cleared.integrity_hash!==payload.clearedXmlHash||db.one('SELECT status FROM zatca_document_state WHERE document_id=?',id)?.status!=='CLEARED')fail('Final settlement clearance evidence differs');
+  Returned.inspect(Buffer.from(cleared.bytes),d,invoiceHash);
+  if(intent.plan_hash!==Receipt.hash(payload)||r.documentId!==id||r.planHash!==binding.plan_hash||payload.fiscalXmlHash!==d.xml_integrity_hash||payload.expectedRevision!==intent.expected_revision)fail('Final settlement intent integrity differs');
+  const posting=postingFor(payload,intent.plan_hash);
+  if(intent.marker_hash!==Receipt.hash(r)||intent.posting_hash!==Receipt.hash(posting))fail('Final settlement intent digests differ');
+  const receipt=db.one('SELECT * FROM zatca_final_advance_settlement_receipts WHERE document_id=?',id);
+  const finalize=()=>db.tx(()=>{
+   const existing=db.one('SELECT * FROM zatca_final_advance_settlement_receipts WHERE document_id=?',id);
+   if(existing){if(existing.plan_hash!==intent.plan_hash||existing.erp_revision!==posting.erpRevision||existing.marker_hash!==Receipt.hash(r)||existing.posting_hash!==Receipt.hash(posting)||db.one('SELECT accounting_state FROM zatca_document_state WHERE document_id=?',id)?.accounting_state!=='POSTED')fail('Final settlement recovery receipt differs');return;}
+   db.exec('INSERT INTO zatca_final_advance_settlement_receipts VALUES(?,?,?,?,?,?)',id,intent.plan_hash,posting.erpRevision,Receipt.hash(r),Receipt.hash(posting),new Date().toISOString());
+   db.exec("UPDATE zatca_document_state SET accounting_state='POSTED',updated_at=? WHERE document_id=?",new Date().toISOString(),id);
+   store.audit(environment,d.egs_id,id,'isolated_final_settlement_posted',actor,{planHash:intent.plan_hash});
+  });
+  const marker=Settlement.rows(current.data).find(x=>x.documentId===id),linked=Receipt.rows(current.data).find(x=>x.documentId===id);
+  if(marker||linked){
+   if(!marker||!linked||Receipt.hash(marker)!==Receipt.hash(r)||Receipt.hash(linked)!==Receipt.hash(posting)||current.meta.rev<posting.erpRevision)fail('Final settlement marker differs');
+   Settlement.validate(current.data);Receipt.confirmLinked(current.data,posting);finalize();
+   return {status:'LOCAL_TEST_SETTLEMENT_ALREADY_POSTED',officialClearanceVerified:false,erpRevision:posting.erpRevision};
+  }
+  if(receipt||current.meta.rev!==intent.expected_revision)fail('Final settlement revision differs; reconcile');
+  verifyBoundStageERP(stage,current);
+  const next=structuredClone(current.data);next.invoices.push(payload.invoice);next.journal.push(payload.journal,payload.settlement.journal);next.directInvoiceDrafts=next.directInvoiceDrafts.filter(x=>x.id!==payload.draftId);
+  next[Receipt.KEY]=[...Receipt.rows(next),posting];next[Settlement.KEY]=[...Settlement.rows(next),r];
+  State.commit(dir,next,current.meta,{role:'admin',username:actor,name:actor},'Isolated bound final settlement',{fiscalReceiptPermit:Receipt.localPermit(posting),advanceSettlementPermit:Settlement.permit(r)});
+  if(failAfterPointer)throw Error('Injected failure after isolated ERP settlement pointer');
+  const saved=State.loadState(dir);Settlement.validate(saved.data);Receipt.confirmLinked(saved.data,posting);if(saved.meta.rev!==posting.erpRevision)fail('Final settlement committed revision differs');finalize();
+  return {status:'LOCAL_TEST_SETTLEMENT_POSTED',officialClearanceVerified:false,erpRevision:posting.erpRevision};
+ }
+ return Object.freeze({issue,recordSynthetic,issueFinal,recordFinalSynthetic,createAccountingClone,closeAccountingClone,prepareSettlement,applySettlement});
 }

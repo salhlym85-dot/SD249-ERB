@@ -86,7 +86,25 @@
   }catch(e){invalid.push(a?.id||'invalid-advance');}}
   return {valid,invalid};
  }
- function advanceTaxRows(data,from,to){const r=advanceRows(data,true);return {valid:r.valid.filter(a=>inRange(a.taxPoint,from,to)).map(a=>({id:a.id,date:a.taxPoint,sign:1,byCat:{S:{taxable:cents(a.net)/100,vat:cents(a.vat)/100}}})),invalid:r.invalid};}
- function advanceStatement(data,customerId){return advanceRows(data).valid.filter(a=>a.customerId===customerId&&cents(a.vat)>0).map(a=>({date:a.taxPoint,type:'Journal entry',ref:a.id,desc:'Advance VAT tax point (local test, not a tax invoice)',jeId:a.journalId,debit:cents(a.vat)/100,credit:0}));}
- return Object.freeze({rows,forInvoice,delta,statement,taxRows,refundDelta,advanceRows,advanceTaxRows,advanceStatement,sign,cents});
+ function advanceSettlementRows(data,requireJournal=false){
+  const input=data?.fiscalAdvanceSettlements;if(input===undefined)return {valid:[],invalid:[]};
+  if(!Array.isArray(input))return {valid:[],invalid:['invalid-advance-settlement-collection']};
+  const ids=new Set(),invoices=new Set(),valid=[],invalid=[];
+  for(const a of input){try{
+   if(!a||a.mode!=='LOCAL_TEST_ONLY'||a.officialClearanceVerified!==false||!a.id||!a.invoiceId||!a.customerId||!date(a.date)||ids.has(a.id)||invoices.has(a.invoiceId))throw Error('Invalid or duplicate advance settlement');
+   const n=cents(a.allocatedNet),v=cents(a.allocatedVat),g=cents(a.appliedGross);
+   const inv=arr(data.invoices).filter(i=>i.id===a.invoiceId&&i.customerId===a.customerId&&i.date===a.date);
+   const js=arr(data.journal).filter(j=>j.id===a.journalId),j=js[0],ls=arr(j?.lines);
+   if(n<=0||safe(n+v)!==g||inv.length!==1||n>cents(inv[0].net)||v>cents(inv[0].vat)||g>cents(inv[0].total)-cents(inv[0].ret||0)||(requireJournal||Array.isArray(data.journal)&&data.journal.length)&& (js.length!==1||j.source!=='ZATCA-LOCAL-ADV-SET'||j.date!==a.date||j.reversedBy||j.reversalOf||ls.length!==(v?3:2)||!ls.some(l=>l.account==='2290'&&l.partner===a.customerId&&cents(l.debit)===n&&cents(l.credit||0)===0)||!ls.some(l=>l.account==='1200'&&l.partner===a.customerId&&cents(l.credit)===g&&cents(l.debit||0)===0)||v&&!ls.some(l=>l.account==='2100'&&cents(l.debit)===v&&cents(l.credit||0)===0)))throw Error('Advance settlement amount or journal differs');
+   ids.add(a.id);invoices.add(a.invoiceId);valid.push(a);
+  }catch(e){invalid.push(a?.id||'invalid-advance-settlement');}}
+  return {valid,invalid};
+ }
+ function advanceApplied(data,invoice,asOf='9999-12-31'){const r=advanceSettlementRows(data);if(r.invalid.length)throw Error('Advance settlement accounting evidence requires reconciliation');return r.valid.filter(x=>x.invoiceId===invoice?.id&&x.date<=asOf).reduce((n,a)=>safe(n+cents(a.appliedGross)),0)/100;}
+ function advanceTaxRows(data,from,to){
+  const r=advanceRows(data,true),s=advanceSettlementRows(data,true);
+  return {valid:[...r.valid.filter(a=>inRange(a.taxPoint,from,to)).map(a=>({id:a.id,date:a.taxPoint,sign:1,byCat:{S:{taxable:cents(a.net)/100,vat:cents(a.vat)/100}}})),...s.valid.filter(a=>inRange(a.date,from,to)).map(a=>({id:a.id,date:a.date,sign:-1,byCat:{S:{taxable:cents(a.allocatedNet)/100,vat:cents(a.allocatedVat)/100}}}))],invalid:[...r.invalid,...s.invalid]};
+ }
+ function advanceStatement(data,customerId){return [...advanceRows(data).valid.filter(a=>a.customerId===customerId&&cents(a.vat)>0).map(a=>({date:a.taxPoint,type:'Journal entry',ref:a.id,desc:'Advance VAT tax point (local test, not a tax invoice)',jeId:a.journalId,debit:cents(a.vat)/100,credit:0,advanceTaxPoint:true})),...advanceSettlementRows(data).valid.filter(a=>a.customerId===customerId&&cents(a.allocatedVat)>0).map(a=>({date:a.date,type:'Journal entry',ref:a.id,desc:'Advance VAT settlement (local test)',jeId:a.journalId,debit:0,credit:cents(a.allocatedVat)/100,advanceSettlement:true}))];}
+ return Object.freeze({rows,forInvoice,delta,statement,taxRows,refundDelta,advanceRows,advanceSettlementRows,advanceApplied,advanceTaxRows,advanceStatement,sign,cents});
 });
