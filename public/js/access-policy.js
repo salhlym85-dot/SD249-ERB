@@ -365,6 +365,14 @@ function authorizeActions(before,after,user,changed){
  }
 }
 
+// A posted payment or receipt voucher is permanent: it is corrected by a reversing entry, never removed or rewritten.
+function keptVouchers(before,after){
+ if(!Array.isArray(after)||!after.length)return;
+ const next=new Map(after.map(j=>[j.id,j]));
+ const core=j=>{const {reversedBy,...rest}=j;return rest;};
+ for(const j of before||[])if(j?.voucher){const q=next.get(j.id);
+  if(!q||!equal(core(j),core(q))||j.reversedBy&&j.reversedBy!==q.reversedBy)throw Error('A posted voucher cannot be changed or removed. Reverse it instead: '+j.id);}
+}
 function apply(data,user,patch){
  if(!obj(patch)||!obj(patch.changes)||!Array.isArray(patch.remove)||!patch.remove.every(k=>typeof k==='string'))throw Error('Invalid change set');
  user=workspaceUser(user,data);
@@ -413,6 +421,7 @@ function apply(data,user,patch){
   const old=new Map(employeeList(data).map(e=>[e.id,e]));
   for(const e of employeeList(next))if(e.managerId&&e.managerId!==old.get(e.id)?.managerId){const bad=managerError(next.employees,e.id,e.managerId);if(bad)throw Error(bad);}
  }
+ if(changed.includes('journal'))keptVouchers(data.journal,next.journal);
  authorizeActions(data,next,user,changed);
  return {next,changed};
 }

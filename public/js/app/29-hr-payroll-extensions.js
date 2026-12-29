@@ -112,7 +112,7 @@ function saveHr43Loan(ev){
 /* Edit or delete an advance / loan (audit, 24 Dec 2026). Recording one posts nothing to the ledger, so a loan that
    nothing has been repaid on (no payroll settlement, no salary receipt deduction) can be corrected in full or deleted.
    Once repayments exist, only the type, reference and planned monthly deduction can change. */
-const loanTouched=l=>(l.repayments||[]).length>0||(S.salarySlips||[]).some(s=>s.status!=='void'&&(s.deductions||[]).some(d=>d.loanId===l.id));
+const loanTouched=l=>(l.repayments||[]).length>0||(S.journal||[]).some(j=>j.voucher?.loanId===l.id)||(S.salarySlips||[]).some(s=>s.status!=='void'&&(s.deductions||[]).some(d=>d.loanId===l.id));
 function loanEditOpen(id){
   const l=(S.employeeLoans||[]).find(x=>x.id===id);if(!l||!erpModuleWrite('hr'))return;
   draft.loanEdit=id;render();document.getElementById('loanEditForm')?.scrollIntoView({block:'center'});
@@ -210,7 +210,7 @@ function loanSettlementForm(){
   const loan=loanCanSettle()&&S.employeeLoans.find(l=>l.id===draft.loanSettlement&&l.status==='active');
   if(!loan)return '';
   const runs=S.payrolls.filter(p=>loanPayrollAvailable(p,loan.empId)>0);
-  const accounts=S.coa.filter(a=>a.type==='asset'&&a.active!==false&&(!loan.repaymentAccount||a.code===loan.repaymentAccount));
+  const accounts=S.coa.filter(a=>a.type==='asset'&&a.active!==false&&(!cvAdvanceAccount(loan)||a.code===cvAdvanceAccount(loan)));
   return `<div class="card"><h3>${ERPText.markupLabel("Settle from posted payroll")} · ${esc(empName(loan.empId))}</h3>
     <p class="muted">${ERPText.markupLabel("Select the receivable account already debited for this employee advance. Settlement allocates a deduction from a posted payroll run.")}</p>
     <form onsubmit="return saveLoanSettlement(event)"><input type="hidden" name="loanId" value="${esc(loan.id)}"><div class="grid">
