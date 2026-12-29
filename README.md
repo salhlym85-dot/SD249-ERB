@@ -95,6 +95,25 @@ Administrators can add extra input VAT, output VAT and cash/bank accounts in Com
 
 Authenticated sales approvals are checked against prior saved policy and prices. A reviewer override is recorded in the security log. Administrative archive restores are a separate operation and do not replay individual approvals.
 
+### Owner decisions of 29 Dec 2026
+
+- **Payment requests:** requester → checker → one approver releases the payment → payment officer. A second approver is optional: named when the request is created, or added by the requester before approval.
+- **ID / Iqama numbers** are shown to every signed-in colleague in profiles and request forms; only an administrator changes them.
+- **Sales** is run by its departments: users with Sales edit access confirm quotations, customer POs, sales orders and customer timesheets and make the sales price and credit approvals. Posting invoices and cancelling still need their own grants. Purchase approval is unchanged, and a purchase order saved with an empty or "sent" status needs the approval right like an approved one.
+
+### Job roles
+
+Each employee has full authority (edit, approve, post, cancel) in their own section. Assign the job on the users page.
+
+| Role | Sections | Linked work |
+|---|---|---|
+| Manager (`admin`) | Everything, with users, security and backups | |
+| Accountant (`accountant`) | Accounting, sales, purchasing, inventory, calendar; views rental and HR | Pays salaries and expense claims |
+| Marketing (`marketing`) | Sales, purchasing, inventory, rental, calendar | Issues invoices and bills with their journal entries |
+| HR (`hr`) | HR and payroll, calendar | Posts payroll; edits the GOSI cap, annual leave days and HR approver |
+
+Marketing and HR see only the journal entries of their own work. Other entries keep their number and date, so numbering never collides, and show nothing else. `jobs` in `public/js/access-policy.js` defines the roles for the browser, Node and the Worker. Purchasing will later become a role of its own.
+
 ### Requests, personal signatures and activity
 
 The cloud workspace bell opens Requests. Active administrators act as managers. Each uploads a personal signature under My signature & assignment. The first independent manager to approve signs the request. Changing the signature creates a new version. An approved form contains a reproducible image, not a certificate-based digital signature. Restrict administrator accounts accordingly.

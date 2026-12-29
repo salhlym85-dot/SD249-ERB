@@ -29,6 +29,8 @@ const statusFromEvent=e=>(e&&e.submitter&&e.submitter.value==='review')?'review'
 const statusPill=s=>`<span class="pill ${s==='approved'?'paid':s==='review'?'partial':'open'}">${esc(ERPText.text(DOC_STATUS[s]||s))}</span>`;
 const erpModuleWrite=m=>!window.ERPCloud?.active||(!ERPCloud.state.locked&&ERPAccess.can(ERPCloud.state.user,m,'write'));
 const erpModuleAction=(m,a)=>erpModuleWrite(m)&&(!window.ERPCloud?.active||ERPAccess.canAction(ERPCloud.state.user,m,a));
+// May this user post journal entries of this source (job roles post only those of their own work)?
+const erpCanPost=source=>!window.ERPCloud?.active||(!ERPCloud.state.locked&&ERPAccess.canPost(ERPCloud.state.user,source));
 const docModule=kind=>({qt:'sales',po:'purchase',sts:'purchase'})[kind];
 function docTransitionAllowed(kind,from,to){const m=docModule(kind);return !!m&&erpModuleWrite(m)&&(from==='draft'&&to==='review'||from==='review'&&to==='approved'&&erpModuleAction(m,'approve')||from==='review'&&to==='draft'&&erpModuleAction(m,'cancel'));}
 function docStatusButtons(kind,id,s){

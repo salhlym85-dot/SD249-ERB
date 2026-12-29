@@ -74,7 +74,8 @@ const password='UI-test-Sumou-2026';
   cancelled:['Preview system document','Print','Email','Linked documents']};
  for(const [k,list] of Object.entries(expect)){await open(p,ids[k]);assert.deepEqual(await btns(p),list,k);}
  const E=await session('editor');await E.login();await open(E.p,ids.draft);
- assert.deepEqual(await btns(E.p),['Edit','Submit for review','Preview system document','Print','Email','Linked documents'],'editor: no Confirm or Cancel without approval rights');
+ // Sales staff confirm customer POs themselves (owner, 29 Dec 2026); cancelling still needs its own right.
+ assert.deepEqual(await btns(E.p),['Edit','Submit for review','Confirm','Preview system document','Print','Email','Linked documents'],'editor: Confirm with sales edit access, no Cancel without the right');
  const R=await session('reader');await R.login();await open(R.p,ids.part);
  assert.deepEqual(await btns(R.p),['Preview system document','Print','Email','Linked documents'],'read-only');
  assert.ok(await R.p.locator('.act-panel').count(),'read-only user sees the log');

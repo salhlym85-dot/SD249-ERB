@@ -112,7 +112,8 @@ try{
  await api('discuss/profile/writer','PATCH',{version:updated.version,identityNumber:'1000000001'},writer,403);
  await api('discuss/profile/writer','PATCH',{version:updated.version,identityNumber:'123'},admin,400);
  await api('discuss/profile/writer','PATCH',{version:updated.version,identityNumber:'1000000001'},admin);
- assert.ok(!('identityNumber' in (await api('discuss/profile/writer','GET',undefined,reader)).body.profile));
+ // The ID number is shown to every signed-in colleague (owner, 29 Dec 2026); only an administrator changes it.
+ assert.equal((await api('discuss/profile/writer','GET',undefined,reader)).body.profile.identityNumber,'1000000001');
  const who=(await api('requests','POST',{action:'officerDetails',officer:'writer'},reader)).body;
  assert.equal(who.officerIdentity,'1000000001');
  assert.equal((await api('requests','POST',{action:'officerDetails',officer:'writer'},admin)).body.officerIdentity,'1000000001');assert.equal(who.officerName,own.name);

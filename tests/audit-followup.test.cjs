@@ -56,7 +56,9 @@ assert.throws(()=>Integrity.guard({...issued,invoices:[{...doc,no:'INV-002'}]},i
 assert.throws(()=>Integrity.guard({...issued,icv:2,lastHash:'other'},issued),issue('tax_sequence_history'));
 assert.throws(()=>Integrity.guard({...issued,journal:[{...journal,lines:entry('X','2026-01-01').lines
  .map(line=>({...line,debit:line.debit*2,credit:line.credit*2}))}]},issued),issue('issued_journal_immutable'));
-Integrity.guard({...issued,invoices:[{...doc,paidTrade:20}]},issued);
+// Paid amounts stay changeable on an issued invoice, with the receipt that pays it (29 Dec 2026).
+Integrity.guard({...issued,journal:[journal,entry('RCPT-1','2026-01-02')],invoices:[{...doc,paidTrade:20}]},issued);
+assert.throws(()=>Integrity.guard({...issued,invoices:[{...doc,paidTrade:20}]},issued),issue('paid_without_payment'));
 assert.equal(Access.validTransactionNumber('BILL-2026/12-001'),true);
 assert.equal(Access.validTransactionNumber("Legacy '2026'"),false);
 assert.throws(()=>Integrity.guard({...baseline,journal:[entry('space in number','2026-01-01')]},baseline),issue('transaction_number'));
@@ -97,7 +99,9 @@ const record={id:'Q',customerId:'C',lines:[{itemId:'I',price:50,qty:1}]};
 const checkSales=(status,user)=>assessSalesChanges({...original,quotations:[{...record,status}]},original,user);
 const editor={role:'custom',permissions:{sales:'write'}};
 assert.deepEqual(checkSales('draft',editor).issues,[]);
-assert.equal(checkSales('approved',editor).issues[0].code,'sales_review_required');
+// Sales staff make the sales approvals themselves (owner, 29 Dec 2026): the override is recorded, not refused.
+assert.deepEqual(checkSales('approved',editor).approvals[0].checks,['discount','margin']);
+assert.equal(checkSales('approved',{role:'custom',permissions:{sales:'read'}}).issues[0].code,'sales_review_required');
 assert.deepEqual(checkSales('approved',reviewer).approvals[0].checks,['discount','margin']);
 assert.ok(assessSalesChanges({...original,invoices:[{...record,total:101}]},original,reviewer).issues.some(i=>i.code==='sales_credit_block'));
 console.log('PASS commercial checks for drafts, discounts, margins, reviewer and hard invoice credit limit');

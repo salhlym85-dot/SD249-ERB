@@ -15,6 +15,7 @@
 <div class="card" id="editor"><h2 id="editorTitle"></h2><form id="userForm">
 <div class="row"><label><span id="usernameLabel"></span><input name="username" required pattern="[A-Za-z0-9._-]{3,40}" autocomplete="off"></label><label><span id="nameLabel"></span><input name="name" required maxlength="80"></label><label><span id="roleLabel"></span><select name="role"></select></label><label><span id="passwordLabel"></span><input name="password" type="password" minlength="10" maxlength="200" autocomplete="new-password"></label></div>
 <div class="row" style="margin-top:12px"><label><span id="employeeLabel"></span><select name="employeeId"></select></label></div>
+<p id="roleHint" class="muted" style="margin-top:12px" hidden></p>
 <div id="custom" hidden><div class="toolbar" style="margin-top:15px"><h2 id="permissionTitle"></h2><label style="min-width:190px"><span id="presetLabel"></span><select id="preset"></select></label></div><div id="matrix" class="matrix"></div><div id="warning" class="notice"></div></div>
 <div id="actionPanel" hidden style="margin-top:20px"><h2 id="actionTitle"></h2><p class="muted" id="actionHint"></p><div class="actions" id="actionPresets" style="margin:8px 0"><button type="button" id="grantAllActions" class="alt"></button><button type="button" id="clearActions" class="alt"></button></div><div id="actionMatrix" class="matrix"></div></div><div class="actions" style="margin-top:15px"><button type="submit" id="saveUser"></button><button type="button" class="alt" id="cancelEdit"></button></div></form></div>
 </section>
@@ -30,7 +31,7 @@
 'use strict';
 const $=s=>document.querySelector(s), A=ERPAccess, esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let ar=ERPText.language==='ar',me=null,users=[],editing=null,tab='users',historyData=null,auditData=[];
-const t=(en,arabic)=>ar?arabic:en, roles={admin:['Administrator','مدير النظام'],editor:['Full editor','محرر كامل'],viewer:['Full viewer','مشاهد كامل'],custom:['Custom permissions','صلاحيات مخصصة'],employee:['Employee (self-service only)','موظف (خدمة ذاتية فقط)']},levelNames={none:['No access','ممنوع'],read:['View only','عرض فقط'],write:['View & edit','عرض وتعديل']};
+const t=(en,arabic)=>ar?arabic:en, roles={admin:['Manager (administrator)','مدير'],accountant:['Accountant','محاسب'],marketing:['Marketing (sales & purchasing)','تسويق (مبيعات ومشتريات)'],hr:['Human resources','موارد بشرية'],editor:['Full editor','محرر كامل'],viewer:['Full viewer','مشاهد كامل'],custom:['Custom permissions','صلاحيات مخصصة'],employee:['Employee (self-service only)','موظف (خدمة ذاتية فقط)']},levelNames={none:['No access','ممنوع'],read:['View only','عرض فقط'],write:['View & edit','عرض وتعديل']};
 const labelRole=r=>t(...(roles[r]||[r,r])), labelLevel=l=>t(...levelNames[l]), moduleName=m=>t(A.modules[m].label,A.modules[m].ar);
 const text=(id,v)=>{$('#'+id).textContent=v;}, head=(id,labels)=>{$('#'+id).innerHTML='<tr>'+labels.map(x=>'<th>'+esc(x)+'</th>').join('')+'</tr>';};
 async function call(p,o={}){const r=await fetch('api/'+p,{credentials:'same-origin',cache:'no-store',...o,headers:{'Content-Type':'application/json','X-ERP':'1'}});let b={};try{b=await r.json()}catch(e){}if(r.status===401){location.href='./';throw Error('Session ended');}if(!r.ok)throw Error(b.error||('Error '+r.status));return b;}
@@ -42,7 +43,12 @@ function matrix(p){$('#matrix').innerHTML=Object.keys(A.modules).map(m=>'<label>
 function collect(){return Object.fromEntries([...document.querySelectorAll('[data-module]')].map(s=>[s.dataset.module,s.value]));}
 
 function collectActions(){const p={};document.querySelectorAll('[data-action]').forEach(c=>{(p[c.dataset.am]??={})[c.dataset.action]=!c.disabled&&c.checked;});return p;}
+const roleHints={admin:['Everything in every section, including users, security and backups.','كل شيء في كل الأقسام، ومنها المستخدمون والأمان والنسخ الاحتياطية.'],
+ accountant:['Full authority in accounting, with customer invoices, vendor bills, receipts, payments and stock. Sees HR and equipment, and pays salaries and expense claims.','صلاحية كاملة في المحاسبة وما يرتبط بها: فواتير العملاء والموردين والقبض والصرف والمخزون. يطّلع على الموارد البشرية والمعدات، ويصرف الرواتب ومطالبات المصروفات.'],
+ marketing:['Full authority in the whole sales cycle and purchasing cycle, with stock and equipment rental, up to issuing invoices and bills. Does not see salaries or general accounting.','صلاحية كاملة في دورة المبيعات ودورة المشتريات مع المخزون وتأجير المعدات، حتى إصدار الفواتير. لا يرى الرواتب ولا المحاسبة العامة.'],
+ hr:['Full authority over employees, attendance, leave, documents, loans, expense claims and payroll posting. The accountant pays the salaries.','صلاحية كاملة على الموظفين والحضور والإجازات والمستندات والسلف ومطالبات المصروفات وترحيل مسير الرواتب. صرف الرواتب عند المحاسب.']};
 function showActions(p){
+ const hint=roleHints[$('#userForm').role.value];$('#roleHint').hidden=!hint;text('roleHint',hint?t(...hint):'');
  const role=$('#userForm').role.value,levels=collect(),full=role==='editor';
  $('#actionPanel').hidden=!['custom','editor'].includes(role);
  $('#actionPresets').hidden=full;

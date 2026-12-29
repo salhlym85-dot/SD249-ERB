@@ -170,8 +170,19 @@ function stkApplyReceipt(it,whId,o){
   if(cert&&cert.type&&!cert.ref) throw new Error(`${it.name}: enter the ${cert.type} certificate reference`);
   const lot={id:uid('lot'),itemId:it.id,whId,lotNo:lotNo||o.ref||'',expiry:o.expiry||'',receivedOn:o.date,unitCost,cert,src:o.src||'',ref:o.ref||''};
   S.stockLots.push(lot);
+  // Units sold or delivered before they were in stock left negative stock at the last known cost. When they arrive,
+  // the difference between that cost and the receipt cost belongs to cost of sales, so the warehouse is not left
+  // with value and no quantity.
+  const before=stkQty(it.id,whId),covered=before<0?Math.min(qty,-before):0,beforeValue=covered?stkValue(it.id,whId):0;
   const mv={id:uid('mv'),seq:nextStockSeq(),date:o.date,itemId:it.id,whId,lotId:lot.id,qty,unitCost,value,type:o.type||'receipt',src:o.src||'',ref:o.ref||'',serials,serialIds:[]};
   S.stockMoves.push(mv);
+  if(covered>0.00001){
+    const issued=r2(beforeValue*covered/before),adjust=r2(r2(covered*unitCost)-issued);
+    if(Math.abs(adjust)>=0.01&&it.inventoryAccount&&it.expenseAccount){
+      const je=post(o.date,`Cost of goods sold before receipt – ${it.name} (${o.ref||''})`,adjust>0?[{account:it.expenseAccount,debit:adjust},{account:it.inventoryAccount,credit:adjust}]:[{account:it.inventoryAccount,debit:-adjust},{account:it.expenseAccount,credit:-adjust}],'STK');
+      S.stockMoves.push({id:uid('mv'),seq:nextStockSeq(),date:o.date,itemId:it.id,whId,lotId:null,qty:0,unitCost:0,value:-adjust,type:'cost-adjust',src:o.src||'',ref:o.ref||'',jeId:je.id,serials:[],serialIds:[]});
+    }
+  }
   serials.forEach(sn=>{ const rec={id:uid('sn'),itemId:it.id,whId,lotId:lot.id,serial:sn,status:'in',moveInId:mv.id,moveOutId:null}; S.stockSerials.push(rec); mv.serialIds.push(rec.id); });
   return {lot,move:mv,value};
 }
