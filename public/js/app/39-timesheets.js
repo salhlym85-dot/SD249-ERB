@@ -112,7 +112,7 @@ function tsPrint(id,signed,preview){
 /* ---- the record ---- */
 function tsDaily(t){
   const p=tsxPeriod(t),dates=tsxDates(p.start,p.end),hol=new Set(t.holidayDates||[]);
-  const st={work:'',off:tsT('Standby','استعداد'),breakdown:tsT('Breakdown','تعطل'),released:tsT('Released','مُرجع')};
+  const st=Object.fromEntries(Object.keys(tsxStates).map(k=>[k,k==='work'?'':tsxStateLabel(k)]));
   const head=dates.map(d=>`<th class="n${hol.has(d)?' ts-hol':''}" title="${hol.has(d)?esc(tsT('Holiday','عطلة')):''}"><bdi>${esc(d.slice(8))}</bdi></th>`).join('');
   const body=(t.rows||[]).map(r=>{const h=tsxRowData(t,r);return `<tr><td><b>${esc(r.name||'')}</b>${r.sub?` <small><bdi>${esc(r.sub)}</bdi></small>`:''}</td>${dates.map((d,i)=>{const reg=h.regular[i],ot=h.overtime[i],s=h.states[i];return `<td class="n${hol.has(d)?' ts-hol':''}">${reg!=null?tsH(reg):''}${ot!=null?`<small class="ts-ot">+${tsH(ot)}</small>`:''}${st[s]?`<small class="so-warn">${esc(st[s])}</small>`:''}</td>`;}).join('')}</tr>`;}).join('');
   return `<div class="ts-daily"><table class="od-table"><thead><tr><th>${esc(tsT('Equipment / worker','المعدة / العامل'))}</th>${head}</tr></thead><tbody>${body}</tbody></table></div><p class="muted">${esc(tsT('+ = overtime. Shaded days are holidays.','+ = ساعات إضافية. الأيام المظللة عطلات.'))}</p>`;

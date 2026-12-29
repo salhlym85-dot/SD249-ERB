@@ -6,6 +6,9 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import CsrWire from '../server/zatca-csr-wire.js';
 import api from '../server/zatca-http-transport.js';
+import builder from '../server/zatca-ubl.js';
+import store from '../server/zatca-store.js';
+import {invoiceHash as canonicalHash} from '../server/zatca-hash-node.mjs';
 const {createLocalTransport}=api;
 const env='simulation',testOnly=true,uuid=randomUUID(),xml=Buffer.from('<Invoice>synthetic fixture</Invoice>'),invoiceHash=createHash('sha256').update(xml).digest('base64');
 const credential={testOnly,environment:env,kind:'PRODUCTION',binarySecurityToken:'synthetic-token',secret:'synthetic-secret'},input={testOnly,uuid,xml,invoiceHash,credential};
@@ -87,6 +90,29 @@ for(const [op,payload,expectedKind] of [['complianceCsid',provision,'COMPLIANCE'
  assert.equal((await fixture(op,{errors:[]},400,payload)).classification,'OUTCOME_UNKNOWN');
  assert.equal((await fixture(op,{...body,errors:[{code:'Invalid-OTP',message:'bad'}]},400,payload)).classification,'OUTCOME_UNKNOWN');
 }
+// Actual 200 Sandbox response on 29 Dec contained an explicit null errors
+// property; preserve the exact signature/credential binding and fail closed for
+// non-null errors, unknown fields or other operation schemas.
+const observedCsid=await fixture('complianceCsid',{...issued,errors:null},200,provision);
+assert.equal(observedCsid.classification,'PROVISIONING_CANDIDATE');
+assert.equal(observedCsid.credentialCandidate.kind,'COMPLIANCE');
+assert.equal(observedCsid.officialOperationVerified,false);
+assert.equal(observedCsid.certificateTrustVerified,false);
+assert.ok(!JSON.stringify(observedCsid).includes(issued.secret)&&!JSON.stringify(observedCsid).includes(token));
+for(const errors of [[],{},'null',false,[{code:'Invalid-CSR'}]])assert.equal((await fixture('complianceCsid',{...issued,errors},200,provision)).classification,'OUTCOME_UNKNOWN');
+assert.equal((await fixture('complianceCsid',{...issued,errors:null,unknown:true},200,provision)).classification,'OUTCOME_UNKNOWN');
+assert.equal((await fixture('productionCsid',{...issued,errors:null},200,issuance)).classification,'OUTCOME_UNKNOWN');
+// Actual Sandbox PCSID 200 included the known X509 tokenType but returned a
+// certificate for a different public key. Accept the observed envelope only
+// when the independent expected public key exactly matches; fail closed otherwise.
+const actualPcsidShape={...issued,tokenType:tlsType};
+const pcMatched=await fixture('productionCsid',actualPcsidShape,200,issuance);
+assert.equal(pcMatched.classification,'PROVISIONING_CANDIDATE');assert.equal(pcMatched.permitsCredentialReplacement,false);
+assert.equal((await fixture('productionCsid',{...actualPcsidShape,tokenType:'unknown'},200,issuance)).classification,'OUTCOME_UNKNOWN');
+const mismatch=await fixture('productionCsid',actualPcsidShape,200,{...issuance,expectedSPKI:oldSPKI});
+assert.equal(mismatch.classification,'OUTCOME_UNKNOWN');assert.equal(mismatch.reason,'SANDBOX_CSID_PUBLIC_KEY_MISMATCH');assert.equal(mismatch.credentialCandidate,undefined);assert.equal(mismatch.permitsFinalization,false);
+assert.ok(!JSON.stringify(mismatch).includes(issued.secret)&&!JSON.stringify(mismatch).includes(token));
+
 assert.equal((await fixture('renewCsid',issued,200,renewal)).classification,'OUTCOME_UNKNOWN');
 await assert.rejects(()=>fixture('complianceCsid',issued,200,{...provision,expectedSPKI:undefined}),/expected CSR public SPKI/);
 await assert.rejects(()=>fixture('complianceCsid',issued,200,{...provision,expectedSPKI:Buffer.alloc(88)}),/does not match/);
@@ -110,8 +136,32 @@ assert.equal((await fixture('complianceInvoice',report,200,sandCompliance)).reas
 assert.equal((await fixture('complianceInvoice',{...rejectedReport,clearanceStatus:null,qrSellertStatus:null,qrBuyertStatus:null},400,sandCompliance)).classification,'REJECTION_CANDIDATE');
 assert.equal((await fixture('complianceInvoice',{status:'Not Reported',invoiceHash:'TODO add invoice hash',warnings:null,errors:[error]},400,sandCompliance)).classification,'OUTCOME_UNKNOWN');
 assert.equal((await fixture('complianceInvoice',report,202,sandCompliance)).classification,'OUTCOME_UNKNOWN');
+const syntheticParty={name:'Synthetic Company',vatNo:'300000000000003',idScheme:'CRN',idNumber:'1093847265',street:'Test Street',building:'1234',additional:'1234',district:'Test District',city:'Riyadh',postal:'12345',region:'Riyadh',country:'SA'};
+const buyer={...syntheticParty,name:'Synthetic Buyer',vatNo:'300000000000013',idNumber:'1048276391'};
+const flags={thirdParty:false,nominal:false,exported:false,summary:false,selfBilled:false};
+const infoMsg={type:'INFO',code:'XSD_ZATCA_VALID',category:'XSD',message:'Validated',status:'PASS'};
+const observed={validationResults:{status:'PASS',infoMessages:[infoMsg],warningMessages:[],errorMessages:[]},clearanceStatus:'CLEARED',reportingStatus:null,qrSellertStatus:null,qrBuyertStatus:null};
+let previous=store.INITIAL_PIH;let ix=0;
+for(const type of ['388','383','381']){
+ const candidateUuid=randomUUID(),businessNumber='TEST-'+type;
+ const doc=builder.generate({businessNumber,documentType:type,flags,seller:syntheticParty,buyer,supplyDate:'2026-12-29',paymentMeans:'30',financial:{lines:[{description:'Test only',unitCode:'EA',quantity:'1',unitPrice:'100',category:'S',rate:'15'}]},storedTotals:{net:'100.00',vat:'15.00',total:'115.00'},...(type==='388'?{}:{originalNumber:'TEST-388',correctionReason:'Test correction'})},{uuid:candidateUuid,icv:++ix,pih:previous,issueDate:'2026-12-29',issueTime:'11:00:00'}).xml;
+ const hash=canonicalHash(doc);previous=hash;
+ const validInput={...sandCompliance,uuid:candidateUuid,xml:Buffer.from(doc),invoiceHash:hash};
+ const ok=await fixture('complianceInvoice',observed,200,validInput);
+ assert.equal(ok.classification,'STANDARD_COMPLIANCE_CANDIDATE');assert.equal(ok.identity.documentType,type);assert.equal(ok.identity.uuid,candidateUuid);assert.equal(ok.identity.invoiceHash,hash);assert.equal(ok.permitsFinalization,false);assert.equal(ok.officialOperationVerified,false);
+ const withWarning={...observed,validationResults:{...observed.validationResults,status:'WARNING',warningMessages:[warning]}};
+ assert.equal((await fixture('complianceInvoice',withWarning,202,validInput)).classification,'STANDARD_COMPLIANCE_CANDIDATE');
+ for(const bad of [{...observed,reportingStatus:'REPORTED'},{...observed,qrBuyertStatus:'PASS'},{...observed,unknown:true},{...observed,clearanceStatus:'NOT_CLEARED'},{...observed,validationResults:{...observed.validationResults,errorMessages:[error]}}])assert.equal((await fixture('complianceInvoice',bad,200,validInput)).classification,'OUTCOME_UNKNOWN');
+ assert.equal((await fixture('complianceInvoice',observed,202,validInput)).classification,'OUTCOME_UNKNOWN');
+ assert.equal((await fixture('complianceInvoice',withWarning,200,validInput)).classification,'OUTCOME_UNKNOWN');
+ const simplified=doc.replace(/name="01[01]{5}"/,'name="0200000"');
+ assert.equal((await fixture('complianceInvoice',observed,200,{...validInput,xml:Buffer.from(simplified),invoiceHash:canonicalHash(simplified)})).classification,'OUTCOME_UNKNOWN');
+ assert.equal((await fixture('complianceInvoice',observed,200,{...validInput,invoiceHash:Buffer.alloc(32).toString('base64')})).classification,'OUTCOME_UNKNOWN');
+ assert.equal((await fixture('complianceInvoice',observed,200,{...validInput,uuid:randomUUID()})).classification,'OUTCOME_UNKNOWN');
+}
+
 assert.equal((await fixture('renewCsid',{},406,renewal)).requiresVersionReview,true);
-console.log('PASS supplied Sandbox five-operation documentary contract: numeric identity, credential scope/redaction, 428 recheck, strict rejection and 409 unknown, unresolved standard compliance success and no official activation.');
+console.log('PASS supplied Sandbox five-operation documentary contract: numeric identity, credential scope/redaction, 428 recheck, strict rejection and 409 unknown, observed standard compliance envelope/identity, explicit PCSID mismatch and no official activation.');
 
 let csrCalls=0;
 const csrClient=createLocalTransport({isolatedTest:true,fetchFixture:async()=>{csrCalls++;return json(issued);}});

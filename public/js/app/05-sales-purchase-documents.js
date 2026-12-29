@@ -432,6 +432,7 @@ function cleanLines(lines,type,optional){
   validateLines(lines,type,optional);
   return lines.map(l=>({desc:String(l.desc).trim(),descAr:String(l.descAr||'').trim(),account:String(l.account||''),
     cat:l.cat,reason:String(l.reason||'').trim(),unit:l.unit||'EA',qty:Number(l.qty),price:Number(l.price),itemId:String(l.itemId||''),brand:String(l.brand||'').trim(),
+    ...(String(l.leadTime||'').trim()?{leadTime:String(l.leadTime).trim()}:{}),
     // The machine on an equipment line and its monthly rate travel from the quotation to the customer PO and sales order.
     ...(l.unitId?{unitId:String(l.unitId)}:{}),...lineRate(l)}));
 }
