@@ -18,6 +18,9 @@ import {invoiceHash} from '../server/zatca-hash-node.mjs';
 import {rehearse386Copy,rehearseBound386NodeCopy} from '../tools/zatca/local-386-migration-rehearsal.mjs';
 import {openBound386Stage} from '../tools/zatca/local-bound-386.mjs';
 import {resolve} from 'node:path';
+import {DOMParser} from '@xmldom/xmldom';
+import UBL from '../server/zatca-ubl.js';
+import Returned from '../server/zatca-returned-artifact.js';
 import {sqliteStorage} from './free-sqlite-adapter.mjs';
 import {ErpStore} from '../worker/engine.mjs';
 process.env.NODE_ENV='test';
@@ -104,6 +107,9 @@ try{
   // Canonical stage rehearsal on genuinely populated v11 advance state:
   // original classifications, active reservation, durable recognition SQL
   // intents/receipts and audit remain byte-identical; no source ICV consumed.
+  const oldPlan=store.db.one("SELECT id FROM zatca_advance_reservations WHERE request_id='V10-EXISTING-PLAN'");
+  Advance.cancelReservation(store,env,{reservationId:oldPlan.id,reason:'Isolated allocation change after migration proof'},actor,auth,user);
+  const finalPlan=Advance.reserveNode(store,env,{requestId:'BOUND-FINAL',draftId:'D1',expectedRevision:read().meta.rev,allocations:[{sourceId:a.sourceId,taxable:'50.00',vat:'7.50'},{sourceId:b.sourceId,taxable:'100.00',vat:'15.00'}]},actor,auth,dir,user);
   const stage=rehearseBound386NodeCopy(db,{isolatedTest:true,erpDirectory:dir});try{
    const tables=['zatca_advance_sources','zatca_advance_reservations','zatca_advance_allocations','zatca_advance_recognition_intents','zatca_advance_recognition_receipts'];
    for(const table of tables){const old=store.db.rows('SELECT * FROM '+table+' ORDER BY rowid');assert.ok(old.length,table);assert.deepEqual(stage.db.prepare('SELECT * FROM '+table+' ORDER BY rowid').all(),old,table);}
@@ -125,13 +131,13 @@ try{
    const snap=JSON.parse(original.snapshot_json);assert.equal(snap.taxPoint,'2026-11-29');assert.equal(snap.plannedSupplyDate,'2026-12-28');assert.ok(!Buffer.from(original.submitted_xml).toString('utf8').includes('ActualDeliveryDate'));assert.ok(!Buffer.from(original.submitted_xml).toString('utf8').includes('PaymentMeansCode'));assert.equal(snap.calculation.total,'115.00');assert.equal(snap.recognitionBinding.sourceId,a.sourceId);
    assert.equal(invoiceHash(Buffer.from(original.submitted_xml).toString('utf8')),first.invoiceHash);
    assert.throws(()=>issue(a.sourceId),/already exists/);
-   assert.equal(bound.rejectOrUnknown(env,first.id,actor,'REJECTED').status,'REJECTED');
+   assert.equal(bound.recordSynthetic(env,first.id,actor,'REJECTED').status,'REJECTED');
    const intervening=issue(b.sourceId);assert.equal(intervening.icv,2);const cashDoc=stage.db.prepare('SELECT submitted_xml FROM zatca_documents WHERE id=?').get(intervening.id);assert.match(Buffer.from(cashDoc.submitted_xml).toString('utf8'),/<cbc:PaymentMeansCode>10<\/cbc:PaymentMeansCode>/);
    assert.throws(()=>issue(a.sourceId),/latest rejected/);
    const corrected=issue(a.sourceId,{replacesId:first.id});assert.equal(corrected.icv,3);assert.notEqual(corrected.uuid,first.uuid);
    const chain=stage.db.prepare('SELECT id,icv,pih,invoice_hash,replaces_id FROM zatca_documents ORDER BY icv').all();assert.equal(chain[1].pih,chain[0].invoice_hash);assert.equal(chain[2].pih,chain[1].invoice_hash);assert.equal(chain[2].replaces_id,first.id);
-   assert.equal(bound.rejectOrUnknown(env,corrected.id,actor,'UNKNOWN').status,'CLEARANCE_UNKNOWN');assert.throws(()=>issue(a.sourceId,{replacesId:corrected.id}),/uncertain/);
-   assert.throws(()=>bound.rejectOrUnknown(env,intervening.id,actor,'CLEARED'),/Only bound/);
+   assert.equal(bound.recordSynthetic(env,corrected.id,actor,'UNKNOWN').status,'CLEARANCE_UNKNOWN');assert.throws(()=>issue(a.sourceId,{replacesId:corrected.id}),/uncertain/);
+   assert.throws(()=>bound.recordSynthetic(env,intervening.id,actor,'CLEARED'),/Exact cleared XML/);
    stage.db.exec('PRAGMA recursive_triggers=OFF');
    const binding=stage.db.prepare('SELECT * FROM zatca_advance_document_bindings WHERE document_id=?').get(first.id);
    assert.throws(()=>stage.db.prepare('INSERT OR REPLACE INTO zatca_advance_document_bindings VALUES(?,?,?,?,?,?)').run(...Object.values(binding)),/replacement prohibited|scope/);
@@ -146,6 +152,39 @@ try{
     assert.throws(()=>stage.db.prepare("UPDATE zatca_document_sequences SET icv=4,last_hash=? WHERE egs_id='ADV-TEST'").run(forged.invoice_hash),/requires recognition binding/);
    }finally{stage.db.exec('ROLLBACK');}
    assert.equal(stage.db.prepare("SELECT icv FROM zatca_document_sequences WHERE egs_id='ADV-TEST'").get().icv,3);
+   const finalIssue=(extra={})=>bound.issueFinal({environment:env,egsId:'ADV-TEST',reservationId:finalPlan.reservationId,...extra},savedERP,actor);
+   assert.throws(()=>finalIssue(),/cleared advance/);
+   const fixtureXML=id=>{
+    const r=stage.db.prepare('SELECT * FROM zatca_documents WHERE id=?').get(id),snapshot=JSON.parse(r.snapshot_json),xml=Buffer.from(r.submitted_xml).toString('utf8');
+    const date=new Date(r.issue_date+'T'+r.issue_time+'+03:00').toISOString().replace('.000Z','Z'),vals=[snapshot.seller.name,snapshot.seller.vatNo,date,snapshot.calculation.total,snapshot.calculation.vat,Buffer.from(r.invoice_hash,'base64'),Buffer.from('synthetic signature'),Buffer.from('synthetic public key')];
+    const qr=Buffer.concat(vals.map((x,i)=>{const b=Buffer.isBuffer(x)?x:Buffer.from(x);return Buffer.concat([Buffer.from([i+1,b.length]),b]);})).toString('base64');
+    const stamp='<ext:UBLExtensions><ext:UBLExtension><ext:ExtensionContent><ds:Signature xmlns:ds="http://www.w3.org/2000/09/xmldsig#"><ds:SignatureValue>c3ludGhldGlj</ds:SignatureValue></ds:Signature></ext:ExtensionContent></ext:UBLExtension></ext:UBLExtensions>';
+    const ref='<cac:AdditionalDocumentReference><cbc:ID>QR</cbc:ID><cac:Attachment><cbc:EmbeddedDocumentBinaryObject mimeCode="text/plain">'+qr+'</cbc:EmbeddedDocumentBinaryObject></cac:Attachment></cac:AdditionalDocumentReference>';
+    return Buffer.from(xml.replace('<cbc:ProfileID>',stamp+ref+'<cbc:ProfileID>'));
+   };
+   const wrong=fixtureXML(intervening.id);assert.throws(()=>bound.recordSynthetic(env,corrected.id,actor,'CLEARED',wrong,{reconcile:true}),/identity differs/);
+   const correctedXML=fixtureXML(corrected.id);assert.throws(()=>Returned.inspect(correctedXML,stage.db.prepare('SELECT * FROM zatca_documents WHERE id=?').get(corrected.id),invoiceHash),/Not a supported/);
+   assert.equal(bound.recordSynthetic(env,corrected.id,actor,'CLEARED',correctedXML,{reconcile:true}).officialClearanceVerified,false);
+   assert.throws(()=>finalIssue(),/cleared advance/);
+   assert.equal(bound.recordSynthetic(env,intervening.id,actor,'CLEARED',wrong).status,'CLEARED');
+   const finalConcurrent=await Promise.allSettled(Array.from({length:100},()=>new Promise(done=>setImmediate(done)).then(()=>finalIssue())));assert.equal(finalConcurrent.filter(x=>x.status==='fulfilled').length,1);assert.equal(finalConcurrent.filter(x=>x.status==='rejected'&&/already exists/.test(x.reason.message)).length,99);const finalDocument=finalConcurrent[0].value;assert.equal(finalDocument.icv,4);assert.equal(finalDocument.officialClearanceVerified,false);
+   const finalRow=stage.db.prepare('SELECT * FROM zatca_documents WHERE id=?').get(finalDocument.id),finalSnap=JSON.parse(finalRow.snapshot_json),manifest=stage.db.prepare('SELECT * FROM zatca_final_advance_bindings WHERE document_id=?').get(finalDocument.id);
+   assert.equal(finalRow.pih,corrected.invoiceHash);assert.equal(finalSnap.calculation.prepaid,'172.50');assert.equal(finalSnap.calculation.payable,'977.50');assert.equal(finalSnap.calculation.vat,'150.00');
+   assert.equal(finalSnap.privateAllocations.length,2);assert.equal(JSON.parse(manifest.manifest_json).length,2);
+   const root=new DOMParser().parseFromString(Buffer.from(finalRow.submitted_xml).toString('utf8'),'application/xml').documentElement;
+   const refIds=Array.from(root.getElementsByTagNameNS(UBL.NS.cac,'DocumentReference')).map(x=>x.getElementsByTagNameNS(UBL.NS.cbc,'ID')[0].textContent);
+   assert.deepEqual(refIds.sort(),[corrected,intervening].map(x=>stage.db.prepare('SELECT business_number FROM zatca_documents WHERE id=?').get(x.id).business_number).sort());
+   assert.throws(()=>finalIssue(),/already exists/);
+   assert.throws(()=>stage.db.prepare('INSERT INTO zatca_advance_reservation_cancellations VALUES(?,?,?,?)').run(finalPlan.reservationId,'bad cancellation',new Date().toISOString(),actor),/reconciliation/);
+   assert.equal(bound.recordFinalSynthetic(env,finalDocument.id,actor,'REJECTED').status,'REJECTED');const finalCorrected=finalIssue({replacesId:finalDocument.id});assert.equal(finalCorrected.icv,5);
+   assert.equal(bound.recordFinalSynthetic(env,finalCorrected.id,actor,'UNKNOWN').status,'CLEARANCE_UNKNOWN');assert.throws(()=>finalIssue({replacesId:finalCorrected.id}),/uncertain/);
+   assert.equal(bound.recordFinalSynthetic(env,finalCorrected.id,actor,'CLEARED',fixtureXML(finalCorrected.id),{reconcile:true}).officialClearanceVerified,false);
+   assert.throws(()=>stage.db.prepare('INSERT INTO zatca_posting_intents VALUES(?,?,?,?,?,?,?,?)').run(finalCorrected.id,'LOCAL_TEST_ONLY','fake',1,'fake','fake','{}',new Date().toISOString()),/separate settlement/);
+   assert.equal(stage.db.prepare("SELECT accounting_state FROM zatca_document_state WHERE document_id=?").get(finalCorrected.id).accounting_state,'UNPOSTED');
+   assert.equal(stage.db.prepare("SELECT COUNT(*) AS n FROM zatca_posting_receipts").get().n,0);
+   assert.equal(Receipt.hash(read()),beforeERP);noFiscal(store);
+   console.log('PASS structurally associated synthetic 386 returns and persisted final reservation: 172.50 prepaid, 977.50 payable, exact source XML references, rejection, uncertainty, and no ordinary accounting posting.');
+
 
    assert.deepEqual(stage.db.prepare('PRAGMA foreign_key_check').all(),[]);
    assert.equal(Receipt.hash(read()),beforeERP);noFiscal(store);

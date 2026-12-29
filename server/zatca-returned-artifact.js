@@ -45,7 +45,7 @@ function issueStamp(issueDate,issueTime){
  if(!/^\d{4}-\d{2}-\d{2}$/.test(issueDate)||!/^([01]\d|2[0-3]):[0-5]\d:[0-5]\dZ?$/.test(issueTime))fail('Invalid issue timestamp');
  const millis=Date.parse(issueDate+'T'+issueTime+(issueTime.endsWith('Z')?'':'+03:00'));if(!Number.isFinite(millis))fail('Invalid issue timestamp');return millis;
 }
-function inspect(xmlBytes,expected,canonicalHash){
+function inspectInner(xmlBytes,expected,canonicalHash,isolatedAdvance=false){
  const bytes=strictBytes(xmlBytes),xml=utf8(bytes);
  if(/<!\s*(DOCTYPE|ENTITY)\b/i.test(xml))fail('Unsafe XML declaration');
  if(typeof canonicalHash!=='function')fail('A verified canonicalization provider is required');
@@ -53,7 +53,7 @@ function inspect(xmlBytes,expected,canonicalHash){
  const root=doc.documentElement;if(!root||root.namespaceURI!==NS.ubl||root.localName!=='Invoice')fail('Expected a UBL Invoice document');
  const number=basic(root,'ID'),uuid=basic(root,'UUID'),kind=basic(root,'InvoiceTypeCode'),issueDate=basic(root,'IssueDate'),issueTime=basic(root,'IssueTime');
  if(number!==expected.business_number||uuid!==expected.uuid||kind!==expected.document_type||issueDate!==expected.issue_date||issueTime!==expected.issue_time)fail('Returned fiscal identity differs from the submitted document');
- if(!['388','381','383'].includes(kind)||!exactly(root,NS.cbc,'InvoiceTypeCode').getAttribute('name').startsWith('01'))fail('Not a supported standard fiscal document');
+ if(!['388','381','383',...(isolatedAdvance?['386']:[])].includes(kind)||!exactly(root,NS.cbc,'InvoiceTypeCode').getAttribute('name').startsWith('01'))fail('Not a supported standard fiscal document');
  const references=elements(root,NS.cac,'AdditionalDocumentReference'),byId=id=>{
   const nodes=references.filter(n=>basic(n,'ID')===id);if(nodes.length!==1)fail('Missing or ambiguous '+id+' reference');return nodes[0];
  };
@@ -83,4 +83,11 @@ function inspect(xmlBytes,expected,canonicalHash){
  decodeBase64(signatureValues[0].textContent.replace(/[ \t\r\n]/g,''),1024);
  return {xmlBytes:bytes,qrPayload:qr,integrityHash:createHash('sha256').update(bytes).digest('hex'),invoiceHash:actualHash,structuralAssociation:'PASS',signatureVerified:false,officialClearanceVerified:false};
 }
-module.exports={inspect,decodeBase64};
+function inspect(xmlBytes,expected,canonicalHash){return inspectInner(xmlBytes,expected,canonicalHash);}
+function inspectIsolatedAdvance(xmlBytes,expected,canonicalHash){
+ if(process.env.NODE_ENV!=='test'||!['sandbox','simulation'].includes(expected?.environment)||expected.document_type!=='386')fail('Advance artifact association is isolated test only');
+ const snap=JSON.parse(expected.snapshot_json||'{}');
+ if(snap.isolatedTestOnly!==true||snap.officialClearanceVerified!==false||!snap.recognitionBinding?.sourceId||!snap.erpAnchor)fail('Bound isolated advance snapshot required');
+ return inspectInner(xmlBytes,expected,canonicalHash,true);
+}
+module.exports={inspect,inspectIsolatedAdvance,decodeBase64};
