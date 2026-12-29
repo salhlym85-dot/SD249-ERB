@@ -101,6 +101,31 @@ def main():
         try:sim.public(sim_scope,result['handle'])
         except ProviderError:print('independent environment token isolation PASS')
         else:raise AssertionError('wrong token access')
+        # Exact absent token is rejected before acquiring any PIN, and no
+        # fallback by label or another initialized token is permitted.
+        pin_calls=[]
+        try:ProtectedKeys(MODULE,b'absent-token', 'sandbox',root/'locks',lambda:pin_calls.append(True))
+        except ProviderError as exc:assert 'missing or ambiguous' in str(exc)
+        else:raise AssertionError('absent token accepted')
+        assert not pin_calls
+        print('missing exact token refused before PIN PASS')
+        # Mixed concurrent initialization and new key generation across two
+        # actual tokens within one module; discovery scans the whole module.
+        mixed_request=str(uuid.uuid4());mixed=[]
+        for i in range(8):
+            environment='sandbox' if i%2==0 else 'simulation'
+            serial=token.serial if i%2==0 else token2.serial
+            auth=pin if i%2==0 else pin2
+            r,w=os.pipe();os.write(w,auth.encode());os.close(w)
+            try:mixed.append((environment,subprocess.Popen([sys.executable,str(BASE/'race_probe.py'),str(MODULE),serial.hex(),str(root/'locks'),mixed_request,str(r),environment],pass_fds=(r,),stdout=subprocess.PIPE)))
+            finally:os.close(r)
+        mixed_results={'sandbox':[],'simulation':[]}
+        for environment,process in mixed:
+            output=process.communicate()[0];assert process.returncode==0
+            mixed_results[environment].append(output)
+        assert all(len(values)==4 and len(set(values))==1 for values in mixed_results.values())
+        assert mixed_results['sandbox'][0]!=mixed_results['simulation'][0]
+        print('8 mixed-environment concurrent initial generation requests PASS')
         # FD rejects non-private regular file; dummy content only.
         badpin=root/'insecure-test-input';badpin.write_text('SYNTHETIC-NOT-A-PIN');badpin.chmod(0o644)
         fd=os.open(badpin,os.O_RDONLY)

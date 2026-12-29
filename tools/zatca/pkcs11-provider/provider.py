@@ -13,7 +13,8 @@ import uuid
 from dataclasses import dataclass
 from pathlib import Path
 import pkcs11
-from pkcs11 import Attribute as A, ObjectClass as C, KeyType, Mechanism, MechanismFlag
+from pkcs11 import Attribute as A, ObjectClass as C, KeyType, Mechanism, MechanismFlag, TokenFlag
+from pkcs11.exceptions import NoSuchToken, MultipleTokensReturned
 from pkcs11.util.ec import encode_named_curve_parameters, encode_ec_public_key, encode_ecdsa_signature
 
 CURVE = encode_named_curve_parameters('secp256k1')
@@ -56,36 +57,72 @@ class ProtectedKeys:
         Scope(environment,'check')
         if not callable(pin_source):
             raise ProviderError('PIN source required')
-        self.lib=pkcs11.lib(str(Path(module).resolve(strict=True)))
-        self.token=self.lib.get_token(token_serial=token_serial)
+        if not isinstance(token_serial,bytes) or not token_serial or len(token_serial)>64:
+            raise ProviderError('exact token serial required')
         self.environment=environment
+        self.token_serial=token_serial
+        self.module_path=str(Path(module).resolve(strict=True))
         directory=Path(lockdir)
         directory.mkdir(mode=0o700,parents=False,exist_ok=True)
         st=directory.lstat()
         if not stat.S_ISDIR(st.st_mode) or st.st_uid!=os.getuid() or st.st_mode&0o077:
             raise ProviderError('lock directory must be owner-only')
         self.path=directory/('token-'+hashlib.sha256(token_serial).hexdigest()+'.lock')
+        self.module_lock=directory/('module-'+hashlib.sha256(os.fsencode(self.module_path)).hexdigest()+'.lock')
         self.pin_source=pin_source
+        # pkcs11.lib() calls C_Initialize, then get_token enumerates slots and
+        # token info across the whole module. Both must be serialized with
+        # other operations, not just the later per-token login/sign.
+        # All trusted processes sharing a module/token store must share the
+        # same owner-only lock directory. Fixed module -> token lock order.
+        with self._locked():
+            self.lib=pkcs11.lib(self.module_path)
+            self._discover()
+    @staticmethod
+    @contextlib.contextmanager
+    def _file_lock(path):
+        fd=os.open(path,os.O_CREAT|os.O_RDWR|os.O_NOFOLLOW,0o600)
+        try:
+            st=os.fstat(fd)
+            if not stat.S_ISREG(st.st_mode) or st.st_uid!=os.getuid() or st.st_mode&0o077:
+                raise ProviderError('lock file must be owner-only')
+            fcntl.flock(fd,fcntl.LOCK_EX)
+            yield
+        finally:
+            os.close(fd)
+    @contextlib.contextmanager
+    def _locked(self):
+        with self._file_lock(self.module_lock):
+            with self._file_lock(self.path):
+                yield
+    def _discover(self):
+        # Never substitute a label, slot, or another serial. No PIN is read
+        # until the exact unique configured token is present and initialized.
+        try:
+            token=self.lib.get_token(token_serial=self.token_serial)
+        except (NoSuchToken,MultipleTokensReturned):
+            raise ProviderError('configured token missing or ambiguous') from None
+        required=TokenFlag.TOKEN_INITIALIZED|TokenFlag.USER_PIN_INITIALIZED
+        if token.serial!=self.token_serial or token.flags&required!=required:
+            raise ProviderError('configured token identity or initialization differs')
+        return token
     def _check_scope(self,scope):
         if not isinstance(scope,Scope) or scope.environment!=self.environment:
             raise ProviderError('scope mismatch')
     @contextlib.contextmanager
     def _session(self,scope):
         self._check_scope(scope)
-        fd=os.open(self.path,os.O_CREAT|os.O_RDWR|os.O_NOFOLLOW,0o600)
-        try:
-            st=os.fstat(fd)
-            if not stat.S_ISREG(st.st_mode) or st.st_uid!=os.getuid() or st.st_mode&0o077:
-                raise ProviderError('lock file must be owner-only')
-            fcntl.flock(fd,fcntl.LOCK_EX)
+        with self._locked():
+            # Re-discover the exact token under the same lock immediately
+            # before opening a session; do not cache a stale slot identity.
+            token=self._discover()
             pin=self.pin_source()
             try:
-                with self.token.open(rw=True,user_pin=pin) as session:
+                with token.open(rw=True,user_pin=pin) as session:
                     yield session
             finally:
                 del pin # Python memory is not guaranteed to be zeroized.
-        finally:
-            os.close(fd)
+            # No retries of login, key generation, or signing on PKCS#11 error.
     @staticmethod
     def _id(scope,request_id):
         try: request=uuid.UUID(request_id)
