@@ -7,11 +7,12 @@ import pkcs11
 from provider import ProtectedKeys, Scope, ProviderError, read_pin_fd
 from simulation_compliance_probe import InitialProbe, Observation, HOST, PATH, LIMIT, _exchange, _native_authority_sender
 from simulation_operator_cli import OperatorError
+from simulation_dispatch_anchor import DispatchAnchor, AnchorError
 from test_provider import setup_token, MODULE
 
 def refused(fn):
     try:fn()
-    except (OperatorError,ProviderError,sqlite3.IntegrityError):return
+    except (OperatorError,ProviderError,sqlite3.IntegrityError,AnchorError):return
     raise AssertionError('expected hold')
 
 def main():
@@ -21,7 +22,9 @@ def main():
         os.environ['SOFTHSM2_CONF']=str(cfg);pin=secrets.token_hex(12);setup_token('SYNTHETIC-INITIAL-PROBE',pin,secrets.token_hex(12))
         token=pkcs11.lib(str(MODULE)).get_token(token_label='SYNTHETIC-INITIAL-PROBE')
         provider=ProtectedKeys(MODULE,token.serial,'simulation',root/'locks',lambda:pin)
-        probe=InitialProbe(root/'state')
+        (root/'state').mkdir(mode=0o700);(root/'anchor').mkdir(mode=0o700)
+        anchor=DispatchAnchor.provision(root/'anchor',root/'state',isolated_test=True)
+        probe=InitialProbe(root/'state',anchor=anchor)
         def case(n):
             scope=Scope('simulation','synthetic-initial-'+str(n));request=str(uuid.uuid4())
             profile={'commonName':scope.egs,'manufacturer':'Synthetic ERP','model':'Model','serial':str(n),'organizationIdentifier':'300000000000003','organizationalUnit':'Test branch','organizationName':'Synthetic Company','country':'SA','functionality':'1000','location':'Imaginary place','industry':'Test services'}
@@ -40,13 +43,14 @@ def main():
         refused(lambda:invoke(args,sender,confirm=lambda:'production'))
         refused(lambda:invoke(args,sender,otp_source=lambda:'bad'))
         assert calls==[]
+        backup=probe.path.read_bytes()
         result=invoke(args,sender)
         assert result['classification']=='LOCAL_CERTIFICATE_CANDIDATE_KEY_MATCHED_HOLD' and not result['usableCredential'] and not result['officialCertificateVerified']
         assert calls==[1]
         quarantine=probe.directory/(args[2]+'.response.quarantine')
         assert quarantine.read_bytes()==raw and quarantine.stat().st_mode&0o077==0
         assert result['raw_sha']==hashlib.sha256(raw).hexdigest()
-        restart=InitialProbe(root/'state')
+        restart=InitialProbe(root/'state',anchor=DispatchAnchor(root/'anchor',root/'state',isolated_test=True))
         def never(*_):raise AssertionError('replay invoked input/transport')
         assert restart.fixture_issue(*args,isolated_test=True,confirm=never,otp_source=never,sender=never)==result
         refused(lambda:invoke((*args[:3],{**args[3],'industry':'changed'}),sender))
@@ -59,6 +63,20 @@ def main():
         quarantine.unlink()
         assert restart.fixture_issue(*args,isolated_test=True,confirm=never,otp_source=never,sender=never)['classification']=='QUARANTINE_INTEGRITY_HOLD'
         print('PASS exact archived CSR, confirmation/OTP gate, one durable fixture dispatch, matching cert quarantined, audit redaction, replay, missing quarantine hold')
+        # Actual vault pre-dispatch SQLite backup restore, independent anchor retained.
+        probe.path.write_bytes(backup)
+        (root/'alternate-anchor').mkdir(mode=0o700)
+        another=DispatchAnchor.provision(root/'alternate-anchor',root/'state',isolated_test=True)
+        refused(lambda:InitialProbe(root/'state',anchor=another))
+        restored=InitialProbe(root/'state',anchor=DispatchAnchor(root/'anchor',root/'state',isolated_test=True))
+        assert restored.fixture_issue(*args,isolated_test=True,confirm=never,otp_source=never,sender=never)['classification']=='EXTERNAL_DISPATCH_ANCHOR_HOLD'
+        assert calls==[1]
+        # Anchor bytes must not contain any clear company fields, secrets, CSR, token.
+        for f in (root/'anchor').iterdir():
+            b=f.read_bytes()
+            for rawval in (secret.encode(),otp.encode(),cert_token.encode(),der,b'Synthetic Company',args[1].egs.encode()):assert rawval not in b
+        print('PASS restored pre-dispatch vault prevented by independent anchor; hash-only marker bytes')
+
         a2=case(2);probe.prepare(*a2)
         public_input=root/'synthetic-crash-input.json'
         public_input.write_text(json.dumps({'scope':a2[1].egs,'request':a2[2],'profile':a2[3]}))
@@ -73,6 +91,13 @@ def main():
         refused(lambda:restart.live_issue(*a2))
         refused(lambda:_native_authority_sender(der,otp))
         print('PASS abrupt child exit and independent process restart remain held; native live entry blocked')
+        a3=case(3);probe.prepare(*a3)
+        public_input.write_text(json.dumps({'scope':a3[1].egs,'request':a3[2],'profile':a3[3]}))
+        assert child('anchor-crash').returncode==98
+        replay=child('replay')
+        assert replay.returncode==0 and b'EXTERNAL_DISPATCH_ANCHOR_HOLD' in replay.stdout
+        print('PASS actual crash between external marker and vault dispatch is permanently held')
+
         # Actual loopback TLS transport, no authority DNS or network. A
         # fictional private CA is installed ONLY in the injected test context.
         ca=ec.generate_private_key(ec.SECP256R1())
@@ -120,10 +145,17 @@ def child_main():
     provider=ProtectedKeys(MODULE,bytes.fromhex(serial),'simulation',root/'locks',lambda:pin)
     q=json.loads(pathlib.Path(public_input).read_text())
     def never(*_):raise AssertionError('restart must not invoke input/transport')
-    result=InitialProbe(root/'state').fixture_issue(provider,Scope('simulation',q['scope']),q['request'],q['profile'],isolated_test=True,
-        confirm=(lambda:'SIMULATION ONLY') if mode=='crash' else never,
-        otp_source=(lambda:'012345') if mode=='crash' else never,
-        sender=(lambda *_:os._exit(99)) if mode=='crash' else never)
+    if mode=='anchor-crash':
+        import simulation_dispatch_anchor as anchor_module
+        original=anchor_module._write_new
+        def cut(fd,name,data):
+            original(fd,name,data)
+            os._exit(98)
+        anchor_module._write_new=cut
+    result=InitialProbe(root/'state',anchor=DispatchAnchor(root/'anchor',root/'state',isolated_test=True)).fixture_issue(provider,Scope('simulation',q['scope']),q['request'],q['profile'],isolated_test=True,
+        confirm=(lambda:'SIMULATION ONLY') if mode in ('crash','anchor-crash') else never,
+        otp_source=(lambda:'012345') if mode in ('crash','anchor-crash') else never,
+        sender=(lambda *_:os._exit(99)) if mode in ('crash','anchor-crash') else never)
     print(result['classification'])
 if __name__=='__main__':
     if len(sys.argv)>1:child_main()

@@ -122,6 +122,10 @@ setInterval(()=>{ const t=Date.now(); for(const [k,s] of sessions) if(s.exp<t) s
 const fails=new Map(),WINDOW=15*60e3;
 function ipOf(req){return (TRUST_PROXY&&String(req.headers['x-forwarded-for']||'').split(',').at(-1).trim())||req.socket.remoteAddress||'?'}
 function limited(key,limit=8){const f=fails.get(key);return !!(f&&f.n>=limit&&Date.now()-f.t<WINDOW)}
+// Short bursts per signed-in user for routes that add stored records (print/e-mail events, requests).
+const bursts=new Map();
+function burst(key,limit,ms=60e3){const now=Date.now();let b=bursts.get(key);if(!b||now-b.t>=ms)b={n:0,t:now};b.n++;if(bursts.size>20000&&!bursts.has(key))bursts.delete(bursts.keys().next().value);bursts.set(key,b);return b.n>limit;}
+function unfail(key){const f=fails.get(key);if(f&&f.n>0)f.n--;}
 function failed(key){let f=fails.get(key);if(!f||Date.now()-f.t>=WINDOW)f={n:0,t:Date.now()};f.n++;if(fails.size>20000&&!fails.has(key))fails.delete(fails.keys().next().value);fails.set(key,f)}
 setInterval(()=>{for(const [k,v] of fails)if(Date.now()-v.t>=WINDOW)fails.delete(k)},600e3).unref();
 function loginKeys(req,username){return ['account:'+String(username||'').slice(0,40).toLowerCase(),'ip:'+ipOf(req)]}
@@ -144,19 +148,52 @@ function prune(dir,keep){ try{ const n=fs.readdirSync(dir).filter(x=>x.endsWith(
 
 /* ---------- HTTP plumbing ---------- */
 const SEC_HEADERS={'X-Content-Type-Options':'nosniff','Referrer-Policy':'same-origin','X-Frame-Options':'SAMEORIGIN','Permissions-Policy':'camera=(self), microphone=(self), geolocation=()','X-Robots-Tag':'noindex, nofollow, noarchive','Cross-Origin-Resource-Policy':'same-origin'};
-function send(res,code,obj,extra){ const b=JSON.stringify(obj); res.writeHead(code,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store',...SEC_HEADERS,...(extra||{})}); res.end(b); }
+function send(res,code,obj,extra){ const b=JSON.stringify(obj),head={'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store',...SEC_HEADERS,...(extra||{})};
+  // Company data can be several megabytes of JSON: compress large answers (fast level) when the browser accepts it.
+  if(b.length>8192&&res.req&&/\bgzip\b/.test(String(res.req.headers['accept-encoding']||''))&&!head['Content-Encoding']){
+    return zlib.gzip(b,{level:1},(err,z)=>{ if(res.headersSent||res.writableEnded)return; if(err){res.writeHead(code,head);return res.end(b);}
+      res.writeHead(code,{...head,'Content-Encoding':'gzip','Vary':'Accept-Encoding'});res.end(z); });
+  }
+  res.writeHead(code,head); res.end(b); }
 function readBody(req,limit=MAX_BODY){ return new Promise((resolve,reject)=>{ let n=0; const ch=[];
   req.on('data',c=>{n+=c.length;if(n>limit){reject(Object.assign(Error('Request is larger than the allowed limit'),{code:413}));ch.length=0;}else ch.push(c);});
   req.on('end',()=>{ try{ const value=ch.length?JSON.parse(Buffer.concat(ch).toString('utf8')):{};if(!value||typeof value!=='object'||Array.isArray(value))throw Error('JSON object required');resolve(value); }catch(e){ reject(Object.assign(new Error('Request is not valid JSON'),{code:400})); } }); req.on('error',reject); }); }
 const MIME={'.webmanifest':'application/manifest+json','.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json','.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.svg':'image/svg+xml','.ico':'image/x-icon','.webp':'image/webp','.woff2':'font/woff2'};
+/* Static files. The page is rewritten so the browser can keep scripts, styles and images (see asset-cache.js),
+   and text files are sent gzip-compressed when the browser accepts it. */
+const AssetCache=require('./asset-cache');
+let assetToken={at:0,value:''};
+function releaseToken(){
+  if(Date.now()-assetToken.at<2000)return assetToken.value;
+  const h=crypto.createHash('sha256');
+  const walk=dir=>{for(const e of fs.readdirSync(dir,{withFileTypes:true}).sort((a,b)=>a.name<b.name?-1:1)){
+    const f=path.join(dir,e.name);if(e.isDirectory())walk(f);else if(e.isFile()){const st=fs.statSync(f);h.update(path.relative(PUB,f)+'|'+st.size+'|'+st.mtimeMs+'\n');}}};
+  try{walk(PUB);assetToken={at:Date.now(),value:h.digest('hex').slice(0,16)};}catch(e){assetToken={at:Date.now(),value:''};}
+  return assetToken.value;
+}
+const staticMemo=new Map();
+function acceptsGzip(req){return /\bgzip\b/.test(String(req.headers['accept-encoding']||''));}
 async function serveStatic(req,res,urlPath){
-  let rel=decodeURIComponent(urlPath.split('?')[0]); if(rel.endsWith('/')) rel+='index.html';
+  const [pathPart,search='']=urlPath.split('?');
+  let rel=decodeURIComponent(pathPart); if(rel.endsWith('/')) rel+='index.html';
   const file=path.resolve(PUB,'.'+rel);
   if(!file.startsWith(PUB+path.sep)&&file!==PUB) return send(res,403,{error:'Forbidden'});
   if(path.basename(file).startsWith('__')) return send(res,404,{error:'Not found'});
   try{ const st=await fsp.stat(file); if(!st.isFile()) throw 0;
-    res.writeHead(200,{'Content-Type':MIME[path.extname(file).toLowerCase()]||'application/octet-stream','Cache-Control':'no-store',...SEC_HEADERS,...(rel==='/login.html'?{'Content-Security-Policy':LOGIN_CSP}:{})});
-    if(req.method==='HEAD')return res.end();fs.createReadStream(file).pipe(res);
+    const ext=path.extname(file).toLowerCase(),type=MIME[ext]||'application/octet-stream',token=releaseToken();
+    const page=ext==='.html';
+    const head={'Content-Type':type,'Cache-Control':page?'no-store':AssetCache.cacheControl(search,token),...SEC_HEADERS,...(rel==='/login.html'?{'Content-Security-Policy':LOGIN_CSP}:{})};
+    if(!AssetCache.compressible(type)){res.writeHead(200,head);if(req.method==='HEAD')return res.end();return fs.createReadStream(file).pipe(res);}
+    const key=file+'|'+st.mtimeMs+'|'+st.size+'|'+token;
+    let entry=staticMemo.get(file);
+    if(!entry||entry.key!==key){
+      let text=await fsp.readFile(file,'utf8');
+      if(page)text=AssetCache.versionPage(text,token);else if(ext==='.css')text=AssetCache.versionStyles(text,token);
+      const raw=Buffer.from(text,'utf8');entry={key,raw,gz:raw.length>1024?zlib.gzipSync(raw,{level:9}):null};staticMemo.set(file,entry);
+    }
+    const gz=entry.gz&&acceptsGzip(req);
+    res.writeHead(200,{...head,'Vary':'Accept-Encoding',...(gz?{'Content-Encoding':'gzip'}:{}),'Content-Length':(gz?entry.gz:entry.raw).length});
+    if(req.method==='HEAD')return res.end();res.end(gz?entry.gz:entry.raw);
   }catch(e){ send(res,404,{error:'Not found'}); }
 }
 
@@ -241,7 +278,8 @@ async function api(req,res,route){
     const u=users.find(x=>x.username.toLowerCase()===String(b.username||'').toLowerCase()),stored=u&&!u.disabled?u.pw:null;
     // Reserve the attempt before the asynchronous KDF; unknown users take the same modern KDF path.
     failed(accountKey);failed(ipKey);
-    const ok=await checkPw(b.password,stored);
+    // A busy server is not a wrong password: give the reserved attempt back.
+    let ok;try{ok=await checkPw(b.password,stored);}catch(e){if(e.code===503){unfail(accountKey);unfail(ipKey);}throw e;}
     if(!ok||!u||u.disabled||u.pw!==stored){security('login_failed','anonymous',String(b.username||'').slice(0,40));return send(res,401,{error:'Wrong user name or password'});}
     const previousLogin=u.lastLogin;if(Passwords.shouldUpgrade(stored)){const upgraded=await hashPw(b.password);if(u.disabled||u.pw!==stored)return send(res,401,{error:'Wrong user name or password'});u.pw=upgraded;}
     fails.delete(accountKey);const fip=fails.get(ipKey);if(fip)fip.n=Math.max(0,fip.n-1);u.lastLogin=new Date().toISOString();try{saveUsers()}catch(e){u.pw=stored;if(previousLogin===undefined)delete u.lastLogin;else u.lastLogin=previousLogin;throw e}security('login',u.username,u.username);
@@ -249,8 +287,13 @@ async function api(req,res,route){
   }
   if(route==='logout'&&method==='POST'){ if(sess){sessions.delete(sess.sid);liveHub.sweep();security('logout',me.username,me.username);} return send(res,200,{ok:true},{'Set-Cookie':cookie('',0)}); }
   if(route==='me'&&method==='GET'){ if(!me) return send(res,401,{error:'Please sign in'}); return send(res,200,{user:pub(Access.workspaceUser(me,committed.data))}); }
-  if(route==='password'&&method==='POST'){ if(!need()) return; const b=await readBody(req,16*1024),stored=me.pw;
-    if(!await checkPw(b.current,stored)) return send(res,400,{error:'Current password is wrong'});
+  if(route==='password'&&method==='POST'){ if(!need()) return; const b=await readBody(req,16*1024),stored=me.pw,pwKey='password:'+me.username.toLowerCase();
+    // Guessing the current password from a signed-in session is limited like sign-in (the Worker does the same).
+    if(limited(pwKey,5))return send(res,429,{error:'Too many failed attempts. Try again in 15 minutes.'});
+    failed(pwKey);
+    let right;try{right=await checkPw(b.current,stored);}catch(e){if(e.code===503)unfail(pwKey);throw e;}
+    if(!right) return send(res,400,{error:'Current password is wrong'});
+    fails.delete(pwKey);
     if(!validPassword(b.password)) return send(res,400,{error:'New password must be at least 10 characters'});
     const nextPassword=await hashPw(b.password);if(!sessionUser(req)||me.disabled||me.pw!==stored)return send(res,401,{error:'Session expired'});me.pw=nextPassword;try{saveUsers()}catch(e){me.pw=stored;throw e} revoke(me.username,sess.sid); security('password_changed',me.username,me.username); return send(res,200,{ok:true}); }
 
@@ -263,6 +306,7 @@ async function api(req,res,route){
     const body=method==='GET'?{}:await readBody(req,route==='requests'?1500000:method==='POST'&&/\/messages$/.test(route)?Discuss.LIMITS.bodyBytes:method==='PATCH'&&route.startsWith('discuss/profile/')?Discuss.LIMITS.profileBodyBytes:80*1024);
     const fresh=sessionUser(req);if(!fresh)return send(res,401,{error:'Session expired'});
     const actor=Access.workspaceUser(fresh.u,committed.data);
+    if(route==='requests'&&method==='POST'&&body.action==='create'&&burst('request:'+fresh.u.username.toLowerCase(),30))return send(res,429,{error:'Too many requests. Try again in a minute.'});
     if(route==='requests'){try{await writing;return send(res,200,require('./requests').handle(discussService(),method,method==='GET'?Object.fromEntries(new URL(req.url,'http://localhost').searchParams):body,actor,()=>committed.data))}catch(e){if(Number.isInteger(e.code))return send(res,e.code,{error:e.message});throw e}}
     if(!Access.discussionRouteEnabled(actor,route))return send(res,403,{error:'Discussion is disabled for this company'});
     try{return send(res,200,discussService().handle(route,method,body,actor,new URL(req.url,'http://localhost').searchParams))}
@@ -299,7 +343,8 @@ async function api(req,res,route){
     if(!section||!docId)return send(res,200,{events:audit});
     const docs=Access.keyCan(Access.workspaceUser(fresh.u,committed.data),section)?[...docEvents().values()].filter(e=>e.section===section&&e.docId===docId):[];
     return send(res,200,{events:DocEvents.forDocument(audit,docs,section,docId)})}
-  if(route==='activity'&&method==='POST'){if(!need())return;const b=await readBody(req);await writing;const fresh=sessionUser(req);if(!fresh)return send(res,401,{error:'Session expired'});
+  if(route==='activity'&&method==='POST'){if(!need())return;const b=await readBody(req,16*1024);await writing;const fresh=sessionUser(req);if(!fresh)return send(res,401,{error:'Session expired'});
+    if(burst('activity:'+fresh.u.username.toLowerCase(),120))return send(res,429,{error:'Too many requests. Try again in a minute.'});
     let ev;try{ev=DocEvents.build(b,fresh.u,committed.data,Access)}catch(e){return send(res,e.code||400,{error:e.message})}
     const store=docEvents();if(!store.has(ev.id)){fs.appendFileSync(path.join(DATA,'doc-events.jsonl'),JSON.stringify(ev)+'\n',{mode:0o600});store.set(ev.id,ev);}
     return send(res,200,{event:store.get(ev.id)})}
@@ -323,7 +368,8 @@ async function api(req,res,route){
       if(!sessionUser(req)){out=[401,{error:'Session expired; sign in again'}];return;}
       if(Number(b.baseRev)!==meta.rev){out=[409,{error:'Newer data exists on the server',rev:meta.rev,savedBy:meta.savedBy,savedAt:meta.savedAt}];return;}
       const current=committed.data;if(!current){out=[409,{error:'Company must be initialized by an administrator'}];return;}
-      let result;try{result=Access.apply(current,me,b);}catch(e){security('write_denied',me.username,'company',e.message);out=[403,{error:e.message}];return;}
+      let patch;try{patch=Access.expandRows(b.rows?Access.project(current,me):null,b,text=>crypto.createHash('sha256').update(text).digest('hex'));}catch(e){out=e.rowsBase?[409,{error:e.message,code:'rows_base'}]:[400,{error:e.message}];return;}
+      let result;try{result=Access.apply(current,me,patch);}catch(e){security('write_denied',me.username,'company',e.message);out=[403,{error:e.message}];return;}
       const {next,changed}=result;if(!validData(next)){out=[400,{error:'Invalid ERP data'}];return;}
       if(!changed.length){out=[200,{rev:meta.rev,savedAt:meta.savedAt}];return;}
       next.audit=require('./activity')(current,next,changed,me,{rev:meta.rev+1,op:typeof b.op==='string'?b.op:''});
@@ -432,8 +478,13 @@ async function api(req,res,route){
   return send(res,404,{error:'Unknown API route'});
 }
 
+/* Local installations (no PUBLIC_ORIGIN, not production) answer only to an IP address or localhost. A web page that
+   points its own domain at this computer (DNS rebinding) is refused, so it cannot create the first administrator or
+   read data. Set PUBLIC_ORIGIN to use a host name. */
+const LOCAL_HOST=/^(?:localhost|\d{1,3}(?:\.\d{1,3}){3}|\[[0-9a-f:.]+\])(?::\d{1,5})?$/i;
 const server=http.createServer(async(req,res)=>{
   try{
+    if(!PROD&&!PUBLIC_ORIGIN&&!LOCAL_HOST.test(String(req.headers.host||'')))return send(res,421,{error:'Use the server by its IP address or localhost, or set PUBLIC_ORIGIN.'});
     const u=req.url||'/';
     if(u.startsWith('/api/')) return await api(req,res,u.slice(5).split('?')[0].replace(/\/+$/,''));
     if(req.method!=='GET'&&req.method!=='HEAD') return send(res,405,{error:'Method not allowed'});

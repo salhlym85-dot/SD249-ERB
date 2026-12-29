@@ -300,7 +300,7 @@ function avPayCfg(kind){const isIn=kind==='in';return {title:isIn?['Customer pay
     ...(S.payments||[]).filter(p=>p.kind===kind).slice().sort((a,b)=>String(b.date).localeCompare(String(a.date))).map(p=>({id:p.id,rec:p}))],
   status:r=>r.kind==='draft'?AV_DRAFT:pmFree(r.rec)>0.005?['Paid · unallocated','مدفوعة · غير مخصصة','warn']:AV_PAID,text:r=>[r.rec.no||r.rec.number||r.rec.id,avPartner(kind,r.rec.partnerId).name,r.rec.memo].join(' '),
   newBtn:()=>erpModuleWrite('accounting')?`<button type="button" onclick="avState('${isIn?'payin':'payout'}').creating=!avState('${isIn?'payin':'payout'}').creating;render()">${esc(avState(isIn?'payin':'payout').creating?avT('Close','إغلاق'):avT('New payment','دفعة جديدة'))}</button>`:'',
-  cols:[['Date','التاريخ',r=>esc(r.rec.date||'')],['Number','الرقم',r=>`<b>${esc(r.kind==='draft'?avT('Draft','مسودة')+(r.rec.number?' · '+r.rec.number:''):r.rec.no)}</b>`],['Journal','الدفتر',r=>esc(typeof jrnName==='function'?jrnName(r.rec.journal)||r.rec.journal||'':'')],['Payment method','طريقة الدفع',r=>esc(r.rec.method||avT('Bank','بنك'))],[isIn?'Customer':'Vendor',isIn?'العميل':'المورد',r=>esc(avPartner(kind,r.rec.partnerId).name||'')],['Amount','المبلغ',r=>avMoney(r.rec.amount),'n']]};}
+  cols:[['Date','التاريخ',r=>esc(r.rec.date||'')],['Number','الرقم',r=>`<b>${esc(r.kind==='draft'?avT('Draft','مسودة')+(r.rec.number?' · '+r.rec.number:''):r.rec.no)}</b>${r.kind!=='draft'&&typeof pwNeedsAdvanceInvoice==='function'&&pwNeedsAdvanceInvoice(r.rec)?` <span class="so-pill so-warn">${esc(avT('Advance tax invoice needed','تلزم فاتورة ضريبية للدفعة المقدمة'))}</span>`:''}`],['Journal','الدفتر',r=>esc(typeof jrnName==='function'?jrnName(r.rec.journal)||r.rec.journal||'':'')],['Payment method','طريقة الدفع',r=>esc(typeof pwMethodName==='function'?pwMethodName(r.rec):r.rec.method||'')],[isIn?'Customer':'Vendor',isIn?'العميل':'المورد',r=>esc(avPartner(kind,r.rec.partnerId).name||'')],['Amount','المبلغ',r=>avMoney(r.rec.amount),'n']]};}
 /* Correct, reset or discard a payment from its record window (audit 23 Dec 2026). These reuse the posting rules of the
    payments screen: savePayEdit reverses the original entry and posts the corrected one; resetPaymentToDraft removes
    the entry and reopens the documents it paid, keeping the number on a draft that can be posted again or deleted. */
@@ -344,9 +344,13 @@ function avPaymentOpen(k,kind,r){
     actions:[avBtn(avT(isIn?'Send receipt':'Send remittance advice',isIn?'إرسال السند':'إرسال إشعار الدفع'),`avSend('pay','${esc(p.id)}')`,true),avBtn(avT(isIn?'Print receipt':'Print','طباعة السند'),`vcPrint('${esc(p.id)}')`),erpPreviewButton(`vcPrint('${esc(p.id)}',true)`),
       pmFree(p)>0.005&&erpModuleWrite('accounting')?avBtn(avT(isIn?'Apply to invoice':'Apply to bill',isIn?'تطبيق على فاتورة':'تطبيق على فاتورة مورد'),`go('vouch','accounting');vcLinkOpen('${esc(p.id)}')`):'',
       erpModuleWrite('accounting')?avBtn(avT('Correct','تصحيح'),`avPayEdit('${k}','${kind}','${esc(p.id)}')`):'',erpModuleWrite('accounting')?avBtn(avT('Reset to draft','إعادة إلى مسودة'),`avPayReset('${k}','${esc(p.id)}')`):'',avBtn(avT('Details','التفاصيل'),`avState('${k}').tab='other';render()`)],
-    fields:[['Payment type','نوع الدفعة',esc(avT(isIn?'Receive':'Send',isIn?'قبض':'صرف'))],['Date','التاريخ',esc(p.date||'')],[isIn?'Customer':'Vendor',isIn?'العميل':'المورد',esc(party.name||'')],['Journal','الدفتر',esc(typeof jrnName==='function'?jrnName(p.journal)||p.journal||'':'')],['Amount','المبلغ',avMoney(p.amount)],['Payment method','طريقة الدفع',esc(p.method||avT('Bank','بنك'))],['Memo','البيان',esc(p.memo||'—')]],
+    side:typeof pwNotes==='function'?pwNotes(r):'',
+    fields:[...(isIn?[]:[['Payment request','طلب السداد',esc(p.requestNo||'—')]]),
+      ...(typeof pwAdvanceField==='function'&&isIn&&p.advance>0.004?[['Advance tax invoice','فاتورة الدفعة المقدمة',pwAdvanceField(p)]]:[]),
+      ['Payment type','نوع الدفعة',esc(avT(isIn?'Receive':'Send',isIn?'قبض':'صرف'))],['Date','التاريخ',esc(p.date||'')],[isIn?'Customer':'Vendor',isIn?'العميل':'المورد',esc(party.name||'')],['Journal','الدفتر',esc(typeof jrnName==='function'?jrnName(p.journal)||p.journal||'':'')],['Amount','المبلغ',avMoney(p.amount)],['Payment method','طريقة الدفع',esc(typeof pwMethodName==='function'?pwMethodName(p):p.method||'')],['Memo','البيان',esc(p.memo||'—')]],
     tabs:[['alloc',isIn?'Allocated invoices':'Allocated bills',isIn?'الفواتير المخصصة':'الفواتير المخصصة',()=>alloc.length?`<table class="od-table"><thead><tr><th>${esc(avT('Document','المستند'))}</th><th>${esc(avT('How','الطريقة'))}</th><th class="n">${esc(avT('Amount','المبلغ'))}</th><th></th></tr></thead><tbody>${alloc.map(a=>{const d=docs.find(x=>x.id===a.docId);return `<tr><td>${esc(a.docNo||d?.no||'')}</td><td>${esc(a.how)}</td><td class="n">${fmt(a.amount)}</td><td>${d?`<button type="button" class="ghost" onclick="go('${isIn?'inv':'bill'}','accounting');avOpen('${isIn?'inv':'bill'}','${esc(d.id)}')">${esc(avT(isIn?'Open invoice':'Open bill',isIn?'فتح الفاتورة':'فتح الفاتورة'))}</button>`:''}</td></tr>`;}).join('')}</tbody></table>`:`<p class="muted">${esc(avT('Nothing allocated yet.','لم يُخصص شيء بعد.'))}</p>`],
       ['journal','Journal items','قيود اليومية',()=>avJournalTab([p.jeId].filter(Boolean))],
+      ...(typeof pwFiles==='function'?[['att','Attachments','المرفقات',()=>pwFiles(p)]]:[]),
       ['other','Other info','معلومات أخرى',()=>avKv([['Unallocated amount','المبلغ غير المخصص',avMoney(pmFree(p))],['Advance','الدفعة المقدمة',avMoney(p.advance||0)],['Company bank account','حساب الشركة البنكي',esc(p.account||'')]])]]});
 }
 
@@ -402,7 +406,8 @@ const AV={inv:avInvCfg,cnl:avCnCfg,payin:avPayCfg('in'),payout:avPayCfg('out'),b
 const AV_OPEN={inv:avInvoiceOpen,cnl:avCnOpen,payin:r=>avPaymentOpen('payin','in',r),payout:r=>avPaymentOpen('payout','out',r),bill:avBillOpen,je:avJeOpen};
 function avTop(k,base){
   // Creation and edit forms of the existing screen stay available above the list.
-  if(k==='payin'||k==='payout')return avState(k).creating?base():'';
+  // The new payment window replaces the old form; the reminder to apply unused advances stays above the list.
+  if(k==='payin'||k==='payout')return typeof reconcileBanner==='function'?reconcileBanner(k==='payin'?'in':'out'):'';
   if(k==='je')return '';
   const creating=k==='inv'?showing('inv')||ui.newOpen?.dinv||draft.invEdit||(typeof directInvDraftEdit!=='undefined'&&directInvDraftEdit):showing('bill')||ui.newOpen?.dbill||(typeof billDraftEdit!=='undefined'&&billDraftEdit)||(typeof billEdit!=='undefined'&&billEdit);
   if(!creating&&!(k==='bill'&&typeof billEdit!=='undefined'&&billEdit))return '';

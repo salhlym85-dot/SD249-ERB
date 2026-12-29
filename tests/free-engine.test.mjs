@@ -51,7 +51,7 @@ try{
  await patch({invoiceDrafts:[{id:'D1',status:'draft'}]},draft);ok(true,'draft prepared without posting rights');
  await patch({journal:[j]},draft,403);ok(true,'draft writer cannot post');
  await patch({journal:[j]},approver,403);ok(true,'approver cannot post');
- await patch({quotations:[{id:'Q1',status:'draft'}]},draft);await patch({quotations:[{id:'Q1',status:'approved'}]},draft,403);await patch({quotations:[{id:'Q1',status:'approved'}]},approver);ok(true,'approval separate from preparation and posting');
+ await patch({quotations:[{id:'Q1',status:'draft'}]},draft);await patch({quotations:[{id:'Q1',status:'approved'}]},draft);ok(true,'sales staff confirm quotations; posting stays separate (owner, 29 Dec 2026)');
  await patch({journal:[j]},viewer,403);ok(true,'viewer cannot modify data');
  await patch({journal:[j]},poster);ok(true,'balanced entry posted with correct permission');
  await patch({journal:[]},poster,403);ok(true,'posting right does not grant cancellation');
@@ -64,7 +64,13 @@ try{
  await patch({journal:[j]},controller,422);ok(true,'linked journal deletion blocked');
  await patch({invoiceDrafts:[{id:'D2',status:'review'}]},draft);await patch({invoiceDrafts:[]},draft,403);ok(true,'reviewed draft removal protected');
  const inv2=entry('INV2',100,'INV'),docs=[{id:'INV1',jeId:'INV1',customerId:'C1',total:100},{id:'INV2',jeId:'INV2',customerId:'C1',total:100}];
- await patch({journal:[j,inv,inv2],invoices:docs,invoiceDrafts:[]},poster,403);await patch({journal:[j,inv,inv2],invoices:docs,invoiceDrafts:[]},controller);ok(true,'approval plus posting enforced for reviewed invoice');
+ await patch({journal:[j,inv,inv2],invoices:docs,invoiceDrafts:[]},poster);ok(true,'a sales user with posting rights issues a reviewed invoice draft');
+ // Job roles (owner, 29 Dec 2026): marketing works in sales and purchasing and sees only its own journal entries.
+ for(const role of ['marketing','hr','accountant'])assert.equal((await api('users','POST',{username:'job-'+role,password,role},admin)).status,200);
+ const mkt=await login('job-marketing'),hrUser=await login('job-hr'),mine=(await api('data','GET',undefined,mkt)).body.data;
+ ok(mine.journal.some(x=>x.restricted&&!x.lines.length)&&mine.journal.some(x=>x.source==='INV'&&x.lines.length)&&!('employees'in mine)&&!('payrolls'in mine),'Worker limits the journal for the marketing job');
+ await patch({leads:[{id:'JL1',name:'Lead'}]},mkt);await patch({employees:[]},mkt,403);await patch({journal:mine.journal.slice(1)},mkt,403);
+ await patch({journal:[...mine.journal,entry('JOBJE')]},mkt,403);await patch({customers:[]},hrUser,403);ok(true,'Worker refuses work outside the job');
  let concurrent=await Promise.all(['A','B'].map(x=>api('data','PATCH',{baseRev:rev,changes:{leads:[{id:x}]},remove:[]},admin)));
  ok(concurrent.map(x=>x.status).sort().join(',')==='200,409','concurrent saves cannot overwrite silently');rev=concurrent.find(x=>x.status===200).body.rev;
  const saved=await api('data','GET',undefined,admin);ok(saved.body.rev===rev&&saved.body.data.leads.length===1,'only winning revision saved');
@@ -123,11 +129,10 @@ try{
  assert.equal((await request(admin,'cancel',{id:pid})).status,403);
  assert.equal((await request(controller,'check',{id:pid})).status,200);
  assert.equal((await request(draft,'preview',{id:pid})).status,403);
+ // One manager's approval releases the payment (owner, 29 Dec 2026).
  assert.equal((await request(second,'approve',{id:pid})).status,200);
- assert.equal((await request(second,'approve',{id:pid})).status,403);
- assert.equal((await request(draft,'preview',{id:pid})).status,403);
- assert.equal((await request(admin,'approve',{id:pid})).status,200);
- assert.equal((await request(draft,'preview',{id:pid})).body.firstImage,image);
+ assert.equal((await request(admin,'approve',{id:pid})).status,409);
+ assert.equal((await request(draft,'preview',{id:pid})).body.image,image);
  const execution={id:pid,date:'2026-12-02',account:'1000',reference:'Bank-101',voucher:'PAY-1'};
  assert.equal((await request(draft,'complete',execution)).status,409);
  const ledger=(await api('data','GET',undefined,admin)).body.data;
@@ -136,7 +141,7 @@ try{
  assert.equal((await request(draft,'complete',execution)).status,200);
  await patch({payments:ledger.payments||[],journal:ledger.journal},admin,409);
  assert.equal((await request(poster,'complete',{id,reference:'done'})).status,200);
- ok(true,'one concurrent manager signs, private visibility and linked payment before execution');
+ ok(true,'one manager signs, private visibility and linked payment before execution');
  await patch({employeeDocs:[doc,{...doc,id:'COPY'}]},admin);
  ok(h.storage.db.prepare('SELECT count(*) AS n FROM attachment_blobs').get().n===1,'duplicate file data stored once across revisions');
  await patch({employeeDocs:[{...doc,size:99}]},admin,422);

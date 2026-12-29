@@ -93,6 +93,7 @@ function deleteJE(id){
     save(); render(); toast('Draft deleted'); return;
   }
   const root=(S.journal||[]).find(x=>x.id===id); if(!root) return;
+  if(root.voucher||root.voucherReversal)return toast('This is a posted voucher. Reverse it from Accounting → Transactions → Payments & Receipts.',true);
   if(issuedTaxJournal(id))return toast('An issued tax document and its journals are permanent. Use a credit note to correct an invoice.',true);
   if((S.assets||[]).some(a=>a.jeId===id||a.disposal?.jeId===id||root.source==='FA'&&root.memo?.startsWith('Acquisition '+a.id+' '))||root.source==='DEP')return toast('This journal belongs to the fixed asset register.',true);
   if((S.employeeLoans||[]).some(l=>(l.repayments||[]).some(p=>p.jeId===id)))return toast('This journal belongs to a posted loan settlement.',true);

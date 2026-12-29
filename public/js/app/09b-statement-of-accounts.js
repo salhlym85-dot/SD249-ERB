@@ -263,26 +263,45 @@ const SOA_TYPE={'Tax invoice':'invoice','Simplified invoice':'invoice','Receipt'
 const soaParties=kind=>(kind==='sup'?S.suppliers:S.customers)||[];
 /* Entries on the party's accounts that no invoice, bill, payment, credit note or refund explains: opening balances, manual
    journals and archived-year summaries. A corrected payment and its reversal cancel out and are left out together. */
-function partyJournalEvents(kind,id){
-  const cust=kind==='cust',dir=cust?'in':'out',accounts=cust?['1200','1210','2290']:[...payableCodes(),'1450'];
-  const known=new Set(),add=(...v)=>v.forEach(x=>x&&known.add(String(x)));
-  ((cust?S.invoices:S.bills)||[]).forEach(i=>{if((cust?i.customerId:i.supplierId)!==id)return;add(i.jeId,i.id);(i.payments||[]).forEach(p=>add(p.jeId,p.paymentNo));if(cust)(i.fiscalRefunds||[]).forEach(r=>add(r.jeId));});
-  if(cust){(S.creditNotes||[]).forEach(n=>n.customerId===id&&add(n.jeId));FiscalNoteReport.statement(S,id).forEach(n=>add(n.jeId));FiscalNoteReport.advanceStatement(S,id).forEach(n=>add(n.jeId));}
-  (S.payments||[]).forEach(p=>p.kind===dir&&p.partnerId===id&&add(p.jeId,p.id));
-  [...(S.advanceApplications||[]),...(S.advanceRefunds||[])].forEach(a=>a.kind===dir&&a.partnerId===id&&add(a.jeId));
-  const explained=j=>known.has(String(j.id))||(cust&&j.source==='REF'&&/^Refund – credit note/.test(j.memo||''));
-  const byId=new Map((S.journal||[]).map(j=>[j.id,j])),out=[];
+/* One pass over the documents and the journal for all partners of a kind. Statements for many partners at once
+   (the statements register) use the same index instead of scanning the whole journal for every partner. */
+function partyJournalIndex(kind){
+  const cust=kind==='cust',dir=cust?'in':'out',accounts=new Set(cust?['1200','1210','2290']:[...payableCodes(),'1450']);
+  const known=new Map(),add=(pid,...v)=>{let set=known.get(pid);if(!set)known.set(pid,set=new Set());v.forEach(x=>x&&set.add(String(x)));};
+  ((cust?S.invoices:S.bills)||[]).forEach(i=>{const pid=cust?i.customerId:i.supplierId;add(pid,i.jeId,i.id);(i.payments||[]).forEach(p=>add(pid,p.jeId,p.paymentNo));if(cust)(i.fiscalRefunds||[]).forEach(r=>add(pid,r.jeId));});
+  if(cust)(S.creditNotes||[]).forEach(n=>add(n.customerId,n.jeId));
+  (S.payments||[]).forEach(p=>p.kind===dir&&add(p.partnerId,p.jeId,p.id));
+  [...(S.advanceApplications||[]),...(S.advanceRefunds||[])].forEach(a=>a.kind===dir&&add(a.partnerId,a.jeId));
+  const byId=new Map(),touches=new Map();
   for(const j of S.journal||[]){
+    byId.set(j.id,j);
+    for(const l of j.lines||[]){
+      const pid=l.partner||l.partnerId;if(!pid||!accounts.has(String(l.account)))continue;
+      let list=touches.get(pid);if(!list)touches.set(pid,list=[]);
+      if(list[list.length-1]!==j)list.push(j);
+    }
+  }
+  return {kind,cust,accounts,known,byId,touches};
+}
+/* Entries on the party's accounts that no invoice, bill, payment, credit note or refund explains: opening balances, manual
+   journals and archived-year summaries. A corrected payment and its reversal cancel out and are left out together. */
+function partyJournalEvents(kind,id,index=partyJournalIndex(kind)){
+  const {cust,accounts,byId}=index,known=new Set(index.known.get(id)||[]);
+  if(cust){FiscalNoteReport.statement(S,id).forEach(n=>n.jeId&&known.add(String(n.jeId)));FiscalNoteReport.advanceStatement(S,id).forEach(n=>n.jeId&&known.add(String(n.jeId)));}
+  const explained=j=>known.has(String(j.id))||(cust&&j.source==='REF'&&/^Refund – credit note/.test(j.memo||''));
+  const out=[];
+  // Only entries with a line on this partner's accounts can have a non-zero amount; they are kept in journal order.
+  for(const j of index.touches.get(id)||[]){
     if(explained(j))continue;
     const twin=byId.get(j.reversedBy||j.reversalOf);
     if(twin&&twin.date===j.date&&!explained(twin))continue;
-    const net=r2((j.lines||[]).filter(l=>(l.partner||l.partnerId)===id&&accounts.includes(String(l.account))).reduce((n,l)=>n+(Number(l.debit)||0)-(Number(l.credit)||0),0));
+    const net=r2((j.lines||[]).filter(l=>(l.partner||l.partnerId)===id&&accounts.has(String(l.account))).reduce((n,l)=>n+(Number(l.debit)||0)-(Number(l.credit)||0),0));
     if(net)out.push({date:j.date,type:'Journal entry',ref:j.id,desc:j.memo||'',debit:Math.max(net,0),credit:Math.max(-net,0)});
   }
   return out;
 }
-function partyStatementEvents(kind,id){
-  return [...partyEvents(kind,id),...partyJournalEvents(kind,id)].sort((a,b)=>String(a.date).localeCompare(String(b.date)));
+function partyStatementEvents(kind,id,index){
+  return [...partyEvents(kind,id),...partyJournalEvents(kind,id,index)].sort((a,b)=>String(a.date).localeCompare(String(b.date)));
 }
 function soaSeller(){
   const c=S.company||{},cfg=SumouSoaLandscape.config,vat=String(c.vatNo||'').trim();

@@ -3,6 +3,9 @@ const {Buffer}=require('node:buffer');
 const fail=(code,message)=>{throw Object.assign(Error(message),{code})};
 const clean=(v,max=500)=>typeof v==='string'?v.trim().slice(0,max):'';
 const key=v=>v.toLowerCase();
+const norm2=v=>String(v||'').trim().toLowerCase();
+// Vouchers that pay money out without a bill follow the same approval rule as supplier payments.
+const voucherPayouts=d=>(d.journal||[]).filter(j=>j.source==='PAY'&&j.voucher).map(j=>({id:j.id,jeId:j.id,date:j.date,account:j.voucher.cash,requestNo:j.voucher.requestNo}));
 function paymentEvidence(data,payload,event,voucher){
  const payment=payload.payment;
  const eq=(a,b)=>Math.round(a*100)===Math.round(b*100);
@@ -14,6 +17,11 @@ function paymentEvidence(data,payload,event,voucher){
  if(je?.source!=='PAY'||je.date!==event.date||je.reversedBy||!eq(rows.reduce((n,l)=>n+(l.credit||0),0),payload.amount)||
  !rows.some(l=>l.account===event.account&&eq(l.credit,payload.amount)))fail(409,'No matching posted payment voucher');
  const p=data.payments?.find(p=>p.jeId===voucher&&p.kind==='out');
+ const v=je.voucher;
+ if(v){
+  if(norm2(v.party)!==norm2(payment.payee)||v.cash!==event.account||!eq(v.amount,payload.amount)||payment.bill)fail(409,'Check the voucher name, account and amount');
+  return voucher;
+ }
  const x=data.employeeExpenses?.find(x=>x.paymentJeId===voucher&&x.paid&&x.status==='posted');
  const norm=v=>String(v||'').trim().toLowerCase();
  if(p){
@@ -30,7 +38,7 @@ function protectVouchers(db,before,next){
  if(!before||!db.one("SELECT name FROM sqlite_master WHERE type='table' AND name='req_config'"))return;
  db.exec('CREATE TABLE IF NOT EXISTS req_settlements (voucher TEXT PRIMARY KEY, request_id INTEGER UNIQUE)');
  if(db.one("SELECT value FROM req_config WHERE name='checker'")?.value){
-  const payouts=d=>[...(d.payments||[]).filter(p=>p.kind==='out'),...(d.employeeExpenses||[]).filter(x=>x.paid&&x.paymentJeId).map(x=>({id:x.id,jeId:x.paymentJeId,date:x.paidDate,account:x.paymentAccount,requestNo:x.requestNo}))];
+  const payouts=d=>[...(d.payments||[]).filter(p=>p.kind==='out'),...(d.employeeExpenses||[]).filter(x=>x.paid&&x.paymentJeId).map(x=>({id:x.id,jeId:x.paymentJeId,date:x.paidDate,account:x.paymentAccount,requestNo:x.requestNo})),...voucherPayouts(d)];
   const existing=new Map(payouts(before).map(p=>[p.jeId,p]));
   const seen=new Set();
   for(const p of payouts(next)){
@@ -41,9 +49,9 @@ function protectVouchers(db,before,next){
    seen.add(num);
    if(old&&old.requestNo!==p.requestNo)fail(409,'Cannot reassign a posted voucher');
    if(old&&JSON.stringify(old)===JSON.stringify(p))continue;
-   const row=db.one('SELECT id,status,payload FROM req_forms WHERE id=?',Number(num.split('-').pop())||0);
+   const row=db.one('SELECT id,status,payload,signature FROM req_forms WHERE id=?',Number(num.split('-').pop())||0);
    const payload=row&&JSON.parse(row.payload);
-   if(!payload?.payment||num!=='PRF-'+payload.payment.date.slice(0,4)+'-'+String(row.id).padStart(6,'0')||!['approved','completed'].includes(row.status)||!payload.firstSignature)fail(409,'Request must pass checking and both approvals before posting');
+   if(!payload?.payment||num!=='PRF-'+payload.payment.date.slice(0,4)+'-'+String(row.id).padStart(6,'0')||!['approved','completed'].includes(row.status)||!row.signature)fail(409,'Request must pass checking and approval before posting');
    if(!old&&row.status==='completed')fail(409,'Request already settled');
    paymentEvidence(next,payload,p,p.jeId);
   }
@@ -52,7 +60,7 @@ function protectVouchers(db,before,next){
  if(!keys.size)return;
  function snapshot(d){
   const values=new Map();
-  for(const j of d.journal||[])if(keys.has(j.id))values.set(j.id,[j]);
+  for(const j of d.journal||[])if(keys.has(j.id)){const {reversedBy,...kept}=j;values.set(j.id,[j.voucher?kept:j]);}
   for(const p of d.payments||[])if(keys.has(p.jeId))values.get(p.jeId)?.push([p.id,p.no,p.amount,p.account,p.partnerId,p.date,p.kind,p.allocations]);
   for(const x of d.employeeExpenses||[])if(keys.has(x.paymentJeId))values.get(x.paymentJeId)?.push([x.id,x.paid,x.paidDate,x.paymentAccount,x.empId,x.amount,x.vat]);
   return values;
@@ -150,12 +158,13 @@ function handle(service,method,b,u,readLedger){
   const p=JSON.parse(r.payload);
   return {image:image(r.signature),firstImage:p.firstSignature?image(p.firstSignature):null};
  }
- // Checker, Approver 1 and Approver 2 chosen on the request: users holding the right, three different people,
- // none of them the requester or the payment officer.
+ // Checker and Approver 1 chosen on the request, and optionally Approver 2 (one approval is enough; owner, 29 Dec 2026):
+ // users holding the right, all different people, none of them the requester or the payment officer.
  function chosenPeople(src,officer,owner=me){
   const p={checker:key(clean(src.checker,40)),approver1:key(clean(src.approver1,40)),approver2:key(clean(src.approver2,40))};
-  if(!may(p.checker,'check')||!may(p.approver1,'approve1')||!may(p.approver2,'approve2'))fail(409,'Choose a checker and two approvers who hold those approval rights');
-  if(new Set(Object.values(p)).size<3)fail(409,'The checker and the two approvers must be three different people');
+  if(!may(p.checker,'check')||!may(p.approver1,'approve1')||p.approver2&&!may(p.approver2,'approve2'))fail(409,'Choose a checker and an approver who hold those approval rights');
+  const named=Object.values(p).filter(Boolean);
+  if(new Set(named).size<named.length)fail(409,'The checker and the approvers must be different people');
   if(Object.values(p).includes(owner))fail(409,'The requester cannot check or approve their own request');
   if(officer&&Object.values(p).includes(officer))fail(409,'The payment officer cannot check or approve the request');
   return p;
@@ -199,7 +208,7 @@ function handle(service,method,b,u,readLedger){
     if(chosen)Object.assign(extra,chosenPeople(b,officer));
     else{
      if(!checker||!users.some(x=>key(x.username)===checker&&x.role!=='admin'))fail(409,'Manager must assign a payment checker');
-     if(checker===me||checker===officer||managers.filter(m=>m!==me&&m!==officer).length<2)fail(409,'Use an independent checker and two managers other than the requester and payment officer');
+     if(checker===me||checker===officer||!managers.some(m=>m!==me&&m!==officer))fail(409,'Use an independent checker and a manager other than the requester and payment officer');
     }
     const net=Math.round(Number(b.net)*100),vat=b.vat===15?Math.round(net*.15):0;
     if(!Number.isSafeInteger(net)||net<=0||![0,15].includes(b.vat)||net+vat!==Math.round(amount*100))fail(400,'Invalid payment total');
@@ -303,7 +312,8 @@ function handle(service,method,b,u,readLedger){
     else if(!checking&&action==='approve'){
      const stamp=sig()?.id;if(!stamp)fail(400,'Upload your signature first');
      if(pay&&!payload.events.some(e=>e.action==='check'))fail(409,'Payment requires checking');
-     if(pay&&status==='pending'){payload.first=me;payload.firstSignature=stamp;status='second'}
+     // A second approval is needed only when the request names Approver 2.
+     if(pay&&status==='pending'&&named&&payload.approver2){payload.first=me;payload.firstSignature=stamp;status='second'}
      else{signature=stamp;status='approved'}
     }else fail(400,'Invalid decision or missing reason');
    }

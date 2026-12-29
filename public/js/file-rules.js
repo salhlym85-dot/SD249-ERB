@@ -11,7 +11,8 @@ const types=Object.freeze({
 /* The documents whose files are kept outside the company data: the link in the file's record and its documents. */
 const documents=Object.freeze({
  invAttachments:{link:'invId',parents:['invoices']},billAttachments:{link:'billId',parents:['bills','billDrafts']},
- soAttachments:{link:'soId',parents:['salesOrders']},poAttachments:{link:'poId',parents:['purchaseOrders']}
+ soAttachments:{link:'soId',parents:['salesOrders']},poAttachments:{link:'poId',parents:['purchaseOrders']},
+ payAttachments:{link:'payId',parents:['payments','paymentDrafts']}
 });
 const accept=Object.keys(types).join(',');
 const defaults=Object.freeze({fileMB:25,files:20,totalMB:100});
@@ -44,6 +45,8 @@ const messages=Object.freeze({
  'invoice:billAttachments':['This vendor bill is no longer available.','فاتورة المورد هذه لم تعد متاحة.'],
  'invoice:soAttachments':['This sales order is no longer available.','أمر البيع هذا لم يعد متاحًا.'],
  'invoice:poAttachments':['This purchase order is no longer available.','أمر الشراء هذا لم يعد متاحًا.'],
+ 'duplicate:payAttachments':['This file is already attached to this payment.','هذا الملف مرفق بهذه الدفعة مسبقًا.'],
+ 'invoice:payAttachments':['This payment is no longer available.','هذه الدفعة لم تعد متاحة.'],
  missing:['This file is not available. Please contact your administrator.','هذا الملف غير متاح. يرجى التواصل مع مسؤول النظام.']
 });
 const text=(code,n,lang='en',kind='')=>(messages[code+':'+kind]||messages[code]||messages.storage)[lang==='ar'?1:0].replace('{0}',n??'');

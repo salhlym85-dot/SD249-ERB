@@ -7,19 +7,25 @@
    Data the user typed is never matched unless it is exactly a dictionary phrase. */
 (function(){
   'use strict';
-  if(typeof document==='undefined'||!globalThis.ERPText||ERPText.language!=='ar')return;
+  if(typeof document==='undefined'||!globalThis.ERPText)return;
   const norm=s=>String(s).trim().replace(/\s+/g,' ').toLowerCase();
   const esc=s=>s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
-  const patterns=[];
-  for(const row of String(globalThis.ERP_ARABIC||'').split('\n')){
-    const b=row.lastIndexOf(' = ');if(b<0)continue;
-    const en=row.slice(0,b).trim(),ar=row.slice(b+3).trim();
-    if(!/\{\d\}/.test(en))continue;
-    const order=[];
-    const src='^'+esc(norm(en)).replace(/\\\{(\d)\\\}/g,(_,i)=>{order.push(+i);return '(.+?)';})+'$';
-    patterns.push({re:new RegExp(src,'i'),order,ar,weight:en.replace(/\{\d\}/g,'').length});
+  // Compiled on first use in Arabic. Each pattern keeps its longest fixed piece of text, so most text is
+  // ruled out with one substring test instead of a regular expression.
+  let patterns=null;
+  function compile(){
+    patterns=[];
+    for(const row of String(globalThis.ERP_ARABIC||'').split('\n')){
+      const b=row.lastIndexOf(' = ');if(b<0)continue;
+      const en=row.slice(0,b).trim(),ar=row.slice(b+3).trim();
+      if(!/\{\d\}/.test(en))continue;
+      const order=[];
+      const src='^'+esc(norm(en)).replace(/\\\{(\d)\\\}/g,(_,i)=>{order.push(+i);return '(.+?)';})+'$';
+      const literal=norm(en).split(/\{\d\}/).reduce((a,b)=>b.trim().length>a.length?b.trim():a,'');
+      patterns.push({re:new RegExp(src,'i'),order,ar,literal,weight:en.replace(/\{\d\}/g,'').length});
+    }
+    patterns.sort((a,b)=>b.weight-a.weight);
   }
-  patterns.sort((a,b)=>b.weight-a.weight);
   const cache=new Map();
   function arabic(text){
     const key=norm(text);if(!key||!/[a-z]/i.test(key))return null;
@@ -27,7 +33,9 @@
     let out=ERPText.arabic(key);
     if(out===key)out=null;
     if(out===null){
+      if(!patterns)compile();
       for(const p of patterns){
+        if(p.literal&&!key.includes(p.literal))continue;
         const m=p.re.exec(key);if(!m)continue;
         const parts=[];p.order.forEach((i,k)=>parts[i]=m[k+1]);
         // Restore the original letter case of the captured values (document numbers, names).
@@ -71,10 +79,13 @@
     const w=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);let n;
     while((n=w.nextNode()))translateText(n);
   }
-  globalThis.ERPArabicDom={translateTree,arabic};
-  const targets=()=>['app','nav','toast','launcher'].map(id=>document.getElementById(id)).filter(Boolean);
-  function start(){
-    for(const t of targets())translateTree(t);
+  const ROOTS=['app','nav','toast','launcher'];
+  const targets=()=>ROOTS.map(id=>document.getElementById(id)).filter(Boolean);
+  let observers=[];
+  // initial=false when the caller redraws the screens right after (language switch): the observers translate the new content.
+  function start(initial=true){
+    if(observers.length||ERPText.language!=='ar')return;
+    if(initial)for(const t of targets())translateTree(t);
     if(typeof MutationObserver!=='function')return;
     const mo=new MutationObserver(records=>{
       for(const r of records){
@@ -84,7 +95,12 @@
     });
     for(const t of targets())mo.observe(t,{childList:true,subtree:true,characterData:true});
     // Dialogs and drawers appended to <body> (previews, side panels).
-    new MutationObserver(records=>{for(const r of records)for(const n of r.addedNodes)if(n.nodeType===1&&!['app','nav','toast','launcher'].includes(n.id))translateTree(n);}).observe(document.body,{childList:true});
+    const body=new MutationObserver(records=>{for(const r of records)for(const n of r.addedNodes)if(n.nodeType===1&&!ROOTS.includes(n.id))translateTree(n);});
+    body.observe(document.body,{childList:true});
+    observers=[mo,body];
   }
-  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start);else start();
+  function stop(){for(const o of observers)o.disconnect();observers=[];}
+  globalThis.ERPArabicDom={translateTree,arabic,start,stop};
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',()=>start());else start();
+  globalThis.addEventListener?.('erp-language',()=>ERPText.language==='ar'?start(false):stop());
 })();

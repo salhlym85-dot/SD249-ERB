@@ -23,7 +23,8 @@ const password='UI-test-Sumou-2026';
   const so=await p.evaluate(()=>{const d0=today();const c=createCustomerPO({customerId:'c1',custPoNo:'EXT-1',date:d0,validFrom:d0,kind:'service',lines:[{desc:'Consulting',account:'4100',cat:'S',unit:'EA',qty:2,price:500}],acceptTerms:'yes'});c.status='confirmed';
    const s=createSalesOrder({cpoId:c.id,date:d0});s.status='confirmed';save();return {id:s.id,no:s.no};});
   // Design file is the last stylesheet.
-  assert.equal(await p.evaluate(()=>[...document.querySelectorAll('link[rel=stylesheet]')].at(-1).getAttribute('href')),'css/sumou-design.css');
+  // Design file is the last stylesheet (served with a release token for browser caching).
+  assert.equal(await p.evaluate(()=>[...document.querySelectorAll('link[rel=stylesheet]')].at(-1).getAttribute('href').split('?')[0]),'css/sumou-design.css');
   assert.equal(await p.evaluate(()=>getComputedStyle(document.documentElement).getPropertyValue('--brand').trim()),'#0b2342');
   // Menus.
   await p.evaluate(()=>go('sdash','sales'));

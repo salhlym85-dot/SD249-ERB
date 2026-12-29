@@ -582,7 +582,7 @@ function vEmp(){
   ${directoryTransferBar('employees')}
   ${erpModuleWrite('hr')?form:''}
   <section class="card directory-section">${directoryFilters('employees')}<div class="directory-grid">${cards}</div><p class="muted" data-directory-empty ${cards?'hidden':''}>${ERPText.markupLabel("No employees to display.")}</p></section>
-  ${erpModuleWrite('hr')&&erpModuleWrite('settings')?`<div class="card"><h3>${ERPText.markupLabel("HR settings")}</h3>
+  ${erpModuleWrite('hr')&&hrSettingsWritable()?`<div class="card"><h3>${ERPText.markupLabel("HR settings")}</h3>
     <form class="bar" onsubmit="return saveHRSettings(event)">
       <label>${ERPText.markupLabel("GOSI contribution cap (SAR / month)")}<input type="number" name="gosiCap" value="${hrCap()}" min="0" step="1"></label>
       <label>${ERPText.markupLabel("Default annual leave (days)")}<input type="number" name="annualLeaveDays" value="${hrLeaveDefault()}" min="0"></label>
@@ -694,7 +694,8 @@ function vHRDash(){
 }
 function saveLeave(e){e.preventDefault();const f=Object.fromEntries(new FormData(e.target));
   try{requestLeave(f);ui.newOpen.leave=false;save();render();toast('Leave request saved');}catch(err){toast(err.message,true);}return false;}
-function saveHRSettings(e){e.preventDefault();if(!erpModuleWrite('hr')||!erpModuleWrite('settings'))return toast('HR settings are read-only.',true);const f=Object.fromEntries(new FormData(e.target));
+const hrSettingsWritable=()=>erpModuleWrite('settings')||ERPAccess.jobSetting(window.ERPCloud?.state?.user,'gosiCap');
+function saveHRSettings(e){e.preventDefault();if(!erpModuleWrite('hr')||!hrSettingsWritable())return toast('HR settings are read-only.',true);const f=Object.fromEntries(new FormData(e.target));
   S.settings={...S.settings,gosiCap:Number(f.gosiCap)||45000,annualLeaveDays:Number(f.annualLeaveDays)||21,hrApprover:String(f.hrApprover||'').trim()};
   save(); render(); toast('HR settings saved'); return false;}
 function payrollFormValues(form){
@@ -869,9 +870,9 @@ function vPayroll(){
   const runs=S.payrolls.slice().reverse().map(p=>`<tr data-record-id="${esc(p.id)}"><td>${p.id}</td><td>${p.period}</td><td>${p.date}</td><td class="n">${fmt(p.grossTotal)}</td><td class="n">${fmt(p.netTotal)}</td>
     <td class="n">${fmt(r2(p.gosiEmpTotal+p.gosiErTotal))}</td><td class="n">${fmt(p.netPaid)} / ${fmt(p.gosiPaid)}</td>
     <td class="inline"><button class="ghost" onclick="exportPayroll('${p.id}')">${ERPText.markupLabel("Excel")}</button></td>
-    <td class="inline"><form onsubmit="return doPayroll(event,'${p.id}')"><select name="kind"><option value="net">Net salaries</option><option value="gosi">${ERPText.markupLabel("GOSI")}</option></select>
+    <td class="inline">${!erpCanPost('PAY')?ERPText.markupLabel("Paid by the accountant"):`<form onsubmit="return doPayroll(event,'${p.id}')"><select name="kind"><option value="net">Net salaries</option><option value="gosi">${ERPText.markupLabel("GOSI")}</option></select>
       <input name="amount" type="number" step="0.01" min="0" placeholder="${ERPText.markupLabel("Amount")}" required><input name="date" type="date" value="${t}" required>
-      <select name="account" required>${paymentAccounts}</select><button>${ERPText.markupLabel("Pay")}</button></form></td></tr>`).join('')
+      <select name="account" required>${paymentAccounts}</select><button>${ERPText.markupLabel("Pay")}</button></form>`}</td></tr>`).join('')
     ||'<tr><td colspan="9" class="muted">No payroll runs yet</td></tr>';
   return `${pageHead('Payroll','payroll')}${form}
   <div class="card"><h3>${ERPText.markupLabel("Payroll runs")}</h3><p class="muted">Each run posts one journal entry. Net pay and GOSI are paid separately, and payments can be partial.</p>

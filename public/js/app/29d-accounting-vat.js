@@ -9,7 +9,7 @@ const vatLabels=[
 ];
 const detailRows=[1,2,3,4,5,7,8,9,10,11],vatRows=new Set([1,7,8,9]),totalRows=new Set([6,12,13,15,16]);
 const state={from:'',to:'',manual:{},reviewOpen:false};
-const currency=n=>Number(n||0).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+const currency=n=>FMT2.format(Number(n||0));
 const dateLabel=d=>String(d||'').split('-').reverse().join('.');
 const canReport=()=>!window.ERPCloud?.active||['accounting','sales','purchase'].every(m=>ERPAccess.can(ERPCloud.state.user,m));
 function baseModel(from,to){

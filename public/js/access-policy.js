@@ -2,7 +2,7 @@
 (function(root,factory){ if(typeof module==='object'&&module.exports) module.exports=factory(); else root.ERPAccess=factory(); })(typeof globalThis!=='undefined'?globalThis:this,function(){
 'use strict';
 const modules={
- accounting:{label:'Accounting & ledger',ar:'المحاسبة والقيود',keys:'coa journals journal jeDrafts jeDraft recurringJournals periodCloses accountReviews lineTags costCenters projects budgets retiredAccounts bankRecons partyRecons partyTxRecons balConfirmations balConfSettings cashForecastAssumptions assets payments paymentDrafts advanceApplications advanceRefunds taxable vat fyStart fyEnd'},
+ accounting:{label:'Accounting & ledger',ar:'المحاسبة والقيود',keys:'coa journals journal jeDrafts jeDraft recurringJournals periodCloses accountReviews lineTags costCenters projects budgets retiredAccounts bankRecons partyRecons partyTxRecons balConfirmations balConfSettings cashForecastAssumptions assets payments paymentDrafts payAttachments advanceApplications advanceRefunds taxable vat fyStart fyEnd'},
  sales:{label:'Sales & CRM',ar:'المبيعات والعملاء',keys:'customers leads salesActivities activityAttachments quotations customerPos salesOrders customerTimesheets invoices invoiceDrafts directInvoiceDrafts creditNotes deliveryNotes custPrices g1Drivers g1Vehicles invAttachments soAttachments icv lastHash'},
  purchase:{label:'Purchasing & suppliers',ar:'المشتريات والموردون',keys:'suppliers purchaseOrders rfqs poReceipts bills billDrafts billAttachments poAttachments stsAttachments supplierTimesheets purchaseRequests payRequests'},
  inventory:{label:'Inventory & products',ar:'المخزون والمنتجات',keys:'items warehouses invSettings stockMoves stockLots stockSerials stockDocs stockSeq'},
@@ -12,7 +12,22 @@ const modules={
  settings:{label:'Company settings',ar:'إعدادات الشركة',keys:'company companyProfile2026 settings controlsVersion importKeys indexedDbVerifiedAt'}
 };
 for(const m of Object.values(modules)) m.keys=m.keys.split(' ');
-const levels=['none','read','write'], roles=['admin','editor','viewer','custom','employee'];
+const levels=['none','read','write'], roles=['admin','accountant','marketing','hr','editor','viewer','custom','employee'];
+/* Job roles (owner, 29 Dec 2026): every employee has full authority in their own section; the manager is the admin role.
+   levels: sections. All actions (approve, post, cancel) come with 'write'.
+   read / write: single collections of other sections that the job needs to finish its work.
+   entries: journal entries this job may post, by source. The rest of the journal is limited, see limitJournal.
+   settings: company settings fields this job may change. Purchasing will be split from marketing later. */
+const jobs={
+ accountant:{levels:{accounting:'write',sales:'write',purchase:'write',inventory:'write',rental:'read',hr:'read',calendar:'write'},
+  read:[],write:['payrolls','employeeExpenses'],entries:null,settings:[]},
+ marketing:{levels:{sales:'write',purchase:'write',inventory:'write',rental:'write',calendar:'write'},
+  read:'coa journals journal costCenters projects lineTags taxable vat fyStart fyEnd payments advanceApplications advanceRefunds'.split(' '),
+  write:['coa','journal'],entries:['INV','CN','COGS','BILL','STK'],partners:['customers','suppliers'],settings:[]},
+ hr:{levels:{hr:'write',calendar:'write'},
+  read:'coa journals journal costCenters projects fyStart fyEnd'.split(' '),
+  write:['coa','journal'],entries:['PAYROLL'],partners:['employees'],settings:['gosiCap','annualLeaveDays','hrApprover']}
+};
 // An Employee login is self-service only: no company section at all. Both servers refuse every other route.
 const isEmployee=u=>u?.role==='employee';
 function employeeRoute(method,route){
@@ -69,6 +84,34 @@ function managerError(employees,id,managerId){
 }
 const own=(o,k)=>Object.prototype.hasOwnProperty.call(o,k);
 const obj=o=>o!==null&&typeof o==='object'&&!Array.isArray(o);
+const jobOf=u=>u&&own(jobs,u.role)?jobs[u.role]:null;
+// A linked collection stays closed while the administrator has its whole section switched off.
+const jobKey=(u,k,action)=>{const j=jobOf(u);return !!j&&own(keys,k)&&workspaceEnabled(u,keys[k])&&(j.write.includes(k)||action==='read'&&j.read.includes(k));};
+const jobSetting=(u,f)=>!!jobOf(u)?.settings.includes(f);
+/* Marketing and HR see only the journal entries of their own work: those they may post and those on their own partners
+   (customers and suppliers, or employees). Every other entry keeps its number and date, so new numbers never collide,
+   and shows nothing else. */
+const limitedJournal=u=>!!jobOf(u)?.entries;
+function journalViewer(data,user){
+ const job=jobOf(user),partners=new Set(job.partners.flatMap(k=>Array.isArray(data?.[k])?data[k].map(x=>x?.id):[]));
+ const visible=j=>obj(j)&&(job.entries.includes(j.source)||Array.isArray(j.lines)&&j.lines.some(l=>l?.partner&&partners.has(l.partner)));
+ return {visible,show:j=>visible(j)?j:{id:j?.id,date:j?.date||'',source:'',memo:'',lines:[],restricted:true}};
+}
+function mergeJournal(data,user,list){
+ if(!Array.isArray(list))throw Error('Invalid collection: journal');
+ const {visible,show}=journalViewer(data,user),entries=jobOf(user).entries,old=new Map((data.journal||[]).map(j=>[j?.id,j]));
+ const sent=new Set(list.map(j=>j?.id));
+ for(const [id,j] of old)if(!sent.has(id)&&(!visible(j)||!entries.includes(j.source)))throw Error('Journal entry outside this job: '+id);
+ return list.map(j=>{
+  const p=old.get(j?.id);
+  if(p&&!visible(p)){if(!equal(show(p),j))throw Error('Journal entry outside this job: '+j.id);return p;}
+  if(p&&equal(p,j))return p;
+  if(!obj(j)||!entries.includes(j.source)||p&&!entries.includes(p.source))throw Error('This job cannot post this type of journal entry: '+(j?.source||'—'));
+  return j;
+ });
+}
+// Which journal entries a user may post: by source for job roles, by the accounting posting right for everyone else.
+function canPost(user,source){const j=jobOf(user);return j?.entries?j.entries.includes(source)&&jobKey(user,'journal','write'):canAction(user,'accounting','post');}
 const keys=Object.fromEntries(Object.entries(modules).flatMap(([m,v])=>v.keys.map(k=>[k,m])));
 const workspaceSwitches=[...Object.keys(modules).filter(m=>m!=='settings'),'discuss'];
 function validDisabledWorkspaces(value){return Array.isArray(value)&&new Set(value).size===value.length&&value.every(m=>workspaceSwitches.includes(m));}
@@ -81,7 +124,7 @@ function discussionRouteEnabled(user,route){
 }
 function permissions(user){
  const role=user&&user.role;
- return Object.fromEntries(Object.keys(modules).map(m=>[m,!workspaceEnabled(user,m)?'none':role==='admin'||role==='editor'?'write':role==='viewer'?'read':role==='custom'&&levels.includes(user.permissions?.[m])?user.permissions[m]:'none']));
+ return Object.fromEntries(Object.keys(modules).map(m=>[m,!workspaceEnabled(user,m)?'none':jobOf(user)?jobOf(user).levels[m]||'none':role==='admin'||role==='editor'?'write':role==='viewer'?'read':role==='custom'&&levels.includes(user.permissions?.[m])?user.permissions[m]:'none']));
 }
 function validPermissions(p){return obj(p)&&Object.keys(p).every(k=>own(modules,k)&&levels.includes(p[k]));}
 function level(user,m){return permissions(user)[m]||'none';}
@@ -110,13 +153,13 @@ function keyCan(user,k,action='read'){
  if(k==='archivedYears')return action==='read';
  if(k==='company'&&action==='read')return true;
  if(k==='seq')return Object.keys(modules).some(m=>can(user,m,action));
- return own(keys,k)?can(user,keys[k],action):user?.role==='admin';
+ return own(keys,k)?can(user,keys[k],action)||jobKey(user,k,action):user?.role==='admin';
 }
 function projectEvents(events,user,data){
  user=workspaceUser(user,data);
  if(!Array.isArray(events))return [];
  if(user.role==='admin'&&all(user))return events;
- return events.filter(e=>e&&typeof e==='object'&&(typeof e.section==='string'?e.section!=='audit'&&keyCan(user,e.section):all(user)));
+ return events.filter(e=>e&&typeof e==='object'&&!(e.section==='journal'&&limitedJournal(user))&&(typeof e.section==='string'?e.section!=='audit'&&keyCan(user,e.section):all(user)));
 }
 // The vendor price of a machine is a purchase price: only users with Purchasing access receive it. A machine saved by
 // anyone else keeps the price it had.
@@ -136,7 +179,7 @@ function project(data,user){
   if(k==='seq'){out.seq=Object.fromEntries(Object.entries(obj(v)?v:{}).filter(([s])=>seqModule(s)?can(user,seqModule(s)):all(user)));continue;}
   if(keyCan(user,k)){
    if(k==='company'&&!can(user,'settings'))out.company=Object.fromEntries(Object.entries(v||{}).filter(([n])=>['nameEn','nameAr','crn','vatNo','street','city','postal','phone'].includes(n)));
-   else out[k]=k==='fleet'&&!can(user,'purchase')?hideVendorPrice(v):v;
+   else out[k]=k==='fleet'&&!can(user,'purchase')?hideVendorPrice(v):k==='journal'&&limitedJournal(user)&&Array.isArray(v)?v.map(journalViewer(data,user).show):v;
   }
  }
  // Business activity: each user sees the events of the sections they may read (legacy entries need full access).
@@ -168,11 +211,45 @@ function delta(before,after){
  return {changes,remove};
 }
 
+/* Row patches. A save may send, for a large list, only the records that changed instead of the whole list:
+   rows[key]={base:<SHA-256 of the list it started from>,upsert:[records],drop:[record keys]}. The server rebuilds the
+   list from its own copy (as this user sees it) and only accepts the patch when that copy is exactly the one the
+   browser started from; otherwise it answers 409 rows_base and the browser sends the whole list. Records are matched by
+   id, code or no; changed records keep their place, new ones are added at the end, dropped ones are removed. */
+const rowKey=r=>r&&typeof r==='object'&&!Array.isArray(r)&&(r.id??r.code??r.no)!=null?String(r.id??r.code??r.no):null;
+function rowIndex(list){
+ const index=new Map();
+ for(let i=0;i<list.length;i++){const k=rowKey(list[i]);if(k===null||index.has(k))return null;index.set(k,i);}
+ return index;
+}
+function applyRows(base,row){
+ const index=rowIndex(base);if(!index)return null;
+ const drop=new Set(row.drop),out=base.filter(r=>!drop.has(rowKey(r))),at=new Map(out.map((r,i)=>[rowKey(r),i]));
+ for(const r of row.upsert){const k=rowKey(r);if(k===null)return null;if(at.has(k))out[at.get(k)]=r;else{at.set(k,out.length);out.push(r);}}
+ return out;
+}
+function expandRows(view,patch,sha256){
+ if(!obj(patch)||patch.rows===undefined)return patch;
+ if(!obj(patch.rows)||!obj(patch.changes))throw Error('Invalid change set');
+ const changes={...patch.changes};
+ for(const [k,row] of Object.entries(patch.rows)){
+  if(forbidden(k)||own(changes,k)||!obj(row)||typeof row.base!=='string'||!Array.isArray(row.upsert)||!Array.isArray(row.drop)||!row.drop.every(x=>typeof x==='string'))throw Error('Invalid change set');
+  const base=view?.[k],next=Array.isArray(base)&&sha256(JSON.stringify(base))===row.base?applyRows(base,row):null;
+  if(!next)throw Object.assign(Error('The saved list changed; sending it again in full'),{code:409,rowsBase:true});
+  changes[k]=next;
+ }
+ const {rows,...rest}=patch;
+ return {...rest,changes};
+}
+
 const actions=['approve','post','cancel'];
 function validActionPermissions(p){return obj(p)&&Object.keys(p).every(m=>own(modules,m)&&obj(p[m])&&Object.keys(p[m]).every(a=>actions.includes(a)&&typeof p[m][a]==='boolean'));}
 // Full editor means all business operations, not account/security administration.
 // Custom accounts keep explicit approval/post/reversal grants on writable modules.
-function actionPermissions(user){return Object.fromEntries(Object.keys(modules).map(m=>[m,Object.fromEntries(actions.map(a=>[a,can(user,m,'write')&&(user?.role==='admin'||user?.role==='editor'||user?.actionPermissions?.[m]?.[a]===true)]))]));}
+// Sales is run by its own departments: confirming quotations, customer POs, sales orders and customer timesheets, and
+// the sales approvals on prices and credit, need Sales edit access and no separate approver (owner, 29 Dec 2026).
+const writerActions={sales:['approve']};
+function actionPermissions(user){return Object.fromEntries(Object.keys(modules).map(m=>[m,Object.fromEntries(actions.map(a=>[a,can(user,m,'write')&&(user?.role==='admin'||user?.role==='editor'||!!jobOf(user)||writerActions[m]?.includes(a)||user?.actionPermissions?.[m]?.[a]===true)]))]));}
 function canAction(user,m,a){return actions.includes(a)&&actionPermissions(user)[m]?.[a]===true;}
 // Signing a supplier timesheet with the company stamp is part of the work (owner, 27 Dec 2026): a user who may approve
 // purchase documents signs and cancels signatures; changing the stamp and signature themselves stays with the admin.
@@ -242,11 +319,15 @@ function canActOnClose(record,action,actor){
 }
 function authorizeActions(before,after,user,changed){
  if(user?.role==='admin')return;
- const require=(m,a,k)=>{if(!canAction(user,m,a))throw Error('Missing '+a+' permission: '+m+' ('+k+')');};
+ // Linked collections of a job role (jobs) carry posting and correction; approval stays with the section itself.
+ const linked=(k,a)=>k==='journal'&&limitedJournal(user)||a!=='approve'&&!!jobOf(user)?.write.includes(k);
+ const require=(m,a,k)=>{if(!canAction(user,m,a)&&!(keys[k]===m&&linked(k,a)))throw Error('Missing '+a+' permission: '+m+' ('+k+')');};
  const recKey=(r,i)=>String(r?.id??r?.code??r?.no??('@'+i));
  const rows=a=>Array.isArray(a)?new Map(a.map((r,i)=>[recKey(r,i),r])):new Map();
  const newPosted=(k,r)=>postingCollections.has(k)||financialStatus.has(String(r?.status||'').toLowerCase())||!!r?.jeId;
- const status=(k,r)=>String(r?.status??(r&&workflowDefaults.has(k)?'approved':'')).toLowerCase();
+ // A workflow document saved with an empty status counts as approved everywhere it is used (legacy records), so it
+ // needs the approval right like an approved one. A supplier PO marked sent is also treated as approved by the checks.
+ const status=(k,r)=>{const v=r?.status==null||r.status===''?(r&&workflowDefaults.has(k)?'approved':''):String(r.status).toLowerCase();return k==='purchaseOrders'&&v==='sent'?'approved':v;};
  for(const k of changed){
   const m=keys[k];if(!m)continue;
   const a=before[k],b=after[k];
@@ -291,7 +372,8 @@ function authorizeActions(before,after,user,changed){
     require(m,'post',k);
     if(previousPosted&&k==='journal'){require(m,'cancel',k);}
     else if(previousPosted&&['invoices','bills','creditNotes','payments','stockDocs','stockMoves','payrolls'].includes(k)){
-     const core=r=>Object.fromEntries(Object.entries(r).filter(([f])=>!linkFields.has(f)));
+     // A note or the advance tax invoice number on a payment is not a correction of the payment.
+     const core=r=>Object.fromEntries(Object.entries(r).filter(([f])=>!linkFields.has(f)&&!(k==='payments'&&['notes','advanceInvoiceNo'].includes(f))));
      if(!equal(core(p),core(q)))require(m,'cancel',k);
     }
     if(k==='journal'&&sourceModule[q.source])require(sourceModule[q.source],'post',k);
@@ -301,11 +383,26 @@ function authorizeActions(before,after,user,changed){
  }
 }
 
+// A posted payment or receipt voucher is permanent: it is corrected by a reversing entry, never removed or rewritten.
+function keptVouchers(before,after){
+ if(!Array.isArray(after)||!after.length)return;
+ const next=new Map(after.map(j=>[j.id,j]));
+ const core=j=>{const {reversedBy,...rest}=j;return rest;};
+ for(const j of before||[])if(j?.voucher){const q=next.get(j.id);
+  if(!q||!equal(core(j),core(q))||j.reversedBy&&j.reversedBy!==q.reversedBy)throw Error('A posted voucher cannot be changed or removed. Reverse it instead: '+j.id);}
+}
 function apply(data,user,patch){
  if(!obj(patch)||!obj(patch.changes)||!Array.isArray(patch.remove)||!patch.remove.every(k=>typeof k==='string'))throw Error('Invalid change set');
  user=workspaceUser(user,data);
  const next={...data};const changed=[];
  for(const k of new Set([...Object.keys(patch.changes),...patch.remove])){
+  if(k==='settings'&&!keyCan(user,k,'write')&&jobOf(user)?.settings.length&&obj(patch.changes.settings)&&!patch.remove.includes(k)){
+   const seen=project(data,user).settings||{},sent=patch.changes.settings;
+   for(const f of new Set([...Object.keys(seen),...Object.keys(sent)]))if(!jobSetting(user,f)&&!equal(seen[f],sent[f]))throw Error('No write permission: settings');
+   next.settings={...data.settings,...Object.fromEntries(Object.entries(sent).filter(([f])=>jobSetting(user,f)))};
+   if(!equal(data.settings,next.settings))changed.push(k);
+   continue;
+  }
   if(forbidden(k)||!keyCan(user,k,'write'))throw Error('No write permission: '+k);
   if(k==='settings'){
    const previous=data.settings?.disabledWorkspaces;
@@ -329,7 +426,9 @@ function apply(data,user,patch){
    next.seq=merged;
   }else{
    if(Array.isArray(data[k])&&!Array.isArray(v))throw Error('Invalid collection: '+k);
-   next[k]=k==='fleet'&&Array.isArray(v)&&!can(user,'purchase')?keepVendorPrice(data.fleet,v):v;
+   next[k]=k==='fleet'&&Array.isArray(v)&&!can(user,'purchase')?keepVendorPrice(data.fleet,v):k==='journal'&&limitedJournal(user)?mergeJournal(data,user,v):v;
+   // Posting may add a missing standard account; the existing chart of accounts stays with accounting.
+   if(k==='coa'&&!can(user,'accounting','write')&&!equal(data.coa||[],(v||[]).slice(0,(data.coa||[]).length)))throw Error('No write permission: coa');
   }
   if(!equal(data[k],next[k]))changed.push(k);
  }
@@ -340,6 +439,7 @@ function apply(data,user,patch){
   const old=new Map(employeeList(data).map(e=>[e.id,e]));
   for(const e of employeeList(next))if(e.managerId&&e.managerId!==old.get(e.id)?.managerId){const bad=managerError(next.employees,e.id,e.managerId);if(bad)throw Error(bad);}
  }
+ if(changed.includes('journal'))keptVouchers(data.journal,next.journal);
  authorizeActions(data,next,user,changed);
  return {next,changed};
 }
@@ -376,5 +476,5 @@ function purchaseDocumentApproved(kind,record){
  if(kind==='po')return !!record&&(record.status==null||record.status===''||record.status==='approved');
  return kind==='prf'&&['approved','rfq','ordered'].includes(record?.status);
 }
-return {employeeRoute,employeeChoices,linkError,selfProfile,selfAttendance,selfDocuments,selfDocument,managerError,projectEvents,closeTransitions,canActOnClose,validTransactionNumber,workspaceSwitches,validDisabledWorkspaces,disabledWorkspaces,workspaceEnabled,workspaceUser,discussionRouteEnabled,purchaseDocumentApproved,rentalDatesOverlap,referencedPartyIds,modules,levels,roles,permissions,validPermissions,actions,actionPermissions,validActionPermissions,canAction,canSign,authorizeActions,can,all,keyCan,seqModule,project,delta,apply,viewAllowed,viewWritable,routeMap};
+return {jobs,jobOf,jobSetting,limitedJournal,canPost,expandRows,applyRows,rowKey,rowIndex,employeeRoute,employeeChoices,linkError,selfProfile,selfAttendance,selfDocuments,selfDocument,managerError,projectEvents,closeTransitions,canActOnClose,validTransactionNumber,workspaceSwitches,validDisabledWorkspaces,disabledWorkspaces,workspaceEnabled,workspaceUser,discussionRouteEnabled,purchaseDocumentApproved,rentalDatesOverlap,referencedPartyIds,modules,levels,roles,permissions,validPermissions,actions,actionPermissions,validActionPermissions,canAction,canSign,authorizeActions,can,all,keyCan,seqModule,project,delta,apply,viewAllowed,viewWritable,routeMap};
 });

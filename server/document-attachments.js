@@ -14,6 +14,7 @@ const collections={
  poAttachments:['purchaseOrders','poId'],
  stsAttachments:['supplierTimesheets','stsId'],
  billAttachments:['bills','billId','billDrafts'],
+ payAttachments:['payments','payId','paymentDrafts'],
  employeeDocs:['employees','empId']
 };
 const rows=(data,key)=>Array.isArray(data?.[key])?data[key]:[];

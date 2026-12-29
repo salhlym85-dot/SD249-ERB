@@ -110,9 +110,18 @@ function foReconStats(r){const matched=r.lines.filter(x=>x.journalId).length,mov
 function foFinalizeRecon(id){try{atomicRun(()=>{const r=S.bankRecons.find(x=>x.id===id);if(!r)throw new Error('Reconciliation not found');const z=foReconStats(r);if(!z.complete)throw new Error(`Cannot finalize: matched ${z.matched}/${r.lines.length}; statement calculated ${foMoney(z.calc)}; ledger balance ${foMoney(z.book)}; statement closing ${foMoney(r.closing)}.`);r.status='reconciled';r.reconciledAt=new Date().toISOString();auditLog('bank reconciliation',r.id,'reconciled and verified');});foSave('Bank reconciliation finalized');}catch(x){toast(x.message,true);}}
 // Customer/supplier statement reconciliation: compare the external balance to both the party subledger and control-account ledger.
 function foPartyLedgerBalance(kind,id,asOf){
-  let n=0; const codes=kind==='cust'?['1200','1210','2290']:[...payableCodes(),'1450'];
-  S.journal.filter(j=>!asOf||j.date<=asOf).forEach(j=>(j.lines||[]).forEach(l=>{if((l.partner===id||l.partnerId===id)&&codes.includes(String(l.account)))n+=Number(l.debit||0)-Number(l.credit||0);}));
+  let n=0; const codes=new Set(kind==='cust'?['1200','1210','2290']:[...payableCodes(),'1450']);
+  for(const j of S.journal){if(asOf&&!(j.date<=asOf))continue;for(const l of j.lines||[])if((l.partner===id||l.partnerId===id)&&codes.has(String(l.account)))n+=Number(l.debit||0)-Number(l.credit||0);}
   return r2(kind==='cust'?n:-n);
+}
+// The same balance for every partner in one pass over the journal (screens that list all partners).
+function foPartyLedgerBalances(kind,asOf){
+  const codes=new Set(kind==='cust'?['1200','1210','2290']:[...payableCodes(),'1450']),n=new Map();
+  const add=(id,v)=>{if(id)n.set(id,(n.get(id)||0)+v);};
+  for(const j of S.journal){if(asOf&&!(j.date<=asOf))continue;for(const l of j.lines||[]){
+    if(!codes.has(String(l.account)))continue;const v=Number(l.debit||0)-Number(l.credit||0);
+    add(l.partner,v);if(l.partnerId!==l.partner)add(l.partnerId,v);}}
+  return id=>{const x=n.get(id)||0;return r2(kind==='cust'?x:-x);};
 }
 function foPartySubledgerBalance(kind,id,asOf){
   const ev=partyEvents(kind,id), n=ev.filter(x=>!asOf||x.date<=asOf).reduce((a,x)=>a+x.debit-x.credit,0); return r2(kind==='cust'?n:-n);
@@ -312,7 +321,8 @@ function foPartyOptions(){const kind=document.getElementById('foPartyKind')?.val
 function foTagLineOptions(){const id=document.getElementById('foTagEntry')?.value,j=S.journal.find(x=>x.id===id),el=document.getElementById('foTagLine');if(!el)return;el.innerHTML=(j?.lines||[]).map((l,i)=>`<option value="${i}">${i+1} · ${l.account} · ${esc(l.desc||j.memo)} · ${foMoney(l.debit-l.credit)}</option>`).join('');}
 
 
+const AUDIT_RIYADH=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Riyadh',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
 function auditRiyadh(value){
  const date=new Date(value);
- return value&&Number.isFinite(date.getTime())?date.toLocaleString('sv-SE',{timeZone:'Asia/Riyadh',hour12:false}):String(value||'');
+ return value&&Number.isFinite(date.getTime())?AUDIT_RIYADH.format(date):String(value||'');
 }

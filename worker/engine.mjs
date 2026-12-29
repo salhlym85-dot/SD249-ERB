@@ -280,6 +280,8 @@ export class ErpStore{
 
 // Only this engine handles /api requests. All checks run on the trusted server.
 export class ErpEngine{
+ // Short per-user bursts for routes that add stored records (kept in memory; reset when the object sleeps).
+ burst(key,limit,ms=60e3){const now=Date.now(),map=this.bursts||=new Map();let b=map.get(key);if(!b||now-b.t>=ms)b={n:0,t:now};b.n++;if(map.size>20000&&!map.has(key))map.delete(map.keys().next().value);map.set(key,b);return b.n>limit;}
  constructor(storage,env,background=promise=>void promise){this.background=background;this.store=new ErpStore(storage);this.discuss=new Discuss.DiscussService(this.store,()=>this.store.users(),(...a)=>this.store.audit(...a));this.env=env;this.tail=Promise.resolve();this.largeReads=0;
   // Open live connections; the Durable Object replaces this list with its own.
   this.sockets=()=>[];
@@ -455,6 +457,7 @@ export class ErpEngine{
    };
    if(route==='requests'){
     const x=need();if(x)return x;
+    if(method==='POST'&&parsed?.action==='create'&&this.burst('request:'+String(recheck().username).toLowerCase(),30))return fail(429,'Too many requests. Try again in a minute.');
     const result=Requests.handle(this.discuss,method,method==='GET'?Object.fromEntries(url.searchParams):parsed,this.workspaceUser(recheck()),()=>S.current().data);
     if(method==='POST'&&result.id&&['create','approve','reject','check','assign','note','complete','remind','return','resubmit','reassign'].includes(parsed.action)){
      const row=S.one('SELECT * FROM req_forms WHERE id=?',result.id);
@@ -506,7 +509,7 @@ export class ErpEngine{
     if(!section||!docId)return response(200,{events:audit});
     const docs=S.rows('SELECT payload FROM doc_events WHERE section=? AND doc_id=? ORDER BY at DESC,id DESC',section,docId).map(r=>JSON.parse(r.payload));
     return response(200,{events:DocEvents.forDocument(audit,Access.keyCan(Access.workspaceUser(me,old.data),section)?docs:[],section,docId)})}
-   if(route==='activity'&&method==='POST'){const x=need();if(x)return x;me=recheck();const old=S.current();let ev;try{ev=DocEvents.build(parsed,me,old.data,Access)}catch(e){return fail(e.code||400,e.message)}
+   if(route==='activity'&&method==='POST'){const x=need();if(x)return x;me=recheck();if(this.burst('activity:'+String(me.username).toLowerCase(),120))return fail(429,'Too many requests. Try again in a minute.');const old=S.current();let ev;try{ev=DocEvents.build(parsed,me,old.data,Access)}catch(e){return fail(e.code||400,e.message)}
     S.exec('INSERT OR IGNORE INTO doc_events VALUES (?,?,?,?,?)',ev.id,ev.at,ev.section,ev.docId,JSON.stringify(ev));
     return response(200,{event:JSON.parse(S.one('SELECT payload FROM doc_events WHERE id=?',ev.id).payload)})}
    if(route==='data'&&method==='GET'){const x=need();if(x)return x;const old=S.current();return response(200,{rev:old.meta.rev,data:Access.project(old.data,me),savedBy:old.meta.savedBy,savedAt:old.meta.savedAt})}
@@ -518,7 +521,8 @@ export class ErpEngine{
     if(!Number.isSafeInteger(b.baseRev)||b.baseRev!==old.meta.rev)return fail(409,'Newer data exists on the server',old.meta);
     if(method==='PUT'){const m=S.commit(b.data,old,me,b.note,{strict:true,event:'company_data_replaced'});return response(200,{rev:m.rev,savedAt:m.savedAt})}
     if(!old.data)return fail(409,'Company must be initialized by an administrator');
-    let result;try{result=Access.apply(old.data,me,b)}catch(e){S.audit('write_denied',me.username,'company',e.message);return fail(403,e.message)}
+    let patch;try{patch=Access.expandRows(b.rows?Access.project(old.data,me):null,b,text=>createHash('sha256').update(text).digest('hex'))}catch(e){return e.rowsBase?response(409,{error:e.message,code:'rows_base'}):fail(400,e.message)}
+    let result;try{result=Access.apply(old.data,me,patch)}catch(e){S.audit('write_denied',me.username,'company',e.message);return fail(403,e.message)}
     const {next,changed}=result;if(!validData(next))return fail(400,'Invalid ERP data');
     if(!changed.length)return response(200,{rev:old.meta.rev,savedAt:old.meta.savedAt});
     next.audit=activity(old.data,next,changed,me,{rev:old.meta.rev+1,op:typeof b.op==='string'?b.op:''});

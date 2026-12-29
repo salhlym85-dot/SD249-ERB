@@ -90,7 +90,8 @@ class DiscussService{
  account(username,u){const a=this.listUsers().find(a=>key(a.username)===key(username));if(!a||a.disabled&&u.role!=='admin')throw err(404,'User not found');return a;}
  profile(username,u){
   const a=this.account(username,u),p=this.db.one('SELECT username,phone,email,avatarVersion,version FROM disc_profiles WHERE username=?',key(a.username));
-  return {...(u.role==='admin'||key(a.username)===key(u.username)?{identityNumber:this.db.one('SELECT number FROM disc_identity WHERE username=?',key(a.username))?.number||'',canEditIdentity:u.role==='admin'}:{}),username:key(a.username),name:a.name||a.username,phone:p?.phone||'',email:p?.email||'',avatarVersion:p?.avatarVersion||'',version:p?.version||'',disabled:!!a.disabled,editable:key(a.username)===key(u.username)||u.role==='admin'};
+  // The ID / Iqama number is shown to every signed-in colleague (owner's decision, 29 Dec 2026); only an administrator edits it.
+  return {identityNumber:this.db.one('SELECT number FROM disc_identity WHERE username=?',key(a.username))?.number||'',canEditIdentity:u.role==='admin',username:key(a.username),name:a.name||a.username,phone:p?.phone||'',email:p?.email||'',avatarVersion:p?.avatarVersion||'',version:p?.version||'',disabled:!!a.disabled,editable:key(a.username)===key(u.username)||u.role==='admin'};
  }
  avatar(username,u){
   const a=this.account(username,u),p=this.db.one('SELECT avatarType,avatarData,avatarVersion FROM disc_profiles WHERE username=?',key(a.username));

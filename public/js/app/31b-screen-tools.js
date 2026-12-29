@@ -102,12 +102,19 @@ const stVisible=el=>!!(el.getClientRects().length&&(!el.checkVisibility||el.chec
 function stEnhance(){
   if(typeof view==='undefined'||ST_SKIP_VIEWS.has(view)||ui.register||['hrexp','stm'].includes(view))return;
   const app=document.getElementById('app');if(!app)return;
+  // Read every table first and add the tool bars afterwards: adding a bar between two visibility checks made the
+  // browser lay out the whole screen again for each table.
+  const todo=[];
   for(const t of app.querySelectorAll('table')){
     if(t.dataset.stDone||t.closest('[data-st-tools],dialog,.dp-modal,td,.od-sheet,.od-card'))continue;
     const h=stHeaderRow(t),rows=stDataRows(t);
     if(!h||h.cells.length<3||rows.length<1||!stVisible(t))continue;
     t.dataset.stDone='1';
     if(rows.some(r=>[...r.querySelectorAll('input:not([type=checkbox]):not([type=radio]),select,textarea')].some(el=>stVisible(el)&&!el.closest('details:not([open]),form'))))continue;
+    todo.push(t);
+  }
+  for(const t of todo){
+    // Checked here, after the bars added for earlier tables: a card gets one bar.
     const has=stOwnTools(t);
     if(has.search&&has.excel&&has.print)continue;
     const bar=document.createElement('div');bar.className='st-tools noprint';bar.dataset.stTools='1';

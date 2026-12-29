@@ -69,7 +69,7 @@ const password='UI-test-Sumou-2026';
  const expect={draft:['Edit','Submit for review',...all,...close],review:['Edit','Approve','Back to draft',...all,...close],approved:['Edit','Register customer PO','Create sales order',...all,...close]};
  for(const [k,list] of Object.entries(expect)){await open(p,ids[k]);assert.deepEqual(await btns(p),list,k);}
  const E=await session('editor');await E.login();await open(E.p,ids.review);
- assert.deepEqual(await btns(E.p),['Edit',...all],'editor: no Approve or Back to draft without the rights');
+ assert.deepEqual(await btns(E.p),['Edit','Approve',...all],'editor: Approve with sales edit access (owner, 29 Dec 2026); no Back to draft without the cancel right');
  const R=await session('reader');await R.login();await open(R.p,ids.approved);
  assert.deepEqual(await btns(R.p),all,'read-only');assert.ok(await R.p.locator('.act-panel').count());
  console.log('PASS actions per status (draft, review, approved) and role (manager, editor, read-only)');

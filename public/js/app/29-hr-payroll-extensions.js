@@ -112,7 +112,7 @@ function saveHr43Loan(ev){
 /* Edit or delete an advance / loan (audit, 24 Dec 2026). Recording one posts nothing to the ledger, so a loan that
    nothing has been repaid on (no payroll settlement, no salary receipt deduction) can be corrected in full or deleted.
    Once repayments exist, only the type, reference and planned monthly deduction can change. */
-const loanTouched=l=>(l.repayments||[]).length>0||(S.salarySlips||[]).some(s=>s.status!=='void'&&(s.deductions||[]).some(d=>d.loanId===l.id));
+const loanTouched=l=>(l.repayments||[]).length>0||(S.journal||[]).some(j=>j.voucher?.loanId===l.id)||(S.salarySlips||[]).some(s=>s.status!=='void'&&(s.deductions||[]).some(d=>d.loanId===l.id));
 function loanEditOpen(id){
   const l=(S.employeeLoans||[]).find(x=>x.id===id);if(!l||!erpModuleWrite('hr'))return;
   draft.loanEdit=id;render();document.getElementById('loanEditForm')?.scrollIntoView({block:'center'});
@@ -165,7 +165,7 @@ function loanPayrollAvailable(run,employeeId){
   const line=run.lines.find(x=>x.empId===employeeId);
   return Math.max(0,r2((line?.otherDed||0)-payrollLoanSettlements(run.id,employeeId).reduce((total,r)=>total+r.amount,0)));
 }
-const loanCanSettle=()=>erpModuleWrite('hr')&&erpModuleWrite('accounting')&&erpModuleAction('accounting','post')&&erpModuleAction('hr','post');
+const loanCanSettle=()=>erpModuleWrite('hr')&&erpCanPost('PAYROLL')&&erpModuleAction('hr','post');
 function openLoanSettlement(id){
   if(!loanCanSettle())return;
   draft.loanSettlement=id;
@@ -210,7 +210,7 @@ function loanSettlementForm(){
   const loan=loanCanSettle()&&S.employeeLoans.find(l=>l.id===draft.loanSettlement&&l.status==='active');
   if(!loan)return '';
   const runs=S.payrolls.filter(p=>loanPayrollAvailable(p,loan.empId)>0);
-  const accounts=S.coa.filter(a=>a.type==='asset'&&a.active!==false&&(!loan.repaymentAccount||a.code===loan.repaymentAccount));
+  const accounts=S.coa.filter(a=>a.type==='asset'&&a.active!==false&&(!cvAdvanceAccount(loan)||a.code===cvAdvanceAccount(loan)));
   return `<div class="card"><h3>${ERPText.markupLabel("Settle from posted payroll")} · ${esc(empName(loan.empId))}</h3>
     <p class="muted">${ERPText.markupLabel("Select the receivable account already debited for this employee advance. Settlement allocates a deduction from a posted payroll run.")}</p>
     <form onsubmit="return saveLoanSettlement(event)"><input type="hidden" name="loanId" value="${esc(loan.id)}"><div class="grid">
@@ -276,8 +276,12 @@ function hr43EosCalc(empId,endDate,reason){
   const e=S.employees.find(x=>x.id===empId); if(!e) throw new Error('Employee not found');
   if(!validDate(e.hireDate)||!validDate(endDate)||endDate<e.hireDate) throw new Error('Check the joining date and termination date.');
   const wage=r2(empMonthly(currentSalary(e)));
-  const start=new Date(e.hireDate+'T00:00:00Z'),end=new Date(endDate+'T00:00:00Z');
-  const days=Math.max(0,Math.floor((end-start)/86400000)+1), years=days/365;
+  // Service counted in calendar years (Article 84/85): whole years from the joining date to the day after the last day,
+  // and the part year as a share of that year. Dividing days by 365 let leap days push 5 years past the 5-year band.
+  const anniversary=n=>{const [y,m,d]=e.hireDate.split('-').map(Number),t=new Date(Date.UTC(y+n,m-1,d));if(t.getUTCMonth()!==m-1)t.setUTCDate(0);return t.getTime();};
+  const stop=Date.parse(endDate+'T00:00:00Z')+86400000;
+  let whole=0;while(anniversary(whole+1)<=stop)whole++;
+  const years=whole+(stop-anniversary(whole))/(anniversary(whole+1)-anniversary(whole));
   const first=Math.min(years,5),later=Math.max(0,years-5);
   const full=r2(wage*(0.5*first+later));
   let factor=1, note='Full award basis';
