@@ -26,6 +26,8 @@ globalThis.ERPText = (() => {
     language = value;
     try { localStorage.setItem(preference, value); } catch {}
     apply();
+    // Screens listen for this event and redraw in the new language without reloading the page.
+    try { globalThis.dispatchEvent?.(new CustomEvent('erp-language', { detail: value })); } catch {}
   }
   const arabic = value => typeof value === "string" ? translations.get(normalize(value)) ?? value : value;
   function translate(value) {
@@ -52,14 +54,20 @@ globalThis.ERPText = (() => {
     button.textContent = next === 'ar' ? 'العربية' : 'English';
     button.setAttribute('aria-label', next === 'ar' ? 'تغيير لغة النظام إلى العربية' : 'Change system language to English');
   }
+  // The English source text is kept on the element, so the page can switch language in either direction without reloading.
+  let englishTitle = null;
   function localizeStatic() {
-    document.title = translate(document.title);
+    if (englishTitle === null) englishTitle = document.title;
+    document.title = translate(englishTitle);
     for (const el of document.querySelectorAll('[data-erp-label]')) {
-      el.textContent = translate(el.textContent);
+      if (el.dataset.erpEn === undefined) el.dataset.erpEn = el.textContent;
+      el.textContent = translate(el.dataset.erpEn);
     }
     for (const el of document.querySelectorAll('[data-erp-attributes]')) {
       for (const attr of el.dataset.erpAttributes.split(' ')) {
-        el.setAttribute(attr, translate(el.getAttribute(attr)));
+        const key = 'erpEn' + attr.replace(/(^|-)([a-z])/g, (_, __, c) => c.toUpperCase());
+        if (el.dataset[key] === undefined) el.dataset[key] = el.getAttribute(attr) || '';
+        el.setAttribute(attr, translate(el.dataset[key]));
       }
     }
   }

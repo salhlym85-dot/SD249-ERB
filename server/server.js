@@ -144,19 +144,52 @@ function prune(dir,keep){ try{ const n=fs.readdirSync(dir).filter(x=>x.endsWith(
 
 /* ---------- HTTP plumbing ---------- */
 const SEC_HEADERS={'X-Content-Type-Options':'nosniff','Referrer-Policy':'same-origin','X-Frame-Options':'SAMEORIGIN','Permissions-Policy':'camera=(self), microphone=(self), geolocation=()','X-Robots-Tag':'noindex, nofollow, noarchive','Cross-Origin-Resource-Policy':'same-origin'};
-function send(res,code,obj,extra){ const b=JSON.stringify(obj); res.writeHead(code,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store',...SEC_HEADERS,...(extra||{})}); res.end(b); }
+function send(res,code,obj,extra){ const b=JSON.stringify(obj),head={'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store',...SEC_HEADERS,...(extra||{})};
+  // Company data can be several megabytes of JSON: compress large answers (fast level) when the browser accepts it.
+  if(b.length>8192&&res.req&&/\bgzip\b/.test(String(res.req.headers['accept-encoding']||''))&&!head['Content-Encoding']){
+    return zlib.gzip(b,{level:1},(err,z)=>{ if(res.headersSent||res.writableEnded)return; if(err){res.writeHead(code,head);return res.end(b);}
+      res.writeHead(code,{...head,'Content-Encoding':'gzip','Vary':'Accept-Encoding'});res.end(z); });
+  }
+  res.writeHead(code,head); res.end(b); }
 function readBody(req,limit=MAX_BODY){ return new Promise((resolve,reject)=>{ let n=0; const ch=[];
   req.on('data',c=>{n+=c.length;if(n>limit){reject(Object.assign(Error('Request is larger than the allowed limit'),{code:413}));ch.length=0;}else ch.push(c);});
   req.on('end',()=>{ try{ const value=ch.length?JSON.parse(Buffer.concat(ch).toString('utf8')):{};if(!value||typeof value!=='object'||Array.isArray(value))throw Error('JSON object required');resolve(value); }catch(e){ reject(Object.assign(new Error('Request is not valid JSON'),{code:400})); } }); req.on('error',reject); }); }
 const MIME={'.webmanifest':'application/manifest+json','.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json','.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.svg':'image/svg+xml','.ico':'image/x-icon','.webp':'image/webp','.woff2':'font/woff2'};
+/* Static files. The page is rewritten so the browser can keep scripts, styles and images (see asset-cache.js),
+   and text files are sent gzip-compressed when the browser accepts it. */
+const AssetCache=require('./asset-cache');
+let assetToken={at:0,value:''};
+function releaseToken(){
+  if(Date.now()-assetToken.at<2000)return assetToken.value;
+  const h=crypto.createHash('sha256');
+  const walk=dir=>{for(const e of fs.readdirSync(dir,{withFileTypes:true}).sort((a,b)=>a.name<b.name?-1:1)){
+    const f=path.join(dir,e.name);if(e.isDirectory())walk(f);else if(e.isFile()){const st=fs.statSync(f);h.update(path.relative(PUB,f)+'|'+st.size+'|'+st.mtimeMs+'\n');}}};
+  try{walk(PUB);assetToken={at:Date.now(),value:h.digest('hex').slice(0,16)};}catch(e){assetToken={at:Date.now(),value:''};}
+  return assetToken.value;
+}
+const staticMemo=new Map();
+function acceptsGzip(req){return /\bgzip\b/.test(String(req.headers['accept-encoding']||''));}
 async function serveStatic(req,res,urlPath){
-  let rel=decodeURIComponent(urlPath.split('?')[0]); if(rel.endsWith('/')) rel+='index.html';
+  const [pathPart,search='']=urlPath.split('?');
+  let rel=decodeURIComponent(pathPart); if(rel.endsWith('/')) rel+='index.html';
   const file=path.resolve(PUB,'.'+rel);
   if(!file.startsWith(PUB+path.sep)&&file!==PUB) return send(res,403,{error:'Forbidden'});
   if(path.basename(file).startsWith('__')) return send(res,404,{error:'Not found'});
   try{ const st=await fsp.stat(file); if(!st.isFile()) throw 0;
-    res.writeHead(200,{'Content-Type':MIME[path.extname(file).toLowerCase()]||'application/octet-stream','Cache-Control':'no-store',...SEC_HEADERS,...(rel==='/login.html'?{'Content-Security-Policy':LOGIN_CSP}:{})});
-    if(req.method==='HEAD')return res.end();fs.createReadStream(file).pipe(res);
+    const ext=path.extname(file).toLowerCase(),type=MIME[ext]||'application/octet-stream',token=releaseToken();
+    const page=ext==='.html';
+    const head={'Content-Type':type,'Cache-Control':page?'no-store':AssetCache.cacheControl(search,token),...SEC_HEADERS,...(rel==='/login.html'?{'Content-Security-Policy':LOGIN_CSP}:{})};
+    if(!AssetCache.compressible(type)){res.writeHead(200,head);if(req.method==='HEAD')return res.end();return fs.createReadStream(file).pipe(res);}
+    const key=file+'|'+st.mtimeMs+'|'+st.size+'|'+token;
+    let entry=staticMemo.get(file);
+    if(!entry||entry.key!==key){
+      let text=await fsp.readFile(file,'utf8');
+      if(page)text=AssetCache.versionPage(text,token);else if(ext==='.css')text=AssetCache.versionStyles(text,token);
+      const raw=Buffer.from(text,'utf8');entry={key,raw,gz:raw.length>1024?zlib.gzipSync(raw,{level:9}):null};staticMemo.set(file,entry);
+    }
+    const gz=entry.gz&&acceptsGzip(req);
+    res.writeHead(200,{...head,'Vary':'Accept-Encoding',...(gz?{'Content-Encoding':'gzip'}:{}),'Content-Length':(gz?entry.gz:entry.raw).length});
+    if(req.method==='HEAD')return res.end();res.end(gz?entry.gz:entry.raw);
   }catch(e){ send(res,404,{error:'Not found'}); }
 }
 
@@ -317,7 +350,8 @@ async function api(req,res,route){
       if(!sessionUser(req)){out=[401,{error:'Session expired; sign in again'}];return;}
       if(Number(b.baseRev)!==meta.rev){out=[409,{error:'Newer data exists on the server',rev:meta.rev,savedBy:meta.savedBy,savedAt:meta.savedAt}];return;}
       const current=committed.data;if(!current){out=[409,{error:'Company must be initialized by an administrator'}];return;}
-      let result;try{result=Access.apply(current,me,b);}catch(e){security('write_denied',me.username,'company',e.message);out=[403,{error:e.message}];return;}
+      let patch;try{patch=Access.expandRows(b.rows?Access.project(current,me):null,b,text=>crypto.createHash('sha256').update(text).digest('hex'));}catch(e){out=e.rowsBase?[409,{error:e.message,code:'rows_base'}]:[400,{error:e.message}];return;}
+      let result;try{result=Access.apply(current,me,patch);}catch(e){security('write_denied',me.username,'company',e.message);out=[403,{error:e.message}];return;}
       const {next,changed}=result;if(!validData(next)){out=[400,{error:'Invalid ERP data'}];return;}
       if(!changed.length){out=[200,{rev:meta.rev,savedAt:meta.savedAt}];return;}
       next.audit=require('./activity')(current,next,changed,me,{rev:meta.rev+1,op:typeof b.op==='string'?b.op:''});

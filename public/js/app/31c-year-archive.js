@@ -7,7 +7,11 @@ const YA_LIMIT=12*1024*1024;
 const yaT=(en,ar)=>ERPText.language==='ar'?ar:en;
 const yaAdmin=()=>window.ERPCloud?.active&&ERPCloud.state.user?.role==='admin';
 let yaState={preview:null,year:'',busy:false,error:''};
-const yaBytes=()=>{try{return new Blob([JSON.stringify(S)]).size;}catch{return 0;}};
+// Size of the company data. Measured once per saved revision on the cloud (the saved copy matches the screen), as
+// serialising several megabytes on every visit to Settings was slow.
+const yaSizes=new WeakMap();
+const yaBytes=()=>{try{const saved=window.ERPCloud?.active?ERPCloud.state.lastLocal:null;if(saved&&yaSizes.has(saved))return yaSizes.get(saved);
+  const n=new Blob([JSON.stringify(S)]).size;if(saved)yaSizes.set(saved,n);return n;}catch{return 0;}};
 const yaMb=n=>(n/1048576).toFixed(n<1048576?2:1)+' MB';
 async function yaCall(route,method='GET',body){
   const r=await fetch('api/'+route,{method,credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json','X-ERP':'1'},...(body?{body:JSON.stringify(body)}:{})});

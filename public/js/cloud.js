@@ -99,21 +99,87 @@
     document.getElementById('app').replaceChildren();document.getElementById('nav').replaceChildren();document.getElementById('rail').replaceChildren();document.getElementById('launcher').replaceChildren();document.getElementById('clUser')?.remove();stCloseCommand();bar('');
     modal(`<h2>${ERPText.markupLabel("Session ended")}</h2><p>${escH(message)}</p><button onclick="location.reload()">${ERPText.markupLabel("Sign in again")}</button>`);
   }
-  async function pump(){
+  /* ---------- fast copies and changes ----------
+     The saved copies (st.lastLocal, st.remote) are never changed in place. A new copy reuses every record and list of
+     the previous one whose content did not change, so a save copies only what changed, and two copies are compared
+     by identity first. Each record's JSON text is kept beside it. */
+  const jsonText=new WeakMap();
+  const jsonOf=v=>{if(v&&typeof v==='object'){let t=jsonText.get(v);if(t===undefined){t=JSON.stringify(v);jsonText.set(v,t);}return t;}return JSON.stringify(v);};
+  const fromText=t=>{const v=JSON.parse(t);if(v&&typeof v==='object')jsonText.set(v,t);return v;};
+  function snapshotOf(base){
+    const out={};
+    for(const k of Object.keys(S)){
+      const v=S[k];
+      if(Array.isArray(v)){
+        const b=Array.isArray(base?.[k])?base[k]:null,list=new Array(v.length);let same=!!b&&b.length===v.length,byKey=null;
+        for(let i=0;i<v.length;i++){
+          const t=JSON.stringify(v[i])??'null';let r;
+          if(b&&i<b.length&&jsonOf(b[i])===t)r=b[i];
+          else{
+            const key=Access.rowKey(v[i]);
+            if(b&&key!==null){if(!byKey){byKey=new Map();for(const x of b){const kx=Access.rowKey(x);if(kx!==null&&!byKey.has(kx))byKey.set(kx,x);}}
+              const old=byKey.get(key);if(old&&jsonOf(old)===t)r=old;}
+            if(r===undefined)r=fromText(t);
+          }
+          if(r!==b?.[i])same=false;list[i]=r;
+        }
+        out[k]=same?b:list;
+      }else{
+        const t=JSON.stringify(v);if(t===undefined)continue;
+        out[k]=base&&Object.hasOwn(base,k)&&jsonOf(base[k])===t?base[k]:fromText(t);
+      }
+    }
+    return out;
+  }
+  const NOT_SENT=new Set(['__proto__','prototype','constructor','audit','rev']);
+  const sameValue=(a,b)=>a===b||(Array.isArray(a)&&Array.isArray(b)?a.length===b.length&&a.every((x,i)=>x===b[i]||jsonOf(x)===jsonOf(b[i])):jsonOf(a)===jsonOf(b));
+  function changesBetween(before,after){
+    const changes={},remove=[];
+    for(const k of new Set([...Object.keys(before),...Object.keys(after)])){
+      if(NOT_SENT.has(k)||sameValue(before[k],after[k]))continue;
+      if(!Object.hasOwn(after,k))remove.push(k);else changes[k]=after[k];
+    }
+    return {changes,remove};
+  }
+  // Large lists are sent as row patches (see expandRows in access-policy.js) when the result is certain to be the same.
+  async function rowPatch(before,after){
+    if(!(before.length>=50)||!globalThis.crypto?.subtle)return null;
+    const prev=Access.rowIndex(before),next=Access.rowIndex(after);if(!prev||!next)return null;
+    const upsert=[],drop=[];
+    for(const [k,i] of prev)if(!next.has(k))drop.push(k);
+    for(let i=0;i<after.length;i++){const k=Access.rowKey(after[i]);const j=prev.get(k);if(j===undefined||before[j]!==after[i]&&jsonOf(before[j])!==jsonOf(after[i]))upsert.push(after[i]);}
+    if(upsert.length*2>after.length)return null;
+    const rebuilt=Access.applyRows(before,{upsert,drop});
+    if(!rebuilt||rebuilt.length!==after.length||rebuilt.some((r,i)=>Access.rowKey(r)!==Access.rowKey(after[i])))return null;
+    const bytes=new TextEncoder().encode('['+before.map(r=>jsonOf(r)??'null').join(',')+']');
+    const hash=[...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))].map(b=>b.toString(16).padStart(2,'0')).join('');
+    return {base:hash,upsert,drop};
+  }
+  async function pump(full=false){
     if(st.sending||!st.pending||st.conflict||st.locked)return;
-    st.sending=true;const snap=st.pending;st.pending=null;
+    st.sending=true;const snap=st.pending;st.pending=null;let again=false;
     try{
-      const patch=Access.delta(st.remote,snap);
+      const patch=changesBetween(st.remote,snap);
+      if(!full&&!st.fullRows){
+        const rows={};
+        for(const [k,v] of Object.entries(patch.changes)){
+          if(!Array.isArray(v)||!Array.isArray(st.remote[k]))continue;
+          const row=await rowPatch(st.remote[k],v).catch(()=>null);if(row){rows[k]=row;delete patch.changes[k];}
+        }
+        if(Object.keys(rows).length)patch.rows=rows;
+      }
       const op=(crypto.randomUUID?crypto.randomUUID():String(Date.now())+Math.random().toString(16).slice(2));
       const r=await call('data',{method:'PATCH',body:JSON.stringify({baseRev:st.rev,op,...patch})});
-      if(r.ok){st.rev=r.body.rev;st.remote=snap;
+      // The server's copy of a list differs from the one this page started from: send the whole lists once.
+      if(r.status===409&&r.body.code==='rows_base'){st.pending=st.pending||snap;again=true;}
+      else if(r.ok){st.rev=r.body.rev;st.remote=snap;
         if(Array.isArray(r.body.events)){S.audit=[...(S.audit||[]).filter(e=>!e.local),...r.body.events];window.dispatchEvent(new CustomEvent('erp-activity',{detail:r.body.events}));}st.offline=false;st.lastOk=new Date().toLocaleTimeString();if(!st.pending){bar('');if(st.reloadAfterSave)location.reload();}}
       else if(r.status===409){st.conflict=r.body;bar('Not saved: another user has saved newer data. Download your permitted working copy or reload.','bad',[['Download my copy',downloadMine],['Reload latest',()=>location.reload()]]);}
       else if(r.status===401){lockSession(r.body.error||'Access changed. Sign in again.');}
       else {st.conflict=r.body;bar(escH(r.body.error||'Server rejected the change. Reload before continuing.'),'bad',[['Download my copy',downloadMine],['Reload',()=>location.reload()]]);}
     }catch(e){
       st.pending=st.pending||snap;st.offline=true;bar('Server unavailable. The change is not saved yet.','warn',[['Retry now',()=>pump()]]);setTimeout(pump,5000);
-    }finally{st.sending=false;if(st.pending&&!st.offline&&!st.conflict&&!st.locked)pump();}
+    }finally{st.sending=false;if(again)pump(true);else if(st.pending&&!st.offline&&!st.conflict&&!st.locked)pump();}
   }
   function hookAudit(){
     const baseAudit=auditLog;
@@ -122,17 +188,16 @@
   }
   function installHooks(){
     storedRev=function(){return loadedRev;};
-    const snapshot=()=>JSON.parse(JSON.stringify(S));
     commitStorage=function(){
       if(st.locked)throw Error('Session ended');
-      const snap=snapshot(),patch=Access.delta(st.lastLocal,snap);
+      const snap=snapshotOf(st.lastLocal),patch=changesBetween(st.lastLocal,snap);
       if(!Object.keys(patch.changes).length&&!patch.remove.length)return;
       // The target collection, not the currently displayed workspace, owns a write.
       // For example a purchase editor may create a supplier PO from a read-only sales order.
       if(st.readOnly){S=JSON.parse(JSON.stringify(st.lastLocal));throw Error('Read-only account: changes are not allowed.');}
       if(st.conflict){S=JSON.parse(JSON.stringify(st.lastLocal));throw Error('Reload before making further changes.');}
       try{Access.apply(st.lastLocal,st.user,patch);}catch(e){S=JSON.parse(JSON.stringify(st.lastLocal));throw Error(e.message+' — ask your administrator for the linked module access.');}
-      st.lastLocal=snap;lastSaved=JSON.stringify({...S,rev:undefined});st.pending=snap;pump();
+      st.lastLocal=snap;st.pending=snap;pump();
       bar('Saving to company server…','');
     };
     // Imports and restores use the same guarded commit path; no local cloud data cache.
@@ -183,8 +248,10 @@
       }
       if(typeof restoreWorkspaceLanguageRoute==='function')restoreWorkspaceLanguageRoute();
       view=canView(view)?view:(Object.keys(VIEWS).find(v=>canView(v))||'');
-      st.remote=JSON.parse(JSON.stringify(S));st.lastLocal=JSON.parse(JSON.stringify(S));
-      lastSaved=JSON.stringify({...S,rev:undefined});hookAudit();installHooks();
+      // One copy serves as both the server's and the last local state: neither is ever changed in place
+      // (each save replaces them), and copying several megabytes twice slowed every start.
+      st.remote=st.lastLocal=JSON.parse(JSON.stringify(S));
+      hookAudit();installHooks();
       // Login must not rewrite imported charts, payment registers or company VAT fields.
       render();badge();
       if(st.readOnly&&view!=='discuss')bar('Read-only access: no changes can be saved.','warn',[['OK',()=>bar('')]]);
@@ -200,5 +267,6 @@
     if(!r.ok)throw Error(r.body.error||'Archive restoration failed.');
     location.reload();
   }
-  window.ERPCloud={start,restoreArchive,active:false,state:st};
+  // relabel: redraw the account badge after an in-place language change.
+  window.ERPCloud={start,restoreArchive,active:false,state:st,relabel:()=>{if(st.user&&!st.locked)badge();}};
 })();

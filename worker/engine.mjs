@@ -514,7 +514,8 @@ export class ErpEngine{
     if(!Number.isSafeInteger(b.baseRev)||b.baseRev!==old.meta.rev)return fail(409,'Newer data exists on the server',old.meta);
     if(method==='PUT'){const m=S.commit(b.data,old,me,b.note,{strict:true,event:'company_data_replaced'});return response(200,{rev:m.rev,savedAt:m.savedAt})}
     if(!old.data)return fail(409,'Company must be initialized by an administrator');
-    let result;try{result=Access.apply(old.data,me,b)}catch(e){S.audit('write_denied',me.username,'company',e.message);return fail(403,e.message)}
+    let patch;try{patch=Access.expandRows(b.rows?Access.project(old.data,me):null,b,text=>createHash('sha256').update(text).digest('hex'))}catch(e){return e.rowsBase?response(409,{error:e.message,code:'rows_base'}):fail(400,e.message)}
+    let result;try{result=Access.apply(old.data,me,patch)}catch(e){S.audit('write_denied',me.username,'company',e.message);return fail(403,e.message)}
     const {next,changed}=result;if(!validData(next))return fail(400,'Invalid ERP data');
     if(!changed.length)return response(200,{rev:old.meta.rev,savedAt:old.meta.savedAt});
     next.audit=activity(old.data,next,changed,me,{rev:old.meta.rev+1,op:typeof b.op==='string'?b.op:''});

@@ -111,6 +111,37 @@ function delta(before,after){
  return {changes,remove};
 }
 
+/* Row patches. A save may send, for a large list, only the records that changed instead of the whole list:
+   rows[key]={base:<SHA-256 of the list it started from>,upsert:[records],drop:[record keys]}. The server rebuilds the
+   list from its own copy (as this user sees it) and only accepts the patch when that copy is exactly the one the
+   browser started from; otherwise it answers 409 rows_base and the browser sends the whole list. Records are matched by
+   id, code or no; changed records keep their place, new ones are added at the end, dropped ones are removed. */
+const rowKey=r=>r&&typeof r==='object'&&!Array.isArray(r)&&(r.id??r.code??r.no)!=null?String(r.id??r.code??r.no):null;
+function rowIndex(list){
+ const index=new Map();
+ for(let i=0;i<list.length;i++){const k=rowKey(list[i]);if(k===null||index.has(k))return null;index.set(k,i);}
+ return index;
+}
+function applyRows(base,row){
+ const index=rowIndex(base);if(!index)return null;
+ const drop=new Set(row.drop),out=base.filter(r=>!drop.has(rowKey(r))),at=new Map(out.map((r,i)=>[rowKey(r),i]));
+ for(const r of row.upsert){const k=rowKey(r);if(k===null)return null;if(at.has(k))out[at.get(k)]=r;else{at.set(k,out.length);out.push(r);}}
+ return out;
+}
+function expandRows(view,patch,sha256){
+ if(!obj(patch)||patch.rows===undefined)return patch;
+ if(!obj(patch.rows)||!obj(patch.changes))throw Error('Invalid change set');
+ const changes={...patch.changes};
+ for(const [k,row] of Object.entries(patch.rows)){
+  if(forbidden(k)||own(changes,k)||!obj(row)||typeof row.base!=='string'||!Array.isArray(row.upsert)||!Array.isArray(row.drop)||!row.drop.every(x=>typeof x==='string'))throw Error('Invalid change set');
+  const base=view?.[k],next=Array.isArray(base)&&sha256(JSON.stringify(base))===row.base?applyRows(base,row):null;
+  if(!next)throw Object.assign(Error('The saved list changed; sending it again in full'),{code:409,rowsBase:true});
+  changes[k]=next;
+ }
+ const {rows,...rest}=patch;
+ return {...rest,changes};
+}
+
 const actions=['approve','post','cancel'];
 function validActionPermissions(p){return obj(p)&&Object.keys(p).every(m=>own(modules,m)&&obj(p[m])&&Object.keys(p[m]).every(a=>actions.includes(a)&&typeof p[m][a]==='boolean'));}
 // Full editor means all business operations, not account/security administration.
@@ -315,5 +346,5 @@ function purchaseDocumentApproved(kind,record){
  if(kind==='po')return !!record&&(record.status==null||record.status===''||record.status==='approved');
  return kind==='prf'&&['approved','rfq','ordered'].includes(record?.status);
 }
-return {projectEvents,closeTransitions,canActOnClose,validTransactionNumber,workspaceSwitches,validDisabledWorkspaces,disabledWorkspaces,workspaceEnabled,workspaceUser,discussionRouteEnabled,purchaseDocumentApproved,rentalDatesOverlap,referencedPartyIds,modules,levels,roles,permissions,validPermissions,actions,actionPermissions,validActionPermissions,canAction,canSign,authorizeActions,can,all,keyCan,seqModule,project,delta,apply,viewAllowed,viewWritable,routeMap};
+return {expandRows,applyRows,rowKey,rowIndex,projectEvents,closeTransitions,canActOnClose,validTransactionNumber,workspaceSwitches,validDisabledWorkspaces,disabledWorkspaces,workspaceEnabled,workspaceUser,discussionRouteEnabled,purchaseDocumentApproved,rentalDatesOverlap,referencedPartyIds,modules,levels,roles,permissions,validPermissions,actions,actionPermissions,validActionPermissions,canAction,canSign,authorizeActions,can,all,keyCan,seqModule,project,delta,apply,viewAllowed,viewWritable,routeMap};
 });

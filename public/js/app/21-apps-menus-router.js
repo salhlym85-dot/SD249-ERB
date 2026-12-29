@@ -138,8 +138,11 @@ function syncRailActive(){
 }
 function refreshRail(){
   const rail=document.getElementById('rail');if(!rail)return;
+  // The module bar rarely changes between screens: redraw it only when its content or the language changed.
+  const html=railHtml(),key=ERPText.language+'|'+html;
+  if(rail.dataset.drawn===key&&rail.children.length){syncRailActive();return;}
   const top=rail.scrollTop,left=rail.scrollLeft,focused=document.activeElement?.closest?.('#rail button[data-module]')?.dataset.module;
-  rail.innerHTML=railHtml();
+  rail.innerHTML=html;rail.dataset.drawn=key;
   if(Number.isFinite(top))rail.scrollTop=top;if(Number.isFinite(left))rail.scrollLeft=left;
   if(focused)rail.querySelector(`button[data-module="${focused}"]`)?.focus?.({preventScroll:true});
 }

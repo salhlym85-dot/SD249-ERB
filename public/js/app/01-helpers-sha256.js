@@ -1,6 +1,8 @@
 /* ---------- helpers ---------- */
 const $=s=>document.querySelector(s);
-const fmt=n=>(Number(n)||0).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+// One formatter reused: toLocaleString with options builds a new formatter on every call, which slowed large screens.
+const FMT2=new Intl.NumberFormat('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+const fmt=n=>FMT2.format(Number(n)||0);
 const r2=n=>Math.round((Number(n)||0)*100)/100;
 const amt=n=>(Number(n)||0).toFixed(2);
 // An hourly rate is a monthly rate ÷ 260 kept to four decimals for the calculation (owner, 24 Dec 2026). Screens and
@@ -11,8 +13,9 @@ const r4=n=>Math.round((Number(n)||0)*10000)/10000;
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const jsAttrString=value=>esc(JSON.stringify(String(value??'')));
 const ymd=x=>`${x.getFullYear()}-${String(x.getMonth()+1).padStart(2,'0')}-${String(x.getDate()).padStart(2,'0')}`;
-const today=()=>new Date().toLocaleDateString('en-CA',{timeZone:RIYADH});
-const nowTime=()=>new Date().toLocaleTimeString('en-GB',{timeZone:RIYADH,hour12:false});
+const RIYADH_DATE=new Intl.DateTimeFormat('en-CA',{timeZone:RIYADH}),RIYADH_TIME=new Intl.DateTimeFormat('en-GB',{timeZone:RIYADH,hourCycle:'h23',hour:'2-digit',minute:'2-digit',second:'2-digit'});
+const today=()=>RIYADH_DATE.format(new Date());
+const nowTime=()=>RIYADH_TIME.format(new Date());
 const addDays=(d,n)=>{const x=new Date(d+'T00:00:00');x.setDate(x.getDate()+n);return ymd(x);};
 const daysBetween=(a,b)=>Math.round((new Date(b+'T00:00:00')-new Date(a+'T00:00:00'))/86400000);
 const sum=(arr,k)=>r2(arr.reduce((s,x)=>s+(Number(x[k])||0),0));
