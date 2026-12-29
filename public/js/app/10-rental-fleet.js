@@ -551,7 +551,7 @@ function vLogs(){
   }).join('')||'<tr><td colspan="10" class="muted">No unbilled logs</td></tr>';
   const ed=draft.logEdit?S.logs.find(x=>x.id===draft.logEdit&&!x.billedIn):null;
   const V=k=>ed&&ed[k]!=null&&ed[k]!==0?esc(String(ed[k])):'';
-  return `<h2>${ERPText.markupLabel("Usage logs (equipment timesheets)")}</h2>${rentalActions()}
+  return `<h2>${ERPText.markupLabel("Equipment Timesheets")}</h2>${rentalActions()}
   <div class="card" id="logForm"><h3>${ed?'Edit usage log of '+esc(ed.date):ERPText.text("Log daily usage")}</h3>
     <form onsubmit="return saveLog(event)"><div class="grid">
       <label>${ERPText.markupLabel("Date")}<input type="date" name="date" value="${ed?ed.date:today()}" required></label>
