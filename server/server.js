@@ -102,7 +102,7 @@ function invoiceFiles(){
  return fileStore;
 }
 function readRaw(req,limit){return new Promise((resolve,reject)=>{const ch=[];let n=0;req.on('data',c=>{n+=c.length;if(n<=limit)ch.push(c);});req.on('end',()=>n>limit?reject(Error('Too large')):resolve(Buffer.concat(ch)));req.on('error',reject);req.on('aborted',()=>reject(Error('Aborted')));});}
-const pub=u=>({username:u.username,name:u.name,role:u.role,disabledWorkspaces:u.disabledWorkspaces||[],permissions:Access.permissions(u),actionPermissions:Access.actionPermissions(u),disabled:!!u.disabled,createdAt:u.createdAt,lastLogin:u.lastLogin||''});
+const pub=u=>({employeeId:u.employeeId||'',username:u.username,name:u.name,role:u.role,disabledWorkspaces:u.disabledWorkspaces||[],permissions:Access.permissions(u),actionPermissions:Access.actionPermissions(u),disabled:!!u.disabled,createdAt:u.createdAt,lastLogin:u.lastLogin||''});
 function validUsername(u){ return typeof u==='string'&&/^[A-Za-z0-9._-]{3,40}$/.test(u); }
 function validPassword(p){ return typeof p==='string'&&p.length>=10&&p.length<=200; }
 
@@ -200,6 +200,8 @@ async function api(req,res,route){
   if(method!=='GET'&&req.headers['sec-fetch-site']&&req.headers['sec-fetch-site']!=='same-origin'&&req.headers['sec-fetch-site']!=='none')return send(res,403,{error:'Cross-site request denied'});
   if(method!=='GET'&&req.headers['x-erp']!=='1') return send(res,403,{error:'Missing request header'}); // stops cross-site form posts
   const sess=sessionUser(req), me=sess&&sess.u;
+  if(me?.role==='employee'&&!Access.employeeRoute(method,route))return send(res,403,{error:'Not available to employee logins'});
+  if(route==='self/profile'&&method==='GET'){if(!me)return send(res,401,{error:'Please sign in'});await writing;const fresh=sessionUser(req);if(!fresh)return send(res,401,{error:'Session expired'});return send(res,200,Access.selfProfile(committed.data,fresh.u));}
   const need=role=>{ if(!me){ send(res,401,{error:'Please sign in'}); return false; }
     if(role==='edit'&&!Object.keys(Access.modules).some(m=>Access.can(me,m,'write'))){ send(res,403,{error:'View-only users cannot save changes'}); return false; }
     if(role==='admin'&&me.role!=='admin'){ send(res,403,{error:'Administrator only'}); return false; } return true; };
@@ -409,15 +411,16 @@ async function api(req,res,route){
   }
   if(route==='integrity'&&method==='GET'){if(!need('admin'))return;await writing;const issues=committed.data?Integrity.inspect(committed.data):[];return send(res,200,{rev:meta.rev,initialized:!!committed.data,count:issues.length,issues});}
   /* administrator: users, history, restore */
-  if(route==='users'&&method==='GET'){ if(!need('admin')) return; return send(res,200,{users:users.map(pub)}); }
+  if(route==='users'&&method==='GET'){ if(!need('admin')) return; return send(res,200,{users:users.map(pub),employees:Access.employeeChoices(committed.data)}); }
   if(route==='users'&&method==='POST'){ if(!need('admin')) return; const b=await readBody(req,16*1024);
     if(!validUsername(b.username)) return send(res,400,{error:'User name: 3–40 letters, numbers, dot, dash or underscore'});
     if(users.some(x=>x.username.toLowerCase()===b.username.toLowerCase())) return send(res,409,{error:'That user name already exists'});
     if(!sessionUser(req)||me.role!=='admin')return send(res,403,{error:'Administrator access required'});
     if(!ROLES.includes(b.role)||b.role==='custom'&&!Access.validPermissions(b.permissions)) return send(res,400,{error:'Invalid role or permissions'});
     if(!validPassword(b.password)) return send(res,400,{error:'Password must be at least 10 characters'});
-    const u={username:b.username,name:String(b.name||b.username).slice(0,80),role:b.role,permissions:b.role==='custom'?Access.permissions(b):undefined,actionPermissions:['editor','custom'].includes(b.role)?Access.actionPermissions(b):undefined,pw:await hashPw(b.password),createdAt:new Date().toISOString()};
-    if(!sessionUser(req)||me.role!=='admin')return send(res,403,{error:'Administrator access required'});if(users.some(x=>x.username.toLowerCase()===b.username.toLowerCase()))return send(res,409,{error:'That user name already exists'});users.push(u);try{saveUsers()}catch(e){users.pop();throw e}security('user_created',me.username,u.username,JSON.stringify(Access.permissions(u))); return send(res,200,{user:pub(u)}); }
+    const bad=Access.linkError(committed.data,users,b.username,b.employeeId,b.role);if(bad)return send(res,400,{error:bad});
+    const u={employeeId:b.employeeId||undefined,username:b.username,name:String(b.name||b.username).slice(0,80),role:b.role,permissions:b.role==='custom'?Access.permissions(b):undefined,actionPermissions:['editor','custom'].includes(b.role)?Access.actionPermissions(b):undefined,pw:await hashPw(b.password),createdAt:new Date().toISOString()};
+    if(!sessionUser(req)||me.role!=='admin')return send(res,403,{error:'Administrator access required'});if(Access.linkError(committed.data,users,b.username,u.employeeId,u.role))return send(res,409,{error:'User changed; refresh and try again'});if(users.some(x=>x.username.toLowerCase()===b.username.toLowerCase()))return send(res,409,{error:'That user name already exists'});users.push(u);try{saveUsers()}catch(e){users.pop();throw e}security('user_created',me.username,u.username,JSON.stringify(Access.permissions(u))); return send(res,200,{user:pub(u)}); }
   const um=/^users\/([A-Za-z0-9._-]{3,40})$/.exec(route);
   if(um&&method==='PATCH'){ if(!need('admin')) return; const b=await readBody(req,16*1024); const u=users.find(x=>x.username===um[1]); if(!u) return send(res,404,{error:'No such user'});
     if(!sessionUser(req)||me.role!=='admin')return send(res,403,{error:'Administrator access required'});
@@ -429,6 +432,8 @@ async function api(req,res,route){
     if((role==='custom'&&!Access.validPermissions(perms))||(b.permissions!==undefined&&role!=='custom'))return send(res,400,{error:'Invalid permissions'});
     if(b.actionPermissions!==undefined&&!Access.validActionPermissions(b.actionPermissions))return send(res,400,{error:'Invalid action permissions'});
     const snapshot=JSON.stringify(u);const next={...u,role,actionPermissions:['editor','custom'].includes(role)?Access.actionPermissions({role,permissions:perms,actionPermissions:b.actionPermissions??(u.role===role?u.actionPermissions:{})}):undefined,disabled:b.disabled===undefined?!!u.disabled:b.disabled,permissions:role==='custom'?Access.permissions({role,permissions:perms}):undefined};
+    if(b.employeeId!==undefined)next.employeeId=b.employeeId||undefined;
+    if(b.employeeId!==undefined&&b.employeeId!==(u.employeeId||'')||role!==u.role){const bad=Access.linkError(committed.data,users,u.username,next.employeeId,role);if(bad)return send(res,400,{error:bad});}
     if(b.name!==undefined)next.name=String(b.name).slice(0,80);
     if(b.password!==undefined)next.pw=await hashPw(b.password);
     if(!sessionUser(req)||me.role!=='admin')return send(res,403,{error:'Administrator access required'});if(JSON.stringify(u)!==snapshot)return send(res,409,{error:'User changed; refresh and try again'});

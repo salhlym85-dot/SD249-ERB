@@ -12,7 +12,44 @@ const modules={
  settings:{label:'Company settings',ar:'إعدادات الشركة',keys:'company companyProfile2026 settings controlsVersion importKeys indexedDbVerifiedAt'}
 };
 for(const m of Object.values(modules)) m.keys=m.keys.split(' ');
-const levels=['none','read','write'], roles=['admin','editor','viewer','custom'];
+const levels=['none','read','write'], roles=['admin','editor','viewer','custom','employee'];
+// An Employee login is self-service only: no company section at all. Both servers refuse every other route.
+const isEmployee=u=>u?.role==='employee';
+function employeeRoute(method,route){
+ return method==='GET'&&['status','me','self/profile'].includes(route)||method==='POST'&&['login','logout','password'].includes(route);
+}
+const employeeList=data=>Array.isArray(data?.employees)?data.employees.filter(e=>e&&typeof e==='object'):[];
+const employeeChoices=data=>employeeList(data).map(e=>({id:e.id,no:e.no||'',name:e.name||'',active:e.status==='active'}));
+// Returns why a login cannot be linked to this employee, or '' when it can.
+function linkError(data,users,username,employeeId,role){
+ if(!employeeId)return role==='employee'?'Choose the employee record for an Employee login':'';
+ if(typeof employeeId!=='string'||!employeeList(data).some(e=>e.id===employeeId))return 'That employee record was not found';
+ if(users.some(u=>u.employeeId===employeeId&&String(u.username).toLowerCase()!==String(username).toLowerCase()))return 'That employee is already linked to another login';
+ return '';
+}
+// The signed-in person's own record only. Salary, GOSI, bank and other people's details are never included.
+function selfProfile(data,user){
+ const list=employeeList(data),e=user?.employeeId&&list.find(x=>x.id===user.employeeId);
+ if(!e)return {linked:false};
+ if(e.status!=='active')return {linked:true,active:false};
+ const manager=list.find(x=>x.id===e.managerId&&x.status==='active');
+ const fields=['no','name','nameAr','jobTitle','department','hireDate','mobile','email','nationality','identityType','identityNo','iqamaExpiry','exitReentryExpiry'];
+ return {linked:true,active:true,employee:{...Object.fromEntries(fields.map(f=>[f,e[f]||''])),manager:manager?manager.name:''},
+  company:{nameEn:data.company?.nameEn||'',nameAr:data.company?.nameAr||''}};
+}
+// A manager must be another existing employee, and reporting lines cannot go in a circle.
+function managerError(employees,id,managerId){
+ if(!managerId)return '';
+ const byId=new Map((employees||[]).map(e=>[e.id,e]));
+ if(managerId===id)return 'An employee cannot be their own manager';
+ if(!byId.has(managerId))return 'That manager was not found';
+ const seen=new Set([id]);
+ for(let m=managerId;m;m=byId.get(m)?.managerId){
+  if(seen.has(m))return 'This manager would make the reporting line go in a circle';
+  seen.add(m);
+ }
+ return '';
+}
 const own=(o,k)=>Object.prototype.hasOwnProperty.call(o,k);
 const obj=o=>o!==null&&typeof o==='object'&&!Array.isArray(o);
 const keys=Object.fromEntries(Object.entries(modules).flatMap(([m,v])=>v.keys.map(k=>[k,m])));
@@ -22,6 +59,7 @@ function disabledWorkspaces(data){const value=data?.settings?.disabledWorkspaces
 function workspaceEnabled(user,m){return !workspaceSwitches.includes(m)||!user?.disabledWorkspaces?.includes(m);}
 function workspaceUser(user,data){return user?{...user,disabledWorkspaces:disabledWorkspaces(data)}:user;}
 function discussionRouteEnabled(user,route){
+ if(isEmployee(user))return false;
  return workspaceEnabled(user,'discuss')||route==='discuss/directory'||route==='discuss/prefs'||/^discuss\/(?:avatar|profile)\//.test(route);
 }
 function permissions(user){
@@ -42,6 +80,7 @@ function seqModule(k){
  return null;
 }
 function keyCan(user,k,action='read'){
+ if(isEmployee(user))return false;
  if(k==='companyApprovalArtwork'||k==='timesheetApprovalAssets')return user?.role==='admin';
  // Server-owned, posted adjustment summary is available only to sales or
  // accounting readers. This does not grant any client mutation privilege.
@@ -72,6 +111,7 @@ function keepVendorPrice(before,after){
 }
 function project(data,user){
  if(!data)return null;
+ if(isEmployee(user))return {};
  user=workspaceUser(user,data);
  if(user.role==='admin'&&all(user))return data;
  const out={};
@@ -310,6 +350,10 @@ function apply(data,user,patch){
  const books=['journal','customers','suppliers','employees','assets','invoices','bills','purchaseOrders','salesOrders','fleet','items'];
  const cleared=books.filter(k=>Array.isArray(data[k])&&data[k].length&&!next[k]?.length);
  if(cleared.length>1&&books.every(k=>!next[k]?.length))throw Error('Clearing the company database is not available in a normal save');
+ if(changed.includes('employees')&&Array.isArray(next.employees)){
+  const old=new Map(employeeList(data).map(e=>[e.id,e]));
+  for(const e of employeeList(next))if(e.managerId&&e.managerId!==old.get(e.id)?.managerId){const bad=managerError(next.employees,e.id,e.managerId);if(bad)throw Error(bad);}
+ }
  authorizeActions(data,next,user,changed);
  return {next,changed};
 }
@@ -339,12 +383,12 @@ const routes={
  calendar:'calendar',settings:'set imp mods sctl'
 };
 const routeMap=Object.fromEntries(Object.entries(routes).flatMap(([m,vs])=>vs.split(' ').map(v=>[v,m])));
-function viewAllowed(u,v){if(v==='apflow')return Object.keys(modules).some(m=>m!=='settings'&&m!=='calendar'&&can(u,m));if(v==='xflow'||v==='hrexp')return can(u,'hr')||can(u,'accounting');if(v==='discuss')return !!u&&!u.disabled&&workspaceEnabled(u,'discuss');if(v==='balconf'||v==='soprofit')return ['accounting','sales','purchase'].every(m=>can(u,m));if(v==='parties')return can(u,'sales')||can(u,'purchase');if(v==='imp')return u?.role==='admin';return own(routeMap,v)&&can(u,routeMap[v]);}
+function viewAllowed(u,v){if(isEmployee(u))return false;if(v==='apflow')return Object.keys(modules).some(m=>m!=='settings'&&m!=='calendar'&&can(u,m));if(v==='xflow'||v==='hrexp')return can(u,'hr')||can(u,'accounting');if(v==='discuss')return !!u&&!u.disabled&&workspaceEnabled(u,'discuss');if(v==='balconf'||v==='soprofit')return ['accounting','sales','purchase'].every(m=>can(u,m));if(v==='parties')return can(u,'sales')||can(u,'purchase');if(v==='imp')return u?.role==='admin';return own(routeMap,v)&&can(u,routeMap[v]);}
 function viewWritable(u,v){if(v==='apflow'||v==='xflow')return viewAllowed(u,v);if(v==='hrexp')return can(u,'hr','write')||can(u,'accounting','write');if(v==='discuss')return viewAllowed(u,v);if(v==='balconf'||v==='soprofit')return viewAllowed(u,v)&&can(u,v==='balconf'?'accounting':'sales','write');if(v==='parties')return can(u,'sales','write')||can(u,'purchase','write');if(v==='imp')return u?.role==='admin';return own(routeMap,v)&&can(u,routeMap[v],'write');}
 function purchaseDocumentApproved(kind,record){
  // Older purchase orders were saved without a status and are treated as approved in the purchase list.
  if(kind==='po')return !!record&&(record.status==null||record.status===''||record.status==='approved');
  return kind==='prf'&&['approved','rfq','ordered'].includes(record?.status);
 }
-return {expandRows,applyRows,rowKey,rowIndex,projectEvents,closeTransitions,canActOnClose,validTransactionNumber,workspaceSwitches,validDisabledWorkspaces,disabledWorkspaces,workspaceEnabled,workspaceUser,discussionRouteEnabled,purchaseDocumentApproved,rentalDatesOverlap,referencedPartyIds,modules,levels,roles,permissions,validPermissions,actions,actionPermissions,validActionPermissions,canAction,canSign,authorizeActions,can,all,keyCan,seqModule,project,delta,apply,viewAllowed,viewWritable,routeMap};
+return {expandRows,applyRows,rowKey,rowIndex,employeeRoute,employeeChoices,linkError,selfProfile,managerError,projectEvents,closeTransitions,canActOnClose,validTransactionNumber,workspaceSwitches,validDisabledWorkspaces,disabledWorkspaces,workspaceEnabled,workspaceUser,discussionRouteEnabled,purchaseDocumentApproved,rentalDatesOverlap,referencedPartyIds,modules,levels,roles,permissions,validPermissions,actions,actionPermissions,validActionPermissions,canAction,canSign,authorizeActions,can,all,keyCan,seqModule,project,delta,apply,viewAllowed,viewWritable,routeMap};
 });
