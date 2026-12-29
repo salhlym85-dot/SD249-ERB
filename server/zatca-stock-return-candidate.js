@@ -13,10 +13,11 @@ const dateOk=s=>typeof s==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(s)&&Number.isFin
 const one=(list,id,label)=>{const r=arr(list).filter(x=>x?.id===id);if(r.length!==1)fail(label+' missing or duplicated');return r[0];};
 // A physical delivery may be shared across partial billings. Only a full,
 // exclusive, immutable delivery allocation has an unambiguous source cost.
-// Split billing/serial ownership/mixed direct issues need a separate allocation
-// model; never return goods against another invoice or merely a DN reference.
+// Split billing/mixed direct issues need a separate allocation model. Full
+// serial ownership is proven by exact source movements and immutable sold
+// state; never return goods against another invoice or a mere DN reference.
 function exclusiveDeliveryMoves(data,original){
- const links=arr(original.fulfillment),moves=[],seen=new Set(),byLine=new Map(),baseRatios=new Map();
+ const links=arr(original.fulfillment),moves=[],seen=new Set(),byLine=new Map(),baseRatios=new Map(),serialOwners=new Set();
  const sourceFail=()=>fail('Complete exclusively invoiced physical delivery required; partial/shared delivery return needs separate evidence');
  if(!original.soId||arr(original.stockMoveIds).length||!links.length||links.some(a=>a?.kind!=='dn'||!a.stockDocId||!a.lineId))sourceFail();
  const order=one(data.salesOrders,original.soId,'Original sales order');
@@ -45,7 +46,10 @@ function exclusiveDeliveryMoves(data,original){
    for(const id of physical.moves){
     if(seen.has(id)||arr(data.invoices).some(i=>i.id!==original.id&&arr(i.stockMoveIds).includes(id)))sourceFail();seen.add(id);
     const m=one(data.stockMoves,id,'Original physical delivery movement');
-    if(m.itemId!==line.itemId||m.whId!==stock.whId||m.src!=='DN:'+stock.id||m.type!=='delivery'||m.date!==stock.date||qty(m.qty,true)>=0n||cents(m.value,true)>0n||arr(m.serialIds).length||arr(m.serials).length||arr(data.stockMoves).some(x=>x?.reversalOf===m.id))sourceFail();
+    if(m.itemId!==line.itemId||m.whId!==stock.whId||m.src!=='DN:'+stock.id||m.type!=='delivery'||m.date!==stock.date||qty(m.qty,true)>=0n||cents(m.value,true)>0n||arr(data.stockMoves).some(x=>x?.reversalOf===m.id))sourceFail();
+    const serialIds=arr(m.serialIds),serials=arr(m.serials);
+    if(serialIds.length!==serials.length||new Set(serialIds).size!==serialIds.length||new Set(serials).size!==serials.length||serialIds.some(id=>serialOwners.has(id))||serialIds.length&&BigInt(serialIds.length)*10000n!==-qty(m.qty,true))sourceFail();
+    for(const sid of serialIds)serialOwners.add(sid);
     actualQty-=qty(m.qty,true);actualCost-=cents(m.value,true);moves.push(m);
    }
    if(actualQty!==stockQty||actualCost!==value)sourceFail();
@@ -64,7 +68,7 @@ function calculatePlan(data,{noteId,returnDate,inspectionId,allocations,today=ne
  for(const inv of [note,original]){const markers=Receipt.rows(data).filter(r=>r.invoiceId===inv.id);if(markers.length!==1)fail('Fiscal posting receipt required');Receipt.confirmLinked(data,markers[0]);}
  if(!dateOk(returnDate)||returnDate<note.date||!historical&&(returnDate>today||data.fyStart&&returnDate<data.fyStart||['lockDate','salesLock','taxLock'].some(k=>data.settings?.[k]&&returnDate<=data.settings[k])))fail('Physical return date invalid or locked');
  if(typeof inspectionId!=='string'||!inspectionId.trim()||inspectionId.length>100||/[^\p{L}\p{N} ._/-]/u.test(inspectionId))fail('Explicit warehouse inspection reference required');
- // Allow direct issues and complete exclusive nonserialized deliveries.
+ // Allow direct issues and complete exclusive deliveries.
  // Shared/split delivery evidence is deliberately not inferred.
  if(!original.cogsJeId)fail('Original cost journal required');
  const linked=!!original.soId;
@@ -107,7 +111,6 @@ function calculatePlan(data,{noteId,returnDate,inspectionId,allocations,today=ne
   const n=qty(a.quantity),full=-qty(m.qty,true),v=-cents(m.value,true),already=byMove.get(m.id)||0n,requested=(used.get(m.itemId)||0n)+n;
   if(n<=0n||already+n>full||v<0n||requested+(byNoteItem.get(m.itemId)||0n)>(claimed.get(m.itemId)||0n))fail('Physical return exceeds posted credit quantity or source issue');used.set(m.itemId,requested);
   const serialIds=arr(a.serialIds),originalSerials=arr(m.serialIds);
-  if(linked&&(serialIds.length||originalSerials.length||!historical&&item.trackSerial))fail('Linked serialized delivery return requires separate serial allocation evidence');
   if(new Set(serialIds).size!==serialIds.length||serialIds.some(id=>!originalSerials.includes(id)||usedSerials.has(id))||((originalSerials.length>0||!historical&&item.trackSerial)?BigInt(serialIds.length)*10000n!==n:serialIds.length!==0))fail('Exact originally issued serials required');
   // Allocate the delta of rounded cumulative cost, not independent rounded
   // slices: 100 / 3 returns 33.33 + 33.34 + 33.33 exactly.

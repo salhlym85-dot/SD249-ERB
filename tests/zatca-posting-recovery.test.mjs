@@ -552,5 +552,67 @@ try{
   const rdb=new DatabaseSync(join(dest,'zatca-fiscal.sqlite'));try{const restoredStore=new storage.FiscalStore(sqliteAdapter(rdb));assert.equal(ReturnPosting.applyNode(restoredStore,environment,input,actor,auth,dest,user).status,'LOCAL_TEST_RETURN_ALREADY_POSTED');assert.equal(State.loadState(dest).meta.rev,saved.meta.rev);}finally{rdb.close();}
   console.log('PASS verified Node linked return pointer/SQLite restart and encrypted backup recovery without repeated movement.');
  }finally{linkedSql.db.close();}
+ // Full exclusive linked serialized delivery: the original serial ownership
+ // is established by the complete billed physical source, not an assumed
+ // invoice movement. Return only one specified serial, then independently
+ // resell/credit/return it without changing either original receipt.
+ const linkedSerial=structuredClone(fullDelivery);
+ linkedSerial.items[0].trackSerial=true;linkedSerial.stockLots[0].unitCost=80;
+ linkedSerial.stockMoves[0]={...linkedSerial.stockMoves[0],qty:2,value:160,unitCost:80};
+ linkedSerial.stockMoves[1]={...linkedSerial.stockMoves[1],qty:-2,value:-160,unitCost:80,serialIds:['SERIAL1','SERIAL2'],serials:['SYNTHETIC-1','SYNTHETIC-2']};
+ linkedSerial.stockSerials=[{...stockData.stockSerials[0],status:'out',moveOutId:'MV2'},{...stockData.stockSerials[0],id:'SERIAL2',serial:'SYNTHETIC-2',status:'out',moveOutId:'MV2'}];
+ linkedSerial.salesOrders[0].lines[0].qty=2;linkedSerial.deliveryNotes[0].rows[0].qty=2;
+ Object.assign(linkedSerial.stockDocs[0],{value:160});Object.assign(linkedSerial.stockDocs[0].lines[0],{orderQty:2,qty:2,value:160});linkedSerial.invoiceDrafts[0].qtys['L-M']=2;
+ const linkedSerialStorage=sqliteStorage(join(folder,'exclusive-linked-serial-return.sqlite'));
+ try{
+  const w=new ErpStore(linkedSerialStorage);w.commit(linkedSerial,w.current(),user,'isolated complete serialized physical delivery setup',{strict:true});
+  const bulk=await setupBulk(w.zatca,()=>w.current(),id=>posting.applyWorker(w.zatca,environment,id,actor,auth,w,user),'so',[1]);
+  const before=w.current(),original=before.data.invoices[0],initialMarker=Receipt.rows(before.data).find(r=>r.invoiceId===original.id),sourceHash=Receipt.hash(bulk.move),initialIcv=w.zatca.db.one('SELECT MAX(icv) AS n FROM zatca_documents').n;
+  const input=returnRequest(bulk,0,'LINKED-SERIAL-INSPECT-1');input.allocations[0].serialIds=['SERIAL2'];
+  assert.throws(()=>ReturnPosting.applyWorker(w.zatca,environment,{...input,allocations:[{...input.allocations[0],serialIds:['NOT-ISSUED']}]},actor,auth,w,user),/serial/);
+  assert.throws(()=>ReturnPosting.applyWorker(w.zatca,environment,{...input,allocations:[{...input.allocations[0],quantity:'2',serialIds:['SERIAL1','SERIAL2']}]},actor,auth,w,user),/exceeds/);
+  assert.equal(w.current().meta.rev,before.meta.rev);
+  assert.throws(()=>ReturnPosting.applyWorker(w.zatca,environment,input,actor,{...auth,failAfterCommit:true},w,user),/Injected crash/);
+  const after=w.current(),record=ReturnRecords.rows(after.data)[0];assert.equal(record.plan.totalCost,'80.00');assert.equal(record.serialRefs[0].sourceMovementId,'MV2');
+  assert.equal(after.data.stockSerials.find(s=>s.id==='SERIAL1').status,'out');assert.equal(after.data.stockSerials.find(s=>s.id==='SERIAL2').status,'in');
+  assert.equal(Receipt.stockEvidence(after.data,original),initialMarker.stockEvidenceHash);assert.equal(Receipt.hash(after.data.stockMoves.find(m=>m.id==='MV2')),sourceHash);
+  assert.equal(w.zatca.db.one('SELECT MAX(icv) AS n FROM zatca_documents').n,initialIcv);
+  assert.equal(ReturnPosting.applyWorker(w.zatca,environment,input,actor,auth,w,user).status,'LOCAL_TEST_RETURN_ALREADY_POSTED');
+  const resaleData=structuredClone(after.data);resaleData.directInvoiceDrafts.push({...stockData.directInvoiceDrafts[0],id:'draft2',no:'DR-LINK-RESALE'});
+  w.commit(resaleData,after,user,'isolated direct resale after verified linked serial return');
+  const resaleSource=preflight.prepare(w.current().data,'direct','draft2',w.current().meta.rev).snapshot;
+  const resale=await localIssuer(w.zatca,schemas)({environment,egsId,businessId:'draft2',snapshot:{...resaleSource,businessNumber:'TEST-LINKED-SERIAL-RESALE'},linkedReservation:{data:w.current().data,revision:w.current().meta.rev,kind:'direct',isolatedTest:true}},actor);
+  markClear(w.zatca,resale.id,resaleSource);posting.prepare(w.zatca,environment,resale.id,w.current(),actor,auth);posting.applyWorker(w.zatca,environment,resale.id,actor,auth,w,user);
+  const resold=w.current().data,resaleInvoice=resold.invoices.at(-1),resaleMove=resold.stockMoves.find(m=>m.id===resaleInvoice.stockMoveIds[0]);
+  assert.deepEqual(resaleMove.serialIds,['SERIAL2']);assert.equal(resaleMove.value,-80);assert.equal(Receipt.confirmLinked(resold,initialMarker),true);
+  const resaleOriginal=JSON.parse(w.zatca.db.one('SELECT snapshot_json FROM zatca_documents WHERE id=?',resale.id).snapshot_json),snapshot={...resaleOriginal,documentType:'381',businessNumber:'TEST-LINKED-SECOND-CREDIT',originalNumber:resaleOriginal.businessNumber,correctionReason:'Synthetic inspected resale return',paymentMeans:'30'};delete snapshot.fulfillmentReservationHash;
+  const credit=await localIssuer(w.zatca,schemas)({environment,egsId,businessId:'TEST-LINKED-SECOND-CREDIT',originalId:resale.id,snapshot,linkedReservation:{note:true,data:w.current().data,revision:w.current().meta.rev,accountingDate:date,isolatedTest:true,allocations:[{originalLineIndex:0,basis:'quantity'}]}},actor);
+  markClear(w.zatca,credit.id,resaleOriginal);posting.prepare(w.zatca,environment,credit.id,w.current(),actor,auth);posting.applyWorker(w.zatca,environment,credit.id,actor,auth,w,user);
+  const second={noteId:Receipt.noteRows(w.current().data).at(-1).id,returnDate:date,inspectionId:'LINKED-SERIAL-INSPECT-2',allocations:[{movementId:resaleMove.id,warehouseId:'WH1',quantity:'1',inspected:true,condition:'resalable',serialIds:['SERIAL2']}]};
+  ReturnPosting.applyWorker(w.zatca,environment,second,actor,auth,w,user);
+  const final=w.current();assert.equal(final.data.stockSerials.find(s=>s.id==='SERIAL1').status,'out');assert.equal(final.data.stockSerials.find(s=>s.id==='SERIAL2').status,'in');
+  assert.equal(final.data.stockMoves.reduce((n,m)=>n+m.qty,0),1);assert.equal(final.data.stockMoves.reduce((n,m)=>n+Math.round(m.value*100),0),8000);
+  assert.equal(Receipt.hash(final.data.stockDocs),Receipt.hash(before.data.stockDocs));assert.equal(Receipt.hash(final.data.stockMoves.find(m=>m.id==='MV2')),sourceHash);
+  for(const marker of Receipt.rows(final.data))assert.equal(Receipt.confirmLinked(final.data,marker),true);
+  ReturnPosting.verifyLinks(w.zatca,final.data,final.meta.rev);assert.equal(Recovery.checkpoint(w.zatca,final,{isolatedTest:true,canonicalHash:invoiceHash}).erpRevision,final.meta.rev);
+  const illicit=structuredClone(final.data);illicit.stockMoves.push({...illicit.stockMoves.at(-1),id:'FORGED-LINKED-SERIAL',src:'MANUAL',ref:'MANUAL',seq:++illicit.stockSeq});assert.throws(()=>w.commit(illicit,final,user,'unauthorized linked serial movement'),/Fiscal stock evidence/);
+  console.log('PASS exclusive linked serialized delivery return, direct resale and second inspected receipt, exact historical serial ownership and original fiscal evidence.');
+ }finally{linkedSerialStorage.close();}
+ const linkedSerialDir=join(folder,'node-linked-serial-return');mkdirSync(linkedSerialDir);
+ const linkedSerialDbFile=join(linkedSerialDir,'zatca-fiscal.sqlite');let linkedSerialSql=adapter(linkedSerialDbFile);
+ try{
+  State.commit(linkedSerialDir,linkedSerial,{rev:0},user,'isolated Node fully billed linked serial setup',{strict:true});
+  let fiscal=new storage.FiscalStore(linkedSerialSql);const read=()=>State.loadState(linkedSerialDir);
+  const bulk=await setupBulk(fiscal,read,id=>posting.applyNode(fiscal,environment,id,actor,auth,linkedSerialDir,user),'so',[1]);
+  const input=returnRequest(bulk,0,'NODE-LINKED-SERIAL-INSPECT');input.allocations[0].serialIds=['SERIAL2'];
+  assert.throws(()=>ReturnPosting.applyNode(fiscal,environment,input,actor,{...auth,failAfterCommit:true},linkedSerialDir,user),/Injected crash/);
+  const saved=read();linkedSerialSql.db.close();linkedSerialSql=adapter(linkedSerialDbFile);fiscal=new storage.FiscalStore(linkedSerialSql);
+  assert.equal(ReturnPosting.applyNode(fiscal,environment,input,actor,auth,linkedSerialDir,user).status,'LOCAL_TEST_RETURN_ALREADY_POSTED');
+  const options={isolatedTest:true,canonicalHash:invoiceHash},key=randomBytes(32),file=join(folder,'linked-serial-return.backup'),dest=join(folder,'linked-serial-return-restored');
+  const exported=await exportBackup({store:fiscal,db:linkedSerialSql.db,erpDirectory:linkedSerialDir,output:file,key,options});const recovered=restoreBackup({file,destination:dest,trustedAnchor:exported.anchor,key,options});assert.equal(recovered.erpRevision,saved.meta.rev);
+  const restored=State.loadState(dest);assert.deepEqual(restored.data.stockSerials,saved.data.stockSerials);assert.deepEqual(restored.data.stockDocs,saved.data.stockDocs);assert.deepEqual(ReturnRecords.rows(restored.data),ReturnRecords.rows(saved.data));
+  const rdb=new DatabaseSync(join(dest,'zatca-fiscal.sqlite'));try{const restoredStore=new storage.FiscalStore(sqliteAdapter(rdb));assert.equal(ReturnPosting.applyNode(restoredStore,environment,input,actor,auth,dest,user).status,'LOCAL_TEST_RETURN_ALREADY_POSTED');assert.equal(State.loadState(dest).meta.rev,saved.meta.rev);}finally{rdb.close();}
+  console.log('PASS Node linked serialized return pointer/SQLite restart and encrypted recovery preserve exact serial and original physical receipt.');
+ }finally{linkedSerialSql.db.close();}
  console.log('PASS actual isolated Node JSON pointer + fiscal SQLite restart reconciliation, DO SQLite atomic rollback, 100 overlapping scheduled posting retries each, immutable server receipt, balanced 97,750 / retention, NO official clearance or production posting.');
 }finally{try{sql?.db.close()}catch{}workerStorage?.close();rmSync(folder,{recursive:true,force:true});}
