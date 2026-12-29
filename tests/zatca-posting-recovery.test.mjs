@@ -270,19 +270,19 @@ try{
  bulkData.stockLots[0].unitCost=33.3333;
  bulkData.stockMoves[0]={...bulkData.stockMoves[0],qty:3,value:100,unitCost:33.3333};
  bulkData.directInvoiceDrafts[0].lines[0].qty=3;
- async function setupBulk(fiscal,read,apply){
-  const id=await localClear(fiscal,read(),'direct',true);
+ async function setupBulk(fiscal,read,apply,kind='direct',quantities=[2,1]){
+  const id=await localClear(fiscal,read(),kind,true);
   posting.prepare(fiscal,environment,id,read(),actor,auth);apply(id);
   const original=JSON.parse(fiscal.db.one('SELECT snapshot_json FROM zatca_documents WHERE id=?',id).snapshot_json);
   const notes=[];
-  for(const n of [2,1]){
+  for(const n of quantities){
    const number='TEST-BULK-CREDIT-'+n,returnSnapshot={...original,documentType:'381',businessNumber:number,originalNumber:original.businessNumber,correctionReason:'Synthetic inspected material quantity correction',paymentMeans:'30',financial:{...original.financial,lines:[{...original.financial.lines[0],quantity:String(n)}]},storedTotals:{net:(n*1000).toFixed(2),vat:(n*150).toFixed(2),total:(n*1150).toFixed(2)}};
    delete returnSnapshot.fulfillmentReservationHash;
    const credit=await localIssuer(fiscal,schemas)({environment,egsId,businessId:number,originalId:id,snapshot:returnSnapshot,linkedReservation:{note:true,data:read().data,revision:read().meta.rev,accountingDate:date,isolatedTest:true,allocations:[{originalLineIndex:0,basis:'quantity'}]}},actor);
    markClear(fiscal,credit.id,original);posting.prepare(fiscal,environment,credit.id,read(),actor,auth);apply(credit.id);
    notes.push(Receipt.noteRows(read().data).at(-1).id);
   }
-  return {id,notes,move:read().data.stockMoves.find(x=>x.type==='sale')};
+  return {id,notes,move:read().data.stockMoves.find(x=>x.type===(kind==='so'?'delivery':'sale'))};
  }
  function returnRequest(bulk,i,inspectionId,quantity='1'){
   return {noteId:bulk.notes[i],returnDate:date,inspectionId,allocations:[{movementId:bulk.move.id,warehouseId:'WH1',quantity,condition:'resalable',inspected:true,serialIds:[]}]};
@@ -467,6 +467,90 @@ try{
   assert.throws(()=>Receipt.confirmLinked(changedPhysical,evidenceReceipt),/Fiscal stock evidence/);
   console.log('PASS altered pre-existing delivery quantity/cost evidence rejected even if document and movement totals match.');
   console.log('PASS delivered material invoice with 33.33 cost of sales and no duplicated physical issue.');
+  // A quantity credit against one billed unit does not establish exclusive
+  // physical ownership of the entire three-unit delivery. Reject even if
+  // the warehouse inspector requests just one physical unit.
+  const original=JSON.parse(w.zatca.db.one('SELECT snapshot_json FROM zatca_documents WHERE id=?',did).snapshot_json);
+  const number='TEST-PARTIAL-DELIVERY-CREDIT',snap={...original,documentType:'381',businessNumber:number,originalNumber:original.businessNumber,correctionReason:'Synthetic partial delivery credit',paymentMeans:'30'};
+  delete snap.fulfillmentReservationHash;
+  const credit=await localIssuer(w.zatca,schemas)({environment,egsId,businessId:number,originalId:did,snapshot:snap,linkedReservation:{note:true,data:w.current().data,revision:w.current().meta.rev,accountingDate:date,isolatedTest:true,allocations:[{originalLineIndex:0,basis:'quantity'}]}},actor);
+  markClear(w.zatca,credit.id,original);posting.prepare(w.zatca,environment,credit.id,w.current(),actor,auth);posting.applyWorker(w.zatca,environment,credit.id,actor,auth,w,user);
+  const beforeReturn=w.current(),request={noteId:Receipt.noteRows(beforeReturn.data).at(-1).id,returnDate:date,inspectionId:'SHARED-DELIVERY-1',allocations:[{movementId:'MV2',warehouseId:'WH1',quantity:'1',condition:'resalable',inspected:true,serialIds:[]}]};
+  assert.throws(()=>ReturnPosting.applyWorker(w.zatca,environment,request,actor,auth,w,user),/Complete exclusively invoiced physical delivery/);
+  assert.equal(w.current().meta.rev,beforeReturn.meta.rev);assert.equal(Receipt.hash(w.current().data),Receipt.hash(beforeReturn.data));
+  console.log('PASS partial delivery credit cannot return physical stock without exclusive ownership.');
  }finally{ds.close();}
+ // Full delivery: three units issued before billing; exact original physical
+ // cost, no second issue at invoice posting. Separate quantity credits allow
+ // independent inspected returns. No fiscal counters, AR, tax or revenue
+ // change on the physical warehouse step.
+ const fullDelivery=structuredClone(delivered);fullDelivery.invoiceDrafts[0].qtys['L-M']=3;
+ const fsStorage=sqliteStorage(join(folder,'exclusive-delivery-return.sqlite'));
+ try{
+  const w=new ErpStore(fsStorage);w.commit(fullDelivery,w.current(),user,'isolated full physical delivery setup',{strict:true});
+  const bulk=await setupBulk(w.zatca,()=>w.current(),id=>posting.applyWorker(w.zatca,environment,id,actor,auth,w,user),'so');
+  const before=w.current(),original=before.data.invoices[0],originalReceipt=Receipt.rows(before.data).find(r=>r.invoiceId===original.id),icv=w.zatca.db.one('SELECT MAX(icv) AS n FROM zatca_documents').n;
+  assert.equal(original.fulfillment[0].qty,3);assert.equal(original.fulfillment[0].stockCost,100);assert.equal(before.data.stockMoves.length,2);
+  const first=returnRequest(bulk,0,'FULL-DELIVERY-INSPECT-1');
+  const forged=structuredClone(before.data);forged.invoices.push({...original,id:'OTHER-LEGACY-INVOICE',no:'OTHER-LEGACY-NO',fulfillment:[]});
+  assert.throws(()=>StockReturn.plan(forged,first),/Complete exclusively invoiced physical delivery/);
+  forged.invoices[1]={id:'OTHER-DIRECT-REFERENCE',stockMoveIds:['MV2']};assert.throws(()=>StockReturn.plan(forged,first),/Complete exclusively invoiced physical delivery/);
+  assert.throws(()=>ReturnPosting.applyWorker(w.zatca,environment,{...first,allocations:[{...first.allocations[0],quantity:'3'}]},actor,auth,w,user),/exceeds/);
+  fsStorage.failChunk=true;assert.throws(()=>ReturnPosting.applyWorker(w.zatca,environment,first,actor,auth,w,user),/injected storage failure/);assert.equal(w.current().meta.rev,before.meta.rev);
+  assert.throws(()=>ReturnPosting.applyWorker(w.zatca,environment,first,actor,{...auth,failAfterCommit:true},w,user),/Injected crash/);
+  const after=w.current();assert.equal(after.meta.rev,before.meta.rev+1);
+  const retries=await Promise.all(Array.from({length:100},async()=>{await new Promise(r=>setImmediate(r));return ReturnPosting.applyWorker(w.zatca,environment,first,actor,auth,w,user);}));
+  assert.ok(retries.every(r=>r.status==='LOCAL_TEST_RETURN_ALREADY_POSTED'));assert.equal(w.current().meta.rev,after.meta.rev);
+  for(const [i,n] of [[0,2],[1,3]])ReturnPosting.applyWorker(w.zatca,environment,returnRequest(bulk,i,'FULL-DELIVERY-INSPECT-'+n),actor,auth,w,user);
+  const final=w.current().data,returns=ReturnRecords.rows(final);assert.deepEqual(returns.map(r=>r.plan.totalCost),['33.33','33.34','33.33']);
+  assert.equal(final.stockMoves.reduce((sum,m)=>sum+m.qty,0),3);assert.equal(final.stockMoves.reduce((sum,m)=>sum+m.value,0),100);
+  assert.equal(w.zatca.db.one('SELECT MAX(icv) AS n FROM zatca_documents').n,icv);assert.equal(Receipt.hash(final.invoices),Receipt.hash(before.data.invoices));assert.equal(Receipt.hash(Receipt.noteRows(final)),Receipt.hash(Receipt.noteRows(before.data)));
+  assert.equal(Receipt.hash(final.stockDocs),Receipt.hash(before.data.stockDocs));assert.equal(Receipt.hash(final.deliveryNotes),Receipt.hash(before.data.deliveryNotes));
+  Receipt.confirmLinked(final,originalReceipt);ReturnPosting.verifyLinks(w.zatca,final,w.current().meta.rev);
+  const costs=final.journal.filter(j=>j.source==='FRET').flatMap(j=>j.lines);assert.equal(costs.reduce((n,l)=>n+Math.round(l.debit*100),0),10000);assert.equal(costs.reduce((n,l)=>n+Math.round(l.credit*100),0),10000);
+  console.log('PASS exclusive linked delivery returns: exact historical 100 cost, 100 idempotent retries, physical stock restored, no original physical document alteration or fiscal chain mutation.');
+ }finally{fsStorage.close();}
+ // Two separately confirmed, fully billed delivery notes can both belong
+ // exclusively to one invoice. Preserve each source lot/cost and the note
+ // cap, even when another receipt returns a different source document.
+ const multiDelivery=structuredClone(fullDelivery);
+ multiDelivery.stockMoves=[multiDelivery.stockMoves[0],{...multiDelivery.stockMoves[1],qty:-1,value:-33.33},{...multiDelivery.stockMoves[1],id:'MV3',seq:3,qty:-2,value:-66.67,src:'DN:SD2'}];multiDelivery.stockSeq=3;
+ multiDelivery.deliveryNotes=[{...multiDelivery.deliveryNotes[0],rows:[{soLineId:'L-M',qty:1}]},{...multiDelivery.deliveryNotes[0],id:'DN2',physicalId:'SD2',rows:[{soLineId:'L-M',qty:2}]}];
+ multiDelivery.stockDocs=[{...multiDelivery.stockDocs[0],value:33.33,lines:[{...multiDelivery.stockDocs[0].lines[0],orderQty:1,qty:1,value:33.33,moves:['MV2']}]},{...multiDelivery.stockDocs[0],id:'SD2',sourceId:'DN2',value:66.67,lines:[{...multiDelivery.stockDocs[0].lines[0],orderQty:2,qty:2,value:66.67,moves:['MV3']}]}];
+ multiDelivery.invoiceDrafts[0].dnIds=['DN1','DN2'];
+ const multiStorage=sqliteStorage(join(folder,'multiple-exclusive-delivery-return.sqlite'));
+ try{
+  const w=new ErpStore(multiStorage);w.commit(multiDelivery,w.current(),user,'isolated multiple physical delivery setup',{strict:true});
+  const bulk=await setupBulk(w.zatca,()=>w.current(),id=>posting.applyWorker(w.zatca,environment,id,actor,auth,w,user),'so');
+  const before=w.current().data,original=before.invoices[0];assert.equal(original.fulfillment.length,2);assert.deepEqual(original.fulfillment.map(a=>a.stockCost),[33.33,66.67]);
+  const first=returnRequest(bulk,0,'MULTI-DN-INSPECT-1');first.allocations.push({...first.allocations[0],movementId:'MV3'});
+  const result=ReturnPosting.applyWorker(w.zatca,environment,first,actor,auth,w,user);assert.equal(result.status,'LOCAL_TEST_RETURN_POSTED');
+  assert.equal(ReturnRecords.rows(w.current().data)[0].plan.totalCost,'66.67');
+  const second=returnRequest(bulk,0,'MULTI-DN-EXCESS');second.allocations[0].movementId='MV3';
+  assert.throws(()=>ReturnPosting.applyWorker(w.zatca,environment,second,actor,auth,w,user),/exceeds/);
+  second.noteId=bulk.notes[1];second.inspectionId='MULTI-DN-INSPECT-2';ReturnPosting.applyWorker(w.zatca,environment,second,actor,auth,w,user);
+  const final=w.current().data;assert.deepEqual(ReturnRecords.rows(final).map(r=>r.plan.totalCost),['66.67','33.33']);assert.equal(final.stockMoves.reduce((sum,m)=>sum+m.qty,0),3);assert.equal(Math.round(final.stockMoves.reduce((sum,m)=>sum+m.value,0)*100),10000);
+  assert.equal(Receipt.hash(final.stockDocs),Receipt.hash(before.stockDocs));ReturnPosting.verifyLinks(w.zatca,final,w.current().meta.rev);
+  console.log('PASS full multi-delivery receipt, per-source cumulative cost and cross-delivery quantity credit cap.');
+ }finally{multiStorage.close();}
+ // Node JSON-pointer and fiscal SQLite recovery for a linked delivery is
+ // bound to the same immutable physical document, accounting receipt and
+ // encrypted recovery checkpoint as the Worker implementation.
+ const linkedDir=join(folder,'node-linked-return');mkdirSync(linkedDir);
+ const linkedDbFile=join(linkedDir,'zatca-fiscal.sqlite');let linkedSql=adapter(linkedDbFile);
+ try{
+  State.commit(linkedDir,fullDelivery,{rev:0},user,'isolated Node linked full delivery setup',{strict:true});
+  let fiscal=new storage.FiscalStore(linkedSql);const read=()=>State.loadState(linkedDir);
+  const bulk=await setupBulk(fiscal,read,id=>posting.applyNode(fiscal,environment,id,actor,auth,linkedDir,user),'so');
+  const input=returnRequest(bulk,0,'NODE-LINKED-INSPECT-1');
+  assert.throws(()=>ReturnPosting.applyNode(fiscal,environment,input,actor,{...auth,failAfterCommit:true},linkedDir,user),/Injected crash/);
+  const saved=read();linkedSql.db.close();linkedSql=adapter(linkedDbFile);fiscal=new storage.FiscalStore(linkedSql);
+  assert.equal(ReturnPosting.applyNode(fiscal,environment,input,actor,auth,linkedDir,user).status,'LOCAL_TEST_RETURN_ALREADY_POSTED');assert.equal(read().meta.rev,saved.meta.rev);
+  const options={isolatedTest:true,canonicalHash:invoiceHash},key=randomBytes(32),file=join(folder,'linked-return.backup'),dest=join(folder,'linked-return-restored');
+  const exported=await exportBackup({store:fiscal,db:linkedSql.db,erpDirectory:linkedDir,output:file,key,options});const recovered=restoreBackup({file,destination:dest,trustedAnchor:exported.anchor,key,options});assert.equal(recovered.erpRevision,saved.meta.rev);
+  const restored=State.loadState(dest);assert.deepEqual(restored.data.stockDocs,saved.data.stockDocs);assert.deepEqual(restored.data.stockMoves,saved.data.stockMoves);assert.deepEqual(ReturnRecords.rows(restored.data),ReturnRecords.rows(saved.data));
+  const rdb=new DatabaseSync(join(dest,'zatca-fiscal.sqlite'));try{const restoredStore=new storage.FiscalStore(sqliteAdapter(rdb));assert.equal(ReturnPosting.applyNode(restoredStore,environment,input,actor,auth,dest,user).status,'LOCAL_TEST_RETURN_ALREADY_POSTED');assert.equal(State.loadState(dest).meta.rev,saved.meta.rev);}finally{rdb.close();}
+  console.log('PASS verified Node linked return pointer/SQLite restart and encrypted backup recovery without repeated movement.');
+ }finally{linkedSql.db.close();}
  console.log('PASS actual isolated Node JSON pointer + fiscal SQLite restart reconciliation, DO SQLite atomic rollback, 100 overlapping scheduled posting retries each, immutable server receipt, balanced 97,750 / retention, NO official clearance or production posting.');
 }finally{try{sql?.db.close()}catch{}workerStorage?.close();rmSync(folder,{recursive:true,force:true});}
