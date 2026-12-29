@@ -1,9 +1,9 @@
-name: One isolated ZATCA Sandbox CSID trial
+name: One isolated standard Sandbox compliance invoice
 # The exact explicitly selected one-shot branch cannot trigger this on main,
-# PR, schedule, or a subsequent push. A re-run is denied. No invoice data.
+# PR, schedule, or a subsequent push. A re-run is denied. Synthetic invoice only.
 on:
   push:
-    branches: [dot/zatca-sandbox-csid-schema-observation-20261229]
+    branches: [dot/zatca-sandbox-standard-invoice-20261229]
 permissions:
   contents: read
 jobs:
@@ -35,10 +35,15 @@ jobs:
           test -f "$module"
           echo "SUMOU_TEST_PKCS11_MODULE=$module" >> "$GITHUB_ENV"
           echo "SUMOU_TEST_SOFTHSM_UTIL=$(command -v softhsm2-util)" >> "$GITHUB_ENV"
+      - name: Prepare pinned official UBL schemas
+        run: |
+          node tools/prepare-zatca-runtime.mjs
+          echo "ZATCA_UBL_XSD_DIR=$GITHUB_WORKSPACE/generated/zatca-runtime/schemas" >> "$GITHUB_ENV"
       - name: Validate local guards before any authority request
         run: |
           node tests/zatca-sandbox-authority-trial.test.cjs
+          node tests/zatca-sandbox-standard-invoice.test.mjs
           "$RUNNER_TEMP/sumou-sandbox-venv/bin/python" -B tools/zatca/pkcs11-provider/sandbox_authority_trial.py
-      - name: Single authorized synthetic Sandbox CSID request (no credential output)
+      - name: Single synthetic EGS CSID then one standard compliance request (no credential output)
         run: |
           "$RUNNER_TEMP/sumou-sandbox-venv/bin/python" -B tools/zatca/pkcs11-provider/sandbox_authority_trial.py --submit-sandbox-once
