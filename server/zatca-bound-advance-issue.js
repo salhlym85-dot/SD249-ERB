@@ -11,14 +11,14 @@ const Receipt=require('./zatca-posting-receipt');
 const AdvanceUBL=require('./zatca-advance-ubl');
 const fail=m=>{throw Error(m);},sha=b=>createHash('sha256').update(b).digest('hex');
 const envOK=e=>['sandbox','simulation'].includes(e),flags={officialClearanceVerified:false,transmissionEnabled:false,customerDeliveryEnabled:false,accountingReposted:false};
-function issueBoundAdvance(store,{environment,egsId,sourceId,replacesId=null},erp,actor,{isolatedTest,erpAnchor,validate,invoiceHash}={}){
+function issueBoundAdvance(store,{environment,egsId,sourceId,replacesId=null},erp,actor,{isolatedTest,erpAnchor,validate,invoiceHash,verifyStageERP}={}){
  const db=store.db;
  if(isolatedTest!==true||typeof erpAnchor!=='string'||!/^[a-f0-9]{64}$/.test(erpAnchor)||typeof validate!=='function'||typeof invoiceHash!=='function'||db.one('SELECT MAX(version) AS version FROM zatca_schema_version')?.version!==12)fail('Verified isolated v12 advance issue context required');
   if(process.env.NODE_ENV!=='test'||!envOK(environment)||typeof actor!=='string'||!actor.trim()||actor.length>100||typeof sourceId!=='string'||typeof egsId!=='string')fail('Isolated advance issuance only');
   return db.tx(()=>{
    // Read every recognition prerequisite from the same fiscal transaction
    // and verify the independently persisted ERP marker and exact journal.
-   Advance.verify(store,erp);Recognition.verify(store,erp,{forWrite:true});
+   if(verifyStageERP){if(typeof verifyStageERP!=='function')fail('Invalid isolated stage verifier');verifyStageERP(erp);}else Advance.verify(store,erp);Recognition.verify(store,erp,{forWrite:true});
    const r=db.one('SELECT * FROM zatca_advance_sources WHERE id=? AND company_id=? AND environment=?',sourceId,Store.COMPANY,environment);
    if(!r)fail('Advance source scope differs');
    const s=Advance.readSource(r),d=Source.revalidateSource(erp,s);
