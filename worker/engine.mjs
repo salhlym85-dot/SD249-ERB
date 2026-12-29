@@ -337,6 +337,8 @@ export class ErpEngine{
    let sess=S.session(req);me=sess?.u;
    if(me?.role==='employee'&&!Access.employeeRoute(method,route))return fail(403,'Not available to employee logins');
    if(route==='self/profile'&&method==='GET'){if(!me)return fail(401,'Please sign in');return response(200,Access.selfProfile(S.current().data,me));}
+   if((route==='self/attendance'||route==='self/documents')&&method==='GET'){if(!me)return fail(401,'Please sign in');return response(200,(route==='self/attendance'?Access.selfAttendance:Access.selfDocuments)(S.current().data,me));}
+   if(route.startsWith('self/documents/')&&method==='GET'){if(!me)return fail(401,'Please sign in');const id=route.slice(15),doc=Access.selfDocument(S.current().data,me,id);if(!doc)return fail(404,'Document not found');S.audit('employee_document_download',me.username,id);return response(200,doc);}
    const need=role=>!me?fail(401,'Please sign in'):role==='admin'&&me.role!=='admin'?fail(403,'Administrator only'):role==='edit'&&!Object.keys(Access.modules).some(m=>Access.can(me,m,'write'))?fail(403,'View-only users cannot save changes'):null;
    const ip=String(req.headers.get('cf-connecting-ip')||'unknown').slice(0,64);
    const logged=u=>response(200,{user:publicUser(u)},{'Set-Cookie':cookie(S.newSession(u.username),SESSION_MS/1000)});

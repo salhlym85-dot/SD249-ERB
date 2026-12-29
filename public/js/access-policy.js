@@ -16,7 +16,7 @@ const levels=['none','read','write'], roles=['admin','editor','viewer','custom',
 // An Employee login is self-service only: no company section at all. Both servers refuse every other route.
 const isEmployee=u=>u?.role==='employee';
 function employeeRoute(method,route){
- return method==='GET'&&['status','me','self/profile'].includes(route)||method==='POST'&&['login','logout','password'].includes(route);
+ return method==='GET'&&(['status','me','self/profile','self/attendance','self/documents'].includes(route)||/^self\/documents\/[A-Za-z0-9_.-]{1,200}$/.test(route))||method==='POST'&&['login','logout','password'].includes(route);
 }
 const employeeList=data=>Array.isArray(data?.employees)?data.employees.filter(e=>e&&typeof e==='object'):[];
 const employeeChoices=data=>employeeList(data).map(e=>({id:e.id,no:e.no||'',name:e.name||'',active:e.status==='active'}));
@@ -36,6 +36,23 @@ function selfProfile(data,user){
  const fields=['no','name','nameAr','jobTitle','department','hireDate','mobile','email','nationality','identityType','identityNo','iqamaExpiry','exitReentryExpiry'];
  return {linked:true,active:true,employee:{...Object.fromEntries(fields.map(f=>[f,e[f]||''])),manager:manager?manager.name:''},
   company:{nameEn:data.company?.nameEn||'',nameAr:data.company?.nameAr||''}};
+}
+// Own attendance and documents. HR's internal notes are never included.
+const ownEmployee=(data,user)=>user?.employeeId?employeeList(data).find(e=>e.id===user.employeeId&&e.status==='active'):undefined;
+const ownRows=(data,user,key)=>{const e=ownEmployee(data,user);return e&&Array.isArray(data[key])?data[key].filter(r=>r&&r.empId===e.id):[];};
+function selfAttendance(data,user){
+ return {rows:ownRows(data,user,'attendance').map(a=>({date:String(a.date||''),checkIn:a.checkIn||'',checkOut:a.checkOut||'',hours:Number(a.hours)||0,overtimeHours:Number(a.overtimeHours)||0}))
+  .sort((a,b)=>b.date.localeCompare(a.date))};
+}
+// "Other" is kept for HR only: it can hold warnings and internal papers.
+const selfDocTypes=['Iqama','Passport','National ID','Employment contract','Medical certificate','Exit/re-entry visa'];
+const selfDocRows=(data,user)=>ownRows(data,user,'employeeDocs').filter(d=>selfDocTypes.includes(d.docType));
+function selfDocuments(data,user){
+ return {documents:selfDocRows(data,user).map(d=>({id:d.id,docType:d.docType,name:d.name,size:Number(d.size)||0,expiry:d.expiry||'',uploadedOn:d.uploadedOn||''})).reverse()};
+}
+function selfDocument(data,user,id){
+ const d=selfDocRows(data,user).find(x=>x.id===id);
+ return d&&typeof d.data==='string'?{name:d.name,mime:d.mime,data:d.data}:null;
 }
 // A manager must be another existing employee, and reporting lines cannot go in a circle.
 function managerError(employees,id,managerId){
@@ -359,5 +376,5 @@ function purchaseDocumentApproved(kind,record){
  if(kind==='po')return !!record&&(record.status==null||record.status===''||record.status==='approved');
  return kind==='prf'&&['approved','rfq','ordered'].includes(record?.status);
 }
-return {employeeRoute,employeeChoices,linkError,selfProfile,managerError,projectEvents,closeTransitions,canActOnClose,validTransactionNumber,workspaceSwitches,validDisabledWorkspaces,disabledWorkspaces,workspaceEnabled,workspaceUser,discussionRouteEnabled,purchaseDocumentApproved,rentalDatesOverlap,referencedPartyIds,modules,levels,roles,permissions,validPermissions,actions,actionPermissions,validActionPermissions,canAction,canSign,authorizeActions,can,all,keyCan,seqModule,project,delta,apply,viewAllowed,viewWritable,routeMap};
+return {employeeRoute,employeeChoices,linkError,selfProfile,selfAttendance,selfDocuments,selfDocument,managerError,projectEvents,closeTransitions,canActOnClose,validTransactionNumber,workspaceSwitches,validDisabledWorkspaces,disabledWorkspaces,workspaceEnabled,workspaceUser,discussionRouteEnabled,purchaseDocumentApproved,rentalDatesOverlap,referencedPartyIds,modules,levels,roles,permissions,validPermissions,actions,actionPermissions,validActionPermissions,canAction,canSign,authorizeActions,can,all,keyCan,seqModule,project,delta,apply,viewAllowed,viewWritable,routeMap};
 });

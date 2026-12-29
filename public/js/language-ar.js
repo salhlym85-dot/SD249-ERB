@@ -1,5 +1,10 @@
 /* Arabic vocabulary for system-generated interface text and report labels. */
 globalThis.ERP_ARABIC = String.raw`
+My Attendance = حضوري
+My Documents = مستنداتي
+No attendance recorded yet. = لا يوجد حضور مسجل بعد.
+No documents yet. = لا توجد مستندات بعد.
+Document not found = المستند غير موجود
 My Profile = ملفي الشخصي
 Employee number = رقم الموظف
 Direct manager = المدير المباشر

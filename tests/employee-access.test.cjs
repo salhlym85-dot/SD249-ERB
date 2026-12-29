@@ -42,13 +42,28 @@ async function scenario(name,api){
  C(r.status===403&&/own manager/.test(r.body.error),'Self as manager refused');
  r=await api('data','PATCH',{baseRev:rev,changes:{employees:seed.employees.map(e=>e.id==='e3'?{...e,managerId:'e1'}:e)},remove:[]},hr);
  C(r.status===200,'HR can assign a manager');
+ const pdf=Buffer.from('%PDF-1.4 sample').toString('base64');
+ const day=(id,empId,date)=>({id,empId,date,checkIn:'07:00',checkOut:'18:00',hours:11,overtimeHours:1,status:'recorded',note:'HR-ONLY-NOTE'});
+ const file=(id,empId,docType)=>({id,empId,docType,name:id+'.pdf',mime:'application/pdf',data:pdf,size:15,uploadedOn:'2026-12-01',expiry:'',note:'HR-ONLY-NOTE'});
+ r=await api('data','PATCH',{baseRev:r.body.rev,changes:{attendance:[day('a1','e2','2026-12-01'),day('a2','e3','2026-12-02'),day('a3','e2','2026-12-03')],employeeDocs:[file('doc-own','e2','Iqama'),file('doc-hr','e2','Other'),file('doc-colleague','e3','Passport')]},remove:[]},admin);
+ assert.equal(r.status,200,JSON.stringify(r.body));
+ let own=await api('self/attendance','GET',undefined,staff);
+ C(own.status===200&&own.body.rows.map(x=>x.date).join()==='2026-12-03,2026-12-01'&&!JSON.stringify(own.body).includes('HR-ONLY'),'Own attendance only, newest first, without HR notes');
+ own=await api('self/documents','GET',undefined,staff);
+ C(own.status===200&&own.body.documents.map(x=>x.id).join()==='doc-own'&&!JSON.stringify(own.body).includes('HR-ONLY')&&!JSON.stringify(own.body).includes(pdf),'Own document list hides Other, notes and file content');
+ own=await api('self/documents/doc-own','GET',undefined,staff);C(own.status===200&&own.body.data===pdf,'Employee downloads own document');
+ for(const id of ['doc-colleague','doc-hr','nothing'])C((await api('self/documents/'+id,'GET',undefined,staff)).status===404,'Refused: '+id);
+ C((await api('self/documents/doc-own','DELETE',undefined,staff)).status===403,'Employee cannot delete a document');
+ C((await api('self/documents/doc-own')).status===401,'Signed-out request refused');
  r=await api('data','PATCH',{baseRev:r.body.rev,changes:{employees:seed.employees.map(e=>e.id==='e2'?{...e,status:'inactive'}:e)},remove:[]},hr);assert.equal(r.status,200,JSON.stringify(r.body));
  r=await api('self/profile','GET',undefined,staff);C(r.body.active===false&&!r.body.employee,'A leaver sees no record');
+ C((await api('self/attendance','GET',undefined,staff)).body.rows.length===0&&(await api('self/documents','GET',undefined,staff)).body.documents.length===0&&(await api('self/documents/doc-own','GET',undefined,staff)).status===404,'A leaver gets no attendance or documents');
  C((await api('users/staff2','PATCH',{disabled:true},admin)).status===200&&(await api('self/profile','GET',undefined,staff)).status===401,'Disabling the login ends access at once');
 }
 
 (async()=>{
  const staff={role:'employee'};
+ check(!!new (require('node:vm').Script)(fs.readFileSync(path.join(__dirname,'..','public','js','self-service.js'),'utf8')),'The employee screen script loads without a syntax error');
  check(!['dash','hrdash','emp','sal','payroll','discuss','apflow','set'].some(v=>A.viewAllowed(staff,v))&&Object.keys(A.project(seed,staff)).length===0,'Policy gives an employee no screen and no data');
 
  await new Promise(r=>server.listen(0,'127.0.0.1',r));const origin='http://127.0.0.1:'+server.address().port+'/api/';

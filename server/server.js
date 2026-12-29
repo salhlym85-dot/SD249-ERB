@@ -169,6 +169,10 @@ async function api(req,res,route){
   const sess=sessionUser(req), me=sess&&sess.u;
   if(me?.role==='employee'&&!Access.employeeRoute(method,route))return send(res,403,{error:'Not available to employee logins'});
   if(route==='self/profile'&&method==='GET'){if(!me)return send(res,401,{error:'Please sign in'});await writing;const fresh=sessionUser(req);if(!fresh)return send(res,401,{error:'Session expired'});return send(res,200,Access.selfProfile(committed.data,fresh.u));}
+  if(route.startsWith('self/')&&method==='GET'){if(!me)return send(res,401,{error:'Please sign in'});await writing;const fresh=sessionUser(req);if(!fresh)return send(res,401,{error:'Session expired'});
+    if(route==='self/attendance'||route==='self/documents')return send(res,200,(route==='self/attendance'?Access.selfAttendance:Access.selfDocuments)(committed.data,fresh.u));
+    if(route.startsWith('self/documents/')){const id=route.slice(15),doc=Access.selfDocument(committed.data,fresh.u,id);if(!doc)return send(res,404,{error:'Document not found'});security('employee_document_download',fresh.u.username,id);return send(res,200,doc);}
+    return send(res,404,{error:'Not found'});}
   const need=role=>{ if(!me){ send(res,401,{error:'Please sign in'}); return false; }
     if(role==='edit'&&!Object.keys(Access.modules).some(m=>Access.can(me,m,'write'))){ send(res,403,{error:'View-only users cannot save changes'}); return false; }
     if(role==='admin'&&me.role!=='admin'){ send(res,403,{error:'Administrator only'}); return false; } return true; };
