@@ -24,6 +24,7 @@ from simulation_operator_cli import Preparation, OperatorError, require, _read_p
 from simulation_host_preflight import unique_object
 from mtls_bridge import _uuid
 from simulation_operator_journal import _classify
+from simulation_dispatch_anchor import DispatchAnchor, AnchorError
 
 HOST='gw-fatoora.zatca.gov.sa'
 PATH='/e-invoicing/simulation/compliance'
@@ -112,10 +113,17 @@ def _live_review_gate():
 
 class InitialProbe(Preparation):
     """Separate operator preparation DB extension, no fiscal posting."""
-    def __init__(self,directory):
+    def __init__(self,directory,*,anchor):
         super().__init__(directory)
+        require(isinstance(anchor,DispatchAnchor) and anchor.vault==self.directory,'EXACT_INDEPENDENT_ANCHOR_REQUIRED')
+        self.anchor=anchor
         with self._db() as db:
             db.executescript("""
+            CREATE TABLE IF NOT EXISTS initial_anchor_binding(
+              binding_id INTEGER PRIMARY KEY CHECK(binding_id=1), anchor_sha TEXT NOT NULL);
+            CREATE TRIGGER IF NOT EXISTS initial_anchor_binding_UPDATE BEFORE UPDATE ON initial_anchor_binding BEGIN SELECT RAISE(ABORT,'immutable anchor binding'); END;
+            CREATE TRIGGER IF NOT EXISTS initial_anchor_binding_DELETE BEFORE DELETE ON initial_anchor_binding BEGIN SELECT RAISE(ABORT,'immutable anchor binding'); END;
+            CREATE TRIGGER IF NOT EXISTS initial_anchor_binding_replace BEFORE INSERT ON initial_anchor_binding WHEN EXISTS(SELECT 1 FROM initial_anchor_binding) BEGIN SELECT RAISE(ABORT,'immutable anchor binding'); END;
             CREATE TABLE IF NOT EXISTS initial_dispatch(
               request_id TEXT PRIMARY KEY REFERENCES prep_csr(request_id),
               csr_sha TEXT NOT NULL, spki_sha TEXT NOT NULL,
@@ -130,6 +138,13 @@ class InitialProbe(Preparation):
                 for operation in ('UPDATE','DELETE'):
                     db.execute(f"CREATE TRIGGER IF NOT EXISTS {table}_{operation} BEFORE {operation} ON {table} BEGIN SELECT RAISE(ABORT,'immutable initial probe'); END")
                 db.execute(f"CREATE TRIGGER IF NOT EXISTS {table}_replace BEFORE INSERT ON {table} WHEN EXISTS(SELECT 1 FROM {table} WHERE request_id=NEW.request_id) BEGIN SELECT RAISE(ABORT,'immutable initial probe'); END")
+        with self._tx() as db:
+            binding=db.execute('SELECT anchor_sha FROM initial_anchor_binding').fetchone()
+            if binding is None:
+                require(not db.execute('SELECT 1 FROM initial_dispatch LIMIT 1').fetchone(),'UNBOUND_OLD_DISPATCH_HOLD')
+                db.execute('INSERT INTO initial_anchor_binding VALUES(1,?)',(anchor.identity,))
+            else:require(binding[0]==anchor.identity,'INDEPENDENT_ANCHOR_BINDING_DIFFERS')
+
     def _bound_archive(self,db,provider,scope,request_id,profile):
         p=_business_profile(scope,profile);_uuid(request_id)
         require(isinstance(provider,ProtectedKeys) and provider.environment=='simulation','PROTECTED_SIMULATION_PROVIDER_REQUIRED')
@@ -146,7 +161,10 @@ class InitialProbe(Preparation):
         der=_read_private(self.directory/(request_id+'.csr.der'),32768)
         proof=_verify_local(der,public,p)
         require(proof['csrSha256']==saved[0],'ARCHIVED_CSR_HASH_MISMATCH')
-        return der,public
+        binding=db.execute('SELECT anchor_sha FROM initial_anchor_binding').fetchone()
+        require(binding and binding[0]==self.anchor.identity,'INDEPENDENT_ANCHOR_BINDING_DIFFERS')
+        marker=self.anchor.marker(request_id,egs_sha=SHA(scope.egs.encode('ascii')),csr_sha=SHA(der),spki_sha=SHA(public),module_sha=module_sha,token_sha=SHA(provider.token_serial),profile_sha=profile_sha)
+        return der,public,marker
     def _result(self,db,request_id):
         observation=db.execute('SELECT status,classification,raw_sha,certificate_sha,request_id_sha,observed_at FROM initial_observation WHERE request_id=?',(request_id,)).fetchone()
         dispatch=db.execute('SELECT dispatched_at FROM initial_dispatch WHERE request_id=?',(request_id,)).fetchone()
@@ -162,8 +180,17 @@ class InitialProbe(Preparation):
     def _one(self,provider,scope,request_id,profile,confirm,otp_source,sender):
         # Only called from explicit synthetic fixture path. No live caller.
         with self._tx() as db:
-            der,public=self._bound_archive(db,provider,scope,request_id,profile)
+            der,public,marker=self._bound_archive(db,provider,scope,request_id,profile)
             prior=self._result(db,request_id)
+            try:anchored=self.anchor.inspect(marker)
+            except (AnchorError,OSError):anchored='PARTIAL_OR_MISMATCH'
+            dispatched=db.execute('SELECT csr_sha,spki_sha FROM initial_dispatch WHERE request_id=?',(request_id,)).fetchone()
+            if dispatched:
+                if anchored!='MATCHED' or dispatched!=(SHA(der),SHA(public)):
+                    return {**prior,'classification':'INDEPENDENT_ANCHOR_INTEGRITY_HOLD'}
+                return prior
+            if anchored!='ABSENT':
+                return {**prior,'classification':'EXTERNAL_DISPATCH_ANCHOR_HOLD'}
             if prior['classification']!='LOCAL_ARCHIVED_CSR_READY':return prior
             path=self.directory/(request_id+'.response.quarantine')
             require(not path.exists() and not path.is_symlink(),'UNEXPECTED_QUARANTINE_HOLD')
@@ -173,6 +200,11 @@ class InitialProbe(Preparation):
             try:otp=otp_source()
             except Exception:raise OperatorError('LOCAL_OTP_UNAVAILABLE') from None
             require(type(otp) is str and re.fullmatch(r'[0-9]{6}',otp),'OTP_FORMAT_INVALID')
+            # Independent filesystem marker is durable BEFORE vault dispatch;
+            # if vault is restored, it still prevents sending again.
+            try:self.anchor.claim(marker)
+            except (AnchorError,OSError):
+                return {**prior,'classification':'EXTERNAL_DISPATCH_ANCHOR_HOLD'}
             db.execute('INSERT INTO initial_dispatch(request_id,csr_sha,spki_sha) VALUES(?,?,?)',(request_id,SHA(der),SHA(public)))
         # Dispatch is committed; no transaction during external exchange.
         try:obs=sender(der,otp)
