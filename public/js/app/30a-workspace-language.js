@@ -34,11 +34,29 @@ function renderWorkspaceLanguageSwitch() {
       return;
     }
     if (edited && !confirm(ERPText.text('Change language and discard unsaved form edits?'))) return;
-    try {
-      sessionStorage.setItem('sumou-language-route', JSON.stringify({ view, workspace: ui.app }));
-    } catch {}
-    ERPText.set(ERPText.opposite());
-    location.reload();
+    switchWorkspaceLanguage(ERPText.opposite());
+    edited = false;
   });
+}
+
+/* Change the language in place: the data is already loaded, so only the screens are drawn again.
+   Reloading the page used to download every script and all company data again. */
+function switchWorkspaceLanguage(next) {
+  const scroll = window.scrollY;
+  const requestsOpen = !!document.getElementById('requestsPanel');
+  ERPText.set(next);
+  ERPText.localizeStatic();
+  ERPText.labelToggle(document.getElementById('erpLanguage'));
+  const pending = (document.getElementById('reqCount')?.textContent.match(/\d+\s*$/) || [''])[0].trim();
+  window.ERPCloud?.relabel?.();
+  const count = document.getElementById('reqCount');
+  if (count && pending) count.textContent = (ERPText.language === 'ar' ? 'الطلبات' : 'Requests') + ' · ' + pending;
+  if (requestsOpen) {
+    try { window.closeRequests?.(); window.openRequests?.(); } catch {}
+  }
+  // The conversation screen keeps its own layout; leave it so the next render builds it in the new language.
+  if (view === 'discuss') { window.ERPDiscuss?.leave(); document.getElementById('app')?.replaceChildren(); }
+  render();
+  window.scrollTo(0, scroll);
 }
 renderWorkspaceLanguageSwitch();

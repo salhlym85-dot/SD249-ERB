@@ -179,6 +179,7 @@ function finalizeDoc(doc){
   doc.xml=buildXml(doc,doc.qr);
   return doc;
 }
+const chainHashes=new WeakMap();
 function chainCheck(){
   const docs=[...S.invoices,...S.creditNotes].sort((a,b)=>a.icv-b.icv);
   let prev=INITIAL_PIH;
@@ -186,7 +187,12 @@ function chainCheck(){
     if(d.pih!==prev) return `break before ${d.irn}`;
     const unsignedXml=typeof d.xml==='string'&&d.qr?d.xml.replace(
       `<cac:AdditionalDocumentReference><cbc:ID>QR</cbc:ID><cac:Attachment><cbc:EmbeddedDocumentBinaryObject mimeCode="text/plain">${d.qr}</cbc:EmbeddedDocumentBinaryObject></cac:Attachment></cac:AdditionalDocumentReference>`,''):null;
-    const hash=unsignedXml?btoa(sha256Hex(enc(unsignedXml))):docHash(d);
+    let hash;
+    // An issued document never changes: its XML hash is computed once per loaded document and reused while the
+    // XML and QR stay the same.
+    const memo=chainHashes.get(d);
+    if(unsignedXml&&memo&&memo.xml===d.xml&&memo.qr===d.qr)hash=memo.hash;
+    else{hash=unsignedXml?btoa(sha256Hex(enc(unsignedXml))):docHash(d);if(unsignedXml)chainHashes.set(d,{xml:d.xml,qr:d.qr,hash});}
     if(hash!==d.hash) return `hash mismatch at ${d.irn}`;
     prev=d.hash;
   }

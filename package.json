@@ -77,7 +77,8 @@
     "test:full-edit-permissions": "node tests/full-edit-permissions.test.cjs",
     "test:quote-terms": "node tests/quote-terms.test.cjs",
     "test:invoice-uploads": "node tests/invoice-uploads.test.mjs && node tests/invoice-uploads-ui.test.cjs",
-    "test:document-uploads": "node tests/document-uploads.test.mjs && node tests/document-uploads-ui.test.cjs"
+    "test:document-uploads": "node tests/document-uploads.test.mjs && node tests/document-uploads-ui.test.cjs",
+    "test:performance": "node tests/performance.test.cjs"
   },
   "dependencies": {
     "@xmldom/xmldom": "0.9.12",
