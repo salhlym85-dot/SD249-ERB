@@ -1,7 +1,7 @@
-"""Separate Simulation standard capability fixture journal.
+"""Separate Simulation standard capability journal (fixture or native operator).
 
-Actual operator activation intentionally absent. Uses only an explicitly
-synthetic fixture, never production. Durable per-document commitments
+Native dispatch is reachable only through the reviewed local operator;
+synthetic fixture API remains synthetic. Never production. Durable commitments
 prevent automatic replay even if the vault rolls back. Exact response bytes
 are quarantined; known Sandbox contract success is not actual Simulation
 official clearance.
@@ -86,6 +86,37 @@ def _status(obs):
     except Exception:pass
     return 'SCHEMA_UNVERIFIED_HOLD',obs.status,0,0
 
+
+def _slot(scope,typ,fixture_only=False):
+    require(typ in TYPES and scope.environment=='simulation','STANDARD_SIMULATION_SCOPE_REQUIRED')
+    return SHA((('SIMULATION-COMPLIANCE-FIXTURE-v1:' if fixture_only else 'SIMULATION-COMPLIANCE-v1:')+scope.egs+':'+typ).encode('ascii'))
+
+def _identity(anchor,scope,doc,suite,initial,fixture_only=False):
+    commitment=SHA(_canon({'document':doc,'ccsidEvidenceSha256':suite[1],'scopeSha256':initial['egs_sha']}))
+    marker=anchor.marker(doc['uuid'],egs_sha=_slot(scope,doc['documentType'],fixture_only),
+        csr_sha=initial['csr_sha'],spki_sha=initial['spki_sha'],module_sha=initial['module_sha'],
+        token_sha=initial['token_sha'],profile_sha=commitment)
+    return marker,(doc['uuid'],doc['xmlSha256'],commitment)
+
+def _strict_pass(result):
+    return (type(result) is dict and result.get('classification')=='STANDARD_CHECK_CANDIDATE_PASSED'
+            and result.get('status')==200 and result.get('warnings')==0 and result.get('errors')==0
+            and type(result.get('responseSha256')) is str and re.fullmatch(r'[0-9a-f]{64}',result['responseSha256']) is not None)
+
+def _verify_observed(row,response_path):
+    status,classification,digest,warn,err=row
+    if digest is None:
+        require(classification=='OUTCOME_UNKNOWN_HOLD' and not response_path.exists() and not response_path.is_symlink(),
+                'STANDARD_RESPONSE_INTEGRITY_HOLD')
+        return
+    raw=_read_private(response_path,LIMIT)
+    require(SHA(raw)==digest,'STANDARD_RESPONSE_INTEGRITY_HOLD')
+    # Raw response bodies can only be persisted as JSON by the native
+    # transport (the synthetic fixture may supply non-JSON media).
+    recomputed=_status(Observation(status,True,raw))
+    if classification!='OUTCOME_UNKNOWN_HOLD':
+        require(recomputed==(classification,status,warn,err),'STANDARD_RESPONSE_CLASSIFICATION_DIFFERS')
+
 class StandardJournal(Evidence):
     def __init__(self,directory,*,anchor):
         super().__init__(directory,anchor=anchor)
@@ -123,6 +154,7 @@ CREATE TABLE IF NOT EXISTS std_observation(
             if old:
                 require(old==expected and _read_private(path,1000000)==raw,'EXACT_STANDARD_ARCHIVE_REQUIRED')
             else:
+                if not fixture_only:self.require_no_native_slots(scope)
                 require(not path.exists() and not path.is_symlink(),'UNEXPECTED_SUITE_ARCHIVE_HOLD')
                 _archive_private(path,raw)
                 db.execute('INSERT INTO std_suite VALUES(?,?,?)',(request,*expected))
@@ -145,14 +177,7 @@ CREATE TABLE IF NOT EXISTS std_observation(
             docs=_suite(candidate)
             require(callable(verify) and verify(candidate) is True,'VERIFIED_BUILDER_REQUIRED')
             def identity(doc):
-                typ=doc['documentType']
-                commitment=SHA(_canon({'document':doc,'ccsidEvidenceSha256':suite[1],'scopeSha256':initial['egs_sha']}))
-                # Reuse the anchor's two exclusive markers with an explicit
-                # per-EGS capability slot, independent of a replacement UUID.
-                m=self.anchor.marker(doc['uuid'],egs_sha=SHA((('SIMULATION-COMPLIANCE-FIXTURE-v1:' if fixture_only else 'SIMULATION-COMPLIANCE-v1:')+scope.egs+':'+typ).encode('ascii')),
-                    csr_sha=initial['csr_sha'],spki_sha=initial['spki_sha'],module_sha=initial['module_sha'],
-                    token_sha=initial['token_sha'],profile_sha=commitment)
-                return m,(doc['uuid'],doc['xmlSha256'],commitment)
+                return _identity(self.anchor,scope,doc,suite,initial,fixture_only)
             i=TYPES.index(document_type);doc=docs[i];marker,expected=identity(doc)
             previous=db.execute('SELECT uuid,invoice_sha,commitment_sha FROM std_dispatch WHERE request_id=? AND document_type=?',(request,document_type)).fetchone()
             anchored=self.anchor.inspect(marker)
@@ -161,7 +186,7 @@ CREATE TABLE IF NOT EXISTS std_observation(
                 require(previous==expected and anchored=='MATCHED','STANDARD_STAGE_ANCHOR_INTEGRITY_HOLD')
                 observed=db.execute('SELECT status,classification,response_sha,warnings,errors FROM std_observation WHERE request_id=? AND document_type=?',(request,document_type)).fetchone()
                 if observed:
-                    if observed[2]:require(SHA(_read_private(response_path,LIMIT))==observed[2],'STANDARD_RESPONSE_INTEGRITY_HOLD')
+                    _verify_observed(observed,response_path)
                     return {'status':observed[0],'classification':observed[1],'responseSha256':observed[2],'warnings':observed[3],'errors':observed[4],**HOLD}
                 return {'classification':'OUTCOME_UNKNOWN_HOLD',**HOLD}
             require(anchored=='ABSENT','STANDARD_EXTERNAL_DISPATCH_HOLD')
@@ -171,8 +196,10 @@ CREATE TABLE IF NOT EXISTS std_observation(
                 require(self.anchor.inspect(prior_marker)=='MATCHED' and
                     db.execute('SELECT uuid,invoice_sha,commitment_sha FROM std_dispatch WHERE request_id=? AND document_type=?',(request,prior)).fetchone()==prior_expected,
                     'PRIOR_STANDARD_ANCHOR_DIFFERS')
-                row=db.execute('SELECT classification,response_sha FROM std_observation WHERE request_id=? AND document_type=?',(request,prior)).fetchone()
-                require(row and row[0]=='STANDARD_CHECK_CANDIDATE_PASSED' and row[1] and SHA(_read_private(self.directory/(request+'.std-'+prior+'.response.quarantine'),LIMIT))==row[1],'PRIOR_STANDARD_CHECK_HELD')
+                row=db.execute('SELECT status,classification,response_sha,warnings,errors FROM std_observation WHERE request_id=? AND document_type=?',(request,prior)).fetchone()
+                require(row and row[1]=='STANDARD_CHECK_CANDIDATE_PASSED' and row[2],'PRIOR_STANDARD_CHECK_HELD')
+                _verify_observed(row,self.directory/(request+'.std-'+prior+'.response.quarantine'))
+                require(fixture_only or (row[0],row[3],row[4])==(200,0,0),'PRIOR_STANDARD_CHECK_REVIEW_REQUIRED')
             require(not response_path.exists() and not response_path.is_symlink(),'UNEXPECTED_STANDARD_RESPONSE_HOLD')
             initial_raw=_read_private(self.directory/(request+'.response.quarantine'),LIMIT)
             require(SHA(initial_raw)==facts['responseSha256'],'RESPONSE_INTEGRITY_HOLD')
@@ -182,7 +209,7 @@ CREATE TABLE IF NOT EXISTS std_observation(
             if not fixture_only:
                 require(callable(confirm),'EXPLICIT_LOCAL_OPERATOR_CONFIRMATION_REQUIRED')
                 confirm(document_type)
-            try:self.anchor.claim(marker)
+            try:(self.anchor.claim if fixture_only else self.anchor.claim_slot_first)(marker)
             except (AnchorError,OSError):return {'classification':'STANDARD_EXTERNAL_DISPATCH_HOLD',**HOLD}
             db.execute('INSERT INTO std_dispatch VALUES(?,?,?,?,?)',(request,document_type,*expected))
         # No SQLite transaction across even the synthetic fixture.
@@ -198,6 +225,28 @@ CREATE TABLE IF NOT EXISTS std_observation(
         with self._tx() as db:
             db.execute('INSERT INTO std_observation VALUES(?,?,?,?,?,?,?)',(request,document_type,status,classification,response_sha,warnings,errors))
         return {'status':status,'classification':classification,'responseSha256':response_sha,'warnings':warnings,'errors':errors,**HOLD}
+
+    def require_no_native_slots(self,scope):
+        require(not any(self.anchor.slot_exists(_slot(scope,t)) for t in TYPES),'STANDARD_EXTERNAL_DISPATCH_HOLD')
+    def require_native_dispatch(self,provider,scope,request,profile,typ,wire):
+        facts=self.observe(provider,scope,request,profile)
+        require(facts['scopedSimulationOpaqueCredentialCandidate'],'CCSID_PROFILE_REQUIRES_REVIEW')
+        with self._db() as db:
+            der,public,initial_marker=self._bound_archive(db,provider,scope,request,profile)
+            initial=json.loads(initial_marker[2].decode('ascii'))
+            raw=_read_private(self.directory/(request+'.std-suite.quarantine'),1000000)
+            suite=db.execute('SELECT suite_sha,evidence_sha FROM std_suite WHERE request_id=?',(request,)).fetchone()
+            require(suite==(SHA(raw),facts['verificationEvidenceSha256']),'EXACT_STANDARD_ARCHIVE_REQUIRED')
+            doc=_suite(json.loads(raw.decode('ascii'),object_pairs_hook=unique_object))[TYPES.index(typ)]
+            marker,expected=_identity(self.anchor,scope,doc,suite,initial)
+            require(db.execute('SELECT uuid,invoice_sha,commitment_sha FROM std_dispatch WHERE request_id=? AND document_type=?',(request,typ)).fetchone()==expected
+                    and self.anchor.inspect(marker)=='MATCHED' and not db.execute('SELECT 1 FROM std_observation WHERE request_id=? AND document_type=?',(request,typ)).fetchone(),
+                    'NATIVE_STANDARD_DURABLE_DISPATCH_REQUIRED')
+            initial_raw=_read_private(self.directory/(request+'.response.quarantine'),LIMIT)
+            require(SHA(initial_raw)==facts['responseSha256'],'RESPONSE_INTEGRITY_HOLD')
+            body=json.loads(initial_raw.decode('utf-8','strict'),object_pairs_hook=unique_object)
+            require(wire==_wire(doc,body),'NATIVE_STANDARD_WIRE_DIFFERS')
+            del initial_raw,body
 
     def fixture_step(self,provider,scope,request,profile,document_type,verify,fixture,*,isolated_test=False):
         validated_profile(scope,profile,isolated_test=isolated_test)
