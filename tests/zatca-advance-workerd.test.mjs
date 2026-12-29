@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {mkdtempSync,mkdirSync,writeFileSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
-import {spawn} from 'node:child_process';
+import {spawn,spawnSync} from 'node:child_process';
 import {createServer} from 'node:net';
 import {randomBytes} from 'node:crypto';
 import {DatabaseSync} from 'node:sqlite';
@@ -11,6 +11,12 @@ import Receipt from '../server/zatca-posting-receipt.js';
 import {sqliteAdapter} from '../server/zatca-local-recovery-backup.mjs';
 // Actual pinned Wrangler/workerd SQLite Durable Object, fresh test data only.
 // This config never exists in the production deployment; --local is mandatory.
+const scenario=process.env.ZATCA_STAGE_CASE;
+if(!scenario){
+ for(const name of ['independent-customers','same-customer']){const run=spawnSync(process.execPath,[import.meta.filename],{stdio:'inherit',env:{...process.env,ZATCA_STAGE_CASE:name}});if(run.error)throw run.error;if(run.status!==0)process.exit(run.status??1);}
+ process.exit(0);
+}
+assert.ok(['independent-customers','same-customer'].includes(scenario));const sameCustomer=scenario==='same-customer';
 const root=resolve(import.meta.dirname,'..'),dir=mkdtempSync(join(tmpdir(),'sumou-zatca-active-runtime-')),token=randomBytes(24).toString('hex');
 const home=join(dir,'home');mkdirSync(join(home,'.config'),{recursive:true});
 const config=join(dir,'wrangler.json');writeFileSync(config,JSON.stringify({name:'sumou-zatca-recognition-test-only',main:join(root,'tests/fixtures/zatca-advance-workerd.mjs'),compatibility_date:'2026-12-07',workers_dev:false,preview_urls:false,send_metrics:false,define:{'process.env.NODE_ENV':'"test"'},rules:[{type:'Data',globs:['**/*.xsd'],fallthrough:true}],durable_objects:{bindings:[{name:'TEST_DO',class_name:'RecognitionTestObject'},{name:'STAGE_DO',class_name:'StageTestObject'}]},migrations:[{tag:'v1',new_sqlite_classes:['RecognitionTestObject','StageTestObject']}] }));
@@ -37,7 +43,7 @@ try{
  await stop();await start();assert.deepEqual(await call('/verify'),actual);
  console.log('PASS actual pinned Wrangler/workerd active recognition: atomic rollback and pending-intent restart, 100 concurrent retries exactly one posting, closed-period historical evidence, exact VAT ledger, immutable source, durable restart, no fiscal document or ICV.');
  const trusted=new DatabaseSync(':memory:');let expectedSchema;try{new Store.FiscalStore(sqliteAdapter(trusted));expectedSchema=trusted.prepare("SELECT type,name,tbl_name,sql FROM sqlite_master WHERE sql IS NOT NULL AND name LIKE 'zatca_%' ORDER BY type,name").all();}finally{trusted.close();}
- const independent=await call('/extend-source');assert.equal(independent.revision,actual.revision+2);const snapshot=await call('/export-stage');const revision=independent.revision;assert.equal(snapshot.tables.zatca_documents.length,4);assert.equal(snapshot.tables.zatca_submission_attempts.length,2);assert.equal(snapshot.tables.zatca_document_artifacts.length,3);
+ const independent=await call('/extend-source',{sameCustomer});assert.equal(independent.customerId,sameCustomer?'C1':'C2');assert.equal(independent.revision,actual.revision+2);const snapshot=await call('/export-stage');const revision=independent.revision;assert.equal(snapshot.tables.zatca_documents.length,4);assert.equal(snapshot.tables.zatca_submission_attempts.length,2);assert.equal(snapshot.tables.zatca_document_artifacts.length,3);
  const altered=structuredClone(snapshot);altered.tables.zatca_documents[0].uuid='bad';
  const denied=await request('/stage/import',{snapshot:altered,expectedSchema,trustedSnapshotHash:snapshot.snapshotHash});assert.notEqual(denied.status,200);
  // Independently hashed but internally invalid fixture must fail after
@@ -72,14 +78,20 @@ try{
  const postAttempts=await Promise.all(Array.from({length:100},()=>request('/stage/apply-settlement',{documentId:finalCorrected.id})));assert.equal(postAttempts.filter(x=>x.status===200&&x.body.status==='LOCAL_TEST_SETTLEMENT_POSTED').length,1,JSON.stringify(postAttempts.slice(0,2)));assert.equal(postAttempts.filter(x=>x.status===200&&x.body.status==='LOCAL_TEST_SETTLEMENT_ALREADY_POSTED').length,99);
  const stage=await call('/stage/verify-multi');assert.equal(stage.icv,9);assert.equal(stage.revision,revision+1);assert.deepEqual(stage.ledger,[460,-250,-187.5,-1000,977.5]);assert.equal(stage.settlements.length,1);assert.equal(stage.settlements[0].appliedGross,'172.50');assert.deepEqual(stage.settlementAmounts,[{prepaid:'172.50',payable:'977.50',refs:2}]);assert.deepEqual(stage.tax,{november:{count:2,taxable:200,vat:30},december:{count:2,taxable:50,vat:7.5}});assert.equal(stage.officialClearanceVerified,false);assert.equal(stage.production,false);assert.equal((await call('/export-stage')).snapshotHash,snapshot.snapshotHash);
  await stop();await start();assert.deepEqual(await call('/stage/verify-multi'),stage);assert.equal((await call('/export-stage')).snapshotHash,snapshot.snapshotHash);
+ assert.deepEqual(stage.byCustomer,sameCustomer?[{customerId:'C1',tradeAR:977.5,advanceLiability:250,netStatement:727.5}]:[{customerId:'C1',tradeAR:977.5,advanceLiability:50,netStatement:927.5},{customerId:'C2',tradeAR:0,advanceLiability:200,netStatement:-200}]);assert.deepEqual(stage.combinedTax,{taxable:1050,vat:157.5});
+ const probe=await call('/stage/probe-source',{receiptId:'RCPT-3'});assert.deepEqual(probe,{customerId:independent.customerId,sourceLiability:200,customerLiability:sameCustomer?250:200});
+ const consumed=await request('/stage/probe-source',{receiptId:'RCPT-1'});assert.notEqual(consumed.status,200);assert.match(consumed.body.error,/Previously settled receipt/);
+ const corruptJournal=await request('/stage/probe-source',{receiptId:'RCPT-3',tamperSettlement:true});assert.notEqual(corruptJournal.status,200);assert.match(corruptJournal.body.error,/Settlement journal/i);
+ const badLiability=await request('/stage/probe-source',{receiptId:'RCPT-3',tamperLiability:true});assert.notEqual(badLiability.status,200);assert.match(badLiability.body.error,/balance requires reconciliation/);
+ assert.deepEqual(await call('/stage/verify-multi'),stage);
  // Generate B's advance at the post-A checkpoint; then collect A, advancing
  // the ERP lineage again. B's final must accept the earlier verified ancestor.
  const secondaryAdvance=await Promise.all(Array.from({length:100},()=>request('/stage/issue',{sourceId:independent.sourceId,expectedRevision:stage.revision})));assert.equal(secondaryAdvance.filter(x=>x.status===200).length,1,JSON.stringify(secondaryAdvance.slice(0,2)));assert.equal(secondaryAdvance.filter(x=>x.status===409).length,99);
  const second=secondaryAdvance.find(x=>x.status===200).body;assert.equal(second.icv,10);
  await call('/stage/outcome',{documentId:second.id,outcome:'CLEARED'});
  const withSecondAdvance=await call('/stage/verify-multi');assert.equal(withSecondAdvance.revision,stage.revision);assert.equal(withSecondAdvance.icv,10);
- const over=await request('/stage/payment',{requestId:'over',amount:'977.51',expectedRevision:stage.revision});assert.notEqual(over.status,200);assert.deepEqual(await call('/stage/verify-multi'),withSecondAdvance);
- const paid=await Promise.all(Array.from({length:100},()=>request('/stage/payment',{requestId:'exact',amount:'977.50',expectedRevision:stage.revision})));assert.equal(paid.filter(x=>x.status===200&&x.body.status==='PAYMENT_POSTED').length,1);assert.equal(paid.filter(x=>x.status===200&&x.body.status==='PAYMENT_ALREADY_POSTED').length,99);
+ const over=await request('/stage/payment',{requestId:'over',documentId:finalCorrected.id,amount:'977.51',expectedRevision:stage.revision});assert.notEqual(over.status,200);assert.deepEqual(await call('/stage/verify-multi'),withSecondAdvance);
+ const paid=await Promise.all(Array.from({length:100},()=>request('/stage/payment',{requestId:'exact',documentId:finalCorrected.id,amount:'977.50',expectedRevision:stage.revision})));assert.equal(paid.filter(x=>x.status===200&&x.body.status==='PAYMENT_POSTED').length,1);assert.equal(paid.filter(x=>x.status===200&&x.body.status==='PAYMENT_ALREADY_POSTED').length,99);
  const afterPayment=await call('/stage/verify-multi');assert.deepEqual(afterPayment.ledger,[1437.5,-250,-187.5,-1000,0]);assert.equal(afterPayment.revision,stage.revision+1);assert.equal(afterPayment.hash,withSecondAdvance.hash);
  await stop();await start();assert.deepEqual(await call('/stage/verify-multi'),afterPayment);assert.equal((await call('/export-stage')).snapshotHash,snapshot.snapshotHash);
  // The independent second customer uses the latest trusted ERP checkpoint,
@@ -88,6 +100,7 @@ try{
  const rev2=afterPayment.revision;
  const reused=await request('/stage/issue',{sourceId:prep.sourceId,expectedRevision:rev2});assert.notEqual(reused.status,200);assert.deepEqual(await call('/stage/verify-multi'),afterPayment);
  const staleFinal=await request('/stage/final',{reservationId:independent.reservationId,expectedRevision:revision});assert.notEqual(staleFinal.status,200);assert.match(staleFinal.body.error,/Stale/);
+ const override=await request('/stage/final',{reservationId:independent.reservationId,expectedRevision:rev2,allocations:[{sourceId:prep.sourceId,taxable:'50.00',vat:'7.50'}]});assert.notEqual(override.status,200);assert.match(override.body.error,/Only persisted reservation/);assert.deepEqual(await call('/stage/verify-multi'),afterPayment);
  const finals2=await Promise.all(Array.from({length:100},()=>request('/stage/final',{reservationId:independent.reservationId,expectedRevision:rev2})));assert.equal(finals2.filter(x=>x.status===200).length,1,JSON.stringify(finals2.slice(0,2)));assert.equal(finals2.filter(x=>x.status===409).length,99);
  const fin2=finals2.find(x=>x.status===200).body;assert.equal(fin2.icv,11);
  await call('/stage/final-outcome',{documentId:fin2.id,outcome:'REJECTED'});
@@ -100,9 +113,12 @@ try{
  await stop();await start();assert.deepEqual(await call('/stage/verify-multi'),beforeSecond);
  const posted2=await Promise.all(Array.from({length:100},()=>request('/stage/apply-settlement',{documentId:corrected2.id})));assert.equal(posted2.filter(x=>x.status===200&&x.body.status==='LOCAL_TEST_SETTLEMENT_POSTED').length,1,JSON.stringify(posted2.slice(0,2)));assert.equal(posted2.filter(x=>x.status===200&&x.body.status==='LOCAL_TEST_SETTLEMENT_ALREADY_POSTED').length,99);
  const done=await call('/stage/verify-multi');assert.equal(done.icv,12);assert.equal(done.revision,rev2+1);assert.equal(done.settlements.length,2);assert.deepEqual(done.ledger,[1437.5,-150,-247.5,-1500,460]);assert.deepEqual(done.settlements[0],afterPayment.settlements[0]);assert.equal(done.postingHashes[0],afterPayment.postingHashes[0]);assert.deepEqual(done.paymentHashes,afterPayment.paymentHashes);assert.equal(done.settlements[1].appliedGross,'115.00');assert.deepEqual(done.settlementAmounts,[{prepaid:'172.50',payable:'977.50',refs:2},{prepaid:'115.00',payable:'460.00',refs:1}]);assert.deepEqual(done.tax,{november:{count:2,taxable:200,vat:30},december:{count:3,taxable:-50,vat:-7.5}});assert.equal(done.checkpoints.length,4);assert.equal(done.officialClearanceVerified,false);assert.equal(done.production,false);
+ assert.deepEqual(done.byCustomer,sameCustomer?[{customerId:'C1',tradeAR:460,advanceLiability:150,netStatement:310}]:[{customerId:'C1',tradeAR:0,advanceLiability:50,netStatement:-50},{customerId:'C2',tradeAR:460,advanceLiability:100,netStatement:360}]);assert.deepEqual(done.combinedTax,{taxable:1450,vat:217.5});
+ const consumedB=await request('/stage/probe-source',{receiptId:'RCPT-3'});assert.notEqual(consumedB.status,200);assert.match(consumedB.body.error,/Previously settled receipt/);
+ const finalBadLiability=await request('/stage/probe-source',{receiptId:'RCPT-3',tamperLiability:true});assert.notEqual(finalBadLiability.status,200);assert.match(finalBadLiability.body.error,/balance requires reconciliation/);assert.deepEqual(await call('/stage/verify-multi'),done);
  await stop();await start();assert.deepEqual(await call('/stage/verify-multi'),done);assert.equal((await call('/export-stage')).snapshotHash,snapshot.snapshotHash);
  assert.equal((await call('/stage/apply-settlement',{documentId:finalCorrected.id})).status,'LOCAL_TEST_SETTLEMENT_ALREADY_POSTED');assert.deepEqual(await call('/stage/verify-multi'),done);
- console.log('PASS two independent customers: stale checkpoint rejected, current lineage retained, B settled after A paid and restart, 100 concurrent second posting retries exactly once with atomic rollback, original A receipt unchanged, B AR460, remaining combined advance liability150.');
+ console.log('PASS '+scenario+' (distinct receipts and drafts): stale checkpoint rejected, current lineage retained, B settled after A paid and restart, 100 concurrent second posting retries exactly once with atomic rollback, original A receipt unchanged, B AR460, remaining combined advance liability150.');
 
  console.log('PASS actual separate workerd SQLite namespace: validated trusted v11 source with rejected/corrected history, exact copy to v12, shared 386 XSD/hash/recognition binding, 100 competing HTTP issuance requests one succeeds, restart retained original source and chain; exact bound final 388 and 100 atomic settlement retries recover once after rollback; exact cash collection, overpayment denial and restart verified.');
 
