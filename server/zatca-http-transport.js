@@ -1,7 +1,7 @@
 'use strict';
 // Implement bounded HTTP response mechanics against the documented offline
-// contract. Live Swagger, trust validation and official credentials are not
-// verified. Only an explicit isolated test transport may run; there is no
+// contract. A rendered Sandbox clearance Swagger is documented separately;
+// live retrieval, trust validation and official credentials are not verified. Only an explicit isolated test transport may run; there is no
 // default fetch, real endpoint transmission, implicit retry or redirect.
 const contract=require('./zatca-api-contract');
 const MAX_RESPONSE=4*1024*1024;
@@ -17,8 +17,8 @@ function parseProvisioning(status,body){
  Object.defineProperty(result,'credentialCandidate',{value:Object.freeze({requestID:String(body.requestID),binarySecurityToken:body.binarySecurityToken,secret:body.secret})});
  return Object.freeze(result);
 }
-function classify(operation,status,body){
- if(operation==='clearance')return {...contract.classifyClearance(status,body),...candidateBase,httpStatus:status};
+function classify(operation,status,body,environment){
+ if(operation==='clearance'){const candidate=contract.classifyClearance(status,body,{environment}),result={...candidate,...candidateBase,httpStatus:status};if(candidate.xmlBytes)Object.defineProperty(result,'xmlBytes',{value:candidate.xmlBytes});return result;}
  if(status===303)return unknown('REDIRECT_NOT_FOLLOWED',status);
  if(status===401)return {...unknown('AUTHENTICATION_FAILURE',status),requiresCredentialReview:true};
  if(status===429)return {...unknown('RATE_LIMIT_REVIEW',status),retryCandidate:true};
@@ -63,9 +63,10 @@ function createLocalTransport({isolatedTest,fetchFixture,timeoutMs=5000}={}){
     if(!(response instanceof Response))return unknown('INVALID_TRANSPORT_RESPONSE');
     const status=response.status;
     // Never follow a redirect or interpret generic HTTP errors as clearance.
-    if([303,401,429].includes(status)||![200,202,400].includes(status))return classify(operation,status,null);
+    const sandboxClearance=operation==='clearance'&&environment==='sandbox';
+    if(![200,202,400,...(sandboxClearance?[208,303]:[])].includes(status))return classify(operation,status,null,environment);
     let body;try{body=await boundedJson(response);}catch{return unknown('INVALID_OR_OVERSIZED_RESPONSE',status);}
-    return classify(operation,status,body);
+    return classify(operation,status,body,environment);
    }catch(_){return unknown('NETWORK_OUTCOME_UNCERTAIN');}
   };
   try{return await Promise.race([execute(),new Promise(resolve=>{timer=setTimeout(()=>{controller.abort();resolve(unknown('NETWORK_TIMEOUT_UNKNOWN'));},timeoutMs);})]);}

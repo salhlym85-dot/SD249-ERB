@@ -1,11 +1,15 @@
 'use strict';
 // Offline API contract tests only. The published FATOORA manual (pp.30–31)
 // identifies the endpoints and Developer Portal manual (Nov 2022, 2.3.10)
-// documents request shapes. The current live Swagger could not be retrieved.
+// documents request shapes. A user-supplied rendered Sandbox clearance
+// Swagger (release 2.1.0) provides documentary evidence for clearance only;
+// actual live retrieval, other operations and production remain unverified.
 // Do not enable any network transport on the strength of these examples.
 const {Buffer}=require('node:buffer');
 const {decodeBase64}=require('./zatca-returned-artifact');
 const CsrWire=require('./zatca-csr-wire');
+const SANDBOX_CLEARANCE_ROOT='https://gw-fatoora.zatca.gov.sa/e-invoicing/developer-portal';
+const SANDBOX_DEACTIVATION='Clearance is deactiviated. Please use the /invoices/reporting/single endpoint instead.';
 const ROOT=Object.freeze({
  simulation:'https://gw-fatoora.zatca.gov.sa/e-invoicing/simulation',
  production:'https://gw-fatoora.zatca.gov.sa/e-invoicing/core'
@@ -28,6 +32,7 @@ function describeHistoricalSandboxCompliance(){
  return Object.freeze({method:'POST',url:'https://gw-apic-gov.gazt.gov.sa/e-invoicing/developer-portal/compliance',documentationVersion:'November 2022',historicalExampleOnly:true,liveEnabled:false,currentSwaggerVerified:false});
 }
 function describe(operation,environment){
+ if(environment==='sandbox'){if(operation!=='clearance')fail('Sandbox operation documentation not verified');return {method:'POST',url:SANDBOX_CLEARANCE_ROOT+OPERATIONS.clearance.path,liveEnabled:false,currentSwaggerVerified:false,sandboxRenderedSwaggerDocumented:true,sandboxRelease:'2.1.0'};}
  if(!ops.includes(operation)||!Object.hasOwn(ROOT,environment))fail('Unknown or unverified operation/environment');
  const o=OPERATIONS[operation];
  return {method:o.method,url:ROOT[environment]+o.path,liveEnabled:false,currentSwaggerVerified:false};
@@ -36,7 +41,7 @@ function describe(operation,environment){
 // eventual transport must still protect credentials. Only isolated test input
 // can build these offline examples; no request is ever sent by this module.
 function prepare(operation,environment,input={}){
- if(process.env.NODE_ENV!=='test'||input.testOnly!==true||environment!=='simulation')fail('Live and production API contract execution disabled');
+ if(process.env.NODE_ENV!=='test'||input.testOnly!==true||!['simulation','sandbox'].includes(environment))fail('Live and production API contract execution disabled');
  const meta=describe(operation,environment),o=OPERATIONS[operation];
  const language=input.language||'en';if(!['en','ar'].includes(language))fail('Unsupported response language');
  const headers={'Accept-Version':'V2','Accept-Language':language,'Content-Type':'application/json',Accept:'application/json'};
@@ -60,36 +65,38 @@ function prepare(operation,environment,input={}){
  Object.defineProperties(request,{headers:{value:Object.freeze(headers)},body:{value:Object.freeze(body)}});
  return Object.freeze(request);
 }
-function messages(value){
+function messages(value,strictType=null){
  if(!Array.isArray(value)||value.length>1000)return null;
- if(value.some(x=>!x||typeof x!=='object'||typeof x.code!=='string'||!x.code||x.code.length>200||typeof x.message!=='string'||x.message.length>4000||typeof x.status!=='string'))return null;
+ if(value.some(x=>!x||typeof x!=='object'||typeof x.code!=='string'||!x.code||x.code.length>200||typeof x.message!=='string'||x.message.length>4000||typeof x.status!=='string'||strictType&&(x.type!==strictType||x.status!==(strictType==='INFO'?'PASS':strictType)||typeof x.category!=='string'||!x.category||x.category.length>200)))return null;
  return value.map(x=>({code:x.code,message:x.message,status:x.status,type:typeof x.type==='string'?x.type:null,category:typeof x.category==='string'?x.category:null}));
 }
-function parseValidation(body){
- const v=body?.validationResults;if(!v||!['PASS','WARNING','ERROR'].includes(v.status))return null;
- const info=messages(v.infoMessages),warnings=messages(v.warningMessages),errors=messages(v.errorMessages);
- if(!info||!warnings||!errors)return null;
+function parseValidation(body,{sandboxStrict=false}={}){
+ const v=body?.validationResults;if(!v||!['PASS','WARNING','ERROR'].includes(v.status)||sandboxStrict&&(Array.isArray(v)||Object.hasOwn(v,'erroMessages')||Object.hasOwn(v,'erros')))return null;
+ const info=messages(v.infoMessages,sandboxStrict?'INFO':null),warnings=messages(v.warningMessages,sandboxStrict?'WARNING':null),errors=messages(v.errorMessages,sandboxStrict?'ERROR':null);
+ if(!info||!warnings||!errors||sandboxStrict&&JSON.stringify({info,warnings,errors}).length>256*1024)return null;
  return {status:v.status,info,warnings,errors};
 }
-function classifyClearance(httpStatus,body){
+function classifyClearance(httpStatus,body,{environment}={}){
  // A documented success candidate is NOT official evidence. The caller must
  // authenticate transport, validate current response schema and verify the
  // returned XML association and trust. No state transition is authorized here.
- const base={officialClearanceVerified:false,currentSwaggerVerified:false,permitsFinalization:false};
+ const sandbox=environment==='sandbox';
+ const base={officialClearanceVerified:false,currentSwaggerVerified:false,permitsFinalization:false,...(sandbox?{sandboxRenderedSwaggerDocumented:true}: {})};
  const unknown=reason=>({...base,classification:'CLEARANCE_UNKNOWN',reason});
- if(httpStatus===303)return {...unknown('HTTP_303_REQUIRES_VERIFIED_AUTHORITY_DISABLEMENT'),fallbackCandidate:true};
+ if(httpStatus===303)return sandbox&&body&&typeof body==='object'&&!Array.isArray(body)&&Object.keys(body).length===1&&body.message===SANDBOX_DEACTIVATION?{...unknown('SANDBOX_DOCUMENTED_DISABLEMENT_REQUIRES_AUTHORITY_VERIFICATION'),fallbackCandidate:true}:unknown('UNVERIFIED_CLEARANCE_DISABLEMENT');
  if(httpStatus===401)return {...unknown('AUTHENTICATION_FAILURE'),requiresCredentialReview:true};
  if(httpStatus===429)return {...unknown('RATE_LIMIT_REVIEW'),retryCandidate:true};
- if(![200,202,400].includes(httpStatus))return unknown('NO_DEFINITIVE_OFFICIAL_OUTCOME');
- const validation=parseValidation(body);
+ if(![200,202,400,...(sandbox?[208]:[])].includes(httpStatus))return unknown('NO_DEFINITIVE_OFFICIAL_OUTCOME');
+ const validation=parseValidation(body,{sandboxStrict:sandbox});
  if(!validation)return unknown('UNVERIFIED_RESPONSE_SCHEMA');
- if([200,202].includes(httpStatus)&&body.clearanceStatus==='CLEARED'&&['PASS','WARNING'].includes(validation.status)&&!validation.errors.length){
+ if([200,202,...(sandbox?[208]:[])].includes(httpStatus)&&body.clearanceStatus==='CLEARED'&&['PASS','WARNING'].includes(validation.status)&&!validation.errors.length){
   if((validation.status==='WARNING')!==Boolean(validation.warnings.length)||(httpStatus===202)!==(validation.status==='WARNING'))return unknown('INCONSISTENT_WARNING_STATUS');
   let xmlBytes;try{xmlBytes=decodeBase64(body.clearedInvoice);}catch{return unknown('MISSING_OR_INVALID_CLEARED_XML');}
-  return {...base,classification:'CLEARANCE_CANDIDATE',warnings:validation.warnings,xmlBytes,validation};
+  const candidate={...base,classification:httpStatus===208?'DUPLICATE_CLEARANCE_CANDIDATE':'CLEARANCE_CANDIDATE',warnings:validation.warnings,validation};
+  Object.defineProperty(candidate,'xmlBytes',{value:xmlBytes});return candidate;
  }
- if(httpStatus===400&&validation.status==='ERROR'&&validation.errors.length&&body.clearanceStatus!=='CLEARED')
+ if(httpStatus===400&&validation.status==='ERROR'&&validation.errors.length&&body.clearanceStatus==='NOT_CLEARED'&&body.clearedInvoice===null&&!validation.warnings.length)
   return {...base,classification:'REJECTION_CANDIDATE',validation};
  return unknown('INCONSISTENT_RESPONSE_FIELDS');
 }
-module.exports={describe,describeHistoricalSandboxCompliance,prepare,classifyClearance,parseValidation};
+module.exports={describe,describeHistoricalSandboxCompliance,prepare,classifyClearance,parseValidation,SANDBOX_DEACTIVATION};
