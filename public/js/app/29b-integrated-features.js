@@ -632,7 +632,7 @@ const deny=()=>toast('Not permitted. Contact your administrator.',true);
           <td><div class="ax-btns"><button class="ghost" onclick="erpBcReprint('${pesc(r.id)}')">Reprint</button>${r.status==='sent'?`<button onclick="erpBcReply('${pesc(r.id)}','agreed')">${ERPText.markupLabel("Agreed")}</button><button class="ghost" onclick="erpBcReply('${pesc(r.id)}','disputed')">${ERPText.markupLabel("Disputed")}</button>`:`<button class="ghost" onclick="erpBcReply('${pesc(r.id)}','sent')">Undo reply</button>`}</div></td></tr>`).join('')}</tbody></table>`
         :'<div class="ax-empty"><b>No letters yet</b>Print a letter above — it is numbered and listed here.</div>'}</div></div>`;
   }
-  window.erpBcKind=k=>{ BC.kind=k; BC.sel={}; const g=get('go'); if(get('view')!=='balconf') g('balconf'); else get('render')(); };
+  window.erpBcKind=k=>{ BC.kind=k; if(typeof ui!=='undefined') ui.partySide=k; BC.sel={}; const g=get('go'); if(get('view')!=='balconf') g('balconf'); else get('render')(); };
   window.erpBcQ=q=>{ BC.q=q; get('render')(); };
   window.erpBcNz=v=>{ BC.onlyNonZero=v; get('render')(); };
   window.erpBcSel=(id,v)=>{ if(v) BC.sel[id]=1; else delete BC.sel[id]; get('render')(); };

@@ -92,7 +92,8 @@ const ACC_MENU=[
    {h:'Online Payments'},{l:'Payment Providers',off:1},{l:'Payment Methods',off:1},
    {h:'Analytic Accounting'},{l:'Analytic Distribution Models',off:1},{l:'Analytic Accounts',off:1},{l:'Analytic Plans',off:1}]}
 ];
-function ddGo(v,anchor){ go(v); if(anchor) setTimeout(()=>document.getElementById(anchor)?.scrollIntoView({block:'start'}),50); }
+// The party list and balance confirmations serve both sides; remember which menu opened them.
+function ddGo(v,anchor){ if(v==='parties') ui.partySide=anchor==='sec-sup'?'sup':'cust'; go(v); if(anchor) setTimeout(()=>document.getElementById(anchor)?.scrollIntoView({block:'start'}),50); }
 const ACC_MENU_META={
  dash:['info','Financial overview'],cust:['users','Customer invoices, payments and balances'],vend:['users','Supplier bills, payments and balances'],acc:['file','Journals, entries, ledgers and assets'],rev:['check','Review accounting records and checks'],fup:['message','Outstanding items and follow-ups'],rep:['file','Financial statements and tax returns'],cfg:['settings','Account and journal configuration']
 };
@@ -111,7 +112,7 @@ function navHtmlCore(){
   if(view==='home')return '<span class="appname">'+ERPText.markupLabel("Apps")+'</span>';
   const app=appOfView(view);ui.app=app;
   if(app==='accounting'){
-    const grp=({gll:'rep',fincompare:'rep',cashforecast:'rep'}[view]||ACC_GROUP[view]||view);
+    const grp=(view==='parties'||view==='balconf')&&ui.partySide==='sup'?'vend':({gll:'rep',fincompare:'rep',cashforecast:'rep'}[view]||ACC_GROUP[view]||view);
     const top=ACC_MENU.filter(m=>m.items?m.items.some(it=>!it.h&&!it.off&&allowedMenu(it)):canView(m.v)).map(m=>m.items?ddHtml(m,grp):`<button class="acc-nav-button ${grp===m.k?'on':''}" onclick="go('${m.v}')">${accIcon((ACC_MENU_META[m.k]||['info'])[0])}<span>${esc(ERPText.text(m.l))}</span></button>`).join('');
     return `<span class="appname acc-appname">${ERPText.markupLabel("Accounting")}</span><div class="menu accounting-menu">${top}</div>`;
   }

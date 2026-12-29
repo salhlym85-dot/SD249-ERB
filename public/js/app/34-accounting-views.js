@@ -439,7 +439,7 @@ for(const k of Object.keys(AV)){
     return avList(k,AV[k],base?avTop(k,base):'');
   };
 }
-if(typeof ACC_GROUP!=='undefined')ACC_GROUP.cnl='trx';
+if(typeof ACC_GROUP!=='undefined')ACC_GROUP.cnl='cust';
 if(typeof ACC_MENU!=='undefined')for(const m of ACC_MENU)for(const it of m.items||[])if(/ddGo\('inv','sec-cn'\)/.test(it.js||''))it.js="ddGo('cnl')";
 if(typeof go==='function'){const avGoBase=go;go=function(v,w){if(v!==view)for(const k of Object.keys(AV))if(k!==v)avState(k).open='';return avGoBase(v,w);};}
 

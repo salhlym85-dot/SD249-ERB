@@ -88,7 +88,7 @@ const {server}=require(repo+'/server/server');const {chromium}=require(process.e
 
   /* ---- the screen: Accounting › Reports › Statement of accounts ---- */
   assert.equal(await flush(),null);
-  assert.ok(await p.evaluate(()=>ACC_MENU.find(m=>m.k==='rep').items.some(i=>i.l==='Statement of Accounts')&&!ACC_MENU.find(m=>m.k==='trx').items.some(i=>/statement/i.test(i.l||''))));
+  assert.ok(await p.evaluate(()=>ACC_MENU.find(m=>m.k==='rep').items.some(i=>i.l==='Statement of Accounts')&&!ACC_MENU.some(m=>m.k==='trx')&&!ACC_MENU.filter(m=>m.k==='cust'||m.k==='vend').some(m=>m.items.some(i=>/statement/i.test(i.l||'')))));
   await p.evaluate(()=>{stm={kind:'cust',id:'',from:S.fyStart,to:today()};soaOpen();});
   assert.equal(await p.locator('.rc-head h2').innerText(),'Statement of accounts');
   assert.equal(await p.locator('[data-soa-pdf]').innerText(),'Print all (PDF)','without a customer: every statement in one PDF');

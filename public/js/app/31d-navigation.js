@@ -26,14 +26,10 @@ if(typeof ACC_MENU!=='undefined'){
   const old=Object.fromEntries(ACC_MENU.map(m=>[m.k,m]));
   const next=[
     {k:'dash',l:'Dashboard',v:'dash'},
-    {k:'trx',l:'Transactions',items:[
-      {h:'Customers'},{l:'Customer Invoices',js:"ddGo('inv')"},{l:'Customer Receipts',js:"ddGo('payin')"},{l:'Customer Credit Notes',js:"ddGo('inv','sec-cn')"},{l:'Customer Debit Notes',off:1},{l:'Customer Refunds',off:1},
-      {h:'Suppliers'},{l:'Supplier Invoices',js:"ddGo('bill')"},{l:'Supplier Payments',js:"ddGo('payout')"},{l:'Supplier Credit Notes',off:1},{l:'Supplier Debit Notes',off:1},{l:'Supplier Refunds',off:1},
-      {h:'Employees and requests'},{l:'Employee Expenses',js:"cyGo('xflow','expenses')"},{l:'Employee Advances',js:"go('hrloans','hr')"},{l:'Payment Requests',js:"ddGo('payreq')"},
-      {h:'Workflow'},{l:'Payments & Receipts',js:"ddGo('tflow')"}]},
-    old.cust,old.vend,
+    // Customer and supplier documents are listed once, under Customers and Vendors (owner, 29 Dec 2026).
+    old.cust,old.vend&&{...old.vend,items:old.vend.items.flatMap(it=>it.l==='Employee Expenses'?[it,{l:'Employee Advances',js:"go('hrloans','hr')"}]:[it])},
     {k:'acc',l:'Journals & Accounts',items:[
-      {h:'Chart of accounts and entries'},{l:'Chart of Accounts',js:"ddGo('coa')"},{l:'Journal Entries',js:"ddGo('je')"},{l:'Receipt / Payment Vouchers',js:"ddGo('vouch')"},
+      {h:'Chart of accounts and entries'},{l:'Chart of Accounts',js:"ddGo('coa')"},{l:'Journal Entries',js:"ddGo('je')"},{l:'Receipt / Payment Vouchers',js:"ddGo('vouch')"},{l:'Payments & Receipts',js:"ddGo('tflow')"},
       {h:'Journals'},{l:'Sales',js:"openJournal('INV')"},{l:'Purchases',js:"openJournal('BILL')"},{l:'Bank and Cash',js:"openJournal('BANK')"},{l:'Miscellaneous',js:"openJournal('MISC')"},{l:'Cash Registers',js:"openJournal('CASH')"},
       {h:'Fixed assets'},{l:'Assets and depreciation',js:"ddGo('fa')"}]},
     {k:'rev',l:'Approvals & Review',items:[
@@ -41,11 +37,12 @@ if(typeof ACC_MENU!=='undefined'){
       {h:'Review'},{l:'Accounting review',js:"ddGo('vrev')"},{l:'Reconciliation & Period Close',js:"ddGo('financeops')"}]},
     {k:'fup',l:'Collections & Follow-Ups',v:'fup'},
     {...old.rep,l:'Reports',items:[{l:'Reporting center',js:"rcHome()"},...(Array.isArray(old.rep.items)?old.rep.items:[])]},
-    {...old.cfg,l:'Settings'}
+    // Account Reports, Chart of Accounts and Assets already sit under Reports and Journals & Accounts.
+    old.cfg&&{...old.cfg,l:'Settings',items:old.cfg.items.filter(it=>!['Account Reports','Chart of Accounts','Assets'].includes(it.l)&&it.h!=='Financial Reports')}
   ].filter(Boolean);
   ACC_MENU.splice(0,ACC_MENU.length,...next);
-  if(typeof ACC_MENU_META!=='undefined')Object.assign(ACC_MENU_META,{trx:['file','Customer, supplier and employee transactions'],acc:['file','Chart of accounts, journal entries and journals'],rev:['check','Approval queue, accounting review, reconciliation and period close'],fup:['users','Collections and customer follow-ups'],rep:['file','Financial, ageing, tax and operational reports'],cfg:['info','Accounting configuration']});
-  if(typeof ACC_GROUP!=='undefined')Object.assign(ACC_GROUP,{tflow:'trx',inv:'trx',payin:'trx',bill:'trx',payout:'trx',payreq:'trx',xflow:'trx',vrev:'rev',financeops:'rev',apflow:'rev',coa:'acc',je:'acc',vouch:'acc',gll:'rep',glr:'rep',stm:'rep',tbw:'acc',pl:'acc',bsh:'acc',fa:'acc'});
+  if(typeof ACC_MENU_META!=='undefined')Object.assign(ACC_MENU_META,{acc:['file','Chart of accounts, journal entries and journals'],rev:['check','Approval queue, accounting review, reconciliation and period close'],fup:['users','Collections and customer follow-ups'],rep:['file','Financial, ageing, tax and operational reports'],cfg:['info','Accounting configuration']});
+  if(typeof ACC_GROUP!=='undefined')Object.assign(ACC_GROUP,{tflow:'acc',inv:'cust',payin:'cust',bill:'vend',payout:'vend',payreq:'vend',xflow:'vend',vrev:'rev',financeops:'rev',apflow:'rev',coa:'acc',je:'acc',vouch:'acc',gll:'rep',glr:'rep',stm:'rep',tbw:'acc',pl:'acc',bsh:'acc',fa:'acc'});
 }
 
 /* ---- Purchase Dashboard (2.2) ----

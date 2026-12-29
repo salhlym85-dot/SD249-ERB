@@ -25,7 +25,7 @@ const {server}=require(repo+'/server/server');const {chromium}=require(process.e
  assert.equal((await p.request.fetch('/api/data',{method:'PUT',data:{baseRev:0,data:seed},headers:{'X-ERP':'1'}})).status(),200);
  await p.goto('/');await p.waitForFunction(()=>window.ERPCloud?.state?.lastLocal&&typeof VIEWS!=='undefined');
 
- // One screen inside the ERP: the same Employee Expenses screen from HR and from Accounting > Transactions.
+ // One screen inside the ERP: the same Employee Expenses screen from HR and from Accounting > Vendors.
  await p.evaluate(()=>go('hrdash','hr'));
  await p.locator('#nav').getByRole('button',{name:'Employee Expenses',exact:true}).click();
  assert.equal(await p.evaluate(()=>view),'hrexp');
@@ -129,7 +129,7 @@ const {server}=require(repo+'/server/server');const {chromium}=require(process.e
  assert.equal(await p.evaluate(()=>S.settings.expenseAccounts.FUL),'5010','other mappings kept');
  console.log('PASS reports with grouping and Excel; categories with accounts');
 
- // Accounting > Transactions > Employee Expenses opens the same screen; Arabic.
+ // Accounting > Vendors > Employee Expenses opens the same screen; Arabic.
  await p.evaluate(()=>go('dash','accounting'));
  await p.evaluate(()=>{const it=ACC_MENU.flatMap(m=>m.items||[]).find(i=>i.l==='Employee Expenses');eval(it.js);});
  assert.equal(await p.evaluate(()=>[view,ui.app].join()),'hrexp,accounting');
