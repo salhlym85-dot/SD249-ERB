@@ -8,7 +8,15 @@ import Recognition from '../../server/zatca-local-advance-recognition.js';
 import Record from '../../server/zatca-advance-recognition-record.js';
 import Reports from '../../public/js/fiscal-note-report.js';
 import Receipt from '../../server/zatca-posting-receipt.js';
-import {INITIAL_PIH} from '../../server/zatca-store.js';
+import {INITIAL_PIH,COMPANY,FiscalStore} from '../../server/zatca-store.js';
+import Recovery from '../../server/zatca-recovery-checkpoint.js';
+import UBL from '../../server/zatca-ubl.js';
+import BindingSchema from '../../server/zatca-isolated-binding-schema.js';
+import BoundIssue from '../../server/zatca-bound-advance-issue.js';
+import Life from '../../server/zatca-local-lifecycle.js';
+import {invoiceHash,validate as validateXml} from '../../worker/zatca-runtime-provider.mjs';
+import {randomUUID} from 'node:crypto';
+import {Buffer} from 'node:buffer';
 import empty from '../../seed/empty-company.json';
 const actor='synthetic',user={role:'admin',username:actor,name:'Synthetic administrator'},env='sandbox',auth=Object.freeze({isolatedTest:true});
 const check=(v,m)=>{if(!v)throw Error(m);};
@@ -36,6 +44,31 @@ function verify(w){
  check(w.rows('SELECT * FROM zatca_document_sequences').every(s=>s.icv===0&&s.last_hash===INITIAL_PIH),'Unexpected sequence');
  check(w.one('SELECT COUNT(*) AS n FROM zatca_advance_recognition_receipts').n===2&&w.one('SELECT COUNT(*) AS n FROM zatca_advance_reservations').n===1,'Durable receipt/reservation count differs');
  return {status:'VERIFIED_LOCAL_WORKER_ONLY',revision:cur.meta.rev,ledger:[230,-200,-30,0],basis:200,vat:30,hash:Receipt.hash(d),clearance:false,production:false};
+}
+const schemaRows=db=>db.rows("SELECT type,name,tbl_name,sql FROM sqlite_master WHERE sql IS NOT NULL AND name LIKE 'zatca_%' ORDER BY type,name");
+const encode=v=>v instanceof ArrayBuffer||v instanceof Uint8Array?{$blob:Buffer.from(v).toString('base64')}:v;
+const decode=v=>v&&typeof v==='object'&&typeof v.$blob==='string'?Uint8Array.from(Buffer.from(v.$blob,'base64')).buffer:v;
+const tableRows=(db,n)=>db.rows('SELECT rowid AS _rehearsal_rowid,* FROM '+n+' ORDER BY rowid').map(r=>Object.fromEntries(Object.entries(r).map(([k,v])=>[k,encode(v)])));
+function sourceSnapshot(w){
+ const before=w.current(),cp=Recovery.checkpoint(w.zatca,before,{isolatedTest:true,canonicalHash:invoiceHash}),schema=schemaRows(w),tables=Object.fromEntries(schema.filter(x=>x.type==='table').map(x=>[x.name,tableRows(w,x.name)])),after=w.current();
+ check(Receipt.hash(before)===Receipt.hash(after)&&cp.anchor===Recovery.checkpoint(w.zatca,after,{isolatedTest:true,canonicalHash:invoiceHash}).anchor,'Source changed during export');
+ const body={schema,tables,erp:before,sourceAnchor:cp.anchor,officialClearanceVerified:false};return {...body,snapshotHash:Receipt.hash(body)};
+}
+function seedPrior(w){
+ if(w.one("SELECT id FROM zatca_documents WHERE business_id='STAGED-PRIOR'"))return;
+ const data=w.current().data,p={name:'شركة اختبار',vatNo:'300000000000003',idScheme:'CRN',idNumber:'1234567890',street:'Synthetic street',building:'1234',district:'District',postal:'34425',city:'الخبر',country:'SA'};
+ const snapshot={businessNumber:'STAGED-PRIOR',documentType:'388',flags:{thirdParty:false,nominal:false,exported:false,summary:false,selfBilled:false},seller:p,buyer:{...p,name:'Synthetic buyer',vatNo:'300000000000013',idNumber:'9876543210'},supplyDate:'2026-12-28',financial:{lines:[{description:'Earlier synthetic invoice',unitCode:'PCE',quantity:'1',unitPrice:'100.00',category:'S',rate:'15'}]},storedTotals:{net:'100.00',vat:'15.00',total:'115.00'}};
+ const issue=(replacesId,input=snapshot,originalId=null,businessId='STAGED-PRIOR')=>{const seq=w.zatca.sequence(env,'ADV-TEST'),issuedAt=new Date().toISOString(),sa=new Date(Date.parse(issuedAt)+10800000).toISOString(),identity={uuid:randomUUID(),icv:seq.icv+1,pih:seq.pih,issueDate:sa.slice(0,10),issueTime:sa.slice(11,19)},result=UBL.generate(input,identity);
+ return w.zatca.commitGenerated({environment:env,egsId:'ADV-TEST',businessId,businessNumber:input.businessNumber,documentType:input.documentType,uuid:identity.uuid,expectedCounter:seq.icv,pih:seq.pih,invoiceHash:invoiceHash(result.xml),issuedAt,issueDate:identity.issueDate,issueTime:identity.issueTime,snapshot:{...input,calculation:result.calculation},xml:result.xml,validations:[validateXml(result.xml)],replacesId,originalId},actor);};
+ const first=issue(null),flow=new Life.LocalFiscalLifecycle(w.zatca,{canonicalHash:invoiceHash,isolatedTest:true});flow.queue(env,first.id,actor);const a=flow.claim(env,first.id,actor);flow.finish(env,first.id,a.attemptId,{testOnly:true,outcome:'REJECTED',explicitRejection:true,httpStatus:400,code:'TEST_REJECTED'},actor);
+ const corrected=issue(first.id),d=w.one('SELECT * FROM zatca_documents WHERE id=?',corrected.id),xml=Buffer.from(d.submitted_xml).toString('utf8'),time=new Date(d.issue_date+'T'+d.issue_time+'+03:00').toISOString().replace('.000Z','Z'),values=[p.name,p.vatNo,time,'115.00','15.00',Buffer.from(d.invoice_hash,'base64'),Buffer.from('synthetic signature'),Buffer.from('synthetic public key')];
+ const qr=Buffer.concat(values.map((x,i)=>{const b=Buffer.isBuffer(x)?x:Buffer.from(x);return Buffer.concat([Buffer.from([i+1,b.length]),b]);})).toString('base64');
+ const stamp='<ext:UBLExtensions><ext:UBLExtension><ext:ExtensionContent><ds:Signature xmlns:ds="http://www.w3.org/2000/09/xmldsig#"><ds:SignatureValue>c3ludGhldGlj</ds:SignatureValue></ds:Signature></ext:ExtensionContent></ext:UBLExtension></ext:UBLExtensions>';
+ const ref='<cac:AdditionalDocumentReference><cbc:ID>QR</cbc:ID><cac:Attachment><cbc:EmbeddedDocumentBinaryObject mimeCode="text/plain">'+qr+'</cbc:EmbeddedDocumentBinaryObject></cac:Attachment></cac:AdditionalDocumentReference>';
+ flow.queue(env,corrected.id,actor);const claim=flow.claim(env,corrected.id,actor);
+ flow.finish(env,corrected.id,claim.attemptId,{testOnly:true,outcome:'CLEARED',mockAuthorityConfirmed:true,httpStatus:200,code:'SYNTHETIC_ONLY',clearedXml:Buffer.from(xml.replace('<cbc:ProfileID>',stamp+ref+'<cbc:ProfileID>'))},actor);
+ for(const type of ['381','383'])issue(null,{...snapshot,businessNumber:'STAGED-NOTE-'+type,documentType:type,originalNumber:snapshot.businessNumber,correctionReason:'Synthetic correction',paymentMeans:'30'},corrected.id,'STAGED-NOTE-'+type);
+ check(data.invoices.length===0,'Source ERP altered by synthetic history');
 }
 export class RecognitionTestObject extends DurableObject{
  constructor(ctx,bindings){super(ctx,bindings);this.w=new ErpStore(ctx.storage);this.bindings=bindings;}
@@ -73,8 +106,73 @@ export class RecognitionTestObject extends DurableObject{
     return Response.json(verify(w));
    }
    if(path==='/verify')return Response.json(verify(w));
+   if(path==='/export-stage'){seedPrior(w);return Response.json(sourceSnapshot(w));}
    return new Response('Not found',{status:404});
   }catch(e){return Response.json({error:e.message},{status:500});}
  }
 }
-export default {fetch(request,bindings){return bindings.TEST_DO.get(bindings.TEST_DO.idFromName('isolated-synthetic-only')).fetch(request);}};
+// A distinct isolated SQLite DO, intentionally *not* the application's
+// ErpStore constructor: it cannot open v12 via normal startup. No actual
+// production routing, source DDL, cross-DO atomicity or cutover is asserted.
+const order=['zatca_schema_version','zatca_settings','zatca_egs_units','zatca_certificates','zatca_document_sequences','zatca_documents','zatca_document_state','zatca_submission_attempts','zatca_validation_results','zatca_document_artifacts','zatca_audit_logs','zatca_outbox','zatca_posting_intents','zatca_posting_receipts','zatca_fulfillment_reservations','zatca_note_reservations','zatca_onboarding_profiles','zatca_local_pdf_attempts','zatca_local_pdf_parts','zatca_advance_sources','zatca_advance_reservations','zatca_advance_allocations','zatca_advance_reservation_cancellations','zatca_advance_source_cancellations','zatca_advance_recognition_intents','zatca_advance_recognition_receipts'];
+export class StageTestObject extends DurableObject{
+ constructor(ctx,bindings){super(ctx,bindings);this.bindings=bindings;const sql=ctx.storage.sql;this.db={exec:(q,...p)=>sql.exec(q,...p),rows:(q,...p)=>sql.exec(q,...p).toArray(),one:(q,...p)=>sql.exec(q,...p).toArray()[0]??null,tx:fn=>ctx.storage.transactionSync(fn)};this.store={db:this.db,audit:(environment,egs,doc,action,who,detail)=>this.db.exec('INSERT INTO zatca_audit_logs VALUES(?,?,?,?,?,?,?,?,?)',randomUUID(),COMPANY,environment,egs,doc,action,who,new Date().toISOString(),JSON.stringify(detail))};}
+ async fetch(request){
+  if(request.method!=='POST'||!this.bindings.ISOLATED_RUNTIME_TEST||request.headers.get('x-test-token')!==this.bindings.ISOLATED_RUNTIME_TEST)return new Response('Denied',{status:403});
+  const db=this.db,path=new URL(request.url).pathname;
+  try{
+   if(path==='/stage/import'){
+    const {snapshot,expectedSchema,trustedSnapshotHash}=await request.json(),{snapshotHash,...body}=snapshot;
+    check(snapshotHash===trustedSnapshotHash&&Receipt.hash(body)===snapshotHash&&snapshot.officialClearanceVerified===false&&Receipt.hash(snapshot.schema)===Receipt.hash(expectedSchema),'Trusted isolated source schema/hash differs');
+    check(expectedSchema.filter(x=>x.type==='table').length===order.length&&order.every(n=>Object.hasOwn(snapshot.tables,n))&&snapshot.tables.zatca_certificates.length===0&&!snapshot.tables.zatca_documents.some(d=>d.environment==='production'),'Unrecognized fiscal table or live scope');
+    db.tx(()=>{
+     check(schemaRows(db).length===0,'Target must be a fresh isolated namespace');
+     const original="CHECK(document_type IN ('388','381','383'))",candidate="CHECK(document_type IN ('388','381','383','386'))";
+     for(const s of expectedSchema.filter(x=>x.type==='table')){
+      check(order.includes(s.name),'Unknown fiscal table');let ddl=s.sql;
+      if(s.name==='zatca_documents'){check(ddl.split(original).length===2,'Canonical check differs');ddl=ddl.replace(original,candidate);}db.exec(ddl);
+     }
+     for(const name of order)for(const r of snapshot.tables[name]){
+      const cols=Object.keys(r);check(cols.every(c=>/^[_a-z]+$/.test(c)),'Invalid fiscal column');db.exec('INSERT INTO '+name+' ('+cols.map(c=>c==='_rehearsal_rowid'?'rowid':c).join(',')+') VALUES ('+cols.map(()=>'?').join(',')+')',...Object.values(r).map(decode));
+     }
+     for(const s of expectedSchema.filter(x=>x.type!=='table'))db.exec(s.sql);
+     for(const name of order)check(Receipt.hash(tableRows(db,name))===Receipt.hash(snapshot.tables[name]),'Staging changed original rows: '+name);
+     db.exec('INSERT INTO zatca_schema_version VALUES(12,?)',new Date().toISOString());
+     BindingSchema.installAdvanceBindingSchema(db);
+     db.exec('CREATE TABLE stage_test_metadata(id INTEGER PRIMARY KEY CHECK(id=1),source_hash TEXT NOT NULL,payload_json TEXT NOT NULL)');
+     db.exec('INSERT INTO stage_test_metadata VALUES(1,?,?)',snapshotHash,JSON.stringify(snapshot));
+     check(db.rows('PRAGMA foreign_key_check').length===0,'Candidate FK violation');
+    });
+    throws(()=>new FiscalStore(db),/newer than the application/);
+    return Response.json({status:'ISOLATED_STAGE_IMPORTED',sourceHash:snapshotHash,officialClearanceVerified:false});
+   }
+   const m=db.one('SELECT * FROM stage_test_metadata WHERE id=1');check(m,'Candidate not imported');const snap=JSON.parse(m.payload_json),{snapshotHash,...body}=snap;check(snapshotHash===m.source_hash&&Receipt.hash(body)===snapshotHash,'Staging source evidence changed');
+   if(path==='/stage/issue'){
+    const input=await request.json(),result=BoundIssue.issueBoundAdvance(this.store,{environment:env,egsId:'ADV-TEST',sourceId:input.sourceId,replacesId:input.replacesId??null},snap.erp,actor,{isolatedTest:true,erpAnchor:snap.sourceAnchor,validate:validateXml,invoiceHash});
+    return Response.json(result);
+   }
+   if(path==='/stage/outcome'){
+    const input=await request.json();check(['REJECTED','UNKNOWN'].includes(input.outcome)&&db.one('SELECT document_id FROM zatca_advance_document_bindings WHERE document_id=?',input.documentId),'Bound synthetic outcome required');
+    const flow=new Life.LocalFiscalLifecycle(this.store,{canonicalHash:invoiceHash,isolatedTest:true});flow.queue(env,input.documentId,actor);const a=flow.claim(env,input.documentId,actor);
+    return Response.json(flow.finish(env,input.documentId,a.attemptId,{testOnly:true,outcome:input.outcome,explicitRejection:input.outcome==='REJECTED',httpStatus:input.outcome==='REJECTED'?400:null,code:'SYNTHETIC_'+input.outcome},actor));
+   }
+   if(path==='/stage/verify'){
+    Advance.verify(this.store,snap.erp);Recognition.verify(this.store,snap.erp,{forWrite:true});
+    const docs=db.rows('SELECT * FROM zatca_documents ORDER BY icv'),original=snap.tables.zatca_documents,tip=db.one("SELECT * FROM zatca_document_sequences WHERE environment='sandbox' AND egs_id='ADV-TEST'");
+    check(docs.length===original.length+3&&docs.at(-1).document_type==='386'&&docs.at(-1).icv===tip.icv&&docs.at(-1).invoice_hash===tip.last_hash,'Candidate chain tip differs');
+    check(Receipt.hash(tableRows(db,'zatca_submission_attempts').slice(0,snap.tables.zatca_submission_attempts.length))===Receipt.hash(snap.tables.zatca_submission_attempts),'Prior attempt history changed');
+    const originalRows=tableRows(db,'zatca_documents').slice(0,original.length);check(Receipt.hash(originalRows)===Receipt.hash(original),'Prior canonical rows changed');
+    for(const n of order.filter(x=>!['zatca_schema_version','zatca_document_sequences','zatca_documents','zatca_document_state','zatca_submission_attempts','zatca_validation_results','zatca_audit_logs','zatca_outbox'].includes(x)))check(Receipt.hash(tableRows(db,n))===Receipt.hash(snap.tables[n]),'Existing source evidence changed: '+n);
+    let prev=INITIAL_PIH;for(const d of docs){check(d.pih===prev&&invoiceHash(Buffer.from(d.submitted_xml).toString('utf8'))===d.invoice_hash,'Candidate XML hash chain differs');prev=d.invoice_hash;}
+    const b=db.one('SELECT * FROM zatca_advance_document_bindings WHERE document_id=?',docs.at(-1).id);check(b&&db.one('SELECT COUNT(*) AS n FROM zatca_advance_document_bindings').n===3&&db.rows('PRAGMA foreign_key_check').length===0,'Candidate binding or foreign keys differ');
+    const generated=docs.slice(original.length),finalState=db.one('SELECT status FROM zatca_document_state WHERE document_id=?',docs.at(-1).id);
+    check(generated[2].replaces_id===generated[0].id&&db.one('SELECT status FROM zatca_document_state WHERE document_id=?',generated[0].id).status==='REJECTED'&&finalState.status==='CLEARANCE_UNKNOWN','Candidate rejection or uncertainty differs');
+    for(const r of db.rows('SELECT * FROM zatca_advance_document_bindings')){const s=db.one('SELECT * FROM zatca_advance_recognition_receipts WHERE source_id=?',r.source_id);check(s&&Receipt.hash(s)===r.receipt_hash&&s.marker_hash===r.marker_hash&&s.plan_hash===r.plan_hash,'Candidate recognition receipt fingerprint differs');}
+
+    return Response.json({status:'ISOLATED_STAGE_VERIFIED',sourceHash:snapshotHash,icv:tip.icv,hash:tip.last_hash,uuid:docs.at(-1).uuid,documentId:docs.at(-1).id,erpHash:Receipt.hash(snap.erp),officialClearanceVerified:false,production:false});
+   }
+   return new Response('Not found',{status:404});
+  }catch(e){return Response.json({error:e.message},{status:path==='/stage/issue'&&/already exists/.test(e.message)?409:500});}
+ }
+}
+export default {fetch(request,bindings){const path=new URL(request.url).pathname;if(path.startsWith('/stage/'))return bindings.STAGE_DO.get(bindings.STAGE_DO.idFromName('isolated-v12-synthetic-only')).fetch(request);return bindings.TEST_DO.get(bindings.TEST_DO.idFromName('isolated-synthetic-only')).fetch(request);}};
