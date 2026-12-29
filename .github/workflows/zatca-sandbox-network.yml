@@ -20,3 +20,5 @@ jobs:
         run: node tests/zatca-network-diagnostic.test.mjs
       - name: Read-only official endpoint reachability
         run: node tools/zatca/check-sandbox-network.mjs
+      - name: Verify current published SDK archive identity without executing it
+        run: python3 tools/zatca/check-published-sdk.py
