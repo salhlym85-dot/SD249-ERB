@@ -17,6 +17,11 @@ const issue=localIssuer(store,schemas),make=(number,more={})=>issue({environment
 const value=()=>source.prepare('SELECT id,uuid,icv,pih,invoice_hash,submitted_xml,xml_integrity_hash FROM zatca_documents ORDER BY icv').all();
 process.env.NODE_ENV='test';
 store.registerUnit({environment,egsId,serial:'SYNTHETIC'},actor);store.registerUnit({environment:'simulation',egsId,serial:'SYNTHETIC'},actor);
+const restricted=new DatabaseSync(':memory:');try{
+ const s=new Store.FiscalStore(sqliteAdapter(restricted));s.registerUnit({environment,egsId,serial:'SYNTHETIC'},actor);
+ const now=new Date().toISOString();restricted.prepare('INSERT INTO zatca_certificates VALUES(?,?,?,?,?,?,?,?,?,?,?,?)').run(randomUUID(),Store.COMPANY,environment,egsId,'COMPLIANCE','synthetic-fingerprint','synthetic-key-ref','synthetic-credential-ref',now,now,'LOCAL_TEST_ONLY',now);
+ assert.throws(()=>rehearse386Copy(restricted,{isolatedTest:true}),/Certificate-backed/);
+}finally{restricted.close();}
 try{
  const initial=await make('STORED-1'),flow=new Life.LocalFiscalLifecycle(store,{canonicalHash:invoiceHash,isolatedTest:true});
  flow.queue(environment,initial.id,actor);const attempt=flow.claim(environment,initial.id,actor);flow.finish(environment,initial.id,attempt.attemptId,{testOnly:true,outcome:'REJECTED',explicitRejection:true,httpStatus:400,code:'SYNTHETIC_REJECTION'},actor);

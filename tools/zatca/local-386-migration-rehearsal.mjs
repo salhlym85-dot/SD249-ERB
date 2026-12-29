@@ -16,15 +16,21 @@ export function rehearse386Copy(source,{isolatedTest=false}={}){
  const canonical=new DatabaseSync(':memory:');let target;
  try{
   new Store.FiscalStore(sqliteAdapter(canonical));
-  if(source.prepare('SELECT MAX(version) AS version FROM zatca_schema_version').get().version!==Store.SCHEMA_VERSION||Store.SCHEMA_VERSION!==11)fail('Unexpected source fiscal schema version');
-  const trusted=schema(canonical),actual=schema(source);
-  if(!isDeepStrictEqual(trusted,actual))fail('Source schema differs from reviewed v11 schema');
-  const tables=trusted.filter(x=>x.type==='table').map(x=>x.name);
+  const trusted=schema(canonical),tables=trusted.filter(x=>x.type==='table').map(x=>x.name);
   if(tables.length!==Recovery.allowedBackupTables.length||tables.some(n=>!Recovery.allowedBackupTables.includes(n)))fail('Unrecognized fiscal schema table');
-  if(source.prepare('PRAGMA foreign_key_check').all().length||source.prepare('PRAGMA integrity_check').get().integrity_check!=='ok')fail('Source database integrity check failed');
-  if(source.prepare("SELECT 1 FROM zatca_documents WHERE environment='production' LIMIT 1").get()||source.prepare('SELECT 1 FROM zatca_settings WHERE production_enabled<>0 LIMIT 1').get())fail('Live fiscal scope prohibited');
-  // Read a coherent snapshot. The source connection is never written.
-  source.exec('BEGIN');let contents;try{contents=new Map(tables.map(t=>[t,rows(source,t)]));source.exec('COMMIT');}catch(e){source.exec('ROLLBACK');throw e;}
+  // Every precheck and row copy observes one coherent read transaction.
+  // The source connection is never written and certificate-backed/official
+  // evidence cannot enter this local synthetic rehearsal.
+  source.exec('BEGIN');let contents;try{
+   if(source.prepare('SELECT MAX(version) AS version FROM zatca_schema_version').get().version!==Store.SCHEMA_VERSION||Store.SCHEMA_VERSION!==11)fail('Unexpected source fiscal schema version');
+   if(!isDeepStrictEqual(trusted,schema(source)))fail('Source schema differs from reviewed v11 schema');
+   if(source.prepare('PRAGMA foreign_key_check').all().length||source.prepare('PRAGMA integrity_check').get().integrity_check!=='ok')fail('Source database integrity check failed');
+   if(source.prepare("SELECT 1 FROM zatca_documents WHERE environment='production' LIMIT 1").get()||source.prepare('SELECT 1 FROM zatca_settings WHERE production_enabled<>0 LIMIT 1').get())fail('Live fiscal scope prohibited');
+   if(source.prepare('SELECT 1 FROM zatca_certificates LIMIT 1').get())fail('Certificate-backed fiscal rehearsal prohibited');
+   if(source.prepare("SELECT 1 FROM zatca_document_state s WHERE s.status='CLEARED' AND NOT EXISTS(SELECT 1 FROM zatca_validation_results v WHERE v.document_id=s.document_id AND v.validator='SYNTHETIC_CONTRACT_TEST_ONLY' AND json_extract(v.result_json,'$.officialClearanceVerified')=0) LIMIT 1").get())fail('Official or unverified cleared evidence prohibited');
+   if(source.prepare("SELECT 1 FROM zatca_submission_attempts WHERE outcome<>'STARTED' AND (response_json IS NULL OR COALESCE(json_extract(response_json,'$.testOnly'),0)<>1) LIMIT 1").get())fail('Non-synthetic submission evidence prohibited');
+   contents=new Map(tables.map(t=>[t,rows(source,t)]));source.exec('COMMIT');
+  }catch(e){source.exec('ROLLBACK');throw e;}
   target=new DatabaseSync(':memory:');target.exec('PRAGMA foreign_keys=ON; BEGIN; PRAGMA defer_foreign_keys=ON;');
   try{
    for(const t of trusted.filter(x=>x.type==='table')){
