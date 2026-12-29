@@ -111,6 +111,19 @@ export class RecognitionTestObject extends DurableObject{
     return Response.json(verify(w));
    }
    if(path==='/verify')return Response.json(verify(w));
+   if(path==='/extend-source'){
+    const current=w.current(),next=structuredClone(current.data),profile=next.customers[0].zatcaProfile;
+    check(!next.customers.some(c=>c.id==='C2'),'Second customer already exists');
+    next.customers.push({id:'C2',name:'Independent synthetic buyer',vatNo:'300000000000023',city:'الخبر',active:true,zatcaProfile:{...profile,idNumber:'9876543211'}});
+    next.directInvoiceDrafts.push({...structuredClone(next.directInvoiceDrafts[0]),id:'D2',no:'D2',customerId:'C2',lines:[{...next.directInvoiceDrafts[0].lines[0],price:500}]});
+    const id='RCPT-3',date='2026-12-01';next.payments.push({id,no:id,kind:'in',date,partnerId:'C2',amount:230,account:'1100',journal:'BANK',jeId:id,allocations:[],advance:230});next.journal.push({id,date,source:'RCPT',journal:'BANK',memo:'Independent synthetic unallocated receipt',lines:[{account:'1100',debit:230,credit:0},{account:'2290',partner:'C2',debit:0,credit:230}]});
+    w.commit(next,current,user,'Independent second synthetic customer');
+    const revision=w.current().meta.rev,source=Advance.registerWorker(w.zatca,env,{...registerInput(3,revision),draftId:'D2',taxable:'200.00',vat:'30.00'},actor,auth,w,user);
+    Recognition.prepareWorker(w.zatca,env,source.sourceId,actor,auth,w,user);Recognition.applyWorker(w.zatca,env,source.sourceId,actor,auth,w,user);
+    const reservation=Advance.reserveWorker(w.zatca,env,{requestId:'RUNTIME-PLAN-2',draftId:'D2',expectedRevision:w.current().meta.rev,allocations:[{sourceId:source.sourceId,taxable:'100.00',vat:'15.00'}]},actor,auth,w,user);
+    check(reservation.plan.tradeReceivable==='460.00','Second independent reservation differs');
+    return Response.json({sourceId:source.sourceId,reservationId:reservation.reservationId,revision:w.current().meta.rev});
+   }
    if(path==='/export-stage'){seedPrior(w);return Response.json(sourceSnapshot(w));}
    return new Response('Not found',{status:404});
   }catch(e){return Response.json({error:e.message},{status:500});}
@@ -148,17 +161,56 @@ export class StageTestObject extends DurableObject{
      db.exec('INSERT INTO stage_test_metadata VALUES(1,?,?)',snapshotHash,JSON.stringify(snapshot));
      db.exec('CREATE TABLE stage_erp_state(id INTEGER PRIMARY KEY CHECK(id=1),erp_revision INTEGER NOT NULL,state_json TEXT NOT NULL)');
      db.exec('INSERT INTO stage_erp_state VALUES(1,?,?)',snapshot.erp.meta.rev,JSON.stringify(snapshot.erp));
+     db.exec('CREATE TABLE stage_erp_checkpoints(revision INTEGER PRIMARY KEY,anchor TEXT NOT NULL UNIQUE,previous_anchor TEXT,erp_hash TEXT NOT NULL,operation TEXT NOT NULL UNIQUE,actor TEXT NOT NULL)');
+     db.exec('INSERT INTO stage_erp_checkpoints VALUES(?,?,?,?,?,?)',snapshot.erp.meta.rev,snapshot.sourceAnchor,null,Receipt.hash(snapshot.erp),'IMPORT',actor);
+     for(const op of ['UPDATE','DELETE'])db.exec(`CREATE TRIGGER stage_checkpoint_no_${op.toLowerCase()} BEFORE ${op} ON stage_erp_checkpoints BEGIN SELECT RAISE(ABORT,'Immutable stage checkpoint'); END`);
+     db.exec("CREATE TRIGGER stage_checkpoint_chain BEFORE INSERT ON stage_erp_checkpoints WHEN NEW.previous_anchor IS NULL OR NEW.revision<>(SELECT MAX(revision)+1 FROM stage_erp_checkpoints) OR NEW.previous_anchor<>(SELECT anchor FROM stage_erp_checkpoints ORDER BY revision DESC LIMIT 1) BEGIN SELECT RAISE(ABORT,'Invalid stage checkpoint predecessor'); END");
+     db.exec("CREATE TRIGGER stage_checkpoint_no_replace BEFORE INSERT ON stage_erp_checkpoints WHEN EXISTS(SELECT 1 FROM stage_erp_checkpoints c WHERE c.revision=NEW.revision OR c.anchor=NEW.anchor OR c.operation=NEW.operation) BEGIN SELECT RAISE(ABORT,'Stage checkpoint replacement prohibited'); END");
      check(db.rows('PRAGMA foreign_key_check').length===0,'Candidate FK violation');
     });
     throws(()=>new FiscalStore(db),/newer than the application/);
     return Response.json({status:'ISOLATED_STAGE_IMPORTED',sourceHash:snapshotHash,officialClearanceVerified:false});
    }
    const m=db.one('SELECT * FROM stage_test_metadata WHERE id=1');check(m,'Candidate not imported');const snap=JSON.parse(m.payload_json),{snapshotHash,...body}=snap;check(snapshotHash===m.source_hash&&Receipt.hash(body)===snapshotHash,'Staging source evidence changed');
+   const readERP=()=>{const r=db.one('SELECT * FROM stage_erp_state WHERE id=1'),erp=JSON.parse(r.state_json);check(erp.meta.rev===r.erp_revision,'Isolated stage ERP revision differs');return erp;};
+   const final=BoundFinal.createBoundFinal(this.store,{isolatedTest:true,validate:validateXml,invoiceHash});
+   function currentCheckpoint(erp=readERP()){
+    const entries=db.rows('SELECT * FROM stage_erp_checkpoints ORDER BY revision'),first=entries[0];
+    check(first?.revision===snap.erp.meta.rev&&first.anchor===snap.sourceAnchor&&first.erp_hash===Receipt.hash(snap.erp)&&first.previous_anchor===null&&first.operation==='IMPORT'&&first.actor===actor,'Stage origin checkpoint differs');
+    let previous=first;
+    for(const row of entries.slice(1)){const body={revision:row.revision,previous_anchor:row.previous_anchor,erp_hash:row.erp_hash,operation:row.operation,actor:row.actor};check(row.revision===previous.revision+1&&row.previous_anchor===previous.anchor&&row.actor===actor&&row.anchor===Receipt.hash(body),'Stage checkpoint lineage differs');previous=row;}
+    check(previous.revision===erp.meta.rev&&previous.erp_hash===Receipt.hash(erp),'Current ERP checkpoint differs');
+    return {tip:previous,entries};
+   }
+   function appendCheckpoint(state,previous,operation){
+    const body={revision:state.meta.rev,previous_anchor:previous.anchor,erp_hash:Receipt.hash(state),operation,actor};
+    check(body.revision===previous.revision+1,'Checkpoint revision is not consecutive');
+    db.exec('INSERT INTO stage_erp_checkpoints VALUES(?,?,?,?,?,?)',body.revision,Receipt.hash(body),body.previous_anchor,body.erp_hash,body.operation,body.actor);
+   }
+   function verifyStageERP(erp){
+    const lineage=currentCheckpoint(erp);Recognition.verify(thisStore,erp,{forWrite:true});
+    const marks=Settlement.validate(erp.data),postings=Receipt.rows(erp.data),seenCustomers=new Set(),sources=new Set();
+    for(const imported of snap.tables.zatca_advance_reservations){
+     const origin=Advance.readVerifiedReservation(thisStore,env,imported.id,snap.erp),rows=origin.plan.allocations.map(x=>db.one('SELECT * FROM zatca_advance_sources WHERE id=?',x.sourceId)),customers=new Set(rows.map(x=>Advance.readSource(x).customerId));
+     check(customers.size===1&&!seenCustomers.has([...customers][0]),'Only independent customer plans supported');seenCustomers.add([...customers][0]);
+     for(const row of rows){check(!sources.has(row.id),'Source reused across independent plans');sources.add(row.id);}
+     const done=marks.filter(x=>x.reservationId===imported.id);
+     if(!done.length){Advance.readVerifiedReservation(thisStore,env,imported.id,erp);continue;}
+     check(done.length===1&&!erp.data.directInvoiceDrafts.some(x=>x.id===origin.row.draft_id),'Consumed plan must have one posting and no draft');
+     const marker=done[0],bound=final.checkedFinal(env,marker.documentId),posted=postings.find(x=>x.documentId===marker.documentId),receipt=db.one('SELECT * FROM zatca_final_advance_settlement_receipts WHERE document_id=?',marker.documentId),intent=db.one('SELECT * FROM zatca_final_advance_settlement_intents WHERE document_id=?',marker.documentId);
+     check(bound.binding.reservation_id===imported.id&&bound.binding.plan_hash===origin.row.plan_hash&&Receipt.hash(bound.manifest)===Receipt.hash(marker.manifest)&&posted&&receipt&&intent&&receipt.plan_hash===intent.plan_hash&&receipt.marker_hash===Receipt.hash(marker)&&receipt.posting_hash===Receipt.hash(posted)&&receipt.erp_revision===marker.erpRevision&&intent.marker_hash===receipt.marker_hash&&intent.posting_hash===receipt.posting_hash&&db.one('SELECT status,accounting_state FROM zatca_document_state WHERE document_id=?',marker.documentId)?.accounting_state==='POSTED'&&db.one('SELECT status FROM zatca_document_state WHERE document_id=?',marker.documentId)?.status==='CLEARED','Consumed plan evidence differs');
+     Receipt.confirmLinked(erp.data,posted);
+    }
+    check(marks.every(m=>snap.tables.zatca_advance_reservations.some(r=>r.id===m.reservationId))&&sources.size===snap.tables.zatca_advance_sources.length,'Unaccounted stage source or settlement');
+    const cash=erp.data.payments.filter(p=>String(p.id).startsWith('STAGE-PAY-'));
+    check(lineage.entries.length===1+marks.length+cash.length&&marks.every(m=>lineage.entries.some(c=>c.operation==='SETTLE:'+m.documentId&&c.revision===m.erpRevision))&&cash.every(p=>lineage.entries.some(c=>c.operation==='PAY:'+p.id)),'Checkpoint operations do not reconcile to ERP evidence');
+   }
+   const thisStore=this.store;
+   function currentInput(input){const erp=readERP(),lineage=currentCheckpoint(erp);check(input.expectedRevision===erp.meta.rev,'Stale isolated ERP checkpoint');verifyStageERP(erp);return {erp,...lineage};}
    if(path==='/stage/issue'){
-    const input=await request.json(),result=BoundIssue.issueBoundAdvance(this.store,{environment:env,egsId:'ADV-TEST',sourceId:input.sourceId,replacesId:input.replacesId??null},snap.erp,actor,{isolatedTest:true,erpAnchor:snap.sourceAnchor,validate:validateXml,invoiceHash});
+    const input=await request.json(),{erp,tip}=currentInput(input),result=BoundIssue.issueBoundAdvance(this.store,{environment:env,egsId:'ADV-TEST',sourceId:input.sourceId,replacesId:input.replacesId??null},erp,actor,{isolatedTest:true,erpAnchor:tip.anchor,validate:validateXml,invoiceHash,verifyStageERP});
     return Response.json(result);
    }
-   const final=BoundFinal.createBoundFinal(this.store,{isolatedTest:true,validate:validateXml,invoiceHash});
    function syntheticReturned(d){
     const snap=JSON.parse(d.snapshot_json),xml=Buffer.from(d.submitted_xml).toString('utf8'),time=new Date(d.issue_date+'T'+d.issue_time+'+03:00').toISOString().replace('.000Z','Z');
     const values=[snap.seller.name,snap.seller.vatNo,time,snap.calculation.total,snap.calculation.vat,Buffer.from(d.invoice_hash,'base64'),Buffer.from('synthetic signature'),Buffer.from('synthetic public key')];
@@ -175,19 +227,18 @@ export class StageTestObject extends DurableObject{
     return Response.json(operation(env,input.documentId,actor,input.outcome,bytes,{reconcile:input.reconcile===true}));
    }
    if(path==='/stage/final'){
-    const input=await request.json(),r=final.issueFinal({environment:env,egsId:'ADV-TEST',reservationId:input.reservationId,replacesId:input.replacesId??null},snap.erp,actor,{isolatedTest:true,erpAnchor:snap.sourceAnchor});
+    const input=await request.json(),{erp,tip,entries}=currentInput(input),r=final.issueFinal({environment:env,egsId:'ADV-TEST',reservationId:input.reservationId,replacesId:input.replacesId??null},erp,actor,{isolatedTest:true,erpAnchor:tip.anchor,isAncestor:(old,now)=>entries.some(x=>x.anchor===old)&&now===tip.anchor});
     return Response.json(r);
    }
-   const readERP=()=>{const r=db.one('SELECT * FROM stage_erp_state WHERE id=1'),erp=JSON.parse(r.state_json);check(erp.meta.rev===r.erp_revision,'Isolated stage ERP revision differs');return erp;};
-   const settlement=BoundSettlement.createBoundSettlement(this.store,{isolatedTest:true,checkedFinal:final.checkedFinal,invoiceHash,verifyERPBase:erp=>check(Receipt.hash(erp)===Receipt.hash(snap.erp),'Isolated source ERP checkpoint differs')});
-   if(path==='/stage/prepare-settlement'){const input=await request.json();return Response.json(settlement.prepareSettlement(env,input.documentId,readERP(),actor));}
+   const settlement=BoundSettlement.createBoundSettlement(this.store,{isolatedTest:true,checkedFinal:final.checkedFinal,invoiceHash,verifyERPBase:verifyStageERP});
+   if(path==='/stage/prepare-settlement'){const input=await request.json();return Response.json(settlement.prepareSettlement(env,input.documentId,currentInput(input).erp,actor));}
    if(path==='/stage/apply-settlement'){
-    const input=await request.json();
+    const input=await request.json();verifyStageERP(readERP());
     const result=settlement.applySettlement(env,input.documentId,actor,{atomic:true,read:readERP,commit:(next,current,permits,finish)=>db.tx(()=>{
-     check(Receipt.hash(readERP())===Receipt.hash(current),'Candidate ERP revision changed');
+     check(Receipt.hash(readERP())===Receipt.hash(current),'Candidate ERP revision changed');const before=currentCheckpoint(current).tip;
      Integrity.guard(next,current.data,{user,fiscalReceiptPermit:permits.fiscalReceiptPermit,advanceSettlementPermit:permits.advanceSettlementPermit});
      const rev=current.meta.rev+1,raw=JSON.stringify(next),state={meta:{...current.meta,rev,savedBy:actor,savedAt:new Date().toISOString(),bytes:Buffer.byteLength(raw)},data:next};
-     db.exec('UPDATE stage_erp_state SET erp_revision=?,state_json=? WHERE id=1',rev,JSON.stringify(state));finish(rev);
+     db.exec('UPDATE stage_erp_state SET erp_revision=?,state_json=? WHERE id=1',rev,JSON.stringify(state));finish(rev);appendCheckpoint(state,before,'SETTLE:'+input.documentId);
      if(input.injectRollback===true)throw Error('Injected failure inside actual final settlement transaction');
     })});
     return Response.json(result);
@@ -195,50 +246,43 @@ export class StageTestObject extends DurableObject{
    if(path==='/stage/payment'){
     const input=await request.json();check(typeof input.requestId==='string'&&input.requestId.length>0&&input.requestId.length<100&&typeof input.amount==='string'&&/^\d+(?:\.\d{1,2})?$/.test(input.amount),'Isolated exact payment request required');
     return Response.json(db.tx(()=>{
-     const current=readERP(),next=structuredClone(current.data),i=next.invoices[0],id='STAGE-PAY-'+Receipt.hash(input.requestId).slice(0,24),prior=next.payments.find(p=>p.id===id),amount=Number(input.amount);
+     const current=readERP(),before=currentCheckpoint(current).tip,next=structuredClone(current.data),i=next.invoices.find(x=>x.customerId===(input.customerId||'C1')),id='STAGE-PAY-'+Receipt.hash(input.requestId).slice(0,24),prior=next.payments.find(p=>p.id===id),amount=Number(input.amount);
      if(prior){check(prior.amount===amount&&prior.allocations?.[0]?.docId===i.id,'Payment request identity differs');return {status:'PAYMENT_ALREADY_POSTED',revision:current.meta.rev};}
-     check(Number.isFinite(amount)&&amount>0&&i&&i.localFiscalTestOnly,'Isolated payment source required');
+     check(input.expectedRevision===current.meta.rev,'Stale isolated ERP checkpoint');verifyStageERP(current);check(Number.isFinite(amount)&&amount>0&&i&&i.localFiscalTestOnly,'Isolated payment source required');
      const date=new Date(Date.now()+10800000).toISOString().slice(0,10);
      i.paidTrade=Math.round((i.paidTrade+amount)*100)/100;i.payments.push({date,amount,applied:amount,advance:0,account:'1100',kind:'trade',paymentNo:id,jeId:id});
      next.payments.push({id,no:id,kind:'in',date,partnerId:i.customerId,amount,account:'1100',journal:'BANK',jeId:id,allocations:[{docId:i.id,docNo:i.no,amount,allocationKind:'trade'}],advance:0,directInvoice:true});
      next.journal.push({id,date,source:'RCPT',journal:'BANK',memo:'Isolated bound cash collection',lines:[{account:'1100',debit:amount,credit:0},{account:'1200',partner:i.customerId,debit:0,credit:amount}]});
      Integrity.guard(next,current.data,{user});
      const rev=current.meta.rev+1,raw=JSON.stringify(next),state={meta:{...current.meta,rev,savedBy:actor,savedAt:new Date().toISOString(),bytes:Buffer.byteLength(raw)},data:next};
-     db.exec('UPDATE stage_erp_state SET erp_revision=?,state_json=? WHERE id=1',rev,JSON.stringify(state));
+     db.exec('UPDATE stage_erp_state SET erp_revision=?,state_json=? WHERE id=1',rev,JSON.stringify(state));appendCheckpoint(state,before,'PAY:'+id);
      return {status:'PAYMENT_POSTED',revision:rev};
     }));
    }
    if(path==='/stage/check-pending-settlement'){
-    const input=await request.json(),erp=readERP(),state=db.one('SELECT accounting_state FROM zatca_document_state WHERE document_id=?',input.documentId);
-    check(Receipt.hash(erp)===Receipt.hash(snap.erp)&&state.accounting_state==='UNPOSTED'&&db.one('SELECT COUNT(*) AS n FROM zatca_final_advance_settlement_receipts').n===0&&db.one('SELECT COUNT(*) AS n FROM zatca_final_advance_settlement_intents').n===1,'Atomic rollback or pending intent differs');
+    const input=await request.json(),erp=readERP(),state=db.one('SELECT accounting_state FROM zatca_document_state WHERE document_id=?',input.documentId),intent=db.one('SELECT expected_revision FROM zatca_final_advance_settlement_intents WHERE document_id=?',input.documentId);
+    verifyStageERP(erp);
+    check(intent?.expected_revision===erp.meta.rev&&state?.accounting_state==='UNPOSTED'&&!db.one('SELECT document_id FROM zatca_final_advance_settlement_receipts WHERE document_id=?',input.documentId),'Atomic rollback or pending intent differs');
     return Response.json({status:'PREPARED_ROLLBACK_VERIFIED',revision:erp.meta.rev,officialClearanceVerified:false});
    }
-   if(path==='/stage/verify'){
-    Recognition.verify(this.store,snap.erp,{forWrite:true});for(const plan of snap.tables.zatca_advance_reservations)Advance.readVerifiedReservation(this.store,env,plan.id,snap.erp);
-    const docs=db.rows('SELECT * FROM zatca_documents ORDER BY icv'),original=snap.tables.zatca_documents,tip=db.one("SELECT * FROM zatca_document_sequences WHERE environment='sandbox' AND egs_id='ADV-TEST'");
-    check(docs.length===original.length+5&&docs.at(-1).document_type==='388'&&docs.at(-1).icv===tip.icv&&docs.at(-1).invoice_hash===tip.last_hash,'Candidate chain tip differs');
-    check(Receipt.hash(tableRows(db,'zatca_submission_attempts').slice(0,snap.tables.zatca_submission_attempts.length))===Receipt.hash(snap.tables.zatca_submission_attempts),'Prior attempt history changed');
-    const originalRows=tableRows(db,'zatca_documents').slice(0,original.length);check(Receipt.hash(originalRows)===Receipt.hash(original),'Prior canonical rows changed');
-    for(const n of order.filter(x=>!['zatca_schema_version','zatca_document_sequences','zatca_documents','zatca_document_state','zatca_submission_attempts','zatca_document_artifacts','zatca_validation_results','zatca_audit_logs','zatca_outbox'].includes(x)))check(Receipt.hash(tableRows(db,n))===Receipt.hash(snap.tables[n]),'Existing source evidence changed: '+n);
-    let prev=INITIAL_PIH;for(const d of docs){check(d.pih===prev&&invoiceHash(Buffer.from(d.submitted_xml).toString('utf8'))===d.invoice_hash,'Candidate XML hash chain differs');prev=d.invoice_hash;}
-    const b=db.one('SELECT * FROM zatca_advance_document_bindings WHERE document_id=?',docs.at(-3).id);check(b&&db.one('SELECT COUNT(*) AS n FROM zatca_advance_document_bindings').n===3&&db.rows('PRAGMA foreign_key_check').length===0,'Candidate binding or foreign keys differ');
-    const generated=docs.slice(original.length),finalState=db.one('SELECT status FROM zatca_document_state WHERE document_id=?',docs.at(-3).id);
-    check(generated[2].replaces_id===generated[0].id&&db.one('SELECT status FROM zatca_document_state WHERE document_id=?',generated[0].id).status==='REJECTED'&&finalState.status==='CLEARED','Candidate rejection or reconciliation differs');
-    for(const r of db.rows('SELECT * FROM zatca_advance_document_bindings')){const s=db.one('SELECT * FROM zatca_advance_recognition_receipts WHERE source_id=?',r.source_id);check(s&&Receipt.hash(s)===r.receipt_hash&&s.marker_hash===r.marker_hash&&s.plan_hash===r.plan_hash,'Candidate recognition receipt fingerprint differs');}
-
-    check(Receipt.hash(tableRows(db,'zatca_document_artifacts').slice(0,snap.tables.zatca_document_artifacts.length))===Receipt.hash(snap.tables.zatca_document_artifacts),'Prior returned artifacts differ');
-    for(const row of generated.slice(0,3)){const state=db.one('SELECT status FROM zatca_document_state WHERE document_id=?',row.id);if(state.status==='CLEARED')final.checkedCleared(env,row.id);else final.checkedAdvance(env,row.id);}
-    const finished=final.checkedFinal(env,docs.at(-1).id),priorFinal=final.checkedFinal(env,docs.at(-2).id);
-    check(finished.d.replaces_id===priorFinal.d.id&&db.one('SELECT status FROM zatca_document_state WHERE document_id=?',priorFinal.d.id).status==='REJECTED'&&db.one('SELECT status FROM zatca_document_state WHERE document_id=?',finished.d.id).status==='CLEARED','Final rejection or reconciliation differs');
-    const returned=db.one("SELECT bytes FROM zatca_document_artifacts WHERE document_id=? AND kind='CLEARED_XML'",finished.d.id);Returned.inspect(Buffer.from(returned.bytes),finished.d,invoiceHash);
-    check(finished.snapshot.calculation.prepaid==='172.50'&&finished.snapshot.calculation.payable==='977.50'&&finished.manifest.length===2&&db.one('SELECT COUNT(*) AS n FROM zatca_posting_receipts').n===0&&db.one('SELECT accounting_state FROM zatca_document_state WHERE document_id=?',finished.d.id).accounting_state==='POSTED','Final allocation or special accounting posting differs');
-    const actual=readERP(),marks=Settlement.validate(actual.data),posting=Receipt.rows(actual.data),receipt=db.one('SELECT * FROM zatca_final_advance_settlement_receipts WHERE document_id=?',finished.d.id);
-    const paid=actual.data.invoices[0]?.paidTrade;check([0,977.5].includes(paid),'Unexpected isolated cash payment');
-    check(actual.meta.rev===snap.erp.meta.rev+1+(paid?1:0)&&marks.length===1&&posting.length===1&&receipt&&receipt.marker_hash===Receipt.hash(marks[0])&&receipt.posting_hash===Receipt.hash(posting[0])&&actual.data.invoices.length===1,'Atomic accounting receipt or ERP revision differs');
-    Receipt.confirmLinked(actual.data,posting[0]);Recognition.verify(this.store,actual);
-    check(ledger(actual.data,'1100')===23000+(paid?97750:0)&&ledger(actual.data,'2290')===-5000&&ledger(actual.data,'2100')===-15750&&ledger(actual.data,'4100')===-100000&&ledger(actual.data,'1200')===(paid?0:97750),'Actual candidate ledger differs');
-    const tax=Reports.advanceTaxRows(actual.data,'2026-12-01','2026-12-31');check(tax.invalid.length===0&&tax.valid.length===1&&tax.valid[0].sign===-1&&tax.valid[0].byCat.S.taxable===150&&tax.valid[0].byCat.S.vat===22.5,'Actual candidate VAT adjustment differs');
-    return Response.json({status:'ISOLATED_STAGE_VERIFIED',sourceHash:snapshotHash,icv:tip.icv,hash:tip.last_hash,uuid:docs.at(-1).uuid,documentId:docs.at(-1).id,erpHash:Receipt.hash(snap.erp),postedERPHash:Receipt.hash(actual),revision:actual.meta.rev,ledger:[paid?1207.5:230,-50,-157.5,-1000,paid?0:977.5],prepaid:finished.snapshot.calculation.prepaid,payable:finished.snapshot.calculation.payable,officialClearanceVerified:false,production:false});
+   if(path==='/stage/verify-multi'){
+    const actual=readERP(),lineage=currentCheckpoint(actual);verifyStageERP(actual);
+    const docs=db.rows('SELECT * FROM zatca_documents ORDER BY icv'),tip=db.one("SELECT * FROM zatca_document_sequences WHERE environment='sandbox' AND egs_id='ADV-TEST'"),markers=Settlement.validate(actual.data);
+    let prev=INITIAL_PIH;for(const [idx,d] of docs.entries()){check(d.icv===idx+1&&d.pih===prev&&invoiceHash(Buffer.from(d.submitted_xml).toString('utf8'))===d.invoice_hash,'Multi-stage chain differs');prev=d.invoice_hash;}
+    check(tip.icv===docs.length&&tip.last_hash===prev&&db.rows('PRAGMA foreign_key_check').length===0,'Multi-stage tip differs');
+    for(const d of docs.slice(snap.tables.zatca_documents.length)){
+     const status=db.one('SELECT status FROM zatca_document_state WHERE document_id=?',d.id)?.status;
+     const value=d.document_type==='386'?(status==='CLEARED'?final.checkedCleared(env,d.id):final.checkedAdvance(env,d.id)):final.checkedFinal(env,d.id);
+     const anchor=(value.s||value.snapshot).erpAnchor;check(lineage.entries.some(x=>x.anchor===anchor),'Unknown issuance checkpoint');
+     if(d.document_type==='388'&&status==='CLEARED'){const returned=db.one("SELECT bytes FROM zatca_document_artifacts WHERE document_id=? AND kind='CLEARED_XML'",d.id);Returned.inspect(Buffer.from(returned.bytes),d,invoiceHash);}
+    }
+    for(const n of ['zatca_document_state','zatca_outbox','zatca_submission_attempts','zatca_document_artifacts','zatca_validation_results','zatca_audit_logs'])check(Receipt.hash(tableRows(db,n).slice(0,snap.tables[n].length))===Receipt.hash(snap.tables[n]),'Prior fiscal history changed: '+n);
+    check(Receipt.hash(tableRows(db,'zatca_documents').slice(0,snap.tables.zatca_documents.length))===Receipt.hash(snap.tables.zatca_documents),'Prior fiscal rows altered');
+    for(const n of ['zatca_advance_sources','zatca_advance_recognition_intents','zatca_advance_recognition_receipts','zatca_advance_reservations','zatca_advance_allocations'])check(Receipt.hash(tableRows(db,n))===Receipt.hash(snap.tables[n]),'Prior source evidence altered: '+n);
+    const taxSummary=(from,to)=>{const rows=Reports.advanceTaxRows(actual.data,from,to);check(rows.invalid.length===0,'Invalid tax reporting evidence');return {count:rows.valid.length,taxable:rows.valid.reduce((n,r)=>n+Math.round(r.sign*r.byCat.S.taxable*100),0)/100,vat:rows.valid.reduce((n,r)=>n+Math.round(r.sign*r.byCat.S.vat*100),0)/100};};
+    const tax={november:taxSummary('2026-11-01','2026-11-30'),december:taxSummary('2026-12-01','2026-12-31')};
+    const settlementAmounts=markers.map(m=>{const b=final.checkedFinal(env,m.documentId);return {prepaid:b.snapshot.calculation.prepaid,payable:b.snapshot.calculation.payable,refs:b.manifest.length};});
+    return Response.json({tax,settlementAmounts,revision:actual.meta.rev,anchor:lineage.tip.anchor,checkpoints:lineage.entries,icv:tip.icv,hash:tip.last_hash,ledger:['1100','2290','2100','4100','1200'].map(a=>ledger(actual.data,a)/100),settlements:markers.map(m=>({customerId:m.customerId,documentId:m.documentId,integrityHash:m.integrityHash,appliedGross:m.appliedGross})),postingHashes:Receipt.rows(actual.data).map(Receipt.hash),paymentHashes:actual.data.payments.filter(p=>String(p.id).startsWith('STAGE-PAY-')).map(p=>Receipt.hash({payment:p,journal:actual.data.journal.find(j=>j.id===p.jeId)})),officialClearanceVerified:false,production:false});
    }
    return new Response('Not found',{status:404});
   }catch(e){return Response.json({error:e.message},{status:['/stage/issue','/stage/final'].includes(path)&&/already exists/.test(e.message)?409:500});}

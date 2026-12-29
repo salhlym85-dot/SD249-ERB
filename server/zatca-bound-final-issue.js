@@ -43,7 +43,7 @@ function createBoundFinal(store,{isolatedTest,validate,invoiceHash}={}){
   lifecycle.queue(environment,id,actor);const a=lifecycle.claim(environment,id,actor);
   return lifecycle.finish(environment,id,a.attemptId,result,actor);
  }
- function issueFinal({environment,egsId,reservationId,replacesId=null},erp,actor,{isolatedTest,erpAnchor}={}){
+ function issueFinal({environment,egsId,reservationId,replacesId=null},erp,actor,{isolatedTest,erpAnchor,isAncestor}={}){
   if(process.env.NODE_ENV!=='test'||isolatedTest!==true||typeof erpAnchor!=='string'||!/^[a-f0-9]{64}$/.test(erpAnchor)||!envOK(environment)||typeof actor!=='string'||!actor.trim()||actor.length>100)fail('Isolated final issuance only');
   return db.tx(()=>{
    Recognition.verify(store,erp,{forWrite:true});
@@ -62,7 +62,7 @@ function createBoundFinal(store,{isolatedTest,validate,invoiceHash}={}){
     const source=checkedCleared(environment,refs[0].document_id),original=source.d;
     // This stage supports same EGS only, to preserve a demonstrably
     // ordered canonical sequence. Cross-EGS reference policy is unverified.
-    if(original.egs_id!==egsId||source.s.erpAnchor!==erpAnchor)fail('Advance clearance EGS or staging checkpoint differs');
+    if(original.egs_id!==egsId||(source.s.erpAnchor!==erpAnchor&&!(typeof isAncestor==='function'&&isAncestor(source.s.erpAnchor,erpAnchor))))fail('Advance clearance EGS or staging checkpoint differs');
     const rebuilt=session.advance(source.s,{uuid:original.uuid,icv:original.icv,pih:original.pih,issueDate:original.issue_date,issueTime:original.issue_time});
     if(!Buffer.from(rebuilt.xml).equals(source.xml)||rebuilt.invoiceHash!==original.invoice_hash)fail('Persisted advance XML differs from immutable source snapshot');
     const used=db.rows("SELECT b.manifest_json FROM zatca_final_advance_bindings b JOIN zatca_document_state s ON s.document_id=b.document_id WHERE s.status<>'REJECTED'").flatMap(b=>JSON.parse(b.manifest_json)).filter(x=>x.sourceId===a.sourceId);
