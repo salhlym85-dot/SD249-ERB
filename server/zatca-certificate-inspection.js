@@ -4,6 +4,7 @@
 // The actual ZATCA chain/revocation/CSR profile remain production gates.
 const {X509Certificate,createHash,timingSafeEqual,createPublicKey}=require('node:crypto');
 const {Buffer}=require('node:buffer');
+const {decodeBase64}=require('./zatca-returned-artifact');
 function fail(message){throw Object.assign(Error(message),{rule:'ZATCA_CERTIFICATE_LOCAL'});}
 function sha(v){return createHash('sha256').update(v).digest('hex');}
 function parse(publicCertificate,expectedSPKI,{now=Date.now()}={}){
@@ -20,4 +21,17 @@ function parse(publicCertificate,expectedSPKI,{now=Date.now()}={}){
  return {certificateFingerprint:sha(cert.raw),publicKeyFingerprint:sha(actual),notBefore:new Date(start).toISOString(),notAfter:new Date(end).toISOString(),validity,
   secondsUntilExpiry:Math.floor((end-now)/1000),curve:'secp256k1',publicKeyMatches:true,certificateTrustVerified:false,revocationVerified:false,officialCsidVerified:false,productionEnabled:false};
 }
-module.exports={parse};
+// Rendered Sandbox 2.1.0 certificate samples contain Base64(ASCII
+// Base64(X509 DER)), not PEM and not Base64(DER). Only this documented
+// candidate encoding is recognized, and the exact inner DER is verified.
+function parseSandboxToken(token,expectedSPKI,options){
+ let der;try{
+  const outer=decodeBase64(token,9000),inner=outer.toString('ascii');
+  if(!Buffer.from(inner,'ascii').equals(outer)||!/^[-+/=A-Za-z0-9]+$/.test(inner))fail('Invalid Sandbox certificate token');
+  der=decodeBase64(inner,6500);
+  const cert=new X509Certificate(der);
+  if(!cert.raw.equals(der))fail('Noncanonical or trailing certificate data');
+ }catch{fail('Invalid documented Sandbox certificate token encoding');}
+ return parse(der,expectedSPKI,options);
+}
+module.exports={parse,parseSandboxToken};

@@ -8,7 +8,7 @@ const {randomUUID,createHash}=require('node:crypto');
 const {Buffer}=require('node:buffer');
 const {COMPANY}=require('./zatca-store');
 const {inspect,inspectIsolatedAdvance}=require('./zatca-returned-artifact');
-const {parseValidation,classifyClearance}=require('./zatca-api-contract');
+const {parseValidation,classifyClearance,documentedReportingDuplicate}=require('./zatca-api-contract');
 const fail=(message,code=409)=>{throw Object.assign(Error(message),{code});};
 const at=()=>new Date().toISOString();
 const validActor=x=>typeof x==='string'&&x.trim()&&x.length<=100;
@@ -174,6 +174,18 @@ class LocalFiscalLifecycle{
   if(!this.hasFallbackEvidence(d)||!result||result.testOnly!==true)fail('Explicit isolated reporting evidence required');
   const outcome=String(result.outcome||''),code=cleanCode(result.code),httpStatus=Number.isInteger(result.httpStatus)&&result.httpStatus>=100&&result.httpStatus<=599?result.httpStatus:null;
   const summary={testOnly:true,outcome,code:code||null,httpStatus,route:'REPORTING'};
+  // The 409 documentary body contradicts its description. Keep the same
+  // original document and immutable observation; never promote to reported,
+  // rejected, retry-authorized or replaceable from this code alone.
+  const priorDuplicate=this.db.one("SELECT id FROM zatca_submission_attempts WHERE document_id=? AND outcome='UNKNOWN' AND finished_at IS NOT NULL AND json_extract(response_json,'$.route')='REPORTING' AND json_extract(response_json,'$.httpStatus')=409 LIMIT 1",d.id);
+  if(httpStatus===409){
+   const expected={environment:d.environment,egsId:d.egs_id,uuid:d.uuid,invoiceHash:d.invoice_hash,xmlIntegrityHash:d.xml_integrity_hash},identity=result.requestIdentity;
+   const exact=d.environment==='sandbox'&&identity&&Object.keys(identity).length===Object.keys(expected).length&&Object.keys(expected).every(k=>identity[k]===expected[k])&&sha(bcopy(d.submitted_xml))===d.xml_integrity_hash&&documentedReportingDuplicate(result.response);
+   const evidence={...summary,outcome:'UNKNOWN',code:'SYNTHETIC_REPORTING_DUPLICATE_UNKNOWN',reason:exact?'DOCUMENTED_DUPLICATE_REPORTING_REQUIRES_RECONCILIATION':'UNVERIFIED_DUPLICATE_REPORTING_RESPONSE',reconciliationRequired:true,officialReportingVerified:false};
+   if(exact)evidence.requestIdentity=expected;
+   return {status:'CLEARANCE_UNKNOWN',job:'RECONCILIATION',attempt:'UNKNOWN',summary:evidence};
+  }
+  if(priorDuplicate)fail('Reporting 409 requires verified authority reconciliation; no synthetic retry, replacement or success permitted');
   if(outcome==='UNKNOWN')return {status:'CLEARANCE_UNKNOWN',job:'RECONCILIATION',attempt:'UNKNOWN',summary};
   if(outcome==='RETRY_PENDING'){
    if(!code||result.safeToRetry!==true||!Number.isInteger(result.delaySeconds)||result.delaySeconds<1||result.delaySeconds>3600)fail('Safe reporting retry evidence required');
@@ -184,7 +196,8 @@ class LocalFiscalLifecycle{
    summary.status=validation.status;summary.warningCount=validation.warnings.length;
    return {status:'REPORTED_UNDER_OFFICIAL_FALLBACK',job:'DONE',attempt:'REPORTED',summary,localReporting:true};
   }
-  if(outcome==='REJECTED'&&code&&httpStatus===400&&result.explicitRejection===true&&validation?.status==='ERROR'&&validation.errors.length&&result.response?.reportingStatus!=='REPORTED'){
+  if(outcome==='REJECTED'&&code&&httpStatus===400&&result.explicitRejection===true&&validation?.status==='ERROR'&&validation.errors.length&&result.response?.reportingStatus==='NOT_REPORTED'&&validation.warnings.length===0){
+   if(d.status==='CLEARANCE_UNKNOWN')fail('Prior uncertain reporting requires positive reconciliation, not a later rejection');
    summary.errorCount=validation.errors.length;
    return {status:'REJECTED',job:'DONE',attempt:'REJECTED',summary};
   }
@@ -201,7 +214,7 @@ class LocalFiscalLifecycle{
   this.checkWho(who);return this.db.tx(()=>{
    const d=this.row(environment,id);
    if(d.status!=='CLEARANCE_UNKNOWN'||d.job_state!=='RECONCILIATION'||result?.reconciliationEvidence!==true)fail('Explicit reporting reconciliation evidence required');
-   const decision=this.classifyFallback(d,result);if(decision.status==='CLEARANCE_UNKNOWN')fail('Reporting reconciliation must reach a definite or safe-retry outcome');
+   const decision=this.classifyFallback(d,result);if(decision.status==='CLEARANCE_UNKNOWN'&&decision.summary.httpStatus!==409)fail('Reporting reconciliation must reach a definite or safe-retry outcome');
    const attempt={id:randomUUID(),attempt_number:d.attempts+1},t=at();
    this.db.exec("INSERT INTO zatca_submission_attempts VALUES(?,?,?,?,?,?,?,?)",attempt.id,id,attempt.attempt_number,t,null,randomUUID(),'STARTED',null);
    this.db.exec("UPDATE zatca_outbox SET attempts=?,updated_at=? WHERE document_id=?",attempt.attempt_number,t,id);

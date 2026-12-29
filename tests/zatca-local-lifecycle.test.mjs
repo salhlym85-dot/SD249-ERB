@@ -144,6 +144,31 @@ try{
 
 
 
+ // Documentary reporting 409 is never a success, even if the caller
+ // supplies an old synthetic outcome or retry flag. Existing synthetic 303
+ // fixture permits rehearsing the hold; documentary 303 itself remains blocked.
+ const reportDup=await create('SANDBOX-REPORT-DUPLICATE');
+ enqueue(reportDup.id);const orig=claim(reportDup.id);
+ finish(reportDup.id,orig,{testOnly:true,outcome:'OFFICIAL_FALLBACK',httpStatus:303,explicitClearanceDisabled:true,code:'SYNTHETIC_303'});
+ const reportClaim=flow.claimFallback(environment,reportDup.id,actor),reportSaved=drow(reportDup.id),reportCounter=store.sequence(environment,egsId);
+ const reportIdentity={environment,egsId,uuid:reportSaved.uuid,invoiceHash:reportSaved.invoice_hash,xmlIntegrityHash:reportSaved.xml_integrity_hash};
+ const duplicateReporting={testOnly:true,outcome:'REPORTED',httpStatus:409,code:'SYNTHETIC_DUPLICATE',requestIdentity:reportIdentity,response:{reportingStatus:'NOT_REPORTED',validationResults:{status:'ERROR',infoMessages:[],warningMessages:[],errorMessages:[{type:'ERROR',code:null,category:null,message:'Invoice was already Reported successfully earlier.',status:'ERROR'}]}}};
+ assert.equal(flow.finishFallback(environment,reportDup.id,reportClaim.attemptId,duplicateReporting,actor).status,'CLEARANCE_UNKNOWN');
+ const saved409=JSON.parse(adapter.one('SELECT response_json FROM zatca_submission_attempts WHERE id=?',reportClaim.attemptId).response_json);
+ assert.equal(saved409.reason,'DOCUMENTED_DUPLICATE_REPORTING_REQUIRES_RECONCILIATION');assert.deepEqual(saved409.requestIdentity,reportIdentity);assert.equal(saved409.officialReportingVerified,false);
+ assert.equal(flow.claimFallback(environment,reportDup.id,actor),null);
+ await assert.rejects(()=>create('SANDBOX-REPORT-DUPLICATE',{replacesId:reportDup.id}),/reject|replac|issu|already has a fiscal version/i);
+ db.close();adapter=dbAdapter();store=new storage.FiscalStore(adapter);flow=new lifecycle.LocalFiscalLifecycle(store,{canonicalHash:invoiceHash,isolatedTest:true});issue=localIssuer(store,schemas);
+ assert.equal(flow.claimFallback(environment,reportDup.id,actor),null);
+ for(const fabricated of [reported,retry,rejectReport])assert.throws(()=>flow.reconcileFallback(environment,reportDup.id,{...fabricated,reconciliationEvidence:true},actor),/409 requires verified authority/);
+ assert.equal(flow.reconcileFallback(environment,reportDup.id,{...duplicateReporting,requestIdentity:{...reportIdentity,uuid:'wrong'},reconciliationEvidence:true},actor).status,'CLEARANCE_UNKNOWN');
+ assert.equal(flow.reconcileFallback(environment,reportDup.id,{...duplicateReporting,reconciliationEvidence:true},actor).status,'CLEARANCE_UNKNOWN');
+ assert.equal(adapter.one("SELECT COUNT(*) AS n FROM zatca_submission_attempts WHERE document_id=? AND outcome='UNKNOWN'",reportDup.id).n,3);
+ assert.deepEqual(store.sequence(environment,egsId),reportCounter);
+ assert.equal(adapter.one("SELECT COUNT(*) AS n FROM zatca_document_artifacts WHERE document_id=?",reportDup.id).n,0);
+ assert.throws(()=>store.customerArtifact(environment,reportDup.id,'CLEARED_XML'),/Customer delivery disabled/);
+ console.log('PASS persisted Sandbox documentary 409 unknown/immutable reconciliation, no retry/rejection/replacement or delivery from conflicting duplicate evidence.');
+
  // User-provided rendered Sandbox Swagger 2.1.0 response shapes. All
  // returned XML below is synthetic, not an actual authority stamp.
  const exact=await create('SANDBOX-DUPLICATE'),other=await create('SANDBOX-OTHER'),saved=drow(exact.id),beforeSequence=store.sequence(environment,egsId);

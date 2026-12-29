@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
-import {randomUUID,createHash} from 'node:crypto';
-import {readFileSync} from 'node:fs';
+import {randomUUID,createHash,createPublicKey,X509Certificate} from 'node:crypto';
+import {readFileSync,mkdtempSync,rmSync} from 'node:fs';
+import {execFileSync} from 'node:child_process';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
 import CsrWire from '../server/zatca-csr-wire.js';
 import api from '../server/zatca-http-transport.js';
 const {createLocalTransport}=api;
@@ -44,3 +47,67 @@ assert.equal((await sandboxClient(json({message:'redirect'},303))('clearance','s
 assert.equal((await test(json(cleared,208))).classification,'CLEARANCE_UNKNOWN');
 console.log('PASS sandbox documented 208 response body retained non-enumerably, strict 303 JSON evidence without redirect, malformed responses unknown; no real transport.');
 console.log('PASS bounded isolated transport for documented API contract: exact request bytes/headers, redirect disabled, 303/401/429/5xx unknown, malformed/oversized JSON, timeout, secret redaction, no actual network or official finalization.');
+const egsId='EGS-LOCAL-TEST';
+const tmp=mkdtempSync(join(tmpdir(),'sumou-sandbox-contract-'));
+let expectedSPKI,localCSR,token;
+try{
+ const key=join(tmp,'synthetic.key'),crt=join(tmp,'synthetic.crt'),req=join(tmp,'synthetic.csr');
+ execFileSync('openssl',['req','-x509','-newkey','ec','-pkeyopt','ec_paramgen_curve:secp256k1','-nodes','-subj','/CN=SYNTHETIC-NOT-ZATCA','-days','1','-keyout',key,'-out',crt],{stdio:'ignore'});
+ execFileSync('openssl',['req','-new','-key',key,'-subj','/CN=SYNTHETIC-NOT-ZATCA','-out',req],{stdio:'ignore'});
+ const certificate=new X509Certificate(readFileSync(crt));expectedSPKI=certificate.publicKey.export({format:'der',type:'spki'});
+ token=Buffer.from(certificate.raw.toString('base64'),'ascii').toString('base64');localCSR=CsrWire.encodePem(readFileSync(req));
+}finally{rmSync(tmp,{recursive:true,force:true});}
+const scoped={...sandboxInput.credential,egsId,requestID:101,publicKeyFingerprint:createHash('sha256').update(expectedSPKI).digest('hex')},compliance={...scoped,kind:'COMPLIANCE'};
+const scope={testOnly,egsId,expectedSPKI},provision={...scope,csr:localCSR,otp:'000000'};
+const issuance={...scope,credential:compliance,complianceRequestId:'101'},renewal={...provision,credential:scoped};
+const sandReport={...sandboxInput,...scope,credential:scoped,explicitClearanceDisabledTestEvidence:true};
+const sandCompliance={...sandboxInput,...scope,credential:compliance};
+
+const issued={requestID:1234567890123,dispositionMessage:'ISSUED',binarySecurityToken:token,secret:'synthetic-private-secret'};
+const tlsType='http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-x509-token-profile-1.0#X509v3';
+const fixture=(op,body,status=200,payload=provision)=>createLocalTransport({isolatedTest:true,fetchFixture:async(url,request)=>{
+ assert.ok(url.startsWith('https://gw-fatoora.zatca.gov.sa/e-invoicing/developer-portal/'));
+ assert.equal(request.redirect,'manual');assert.equal(request.headers['Accept-Version'],'V2');
+ if(op==='reporting')assert.equal(request.headers['Clearance-Status'],'0');
+ if(op==='renewCsid')assert.equal(request.method,'PATCH');
+ return json(body,status);
+}})(op,'sandbox',payload);
+for(const [op,payload,expectedKind] of [['complianceCsid',provision,'COMPLIANCE'],['productionCsid',issuance,'PRODUCTION'],['renewCsid',renewal,'PRODUCTION']]){
+ const body=op==='renewCsid'?{...issued,tokenType:tlsType}:issued;
+ const candidate=await fixture(op,body,200,payload);
+ assert.equal(candidate.classification,'PROVISIONING_CANDIDATE');assert.equal(candidate.credentialCandidate.kind,expectedKind);
+ assert.equal(candidate.credentialCandidate.requestID,issued.requestID);assert.equal(candidate.credentialCandidate.egsId,egsId);
+ assert.equal(candidate.permitsCredentialReplacement,false);assert.equal(candidate.certificateTrustVerified,false);
+ for(const serialized of [JSON.stringify(candidate),JSON.stringify(candidate.credentialCandidate)]){assert.ok(!serialized.includes(token));assert.ok(!serialized.includes(issued.secret));}
+ for(const id of [null,'123',0,-1,1.1,Number.MAX_SAFE_INTEGER+1])assert.equal((await fixture(op,{...body,requestID:id},200,payload)).classification,'OUTCOME_UNKNOWN');
+ for(const bad of [{...body,secret:''},{...body,binarySecurityToken:'not/base64!'},{...body,dispositionMessage:'NOT_COMPLIANT'},{...body,errors:[{}]}])assert.equal((await fixture(op,bad,200,payload)).classification,'OUTCOME_UNKNOWN');
+ const rejected=await fixture(op,{errors:[{code:op==='productionCsid'?'Missing-ComplianceSteps':'Invalid-OTP',message:'Do not echo '+issued.secret}]},400,payload);
+ assert.equal(rejected.classification,'PROVISIONING_REJECTION_CANDIDATE');assert.ok(!JSON.stringify(rejected).includes(issued.secret));
+ assert.equal((await fixture(op,{errors:[]},400,payload)).classification,'OUTCOME_UNKNOWN');
+ assert.equal((await fixture(op,{...body,errors:[{code:'Invalid-OTP',message:'bad'}]},400,payload)).classification,'OUTCOME_UNKNOWN');
+}
+assert.equal((await fixture('renewCsid',issued,200,renewal)).classification,'OUTCOME_UNKNOWN');
+assert.equal((await fixture('complianceCsid',issued,200,{...provision,expectedSPKI:undefined})).classification,'OUTCOME_UNKNOWN');
+assert.equal((await fixture('complianceCsid',issued,200,{...provision,expectedSPKI:Buffer.alloc(88)})).classification,'OUTCOME_UNKNOWN');
+assert.equal((await fixture('productionCsid',issued,200,{...issuance,credential:{...compliance,publicKeyFingerprint:'not-matching'}})).reason,'COMPLIANCE_KEY_ASSOCIATION_MISMATCH');
+assert.equal((await fixture('complianceCsid',{...issued,binarySecurityToken:Buffer.from('arbitrary content').toString('base64')},200,provision)).classification,'OUTCOME_UNKNOWN');
+const recheckBody={value:{...issued,dispositionMessage:'NOT_COMPLIANT',tokenType:null,errors:null}};
+const recheck=await fixture('renewCsid',recheckBody,428,renewal);
+assert.equal(recheck.classification,'RENEWAL_COMPLIANCE_REQUIRED_CANDIDATE');assert.equal(recheck.credentialCandidate.kind,'COMPLIANCE');assert.equal(recheck.priorRequestID,101);assert.equal(recheck.permitsCredentialReplacement,false);
+assert.ok(!JSON.stringify(recheck).includes(issued.secret));
+for(const bad of [issued,{value:{...recheckBody.value,dispositionMessage:'ISSUED'}},{value:{...recheckBody.value,errors:[]}}])assert.equal((await fixture('renewCsid',bad,428,renewal)).classification,'OUTCOME_UNKNOWN');
+const report={reportingStatus:'REPORTED',validationResults:valid},warning={type:'WARNING',code:'TEST',category:'KSA',message:'Warning',status:'WARNING'},error={type:'ERROR',code:'TEST',category:'KSA',message:'Rejected',status:'ERROR'};
+assert.equal((await fixture('reporting',report,200,sandReport)).classification,'REPORTING_CANDIDATE');
+assert.equal((await fixture('reporting',{...report,validationResults:{...valid,status:'WARNING',warningMessages:[warning]}},202,sandReport)).classification,'REPORTING_CANDIDATE');
+const rejectedReport={reportingStatus:'NOT_REPORTED',validationResults:{...valid,status:'ERROR',errorMessages:[error]}};
+assert.equal((await fixture('reporting',rejectedReport,400,sandReport)).classification,'REJECTION_CANDIDATE');
+for(const bad of [report,{...rejectedReport,reportingStatus:'REPORTED'},{validationResults:rejectedReport.validationResults},{...rejectedReport,validationResults:{...rejectedReport.validationResults,warningMessages:[warning]}}])assert.equal((await fixture('reporting',bad,400,sandReport)).classification,'OUTCOME_UNKNOWN');
+const duplicateReport={reportingStatus:'NOT_REPORTED',validationResults:{...valid,status:'ERROR',errorMessages:[{type:'ERROR',code:null,category:null,message:'Invoice was already Reported successfully earlier.',status:'ERROR'}]}};
+const reportUnknown=await fixture('reporting',duplicateReport,409,sandReport);assert.equal(reportUnknown.classification,'OUTCOME_UNKNOWN');assert.equal(reportUnknown.reconciliationRequired,true);assert.equal(reportUnknown.permitsFinalization,false);
+for(const bad of [report,rejectedReport,{...duplicateReport,reportingStatus:'REPORTED'}])assert.equal((await fixture('reporting',bad,409,sandReport)).reconciliationRequired,undefined);
+assert.equal((await fixture('complianceInvoice',report,200,sandCompliance)).reason,'STANDARD_COMPLIANCE_SUCCESS_SCHEMA_NOT_VERIFIED');
+assert.equal((await fixture('complianceInvoice',{...rejectedReport,clearanceStatus:null,qrSellertStatus:null,qrBuyertStatus:null},400,sandCompliance)).classification,'REJECTION_CANDIDATE');
+assert.equal((await fixture('complianceInvoice',{status:'Not Reported',invoiceHash:'TODO add invoice hash',warnings:null,errors:[error]},400,sandCompliance)).classification,'OUTCOME_UNKNOWN');
+assert.equal((await fixture('complianceInvoice',report,202,sandCompliance)).classification,'OUTCOME_UNKNOWN');
+assert.equal((await fixture('renewCsid',{},406,renewal)).requiresVersionReview,true);
+console.log('PASS supplied Sandbox five-operation documentary contract: numeric identity, credential scope/redaction, 428 recheck, strict rejection and 409 unknown, unresolved standard compliance success and no official activation.');
