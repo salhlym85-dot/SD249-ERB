@@ -225,9 +225,10 @@
     try{
       let me=s.body.needsSetup?await askSetup(s.body.setupTokenRequired):(await call('me')).body.user;
       if(!me) me=await askLogin();
+      if(me.role==='employee'){st.user=me;await window.ERPSelf.show(me,call);return;}
       st.user=me; st.readOnly=!Object.keys(Access.modules).some(m=>Access.can(me,m,'write'));
       let d=await call('data');
-      if(d.status===401){st.user=me=await askLogin();st.readOnly=!Object.keys(Access.modules).some(m=>Access.can(me,m,'write'));d=await call('data');}
+      if(d.status===401){st.user=me=await askLogin();if(me.role==='employee'){await window.ERPSelf.show(me,call);return;}st.readOnly=!Object.keys(Access.modules).some(m=>Access.can(me,m,'write'));d=await call('data');}
       if(!d.ok)throw Error(d.body.error||'Data unavailable');
       let data=d.body.data; st.rev=d.body.rev||0;
       if(!data){

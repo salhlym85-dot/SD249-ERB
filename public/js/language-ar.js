@@ -1,5 +1,17 @@
 /* Arabic vocabulary for system-generated interface text and report labels. */
 globalThis.ERP_ARABIC = String.raw`
+My Profile = ملفي الشخصي
+Employee number = رقم الموظف
+Direct manager = المدير المباشر
+Iqama number = رقم الإقامة
+National ID number = رقم الهوية الوطنية
+If anything here is wrong, please contact HR. = إذا كانت أي معلومة غير صحيحة، يرجى التواصل مع الموارد البشرية.
+This employee record is not active. Please contact HR. = سجل الموظف غير نشط. يرجى التواصل مع الموارد البشرية.
+Your login is not linked to an employee record yet. Please contact HR. = حسابك غير مرتبط بسجل موظف بعد. يرجى التواصل مع الموارد البشرية.
+New password (at least 10 characters) = كلمة المرور الجديدة (10 أحرف على الأقل)
+Password changed = تم تغيير كلمة المرور
+Could not change the password = تعذر تغيير كلمة المرور
+Not assigned = غير محدد
 Word and Excel files open in their own app. Download the file to view it. = تُفتح ملفات Word وExcel في تطبيقاتها. نزّل الملف لعرضه.
 Choose a file = اختر ملفًا
 Attachments: largest file (MB) = المرفقات: أكبر حجم للملف (ميجابايت)
@@ -1133,7 +1145,7 @@ Iqama expiry date is required for expatriate employees = تاريخ انتهاء
 Mobile number is required for expatriate employees = رقم الجوال مطلوب للموظفين الوافدين
 VAT number must be 15 digits, starting and ending with 3 = يجب أن يتكون الرقم الضريبي من ١٥ رقمًا ويبدأ وينتهي بالرقم ٣
 Statements & letters = كشوف الحساب والخطابات
-Usage logs (equipment timesheets) = سجلات التشغيل (ساعات المعدات)
+Equipment Timesheets = سجلات تشغيل المعدات
 Finance overview = النظرة المالية
 Fixed assets (rental fleet) = الأصول الثابتة (أسطول التأجير)
 Comparative financial statements = القوائم المالية المقارنة

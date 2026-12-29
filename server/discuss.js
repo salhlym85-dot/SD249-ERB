@@ -66,7 +66,7 @@ class DiscussService{
    db.exec('CREATE TABLE IF NOT EXISTS disc_profiles (username TEXT PRIMARY KEY, phone TEXT NOT NULL, email TEXT NOT NULL, avatarType TEXT NOT NULL, avatarData TEXT NOT NULL, avatarVersion TEXT NOT NULL, version TEXT NOT NULL)');
   });
  }
- users(){return this.listUsers().filter(u=>!u.disabled).map(u=>({username:key(u.username),name:String(u.name||u.username).slice(0,80)}));}
+ users(){return this.listUsers().filter(u=>!u.disabled&&u.role!=='employee').map(u=>({username:key(u.username),name:String(u.name||u.username).slice(0,80)}));}
  group(id){if(!isId(id))throw err(404,'Group not found');const g=this.db.one('SELECT g.*,d.a AS directA,d.b AS directB FROM disc_groups g LEFT JOIN disc_direct d ON d.gid=g.id WHERE g.id=?',id);if(!g)throw err(404,'Group not found');return g;}
  member(g,u){return this.db.one('SELECT * FROM disc_members WHERE groupId=? AND username=?',g.id,key(u.username));}
  check(g,u,cap='view'){
