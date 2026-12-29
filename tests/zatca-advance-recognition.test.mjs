@@ -15,6 +15,7 @@ import Reports from '../public/js/fiscal-note-report.js';
 import Recovery from '../server/zatca-recovery-checkpoint.js';
 import {exportBackup,restoreBackup,sqliteAdapter} from '../server/zatca-local-recovery-backup.mjs';
 import {invoiceHash} from '../server/zatca-hash-node.mjs';
+import {rehearse386Copy} from '../tools/zatca/local-386-migration-rehearsal.mjs';
 import {sqliteStorage} from './free-sqlite-adapter.mjs';
 import {ErpStore} from '../worker/engine.mjs';
 process.env.NODE_ENV='test';
@@ -98,6 +99,15 @@ try{
     const row=store.db.one('SELECT * FROM '+t+' LIMIT 1'),cols=Object.keys(row);
     assert.throws(()=>store.db.exec('INSERT OR REPLACE INTO '+t+' ('+cols.join(',')+') VALUES ('+cols.map(()=>'?').join(',')+')',...Object.values(row)),/replacement prohibited|already has a recognition intent/i);
   }
+  // Canonical stage rehearsal on genuinely populated v11 advance state:
+  // original classifications, active reservation, durable recognition SQL
+  // intents/receipts and audit remain byte-identical; no source ICV consumed.
+  const stage=rehearse386Copy(db,{isolatedTest:true});try{
+   const tables=['zatca_advance_sources','zatca_advance_reservations','zatca_advance_allocations','zatca_advance_recognition_intents','zatca_advance_recognition_receipts'];
+   for(const table of tables){const old=store.db.rows('SELECT * FROM '+table+' ORDER BY rowid');assert.ok(old.length,table);assert.deepEqual(stage.db.prepare('SELECT * FROM '+table+' ORDER BY rowid').all(),old,table);}
+   assert.equal(stage.db.prepare('SELECT MAX(version) AS n FROM zatca_schema_version').get().n,12);
+   assert.equal(store.diagnostics().schemaVersion,11);noFiscal(store);
+  }finally{stage.db.close();}
   const saved=read(),key=randomBytes(32),file=join(folder,'recognition.backup'),dest=join(folder,'restored');const exported=await exportBackup({store,db,erpDirectory:dir,output:file,key,options});const restored=restoreBackup({file,destination:dest,trustedAnchor:exported.anchor,key,options});assert.equal(restored.erpRevision,saved.meta.rev);assert.deepEqual(Record.rows(State.loadState(dest).data),Record.rows(saved.data));
   const rdb=openDb(join(dest,'zatca-fiscal.sqlite'));try{const s=new FiscalStore(sqliteAdapter(rdb));assert.equal(Recognition.applyNode(s,env,a.sourceId,actor,auth,dest,user).status,'LOCAL_ADVANCE_RECOGNITION_ALREADY_POSTED');assert.equal(State.loadState(dest).meta.rev,saved.meta.rev);}finally{rdb.close();}
   // Authenticated actual existing reporting code through Chromium on the
