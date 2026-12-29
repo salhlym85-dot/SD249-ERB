@@ -10,7 +10,7 @@ from simulation_standard_journal import Request,_canon,_archive_private,_suite
 from simulation_operator_cli import require,_read_private,OperatorError
 from simulation_operator_journal import _b64,_ascii
 from simulation_host_preflight import unique_object
-from simulation_csr_candidate import validated_profile
+from simulation_csr_candidate import validated_profile,_business_profile
 from simulation_dispatch_anchor import AnchorError
 PATH='/e-invoicing/simulation/invoices/clearance/single'
 DEACTIVATED='Clearance is deactiviated. Please use the /invoices/reporting/single endpoint instead.'
@@ -56,26 +56,35 @@ def classify(obs):
     except Exception:return out,None
     return {**out,'classification':{200:'SIMULATION_CLEARANCE_RESPONSE_CANDIDATE_HOLD',202:'SIMULATION_CLEARANCE_WARNING_CANDIDATE_HOLD',208:'SIMULATION_CLEARANCE_DUPLICATE_RESPONSE_HOLD'}[status]},xml
 
-class ClearanceFixtureJournal(PcsidTrustJournal):
-    """Only a synthetic injected fixture, not an actual operator."""
+class _ClearanceJournal(PcsidTrustJournal):
+    """Shared immutable quarantine persistence, with separate fixture/native namespaces."""
+    namespace=None
     def __init__(self,directory,*,anchor):
+        require(self.namespace in ('fixture','native'),'EXACT_CLEARANCE_JOURNAL_NAMESPACE_REQUIRED')
         super().__init__(directory,anchor=anchor)
         with self._db() as db:
-            db.executescript("""
-CREATE TABLE IF NOT EXISTS clearance_fixture_intent(request_id TEXT PRIMARY KEY REFERENCES pcsid_observation(request_id),document_uuid TEXT NOT NULL UNIQUE,document_sha TEXT NOT NULL,binding_sha TEXT NOT NULL,trust_sha TEXT NOT NULL,backup_sha TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS clearance_fixture_dispatch(request_id TEXT PRIMARY KEY REFERENCES clearance_fixture_intent(request_id),document_uuid TEXT NOT NULL UNIQUE,commitment_sha TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS clearance_fixture_observation(request_id TEXT PRIMARY KEY REFERENCES clearance_fixture_dispatch(request_id),http_status INTEGER,response_sha TEXT,xml_sha TEXT,qr_sha TEXT,result_json TEXT NOT NULL,result_sha TEXT NOT NULL);
+            db.executescript(f"""
+CREATE TABLE IF NOT EXISTS clearance_{self.namespace}_intent(request_id TEXT PRIMARY KEY REFERENCES pcsid_observation(request_id),document_uuid TEXT NOT NULL UNIQUE,document_sha TEXT NOT NULL,binding_sha TEXT NOT NULL,trust_sha TEXT NOT NULL,backup_sha TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS clearance_{self.namespace}_dispatch(request_id TEXT PRIMARY KEY REFERENCES clearance_{self.namespace}_intent(request_id),document_uuid TEXT NOT NULL UNIQUE,commitment_sha TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS clearance_{self.namespace}_observation(request_id TEXT PRIMARY KEY REFERENCES clearance_{self.namespace}_dispatch(request_id),http_status INTEGER,response_sha TEXT,xml_sha TEXT,qr_sha TEXT,result_json TEXT NOT NULL,result_sha TEXT NOT NULL);
 """)
-            for table in ('clearance_fixture_intent','clearance_fixture_dispatch','clearance_fixture_observation'):
+            for table in (f'clearance_{self.namespace}_intent',f'clearance_{self.namespace}_dispatch',f'clearance_{self.namespace}_observation'):
                 for op in ('UPDATE','DELETE'):db.execute(f"CREATE TRIGGER IF NOT EXISTS {table}_{op} BEFORE {op} ON {table} BEGIN SELECT RAISE(ABORT,'immutable clearance fixture journal'); END")
-                condition='request_id=NEW.request_id'+(' OR document_uuid=NEW.document_uuid' if table!='clearance_fixture_observation' else '')
+                condition='request_id=NEW.request_id'+(' OR document_uuid=NEW.document_uuid' if table!=f'clearance_{self.namespace}_observation' else '')
                 db.execute(f"CREATE TRIGGER IF NOT EXISTS {table}_replace BEFORE INSERT ON {table} WHEN EXISTS(SELECT 1 FROM {table} WHERE {condition}) BEGIN SELECT RAISE(ABORT,'immutable clearance fixture journal'); END")
-    def fixture_issue(self,provider,scope,request,profile,expected_checks,verify_prior,expected_pcsid,post_compliance_backup_sha,candidate,verify_document,chain_verifier,backup_verifier,confirm,fixture,associate,*,isolated_test=False):
-        validated_profile(scope,profile,isolated_test=isolated_test)
-        require(isolated_test is True and all(callable(x) for x in (fixture,confirm,chain_verifier,backup_verifier,verify_document,associate)),'EXPLICIT_SYNTHETIC_CLEARANCE_FIXTURE_REQUIRED')
+    def _issue(self,provider,scope,request,profile,expected_checks,verify_prior,expected_pcsid,post_compliance_backup_sha,candidate,verify_document,chain_verifier,backup_verifier,confirm,fixture,associate,*,isolated_test=False):
+        require((self.namespace=='fixture')==isolated_test,'CLEARANCE_JOURNAL_SCOPE_MISMATCH')
+        if isolated_test:validated_profile(scope,profile,isolated_test=True)
+        else:
+            _business_profile(scope,profile)
+            require(self.anchor.independent_filesystem and not self.anchor.isolated_test,'NATIVE_INDEPENDENT_ANCHOR_REQUIRED')
+        require(all(callable(x) for x in (fixture,confirm,chain_verifier,backup_verifier,verify_document,associate)),'EXPLICIT_SYNTHETIC_CLEARANCE_FIXTURE_REQUIRED')
         binding,leaf=self.exact_pcsid(provider,scope,request,profile,expected_checks,verify_prior,expected_pcsid,post_compliance_backup_sha)
         trust=chain_verifier(leaf)
-        require(type(trust) is dict and trust.get('certificatePathVerified') is True and trust.get('signedCrlsVerified') is True and trust.get('leafSha256')==expected_pcsid['certificateSha256'] and trust.get('officialAuthoritySourceVerified') is False and trust.get('permitsClearance') is False,'SYNTHETIC_CHAIN_PROOF_REQUIRED')
+        if isolated_test:
+            require(type(trust) is dict and trust.get('certificatePathVerified') is True and trust.get('signedCrlsVerified') is True and trust.get('leafSha256')==expected_pcsid['certificateSha256'] and trust.get('officialAuthoritySourceVerified') is False and trust.get('permitsClearance') is False,'SYNTHETIC_CHAIN_PROOF_REQUIRED')
+        else:
+            require(type(trust) is dict and trust.get('credentialUse')=='SIMULATION_BASIC_AUTH_ONLY' and trust.get('leafSha256')==expected_pcsid['certificateSha256'] and trust.get('officialAuthoritySourceVerified') is False and trust.get('permitsClearance') is False and trust.get('portalStatus')=='ACTIVE','EXACT_ACTIVE_SIMULATION_AUTH_CREDENTIAL_REQUIRED')
         backup=backup_verifier(binding)
         require(type(backup) is dict and backup.get('status')=='LOCAL_POST_PCSID_ENCRYPTED_COPY_VERIFIED' and backup.get('pcsidReceipt')==expected_pcsid and backup.get('completionSha256')==binding['completionSha256'] and _valid_digest(backup.get('encryptedImageSha256')) and backup['encryptedImageSha256']!=post_compliance_backup_sha,'DISTINCT_POST_PCSID_BACKUP_REQUIRED')
         prior_raw=_read_private(self.directory/(request+'.std-suite.quarantine'),1000000);prior=json.loads(prior_raw.decode('ascii'),object_pairs_hook=unique_object)
@@ -83,21 +92,21 @@ CREATE TABLE IF NOT EXISTS clearance_fixture_observation(request_id TEXT PRIMARY
         doc=_document(candidate,prior);require(verify_document(candidate,prior) is True,'VERIFIED_CLEARANCE_DOCUMENT_REQUIRED')
         raw=_canon(candidate);require(len(raw)<1000000,'CLEARANCE_DOCUMENT_TOO_LARGE')
         binding_sha=SHA(_canon(binding));trust_sha=SHA(_canon(trust));expected=(doc['uuid'],SHA(raw),binding_sha,trust_sha,backup['encryptedImageSha256'])
-        archive=self.directory/(request+'.clearance-fixture-document.quarantine');response=self.directory/(request+'.clearance-fixture-response.quarantine')
-        xmlpath=self.directory/(request+'.clearance-fixture-xml.quarantine');qrpath=self.directory/(request+'.clearance-fixture-qr.quarantine')
+        archive=self.directory/(request+f'.clearance-{self.namespace}-document.quarantine');response=self.directory/(request+f'.clearance-{self.namespace}-response.quarantine')
+        xmlpath=self.directory/(request+f'.clearance-{self.namespace}-xml.quarantine');qrpath=self.directory/(request+f'.clearance-{self.namespace}-qr.quarantine')
         with self._tx() as db:
             _,_,initial_marker=self._bound_archive(db,provider,scope,request,profile);initial=json.loads(initial_marker[2].decode('ascii'))
             commitment=SHA(_canon({'document':doc,'bindingSha256':binding_sha,'trustSha256':trust_sha,'backupSha256':backup['encryptedImageSha256']}))
             marker=self.anchor.marker(doc['uuid'],egs_sha=_slot(scope),csr_sha=initial['csr_sha'],spki_sha=initial['spki_sha'],module_sha=initial['module_sha'],token_sha=initial['token_sha'],profile_sha=commitment)
-            existing=db.execute('SELECT document_uuid,document_sha,binding_sha,trust_sha,backup_sha FROM clearance_fixture_intent WHERE request_id=?',(request,)).fetchone()
+            existing=db.execute(f'SELECT document_uuid,document_sha,binding_sha,trust_sha,backup_sha FROM clearance_{self.namespace}_intent WHERE request_id=?',(request,)).fetchone()
             if existing is None:
                 require(not self.anchor.slot_exists(_slot(scope)) and not archive.exists() and not archive.is_symlink(),'CLEARANCE_EXTERNAL_DISPATCH_HOLD')
-                _archive_private(archive,raw);db.execute('INSERT INTO clearance_fixture_intent VALUES(?,?,?,?,?,?)',(request,*expected))
+                _archive_private(archive,raw);db.execute(f'INSERT INTO clearance_{self.namespace}_intent VALUES(?,?,?,?,?,?)',(request,*expected))
             else:require(existing==expected and _read_private(archive,1000000)==raw,'EXACT_CLEARANCE_INTENT_REQUIRED')
-            dispatched=db.execute('SELECT document_uuid,commitment_sha FROM clearance_fixture_dispatch WHERE request_id=?',(request,)).fetchone();anchored=self.anchor.inspect(marker)
+            dispatched=db.execute(f'SELECT document_uuid,commitment_sha FROM clearance_{self.namespace}_dispatch WHERE request_id=?',(request,)).fetchone();anchored=self.anchor.inspect(marker)
             if dispatched is not None:
                 require(dispatched==(doc['uuid'],commitment) and anchored=='MATCHED','CLEARANCE_DISPATCH_ANCHOR_INTEGRITY_HOLD')
-                observed=db.execute('SELECT http_status,response_sha,xml_sha,qr_sha,result_json,result_sha FROM clearance_fixture_observation WHERE request_id=?',(request,)).fetchone()
+                observed=db.execute(f'SELECT http_status,response_sha,xml_sha,qr_sha,result_json,result_sha FROM clearance_{self.namespace}_observation WHERE request_id=?',(request,)).fetchone()
                 if observed is None:return {'classification':'SIMULATION_CLEARANCE_UNKNOWN_HOLD',**FLAGS}
                 require(SHA(observed[4].encode('ascii'))==observed[5],'CLEARANCE_RESULT_INTEGRITY_HOLD')
                 for i,p,maxsize in [(1,response,LIMIT),(2,xmlpath,2000000),(3,qrpath,700)]:
@@ -110,7 +119,7 @@ CREATE TABLE IF NOT EXISTS clearance_fixture_observation(request_id TEXT PRIMARY
             confirm()
             try:self.anchor.claim_slot_first(marker)
             except (AnchorError,OSError):return {'classification':'CLEARANCE_EXTERNAL_DISPATCH_HOLD',**FLAGS}
-            db.execute('INSERT INTO clearance_fixture_dispatch VALUES(?,?,?)',(request,doc['uuid'],commitment))
+            db.execute(f'INSERT INTO clearance_{self.namespace}_dispatch VALUES(?,?,?)',(request,doc['uuid'],commitment))
         try:obs=fixture(wire)
         except Exception:obs=Observation(None,False,None)
         finally:del wire
@@ -127,5 +136,14 @@ CREATE TABLE IF NOT EXISTS clearance_fixture_observation(request_id TEXT PRIMARY
                 qrbytes=qr.encode('ascii');_archive_private(qrpath,qrbytes);qr_sha=SHA(qrbytes);result.update(structuralAssociation='PASS',returnedQrSha256=qr_sha)
             except Exception:result.update(classification='SIMULATION_CLEARANCE_ARTIFACT_ASSOCIATION_HOLD',structuralAssociation='HOLD')
         encoded=_canon(result)
-        with self._tx() as db:db.execute('INSERT INTO clearance_fixture_observation VALUES(?,?,?,?,?,?,?)',(request,result['httpStatus'],response_sha,xml_sha,qr_sha,encoded.decode('ascii'),SHA(encoded)))
+        with self._tx() as db:db.execute(f'INSERT INTO clearance_{self.namespace}_observation VALUES(?,?,?,?,?,?,?)',(request,result['httpStatus'],response_sha,xml_sha,qr_sha,encoded.decode('ascii'),SHA(encoded)))
         return result
+
+class ClearanceFixtureJournal(_ClearanceJournal):
+    namespace='fixture'
+    def fixture_issue(self,provider,scope,request,profile,expected_checks,verify_prior,expected_pcsid,post_compliance_backup_sha,candidate,verify_document,chain_verifier,backup_verifier,confirm,fixture,associate,*,isolated_test=False):
+        require(isolated_test is True,'EXPLICIT_SYNTHETIC_CLEARANCE_FIXTURE_REQUIRED')
+        return self._issue(provider,scope,request,profile,expected_checks,verify_prior,expected_pcsid,post_compliance_backup_sha,candidate,verify_document,chain_verifier,backup_verifier,confirm,fixture,associate,isolated_test=True)
+
+class _NativeClearanceJournal(_ClearanceJournal):
+    namespace='native'
