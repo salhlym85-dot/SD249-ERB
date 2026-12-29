@@ -19,6 +19,12 @@ TEMPLATE = 'PREZATCA-Code-Signing'
 def validated_profile(scope, profile, *, isolated_test=False):
     if isolated_test is not True or not isinstance(scope,Scope) or scope.environment != 'simulation' or not scope.egs.startswith('synthetic-'):
         raise ProviderError('isolated synthetic Simulation scope required')
+    return _business_profile(scope,profile)
+
+def _business_profile(scope, profile):
+    # Shared local serialization validation. This does not authorize any use.
+    if not isinstance(scope,Scope) or scope.environment!='simulation':
+        raise ProviderError('Simulation scope required')
     if type(profile) is not dict or set(profile) != set(FIELDS):
         raise ProviderError('exact documented profile fields required')
     p=profile.copy()
@@ -54,6 +60,9 @@ def _info(spki, p):
 
 def verify_candidate(der, expected_spki, scope, profile, *, isolated_test=False):
     p=validated_profile(scope,profile,isolated_test=isolated_test)
+    return _verify_local(der,expected_spki,p)
+
+def _verify_local(der, expected_spki, p):
     if not isinstance(der,bytes) or not 0<len(der)<=32768 or not isinstance(expected_spki,bytes) or not 0<len(expected_spki)<=1024:
         raise ProviderError('invalid public CSR or SPKI bytes')
     try:
