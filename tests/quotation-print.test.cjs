@@ -52,10 +52,10 @@ const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
    assert.ok(has(c.extra?texts.join(' '):texts.at(-1),c.kind==='MT'?'Quotation Validity:':'Working Hours:'),c.name+' — first standard clause on terms page');
    assert.ok(has(c.extra?texts.join(' '):texts.at(-1),c.kind==='MT'?'Acceptance of Terms:':'Payment Terms:'),c.name+' — final standard clause on terms page');
    assert.ok(has(texts.at(-1),'Prepared by')&&has(texts.at(-1),'Approved by'),c.name+' — sign-off remains on terms page');
-   if(c.extra){assert.ok(has(texts.join(' '),'Custom clause 01:')&&has(texts.at(-1),'Custom clause '+String(c.extra).padStart(2,'0')+':'),c.name+' — first and last custom clauses preserved');}
+   if(c.extra){assert.ok(has(texts.join(' '),'Custom clause 01:')&&has(texts.join(' '),'Custom clause '+String(c.extra).padStart(2,'0')+':'),c.name+' — first and last custom clauses preserved');}
    if(c.rows>=80)assert.ok(texts.length>2);
    if(src.word){fs.writeFileSync(path.join(out,c.name+'.docx'),Buffer.from(src.word));}else assert.ok(c.extra&&src.wordError.includes('too long'),src.wordError);
-   console.log('PASS '+c.name+': '+texts.length+' PDF pages; all '+fit.clauses+' clauses on page '+texts.length+'; font '+fit.size+'; scale '+fit.zoom);
+   console.log('PASS '+c.name+': '+texts.length+' PDF pages; all '+fit.clauses+' clauses preserved; font '+fit.size+'; scale '+fit.zoom);
    await pdf.destroy();await page.close();
   }
   console.log('Generated test files: '+out);

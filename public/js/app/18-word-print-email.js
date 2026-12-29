@@ -582,6 +582,7 @@ function qtHtml(d){
   .terms li b{color:#111a26}
   .qt-closing{margin:2px 0 6px;padding-inline-start:35px;font-size:var(--qt-term-size,11px);line-height:var(--qt-term-leading,1.35);overflow-wrap:anywhere;break-inside:avoid}
   .qt-signs{margin-top:var(--qt-sign-gap,9px)}
+  .qt-end{break-inside:avoid-page;page-break-inside:avoid}
   .qt-signs .qt-box>div{height:var(--qt-sign-height,23mm)}
   .note{font-size:11.8px;color:#5c6773;text-align:center;margin:10px 0 0}
   .qt-fit-warning{padding:8px 12px;margin:8px 0;background:#fff5dc;color:#805517;border:1px solid #e9cf99;font-size:12px}
@@ -598,8 +599,8 @@ function qtHtml(d){
   ${tsBlock}</div>
   <section class="qt-terms-page" aria-label="Quotation terms and conditions"><div class="qt-terms-inner" id="qtTermsInner">
   <div class="qt-terms-box"><div class="qt-terms-heading">${L('Terms and conditions')}</div><div class="terms"><ol>${termsList}</ol>${closingHtml}</div></div>
-  <div class="qt-boxes qt-signs"><div class="qt-box"><h3>${L('Prepared by')}</h3><div></div></div><div class="qt-box"><h3>${L('Approved by')}</h3><div></div></div></div>
-  <p class="note"><span id="qtOnePage" hidden>Page 1 of 1 · </span>${note}</p>
+  <div class="qt-end"><div class="qt-boxes qt-signs"><div class="qt-box"><h3>${L('Prepared by')}</h3><div></div></div><div class="qt-box"><h3>${L('Approved by')}</h3><div></div></div></div>
+  <p class="note"><span id="qtOnePage" hidden>Page 1 of 1 · </span>${note}</p></div>
   </div></section>
   <script>
   function fitQuotationTerms(){

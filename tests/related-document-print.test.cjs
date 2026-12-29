@@ -18,7 +18,7 @@ const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
   if(kind==='cpo'||kind==='so')return docHtml(kind,'d');
   if(kind==='delivery'){S.deliveryNotes=[{...d,rows:lines,location:'Customer site',vehicle:'TEST-123',driver:'Synthetic Driver',project:'Industrial site',notes:'Handle with care.'}];dnPrint('d',true);}
   if(kind==='rfq'){S.rfqs=[{...d,note:'Please confirm lead time.'}];g1RfqPrint('d','s',true);}
-  if(kind==='receipt'){S.poReceipts=[{...d,poId:'d',lines:lines.map(l=>({...l,poLineId:l.id}))}];canView=()=>true;previewGoodsReceipt('d');}
+  if(kind==='receipt'){S.poReceipts=[{...d,poId:'d',lines:lines.map(l=>({...l,poLineId:l.id}))}];previewGoodsReceipt('d');}
   if(kind==='cts'){S.customerTimesheets=[{...d,soId:'d',startDate:'2026-12-01',endDate:'2026-12-29',rows:lines.map(l=>({soLineId:l.id,day:'2026-12-29',qty:1,remark:'Completed'}))}];wfCTSPrint('d',true);}
   if(kind==='sts')return stsHtml({...d,month:'2026-12',startDate:'2026-12-01',endDate:'2026-12-29',type:'eq',rows:lines.map(l=>({name:l.desc,regular:Array(29).fill(8)}))});
   if(kind==='voucher')return dxPage(d.no,'<h1>PAYMENT VOUCHER</h1>'+dxKV([[{k:'Reference'},{v:lines[0].desc}]])+dxSig(['Prepared by','Approved by']));
