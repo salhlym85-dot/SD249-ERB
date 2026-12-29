@@ -1,0 +1,60 @@
+'use strict';
+/* Timesheet entry tools: month dates, day statuses, saved hours, copy/fill/clear with confirmation, summary. Synthetic data only. */
+const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path');
+const repo=path.join(__dirname,'..');
+process.env.DATA_DIR=fs.mkdtempSync(path.join(os.tmpdir(),'cyc-'));process.env.NODE_ENV='test';process.env.SECURE_COOKIES='0';
+const {server}=require(repo+'/server/server');const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
+(async()=>{
+ await new Promise(d=>server.listen(0,'127.0.0.1',d));const base='http://127.0.0.1:'+server.address().port,pw='UI-test-Sumou-2026';
+ const b=await chromium.launch({headless:true,executablePath:process.env.CHROME_PATH});const ctx=await b.newContext({baseURL:base,viewport:{width:1440,height:1000}});const p=await ctx.newPage();
+ const errors=[];p.on('pageerror',e=>errors.push(e.message));p.on('dialog',d=>d.accept());
+ const r=await p.request.fetch('/api/setup',{method:'POST',data:{username:'admin',name:'Finance Admin',password:pw},headers:{'X-ERP':'1'}});
+ const seed=JSON.parse(fs.readFileSync(repo+'/seed/empty-company.json','utf8'));
+ seed.company={...seed.company,nameEn:'Sumou Sample Co.',nameAr:'شركة سمو',vatNo:'300000000000003',crn:'1010000000',street:'King Fahd Rd',city:'Riyadh',postal:'12345',phone:'0110000000'};
+ seed.customers=[{id:'c1',name:'BIG CRANE ARABIA',terms:30},{id:'c2',name:'Salmaniya Logistics',terms:30}];
+ seed.suppliers=[{id:'s1',name:'Al Rajhi Steel',terms:30,vatNo:'300000000000003'},{id:'s2',name:'Site Fuel Supplies',terms:15,vatNo:'310000000000003'}];
+ seed.items=[{id:'m1',code:'SA-MT-1',name:'Steel plate',type:'material',salesAccount:'4100',expenseAccount:'5200',unit:'EA',price:1000,cat:'S'}];
+ seed.employees=[{id:'E1',name:'Ahmed Saleh',status:'active'},{id:'E2',name:'Omar Ali',status:'active'}];
+ seed.settings={...seed.settings,g1:{deliveredOnly:false,receivedOnly:false,allowDirectBill:true}};
+ // Not a test of vendor bill files: the company control is off here (tests/vendor-bill-files covers it).
+ seed.settings={...(seed.settings||{}),g1:{...(seed.settings?.g1||{}),billFileRequired:false}};
+ const put=await p.request.fetch('/api/data',{method:'PUT',data:{baseRev:0,data:seed},headers:{'X-ERP':'1'}});if(put.status()!==200)throw Error('seed '+put.status());
+ await p.clock.setFixedTime(new Date('2027-01-10T09:00:00Z'));await p.goto('/');await p.waitForFunction(()=>window.ERPCloud?.state?.lastLocal&&typeof VIEWS!=='undefined');
+
+ const R={};
+ await p.evaluate(()=>{go('sts','timesheet');});await p.getByRole('button',{name:'New',exact:true}).click();
+ const f=p.locator('#tsxForm'),row=f.locator('.tsx-row').first(),day=d=>row.locator('.tsx-day[data-date="'+d+'"]'),v=d=>day(d).locator('.tsx-regular').inputValue();
+ R.auto=[await f.locator('[name=startDate]').inputValue(),await f.locator('[name=endDate]').inputValue()];
+ await f.locator('[name=month]').fill('2027-02');R.feb=[await f.locator('[name=startDate]').inputValue(),await f.locator('[name=endDate]').inputValue(),await row.locator('.tsx-day').count()];
+ await f.locator('[name=supplierId]').selectOption('s1');
+ await row.locator('.st-name').fill('CAT D8 Bulldozer');await row.locator('.st-sub').fill('1234 ABD');await row.locator('.tsx-driver').fill('Test Driver');
+ const pick=async ds=>{for(const d of await row.locator('.tsx-pick').all())await d.uncheck();for(const d of ds)await day(d).locator('.tsx-pick').check();};
+ // Friday 5 Feb is an ordinary editable working day
+ await day('2027-02-05').locator('.tsx-regular').fill('9');R.friday=await day('2027-02-05').locator('.tsx-regular').isEnabled();
+ await day('2027-02-01').locator('.tsx-regular').fill('10');
+ await pick(['2027-02-02','2027-02-03','2027-02-04']);await row.getByRole('button',{name:'Copy previous day'}).click();R.copy=[await v('2027-02-02'),await v('2027-02-04')];
+ await row.locator('.tsx-pick-all').check();await row.locator('.tsx-bulk-reg').fill('10');
+ let asked='';p.removeAllListeners('dialog');p.once('dialog',d=>{asked=d.message();d.dismiss();});await row.getByRole('button',{name:'Fill regular'}).click();R.refused=[asked,await v('2027-02-05'),await v('2027-02-10')];
+ p.on('dialog',d=>d.accept());await row.getByRole('button',{name:'Fill regular'}).click();R.filled=[await v('2027-02-05'),await v('2027-02-28')];
+ await day('2027-02-12').locator('.tsx-status').selectOption('off');R.weeklyOff=await v('2027-02-12');await day('2027-02-12').locator('.tsx-status').selectOption('work');R.back=await v('2027-02-12');
+ await day('2027-02-12').locator('.tsx-status').selectOption('off');
+ await day('2027-02-19').locator('.tsx-status').selectOption('off');await day('2027-02-19').locator('.tsx-regular').fill('4');
+ await day('2027-02-15').locator('.tsx-status').selectOption('standby');await day('2027-02-22').locator('.tsx-status').selectOption('holiday');
+ await day('2027-02-16').locator('.tsx-status').selectOption('breakdown');await day('2027-02-17').locator('.tsx-status').selectOption('nowork');
+ await pick(['2027-02-08','2027-02-09','2027-02-16']);await row.locator('.tsx-bulk-ot').fill('2');await row.getByRole('button',{name:'Fill overtime'}).click();
+ await pick(['2027-02-27']);await row.getByRole('button',{name:'Clear selected'}).click();R.cleared=await v('2027-02-27');
+ await f.locator('.tsx-holidays summary').click();await f.locator('#tsxHolidays input[value="2027-02-22"]').check();await f.locator('.tsx-holidays summary').click();
+ R.summary=await f.locator('.tsx-summary b').allInnerTexts();
+ await f.getByRole('button',{name:'+ Add equipment / manpower'}).click();await f.locator('.tsx-collapse').nth(1).click();R.collapsed=await f.locator('.tsx-row').nth(1).locator('.tsx-days').isVisible();
+ R.rowTotal=await row.locator('.tsx-t').innerText();R.vals=await row.locator('.tsx-day').evaluateAll(a=>a.map(d=>d.querySelector('.tsx-regular').disabled?'x':d.querySelector('.tsx-regular').value).join(','));
+ assert.deepEqual(R.auto,['2027-01-01','2027-01-31']);assert.deepEqual(R.feb,['2027-02-01','2027-02-28',28]);assert.equal(R.friday,true);
+ assert.deepEqual(R.copy,['10','10']);assert.match(R.refused[0],/Replace it/);assert.deepEqual(R.refused.slice(1),['9',''],'refusing keeps the typed hours');assert.deepEqual(R.filled,['10','10']);
+ assert.equal(R.weeklyOff,'','weekly off defaults to no hours');assert.equal(R.back,'10');assert.equal(R.cleared,'');
+ assert.deepEqual(R.summary,['224.00','4.00','228.00','1','21','3']);assert.equal(R.collapsed,false);
+ await f.locator('.tsx-row').nth(1).getByRole('button',{name:'Remove'}).click();
+ await f.getByRole('button',{name:'Save as draft',exact:true}).click();await p.waitForFunction(()=>S.supplierTimesheets?.length===1);
+ const saved=await p.evaluate(()=>{const r=S.supplierTimesheets[0].rows[0];return {standby:r.days[14],weeklyOff:r.days[18],holiday:r.days[21],total:tsxTotals(r.days,r.overtime).total};});
+ assert.deepEqual(saved,{standby:10,weeklyOff:4,holiday:null,total:228},'what is on screen is what is saved');
+ assert.deepEqual(errors,[]);console.log('PASS month dates, statuses, saved hours, day tools with confirmation and summary');
+ await b.close();server.close();process.exit(0);
+})().catch(e=>{console.error(e);process.exit(1);});

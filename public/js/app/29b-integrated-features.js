@@ -219,7 +219,7 @@ const deny=()=>toast('Not permitted. Contact your administrator.',true);
     supts:{label:'Supplier timesheets (Excel or CSV)',
       h:['supplier','month','type','start_date','end_date','equipment_or_name','plate_or_id','driver_name','driver_iqama','date','hours','overtime_hours','day_status','release_date','official_holiday','prepared_by','approved_by','note'],
       ex:[['Sample Supplier','2026-11','EQ','2026-11-01','2026-11-30','Excavator','ABC 1234','Sample Driver','','2026-11-01','8.50','','work','','no','','','']],
-      f:[['supplier','Supplier',1],['month','Reference month YYYY-MM',1],['type','EQ or MP'],['start_date','Start date',1],['end_date','End date',1],['equipment_or_name','Equipment or worker',1],['plate_or_id','Plate (optional)'],['driver_name','Driver for equipment'],['driver_iqama','Iqama (optional)'],['date','Daily date',1],['hours','Regular hours'],['overtime_hours','Overtime hours'],['day_status','work / off / breakdown / released'],['release_date','Release date'],['official_holiday','yes or no'],['prepared_by','Prepared by'],['approved_by','Approved by'],['note','Note']]},
+      f:[['supplier','Supplier',1],['month','Reference month YYYY-MM',1],['type','EQ or MP'],['start_date','Start date',1],['end_date','End date',1],['equipment_or_name','Equipment or worker',1],['plate_or_id','Plate (optional)'],['driver_name','Driver for equipment'],['driver_iqama','Iqama (optional)'],['date','Daily date',1],['hours','Regular hours'],['overtime_hours','Overtime hours'],['day_status','work / standby / off / holiday / breakdown / nowork / released'],['release_date','Release date'],['official_holiday','yes or no'],['prepared_by','Prepared by'],['approved_by','Approved by'],['note','Note']]},
     attendance:{label:'Employee attendance (Excel or CSV)',
       h:['employee','identity_no','date','check_in','check_out','hours','note'],
       ex:[['Mohammed Al Harbi','','2026-12-01','07:00','17:00','',''],['Mohammed Al Harbi','','2026-12-02','','','8','sick half day? write a note']],
@@ -286,14 +286,14 @@ const deny=()=>toast('Not permitted. Contact your administrator.',true);
       if(!sup||!okDate(date)||!dates.includes(date)||!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)||!name||type==='eq'&&!driver)return fail('Supplier, reference month, start/end dates, date and equipment/driver name are required.');
       if(!Object.hasOwn(tsxStates,status)||release&&!dates.includes(release))return fail('Invalid day status or release date.');
       const num=k=>impStr(r,k)===''?null:impNum(r[k]),h=num('hours'),ot=num('overtime_hours'),st=release&&date>release?'released':status;
-      if([h,ot].some(n=>n!==null&&(!Number.isFinite(n)||n<0||n>24||Math.abs(n*100-Math.round(n*100))>1e-6))||((st!=='work')&&h>0)||(['breakdown','released'].includes(st)&&ot>0))return fail('Hours and status conflict or hours are invalid.');
+      if([h,ot].some(n=>n!==null&&(!Number.isFinite(n)||n<0||n>24||Math.abs(n*100-Math.round(n*100))>1e-6))||(!tsxHasHours(st)&&(h>0||ot>0)))return fail('Hours and status conflict or hours are invalid.');
       const key=[sup.id,month,type,start,end].join('|');
       if(!groups.has(key))groups.set(key,{row,sup,month,type,start,end,dates,rows:new Map(),holidays:new Set(),prepared:impStr(r,'prepared_by'),approved:impStr(r,'approved_by'),note:impStr(r,'note')});
       const gr=groups.get(key),rk=[name.toLowerCase(),plate.toLowerCase(),driver.toLowerCase(),iqama].join('|');
       if(!gr.rows.has(rk))gr.rows.set(rk,{name,sub:plate,driverName:driver,iqama,releaseDate:release,days:dates.map(()=>null),overtime:dates.map(()=>null),dayStates:dates.map(d=>release&&d>release?'released':'work'),seen:new Set()});
       const tr=gr.rows.get(rk),di=dates.indexOf(date);
       if(tr.seen.has(date)||tr.releaseDate!==release)return fail('Duplicate day or conflicting release dates.');
-      tr.seen.add(date);tr.days[di]=st==='work'?h:null;tr.overtime[di]=ot>0?ot:null;tr.dayStates[di]=st;
+      tr.seen.add(date);tr.days[di]=tsxHasHours(st)?h:null;tr.overtime[di]=ot>0?ot:null;tr.dayStates[di]=st;
       if(/^(yes|true|1|holiday)$/i.test(impStr(r,'official_holiday')))gr.holidays.add(date);
     });
     groups.forEach(gr=>{

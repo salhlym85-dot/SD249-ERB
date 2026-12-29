@@ -24,7 +24,7 @@ const {server}=require('../server/server');
  assert.equal(await page.evaluate(()=>appOfView('sts')),'timesheet');
  await page.evaluate(()=>go('po','purchase'));assert.equal(await page.locator('#nav .appname').innerText(),'Purchase');assert.ok(!(await page.locator('#nav .menu').innerText()).includes('Supplier timesheets'));
  await page.evaluate(()=>go('sts'));await page.getByRole('button',{name:'New',exact:true}).click();
- const form=page.locator('#tsxForm');assert.equal(await form.locator('[name=startDate]').inputValue(),'');assert.equal(await form.locator('[name=endDate]').inputValue(),'');
+ const form=page.locator('#tsxForm');assert.match(await form.locator('[name=startDate]').inputValue(),/^\d{4}-\d{2}-01$/);assert.match(await form.locator('[name=endDate]').inputValue(),/^\d{4}-\d{2}-(28|29|30|31)$/);
  await form.locator('[name=supplierId]').selectOption('supplier-test');await form.locator('[name=month]').fill('2026-12');
  await form.locator('[name=startDate]').fill('2026-11-30');await form.locator('[name=endDate]').fill('2026-12-30');
  await form.locator('.tsx-holidays summary').click(); for(const d of ['2026-12-01','2026-12-04','2026-12-23'])await form.locator('#tsxHolidays input[value="'+d+'"]').check();
