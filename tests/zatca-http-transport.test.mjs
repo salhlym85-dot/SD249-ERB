@@ -87,6 +87,18 @@ for(const [op,payload,expectedKind] of [['complianceCsid',provision,'COMPLIANCE'
  assert.equal((await fixture(op,{errors:[]},400,payload)).classification,'OUTCOME_UNKNOWN');
  assert.equal((await fixture(op,{...body,errors:[{code:'Invalid-OTP',message:'bad'}]},400,payload)).classification,'OUTCOME_UNKNOWN');
 }
+// Actual 200 Sandbox response on 29 Dec contained an explicit null errors
+// property; preserve the exact signature/credential binding and fail closed for
+// non-null errors, unknown fields or other operation schemas.
+const observedCsid=await fixture('complianceCsid',{...issued,errors:null},200,provision);
+assert.equal(observedCsid.classification,'PROVISIONING_CANDIDATE');
+assert.equal(observedCsid.credentialCandidate.kind,'COMPLIANCE');
+assert.equal(observedCsid.officialOperationVerified,false);
+assert.equal(observedCsid.certificateTrustVerified,false);
+assert.ok(!JSON.stringify(observedCsid).includes(issued.secret)&&!JSON.stringify(observedCsid).includes(token));
+for(const errors of [[],{},'null',false,[{code:'Invalid-CSR'}]])assert.equal((await fixture('complianceCsid',{...issued,errors},200,provision)).classification,'OUTCOME_UNKNOWN');
+assert.equal((await fixture('complianceCsid',{...issued,errors:null,unknown:true},200,provision)).classification,'OUTCOME_UNKNOWN');
+assert.equal((await fixture('productionCsid',{...issued,errors:null},200,issuance)).classification,'OUTCOME_UNKNOWN');
 assert.equal((await fixture('renewCsid',issued,200,renewal)).classification,'OUTCOME_UNKNOWN');
 await assert.rejects(()=>fixture('complianceCsid',issued,200,{...provision,expectedSPKI:undefined}),/expected CSR public SPKI/);
 await assert.rejects(()=>fixture('complianceCsid',issued,200,{...provision,expectedSPKI:Buffer.alloc(88)}),/does not match/);

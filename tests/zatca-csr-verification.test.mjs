@@ -72,7 +72,7 @@ try{
  assert.throws(()=>createLocalOnboardingProbe(store,{}),/probe only/);
  process.env.NODE_ENV='test';
  const secret='SYNTHETIC-SECRET-NEVER-STORE',otp='987650';
- const response=()=>new Response(JSON.stringify({requestID:1234567890123,dispositionMessage:'ISSUED',binarySecurityToken:a.token,secret}),{status:200,headers:{'content-type':'application/json'}});
+ const response=()=>new Response(JSON.stringify({requestID:1234567890123,dispositionMessage:'ISSUED',binarySecurityToken:a.token,secret,errors:null}),{status:200,headers:{'content-type':'application/json'}});
  let calls=0,release;
  const create=()=>createLocalOnboardingProbe(store,{isolatedTest:true,fetchFixture:async()=>{calls++;return response();}});
  let run=createLocalOnboardingProbe(store,{isolatedTest:true,fetchFixture:async()=>{calls++;await new Promise(r=>release=r);return response();}});
