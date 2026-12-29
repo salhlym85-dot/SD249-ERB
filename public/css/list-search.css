@@ -1,5 +1,5 @@
 /* One search bar for every list: search box with tags, and the Filters / Group By / Favorites menu. */
-.ls{--ls-navy:var(--sumou-navy,#0b2342);--ls-line:#d9e0ea;--ls-soft:#f6f8fb;--ls-ink:#1c2b3f;--ls-mute:#64748b;position:relative;flex:1 1 340px;max-width:680px;min-width:0}.ls-host{display:contents}.st-tools .ls{margin-inline-end:8px}
+.ls{--ls-navy:var(--sumou-navy,#0b2342);--ls-line:#d9e0ea;--ls-soft:#f6f8fb;--ls-ink:#1c2b3f;--ls-mute:#52627a;position:relative;flex:1 1 340px;max-width:680px;min-width:0}.ls-host{display:contents}.st-tools .ls{margin-inline-end:8px}
 .od-head:has(.ls-quick){align-items:flex-start}
 .ls-row{display:flex;gap:8px;align-items:stretch}
 #app .ls .od-search.ls-box{flex:1;display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;max-width:none;min-width:0;min-height:40px;margin:0;padding:3px 12px;background:#fff;border:1px solid var(--ls-line);border-radius:10px;box-shadow:0 1px 2px rgba(11,35,66,.06)}
