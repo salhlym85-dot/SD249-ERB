@@ -6,6 +6,9 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import CsrWire from '../server/zatca-csr-wire.js';
 import api from '../server/zatca-http-transport.js';
+import builder from '../server/zatca-ubl.js';
+import store from '../server/zatca-store.js';
+import {invoiceHash as canonicalHash} from '../server/zatca-hash-node.mjs';
 const {createLocalTransport}=api;
 const env='simulation',testOnly=true,uuid=randomUUID(),xml=Buffer.from('<Invoice>synthetic fixture</Invoice>'),invoiceHash=createHash('sha256').update(xml).digest('base64');
 const credential={testOnly,environment:env,kind:'PRODUCTION',binarySecurityToken:'synthetic-token',secret:'synthetic-secret'},input={testOnly,uuid,xml,invoiceHash,credential};
@@ -122,6 +125,30 @@ assert.equal((await fixture('complianceInvoice',report,200,sandCompliance)).reas
 assert.equal((await fixture('complianceInvoice',{...rejectedReport,clearanceStatus:null,qrSellertStatus:null,qrBuyertStatus:null},400,sandCompliance)).classification,'REJECTION_CANDIDATE');
 assert.equal((await fixture('complianceInvoice',{status:'Not Reported',invoiceHash:'TODO add invoice hash',warnings:null,errors:[error]},400,sandCompliance)).classification,'OUTCOME_UNKNOWN');
 assert.equal((await fixture('complianceInvoice',report,202,sandCompliance)).classification,'OUTCOME_UNKNOWN');
+const syntheticParty={name:'Synthetic Company',vatNo:'300000000000003',idScheme:'CRN',idNumber:'1093847265',street:'Test Street',building:'1234',additional:'1234',district:'Test District',city:'Riyadh',postal:'12345',region:'Riyadh',country:'SA'};
+const buyer={...syntheticParty,name:'Synthetic Buyer',vatNo:'300000000000013',idNumber:'1048276391'};
+const flags={thirdParty:false,nominal:false,exported:false,summary:false,selfBilled:false};
+const infoMsg={type:'INFO',code:'XSD_ZATCA_VALID',category:'XSD',message:'Validated',status:'PASS'};
+const observed={validationResults:{status:'PASS',infoMessages:[infoMsg],warningMessages:[],errorMessages:[]},clearanceStatus:'CLEARED',reportingStatus:null,qrSellertStatus:null,qrBuyertStatus:null};
+let previous=store.INITIAL_PIH;let ix=0;
+for(const type of ['388','383','381']){
+ const candidateUuid=randomUUID(),businessNumber='TEST-'+type;
+ const doc=builder.generate({businessNumber,documentType:type,flags,seller:syntheticParty,buyer,supplyDate:'2026-12-29',paymentMeans:'30',financial:{lines:[{description:'Test only',unitCode:'EA',quantity:'1',unitPrice:'100',category:'S',rate:'15'}]},storedTotals:{net:'100.00',vat:'15.00',total:'115.00'},...(type==='388'?{}:{originalNumber:'TEST-388',correctionReason:'Test correction'})},{uuid:candidateUuid,icv:++ix,pih:previous,issueDate:'2026-12-29',issueTime:'11:00:00'}).xml;
+ const hash=canonicalHash(doc);previous=hash;
+ const validInput={...sandCompliance,uuid:candidateUuid,xml:Buffer.from(doc),invoiceHash:hash};
+ const ok=await fixture('complianceInvoice',observed,200,validInput);
+ assert.equal(ok.classification,'STANDARD_COMPLIANCE_CANDIDATE');assert.equal(ok.identity.documentType,type);assert.equal(ok.identity.uuid,candidateUuid);assert.equal(ok.identity.invoiceHash,hash);assert.equal(ok.permitsFinalization,false);assert.equal(ok.officialOperationVerified,false);
+ const withWarning={...observed,validationResults:{...observed.validationResults,status:'WARNING',warningMessages:[warning]}};
+ assert.equal((await fixture('complianceInvoice',withWarning,202,validInput)).classification,'STANDARD_COMPLIANCE_CANDIDATE');
+ for(const bad of [{...observed,reportingStatus:'REPORTED'},{...observed,qrBuyertStatus:'PASS'},{...observed,unknown:true},{...observed,clearanceStatus:'NOT_CLEARED'},{...observed,validationResults:{...observed.validationResults,errorMessages:[error]}}])assert.equal((await fixture('complianceInvoice',bad,200,validInput)).classification,'OUTCOME_UNKNOWN');
+ assert.equal((await fixture('complianceInvoice',observed,202,validInput)).classification,'OUTCOME_UNKNOWN');
+ assert.equal((await fixture('complianceInvoice',withWarning,200,validInput)).classification,'OUTCOME_UNKNOWN');
+ const simplified=doc.replace(/name="01[01]{5}"/,'name="0200000"');
+ assert.equal((await fixture('complianceInvoice',observed,200,{...validInput,xml:Buffer.from(simplified),invoiceHash:canonicalHash(simplified)})).classification,'OUTCOME_UNKNOWN');
+ assert.equal((await fixture('complianceInvoice',observed,200,{...validInput,invoiceHash:Buffer.alloc(32).toString('base64')})).classification,'OUTCOME_UNKNOWN');
+ assert.equal((await fixture('complianceInvoice',observed,200,{...validInput,uuid:randomUUID()})).classification,'OUTCOME_UNKNOWN');
+}
+
 assert.equal((await fixture('renewCsid',{},406,renewal)).requiresVersionReview,true);
 console.log('PASS supplied Sandbox five-operation documentary contract: numeric identity, credential scope/redaction, 428 recheck, strict rejection and 409 unknown, unresolved standard compliance success and no official activation.');
 
