@@ -18,10 +18,10 @@ const Integrity=require('./integrity.js');
 const Access=require('../public/js/access-policy.js');
 
 const FORMAT='sumou-year-archive';
-const MOVABLE=['journal','invoices','creditNotes','bills','payments','advanceApplications','advanceRefunds','invAttachments','billAttachments',
+const MOVABLE=['journal','invoices','creditNotes','bills','payments','advanceApplications','advanceRefunds','invAttachments','billAttachments','payAttachments',
  'quotations','customerPos','salesOrders','deliveryNotes','customerTimesheets','purchaseOrders','poReceipts','supplierTimesheets','rfqs',
  'purchaseRequests','payRequests','logs'];
-const FOLLOW=new Set(['invAttachments','billAttachments']);           // move only with their document
+const FOLLOW=new Set(['invAttachments','billAttachments','payAttachments']);           // move only with their document
 const WEAK=new Set(['audit','calendarEvents','calendarFired','hrNotices','lineTags','archivedYears','seq','settings','company',
  'companyProfile2026','controlsVersion','importKeys','indexedDbVerifiedAt','icv','lastHash','fyStart','fyEnd','coa','journals']);
 const SUMMARY_SOURCE='ARCHIVE';

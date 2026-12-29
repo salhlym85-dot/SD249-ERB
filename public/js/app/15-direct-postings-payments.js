@@ -236,10 +236,11 @@ function openDocsFor(kind,partnerId){
         .map(b=>({id:b.id,no:b.no,date:b.date,due:b.due,out:r2(b.total-b.paid)}));
   return docs.sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:(a.no<b.no?-1:1));
 }
-function allocatePartnerPayment(kind,partnerId,amount,picks){
+// manual: the person chose the documents, so choosing none keeps the whole amount as an advance.
+function allocatePartnerPayment(kind,partnerId,amount,picks,manual=false){
   const docs=openDocsFor(kind,partnerId), amt=r2(amount);
   let alloc=[];
-  if(Object.keys(picks).length){
+  if(manual||Object.keys(picks).length){
     alloc=docs.filter(d=>(picks[d.id]||0)>0).map(d=>{
       const v=r2(picks[d.id]);
       if(v>d.out+0.005) throw new Error(`${d.no}: ${fmt(v)} is more than the outstanding ${fmt(d.out)}`);
@@ -320,7 +321,7 @@ function recordPartnerPayment(kind,d){
   const picks={};
   Object.keys(d).forEach(k=>{ if(k.startsWith('al_')&&Number(d[k])>0) picks[k.slice(3)]=r2(Number(d[k])); });
   ensureAdvanceAccounts();
-  const {alloc,advance}=allocatePartnerPayment(kind,partnerId,amt,picks);
+  const {alloc,advance}=allocatePartnerPayment(kind,partnerId,amt,picks,d.allocationMode==='manual');
   const ref=String(d.memo||'').trim();
   if(ref&&(S.payments||[]).some(p=>p.kind===kind&&p.partnerId===partnerId&&String(p.memo||'')===ref&&p.amount===amt&&p.date===d.date)) throw new Error(`A ${isIn?'receipt':'payment'} with reference "${ref}", the same amount and date already exists`);
   const keepNo=String(d.keepNo||'').trim();
@@ -345,7 +346,8 @@ function recordPartnerPayment(kind,d){
   });
   S.payments=S.payments||[];
   const rec={id:no,no,kind,date:d.date,partnerId,amount:amt,account:d.account,journal:jr.code,requestNo:isIn?undefined:d.requestNo,memo:String(d.memo||'').trim(),jeId:je.id,
-    allocations:alloc.map(a=>({docId:a.doc.id,docNo:a.doc.no,amount:a.amount})),advance};
+    allocations:alloc.map(a=>({docId:a.doc.id,docNo:a.doc.no,amount:a.amount})),advance,
+    ...(d.method?{method:String(d.method)}:{}),...(!isIn?{}:d.advanceInvoiceNo&&advance>0?{advanceInvoiceNo:String(d.advanceInvoiceNo)}:{})};
   S.payments.push(rec);
   return rec;
 }
@@ -409,6 +411,7 @@ function savePayEdit(e,kind){
         const hist=(doc.payments||[]).find(x=>x.paymentNo===previousNo||x.jeId===oldJe.id);
         if(hist){hist.date=f.date;hist.amount=(p.directInvoice||p.directBill)?amount:newV;hist.applied=newV;hist.advance=(p.directInvoice||p.directBill)?newAdvance:0;hist.account=jr.account;hist.paymentNo=p.no;hist.jeId=next.id;}
       });
+      if(p.id!==previousNo) payRelinkFiles(previousNo,p.id);
       p.allocations=allocations.filter(a=>a.amount>0.005); p.date=f.date;p.amount=amount;p.account=jr.account;p.journal=jr.code;p.memo=String(f.memo||'').trim();p.advance=newAdvance;p.jeId=next.id;
       auditLog('edit payment',p.no,`Updated ${kind==='in'?'customer receipt':'vendor payment'} from ${fmt(oldJe.lines.reduce((n,l)=>n+Math.max(l.debit,l.credit),0))} to ${fmt(amount)}; allocations ${fmt(oldAllocated)} to ${fmt(newAllocated)}`);
     });
@@ -432,7 +435,7 @@ function savePartnerPayment(e,kind){
       save(); render(); toast(`${rec.id} saved as draft`); return false;
     }
     const r=atomicRun(()=>{const posted=recordPartnerPayment(kind,f);
-    if(ui.payDraftEdit[kind]){ S.paymentDrafts=payDrafts().filter(x=>x.id!==ui.payDraftEdit[kind]); ui.payDraftEdit[kind]=''; }
+    if(ui.payDraftEdit[kind]){ payRelinkFiles(ui.payDraftEdit[kind],posted.id); S.paymentDrafts=payDrafts().filter(x=>x.id!==ui.payDraftEdit[kind]); ui.payDraftEdit[kind]=''; }
     ui.newOpen['pay'+kind]=false; if(ui.payPartner) ui.payPartner[kind]='';
     return posted;});save(); render(); toast(`${r.no} recorded`);
   }catch(err){toast(err.message,true);}
@@ -440,6 +443,9 @@ function savePartnerPayment(e,kind){
 }
 /* ---------- payment drafts and "Reset to draft" ---------- */
 function payDrafts(){ return S.paymentDrafts||(S.paymentDrafts=[]); }
+// Attached slips follow their payment when its number changes (draft, posted, reset to draft).
+function payRelinkFiles(from,to){ for(const a of S.payAttachments||[]) if(a.payId===from) a.payId=to; }
+function payDropFiles(id){ if(S.payAttachments) S.payAttachments=S.payAttachments.filter(a=>a.payId!==id); }
 function discardPayForm(kind){ ui.payDraftEdit=ui.payDraftEdit||{}; ui.payDraftEdit[kind]=''; togglePay(kind); }
 function savePayDraft(kind,f,existingId){
   const isIn=kind==='in', partnerId=String(f.partnerId||'');
@@ -449,7 +455,10 @@ function savePayDraft(kind,f,existingId){
   const picks={}; Object.keys(f).forEach(k=>{ if(k.startsWith('al_')&&Number(f[k])>0) picks[k.slice(3)]=r2(Number(f[k])); });
   const prev=existingId?payDrafts().find(x=>x.id===existingId):null;
   const rec={id:prev?prev.id:(()=>{S.seq.PDR=(S.seq.PDR||0)+1;return 'PDR-'+String(S.seq.PDR).padStart(5,'0');})(),kind,partnerId,requestNo:f.requestNo,date:f.date,amount,journal:String(f.journal||''),memo:String(f.memo||'').trim(),picks,
-    number:String(f.keepNo!==undefined?f.keepNo:(prev&&prev.number)||'').trim(),fromPosted:!!(prev&&prev.fromPosted)};
+    number:String(f.keepNo!==undefined?f.keepNo:(prev&&prev.number)||'').trim(),fromPosted:!!(prev&&prev.fromPosted),
+    ...((f.method??prev?.method)?{method:String(f.method??prev.method)}:{}),
+    ...((f.advanceInvoiceNo??prev?.advanceInvoiceNo)?{advanceInvoiceNo:String(f.advanceInvoiceNo??prev.advanceInvoiceNo)}:{}),
+    ...((f.allocationMode??prev?.allocationMode)?{allocationMode:String(f.allocationMode??prev.allocationMode)}:{})};
   const list=payDrafts(), i=prev?list.indexOf(prev):-1; if(i>=0) list[i]=rec; else list.push(rec);
   return rec;
 }
@@ -457,13 +466,14 @@ function payDraftEditOpen(kind,id){ const d=payDrafts().find(x=>x.id===id); if(!
 function payDraftPost(kind,id){
   const d=payDrafts().find(x=>x.id===id); if(!d) return;
   try{
-    const f={partnerId:d.partnerId,date:d.date,amount:d.amount,journal:d.journal,memo:d.memo,requestNo:d.requestNo,keepNo:d.number};
+    const f={partnerId:d.partnerId,date:d.date,amount:d.amount,journal:d.journal,memo:d.memo,requestNo:d.requestNo,keepNo:d.number,method:d.method,allocationMode:d.allocationMode,advanceInvoiceNo:d.advanceInvoiceNo};
     Object.keys(d.picks||{}).forEach(k=>{f['al_'+k]=d.picks[k];});
     const r=atomicRun(()=>{const posted=recordPartnerPayment(kind,f);
+    payRelinkFiles(id,posted.id);
     S.paymentDrafts=payDrafts().filter(x=>x.id!==id); return posted;});save(); render(); toast(`${r.no} recorded`);
   }catch(err){toast(err.message,true);}
 }
-function payDraftDelete(id){ if(!confirm('Delete this payment draft?')) return; S.paymentDrafts=payDrafts().filter(x=>x.id!==id); save(); render(); toast('Draft deleted'); }
+function payDraftDelete(id){ if(!confirm('Delete this payment draft?')) return; atomicRun(()=>{ S.paymentDrafts=payDrafts().filter(x=>x.id!==id); payDropFiles(id); }); save(); render(); toast('Draft deleted'); }
 function payDraftsCard(kind){
   const isIn=kind==='in', list=payDrafts().filter(x=>x.kind===kind); if(!list.length) return '';
   const nm=id=>((isIn?S.customers:S.suppliers).find(x=>x.id===id)||{}).name||id;
@@ -491,8 +501,10 @@ function resetPaymentToDraft(id){
       (S.invoices||[]).forEach(i=>{ if((i.payments||[]).some(gone)){ i.payments=i.payments.filter(h=>!gone(h)); i.paidTrade=r2(i.payments.filter(h=>h.kind!=='ret').reduce((a,h)=>a+(Number(h.applied??h.amount)||0),0)); } });
       S.payments=S.payments.filter(x=>x!==p);
       const picks={}; (p.allocations||[]).forEach(a=>{ if(a.amount>0) picks[a.docId]=r2(a.amount); });
-      rec=savePayDraft(kind,{partnerId:p.partnerId,date:p.date||je.date,amount:p.amount,journal:p.journal||'',memo:p.memo||'',keepNo:p.no,...Object.fromEntries(Object.entries(picks).map(([k,v])=>['al_'+k,v]))},'');
+      rec=savePayDraft(kind,{partnerId:p.partnerId,date:p.date||je.date,amount:p.amount,journal:p.journal||'',memo:p.memo||'',keepNo:p.no,
+        requestNo:p.requestNo,method:p.method,allocationMode:'manual',advanceInvoiceNo:p.advanceInvoiceNo,...Object.fromEntries(Object.entries(picks).map(([k,v])=>['al_'+k,v]))},'');
       rec.fromPosted=true;
+      payRelinkFiles(p.id,rec.id);
       auditLog('reset to draft',p.no,`${isIn?'Receipt':'Payment'} ${p.no} reset to draft ${rec.id}`);
     });
     save(); render(); toast(`${p.no} reset to draft ${rec.id}`);
@@ -577,6 +589,14 @@ function reconcileNow(kind,pid){
     save(); render(); toast(`Reconciled ${fmt(r2(adv-left))} SAR`);
   }catch(err){ toast(err.message,true); }
 }
+// An unused advance of the chosen customer or vendor: apply it to a later document, or refund it.
+function payAdvanceBlock(kind,pid){
+  const isIn=kind==='in', t=today(), docs=pid?openDocsFor(kind,pid):[];
+  const advanceAvailable=pid?partnerAdvanceAvailable(kind,pid):0;
+  const advanceDocs=pid?docs:[];
+  const advanceBlock=pid&&advanceAvailable>0.005?`<div class="card"><h3>${isIn?avT('Customer credit / advance','رصيد العميل / دفعة مقدمة'):avT('Supplier prepayment','دفعة مقدمة للمورد')}</h3><p class="muted">${avT('Available unallocated advance','الدفعة المقدمة المتاحة')}: <b>${fmt(advanceAvailable)} SAR</b>.</p>${advanceDocs.length?`<p class="muted">${isIn?avT('Apply it to a later invoice without creating another bank movement.','خصصها لفاتورة لاحقة بدون حركة بنكية أخرى.'):avT('Apply it to a later bill without creating another bank movement.','خصصها لفاتورة مورد لاحقة بدون حركة بنكية أخرى.')}</p><form class="grid" onsubmit="return applyPartnerAdvanceForm(event,'${kind}')"><input type="hidden" name="partnerId" value="${pid}"><label>${isIn?ERPText.text("Invoice"):ERPText.text("Bill")}<select name="docId" required>${advanceDocs.map(d=>`<option value="${d.id}">${esc(d.no)} · ${avT('Outstanding','المتبقي')} ${fmt(d.out)}</option>`).join('')}</select></label><label>${ERPText.markupLabel("Amount to apply (SAR)")}<input type="number" name="amount" min="0.01" step="0.01" max="${advanceAvailable}" required></label><label>${ERPText.markupLabel("Application date")}<input type="date" name="date" value="${t}" required></label><button>${ERPText.markupLabel("Apply advance")}</button></form>`:`<p class="muted">${avT('There are no open documents to allocate this advance against yet.','لا توجد مستندات مفتوحة لتخصيص هذه الدفعة حتى الآن.')}</p>`}<h3>${isIn?avT('Refund customer credit','رد رصيد العميل'):avT('Record supplier refund','تسجيل استرداد من المورد')}</h3><form class="grid" onsubmit="return refundPartnerAdvanceForm(event,'${kind}')"><input type="hidden" name="partnerId" value="${pid}"><label>${ERPText.markupLabel("Refund amount (SAR)")}<input type="number" name="amount" min="0.01" step="0.01" max="${advanceAvailable}" required></label><label>${ERPText.markupLabel("Date")}<input type="date" name="date" value="${t}" required></label><label>${isIn?avT('Refund from','الرد من'):avT('Refund received in','استُلم الاسترداد في')}<select name="account">${bankJournals().map(j=>`<option value="${j.account}" ${j.code==='BANK'?'selected':''}>${esc(j.name)}</option>`).join('')}</select></label><button class="ghost">${ERPText.markupLabel("Record refund")}</button></form></div>`:'';
+  return advanceBlock;
+}
 function vPay(kind){
   const isIn=kind==='in', pid=(ui.payPartner||{})[kind]||'', t=today();
   const partners=isIn?S.customers:S.suppliers;
@@ -586,9 +606,7 @@ function vPay(kind){
   const docs=pid?openDocsFor(kind,pid):[];
   const docRows=docs.map(d=>`<tr><td>${esc(d.no)}</td><td>${d.date}</td><td>${d.due}</td><td class="n">${fmt(d.out)}</td>
       <td class="n"><input type="number" name="al_${d.id}" step="0.01" min="0" max="${d.out}" value="${pd&&pd.picks&&pd.picks[d.id]?pd.picks[d.id]:''}" style="width:120px"></td></tr>`).join('');
-  const advanceAvailable=pid?partnerAdvanceAvailable(kind,pid):0;
-  const advanceDocs=pid?docs:[];
-  const advanceBlock=pid&&advanceAvailable>0.005?`<div class="card"><h3>${isIn?'Customer credit / advance':'Supplier prepayment'}</h3><p class="muted">Available unallocated advance: <b>${fmt(advanceAvailable)} SAR</b>.</p>${advanceDocs.length?`<p class="muted">Apply it to a later ${isIn?ERPText.text("invoice"):ERPText.text("bill")} without creating another bank movement.</p><form class="grid" onsubmit="return applyPartnerAdvanceForm(event,'${kind}')"><input type="hidden" name="partnerId" value="${pid}"><label>${isIn?ERPText.text("Invoice"):ERPText.text("Bill")}<select name="docId" required>${advanceDocs.map(d=>`<option value="${d.id}">${esc(d.no)} · Outstanding ${fmt(d.out)} SAR</option>`).join('')}</select></label><label>${ERPText.markupLabel("Amount to apply (SAR)")}<input type="number" name="amount" min="0.01" step="0.01" max="${advanceAvailable}" required></label><label>${ERPText.markupLabel("Application date")}<input type="date" name="date" value="${t}" required></label><button>${ERPText.markupLabel("Apply advance")}</button></form>`:`<p class="muted">There are no open documents to allocate this advance against yet.</p>`}<h3>${isIn?'Refund customer credit':'Record supplier refund'}</h3><form class="grid" onsubmit="return refundPartnerAdvanceForm(event,'${kind}')"><input type="hidden" name="partnerId" value="${pid}"><label>${ERPText.markupLabel("Refund amount (SAR)")}<input type="number" name="amount" min="0.01" step="0.01" max="${advanceAvailable}" required></label><label>${ERPText.markupLabel("Date")}<input type="date" name="date" value="${t}" required></label><label>${isIn?'Refund from':'Refund received in'}<select name="account">${bankJournals().map(j=>`<option value="${j.account}" ${j.code==='BANK'?'selected':''}>${esc(j.name)}</option>`).join('')}</select></label><button class="ghost">${ERPText.markupLabel("Record refund")}</button></form></div>`:'';
+  const advanceBlock=payAdvanceBlock(kind,pid);
   const allocBlock=pid?(docs.length
     ?`<h3>${isIn?ERPText.text("Open invoices"):'Open bills'} – ${esc(partnerName(pid))}</h3>
       <p class="muted">Leave allocations blank to apply the payment to the oldest documents first. Or enter amounts for selected documents. Any unallocated balance is automatically recorded as a ${isIn?'customer advance / credit':'supplier advance / prepayment'}.</p>

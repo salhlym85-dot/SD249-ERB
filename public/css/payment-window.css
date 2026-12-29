@@ -1,0 +1,36 @@
+/* Customer and vendor payment window (62-payment-window.js). Uses the ERP colours and the shared record layout. */
+.cpw-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 40px;margin:18px 0 22px}
+.cpw-f{display:grid;grid-template-columns:150px minmax(0,1fr);gap:12px;align-items:start;padding:5px 0}
+.erp-workspace #app .cpw-f>label{display:block;font-size:13.5px;font-weight:600;color:#44546a;padding-top:9px;margin:0}
+.cpw-f em{color:#b3261e;font-style:normal}
+#app .cpw-f input:not([type=radio]),#app .cpw-f select{width:100%;box-sizing:border-box;min-height:38px;margin:0}
+.cpw-f small{display:block;color:#b3261e;font-size:12px}.cpw-f small:not(:empty){margin-top:4px}
+#app .cpw-f.bad input,#app .cpw-f.bad select{border-color:#b3261e}
+.cpw-ro{padding-top:9px;font-size:14px;overflow-wrap:anywhere}
+.cpw-radio{display:flex;gap:20px;padding-top:8px}#app .cpw-radio label{display:flex;flex-direction:row;align-items:center;gap:6px;margin:0;font-size:14px}
+#app .cpw-radio input{accent-color:var(--sumou-navy,#0b2342);width:auto;min-height:0;margin:0}
+.cpw-money{display:flex;align-items:center;gap:10px}.cpw-money i{font-style:normal;color:var(--mute);font-weight:600}
+#app .cpw-money input{font-size:18px;font-weight:700;color:var(--sumou-navy,#0b2342);font-variant-numeric:tabular-nums}
+.cpw-alert{margin:0 0 8px;padding:10px 14px;border-radius:8px;background:#fbe3e1;color:#8f1d16;font-weight:600}.cpw-alert:empty{display:none}
+.cpw-bar{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:8px}
+.cpw-scroll{overflow-x:auto}
+#app .cpw-table input[type=number]{width:130px;min-height:34px;margin:0;text-align:end;font-variant-numeric:tabular-nums}
+#app .cpw-table input[type=checkbox]{width:17px;height:17px;min-height:0;margin:0;accent-color:var(--sumou-navy,#0b2342)}
+#app .cpw-table tr.on td{background:#f4f7fb}
+.cpw-empty{padding:26px 14px;margin:0;text-align:center;color:var(--mute);background:#f7f9fb;border-radius:8px}
+.cpw-side h3{margin:2px 0 10px;font-size:15px;color:var(--sumou-navy,#0b2342)}
+.cpw-sum>div{display:flex;justify-content:space-between;gap:10px;padding:7px 0;font-size:13.5px}.cpw-sum b{font-variant-numeric:tabular-nums;white-space:nowrap}
+.cpw-sum .big b{font-size:19px;color:var(--sumou-navy,#0b2342)}.cpw-sum .big{align-items:baseline;border-bottom:2px solid var(--sumou-orange,#f47a20)}
+.cpw-sum i{font-style:normal;background:#eef3f9;border-radius:9px;padding:0 8px;font-size:12px}.cpw-sum .adv b{color:#92480a}.cpw-sum .bad{color:#b3261e}
+.cpw-sum hr{border:0;border-top:1px solid var(--line,#dde3ea);margin:6px 0}
+.cpw-note{margin-top:12px;padding:9px 11px;border-radius:8px;background:#fff4e5;color:#92480a;font-size:12.5px}.cpw-note:empty{display:none}
+.cpw-slip{margin-top:14px;padding-top:14px;border-top:1px solid var(--line,#dde3ea);font-size:12.5px;overflow-wrap:anywhere}
+.cpw-files li{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:6px;overflow-wrap:anywhere}
+@media (max-width:900px){.cpw-grid{grid-template-columns:1fr}}
+@media (max-width:640px){.cpw-f{grid-template-columns:1fr;gap:4px}.erp-workspace #app .cpw-f>label{display:block;padding-top:2px}.cpw-ro,.cpw-radio{padding-top:0}#app .cpw-f input:not([type=radio]),#app .cpw-f select{min-height:44px;font-size:16px}
+ .cpw-table thead{display:none}.cpw-table tr{display:grid;grid-template-columns:28px 1fr auto;gap:2px 8px;padding:10px 0;border-bottom:1px solid var(--line,#dde3ea)}#app .cpw-table td{border:0;padding:2px 4px;background:none}.cpw-table td:nth-child(3),.cpw-table td:nth-child(7){display:none}.cpw-table td:nth-child(1){grid-row:1/3}.cpw-table td:nth-child(4){grid-column:2;grid-row:2;font-size:12px}.cpw-table td:nth-child(5){grid-column:3;grid-row:1}.cpw-table td:nth-child(6){grid-column:3;grid-row:2}}
+/* Summary beside the form on wide screens, as in the design. */
+@media (min-width:1101px){.erp-workspace #app #cpw .od-sheet{flex-direction:row;align-items:flex-start}.erp-workspace #app #cpw .od-sheet>.od-form{flex:1 1 auto;min-width:0;width:auto}.erp-workspace #app #cpw .od-sheet>.od-chatter{flex:0 0 320px;width:320px}.cpw-grid{gap:4px 28px}.cpw-f{grid-template-columns:120px minmax(0,1fr)}}
+@media (max-width:640px){#app .cpw-table tr[data-cpw]>td{border:0!important;background:none!important;box-shadow:none!important;min-width:0}#app .cpw-table input[type=number]{width:120px}}
+/* This window has three buttons and no "More" menu, so all stay visible on a phone. */
+@media (max-width:640px){#app #cpw .od-actions .od-btns>*{display:inline-flex!important}#app #cpw .od-btns{flex-wrap:wrap}}

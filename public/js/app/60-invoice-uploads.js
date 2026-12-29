@@ -89,6 +89,7 @@ async function ivuSend(x,show=()=>{}){
 function ivuHistory(col,doc,text){
   if(col==='invAttachments')ivfHistory(doc,text);
   else if(col==='billAttachments')return; // the server writes the log of the bill
+  else if(col==='payAttachments')auditLog('file attached',doc.no||doc.id,text);
   else dfHistory(col==='soAttachments'?'so':'po',doc,text);
 }
 /* Adds the accepted file to its document, with the history line, in one save. */

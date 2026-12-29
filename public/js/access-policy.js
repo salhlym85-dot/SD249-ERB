@@ -2,7 +2,7 @@
 (function(root,factory){ if(typeof module==='object'&&module.exports) module.exports=factory(); else root.ERPAccess=factory(); })(typeof globalThis!=='undefined'?globalThis:this,function(){
 'use strict';
 const modules={
- accounting:{label:'Accounting & ledger',ar:'المحاسبة والقيود',keys:'coa journals journal jeDrafts jeDraft recurringJournals periodCloses accountReviews lineTags costCenters projects budgets retiredAccounts bankRecons partyRecons partyTxRecons balConfirmations balConfSettings cashForecastAssumptions assets payments paymentDrafts advanceApplications advanceRefunds taxable vat fyStart fyEnd'},
+ accounting:{label:'Accounting & ledger',ar:'المحاسبة والقيود',keys:'coa journals journal jeDrafts jeDraft recurringJournals periodCloses accountReviews lineTags costCenters projects budgets retiredAccounts bankRecons partyRecons partyTxRecons balConfirmations balConfSettings cashForecastAssumptions assets payments paymentDrafts payAttachments advanceApplications advanceRefunds taxable vat fyStart fyEnd'},
  sales:{label:'Sales & CRM',ar:'المبيعات والعملاء',keys:'customers leads salesActivities activityAttachments quotations customerPos salesOrders customerTimesheets invoices invoiceDrafts directInvoiceDrafts creditNotes deliveryNotes custPrices g1Drivers g1Vehicles invAttachments soAttachments icv lastHash'},
  purchase:{label:'Purchasing & suppliers',ar:'المشتريات والموردون',keys:'suppliers purchaseOrders rfqs poReceipts bills billDrafts billAttachments poAttachments stsAttachments supplierTimesheets purchaseRequests payRequests'},
  inventory:{label:'Inventory & products',ar:'المخزون والمنتجات',keys:'items warehouses invSettings stockMoves stockLots stockSerials stockDocs stockSeq'},
@@ -355,7 +355,8 @@ function authorizeActions(before,after,user,changed){
     require(m,'post',k);
     if(previousPosted&&k==='journal'){require(m,'cancel',k);}
     else if(previousPosted&&['invoices','bills','creditNotes','payments','stockDocs','stockMoves','payrolls'].includes(k)){
-     const core=r=>Object.fromEntries(Object.entries(r).filter(([f])=>!linkFields.has(f)));
+     // A note or the advance tax invoice number on a payment is not a correction of the payment.
+     const core=r=>Object.fromEntries(Object.entries(r).filter(([f])=>!linkFields.has(f)&&!(k==='payments'&&['notes','advanceInvoiceNo'].includes(f))));
      if(!equal(core(p),core(q)))require(m,'cancel',k);
     }
     if(k==='journal'&&sourceModule[q.source])require(sourceModule[q.source],'post',k);
