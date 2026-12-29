@@ -117,8 +117,10 @@ function buildXml(doc,qr){
   if(doc.subtype==='standard'){
     const b=doc.buyer;
     x+=`<cac:AccountingCustomerParty><cac:Party>`
+      +(!b.vat&&b.idNumber?`<cac:PartyIdentification><cbc:ID schemeID="${esc(b.idScheme)}">${esc(b.idNumber)}</cbc:ID></cac:PartyIdentification>`:'')
       +`<cac:PostalAddress>${b.city?`<cbc:CityName>${esc(b.city)}</cbc:CityName>`:''}<cac:Country><cbc:IdentificationCode>SA</cbc:IdentificationCode></cac:Country></cac:PostalAddress>`
-      +`<cac:PartyTaxScheme><cbc:CompanyID>${v2?esc(b.vat):b.vat}</cbc:CompanyID><cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme></cac:PartyTaxScheme>`
+      // A buyer without a VAT number is identified by its CR or other number instead.
+      +(!b.vat&&b.idNumber?'':`<cac:PartyTaxScheme><cbc:CompanyID>${v2?esc(b.vat):b.vat}</cbc:CompanyID><cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme></cac:PartyTaxScheme>`)
       +`<cac:PartyLegalEntity><cbc:RegistrationName>${esc(b.nameAr||b.name)}</cbc:RegistrationName></cac:PartyLegalEntity>`
       +`</cac:Party></cac:AccountingCustomerParty>`;
   }else if(v2){
@@ -286,9 +288,32 @@ function partyChoices(list,currentId=''){
 function checkPartyActive(p,currentId=''){
   if(p?.active===false&&p.id!==currentId) throw Error('This contact is inactive. Reactivate it to start a new transaction.');
 }
+/* Customer tax type (owner, 29 Dec 2026): the invoice type follows who the customer is, not only the VAT number.
+   Companies, establishments and government bodies get a full tax invoice even when they are not VAT registered,
+   identified by their CR or another number; individuals get a simplified invoice. Records without a type are read
+   from their identification; when that says nothing, they keep the simplified invoice and are listed for review. */
+const CUSTOMER_TAX_TYPES=[['registered','VAT-registered business','منشأة مسجلة ضريبيًا'],['establishment','Business not VAT registered','منشأة غير مسجلة ضريبيًا'],['government','Government body','جهة حكومية'],['individual','Individual','فرد']];
+const PERSON_ID_SCHEMES=['NAT','IQA','GCC','PAS'];
+function customerIdentification(c){
+ const z=c?.zatcaProfile||{},text=v=>String(v??'').trim();
+ if(text(z.idScheme)&&text(z.idNumber))return {idScheme:text(z.idScheme),idNumber:text(z.idNumber)};
+ if(text(c?.crn))return {idScheme:'CRN',idNumber:text(c.crn)};
+ if(text(c?.unifiedNo))return {idScheme:'700',idNumber:text(c.unifiedNo)};
+ return null;
+}
+function customerTaxType(c){
+ if(String(c?.vatNo||'').trim())return c?.zatcaProfile?.customerType==='government'?'government':'registered';
+ const chosen=c?.zatcaProfile?.customerType;
+ if(chosen&&chosen!=='registered')return chosen;
+ const id=customerIdentification(c);
+ return !id||id.idScheme==='OTH'?'':PERSON_ID_SCHEMES.includes(id.idScheme)?'individual':'establishment';
+}
+const customerInvoiceSubtype=c=>String(c?.vatNo||'').trim()||['establishment','government'].includes(customerTaxType(c))?'standard':'simplified';
+function customerTaxTypeLabel(type){const t=CUSTOMER_TAX_TYPES.find(x=>x[0]===type);return t?t[ERPText.language==='ar'?2:1]:ERPText.language==='ar'?'غير محدد':'Not specified';}
 function zatcaProfileFromForm(fields,previous={}){
- const keys=['street','building','district','postal','additional','region','country','idScheme','idNumber','vatRegistered'],out={...previous};
+ const keys=['customerType','street','building','district','postal','additional','region','country','idScheme','idNumber','vatRegistered'],out={...previous};
  let present=false;for(const k of keys){if(!Object.hasOwn(fields,'zatca_'+k))continue;present=true;out[k]=String(fields['zatca_'+k]||'').trim();if(k==='country'||k==='idScheme')out[k]=out[k].toUpperCase();}
+ if(out.customerType)out.vatRegistered=String(fields.vatNo||'').trim()?'yes':'no';
  return present?out:undefined;
 }
 function addParty(kind,d,existing){
@@ -309,7 +334,15 @@ function addParty(kind,d,existing){
     address:String(d.address||'').trim(),attention:String(d.attention||'').trim(),
     creditLimit:kind==='cust'?Math.max(0,Number(d.creditLimit)||0):existing?.creditLimit||0
   };
-  if(kind==='cust'){const fiscal=zatcaProfileFromForm(d,existing?.zatcaProfile);if(fiscal)p.zatcaProfile=fiscal;}
+  if(kind==='cust'){
+    const fiscal=zatcaProfileFromForm(d,existing?.zatcaProfile);if(fiscal)p.zatcaProfile=fiscal;
+    // Entering a VAT number for a business that had none makes it a registered business.
+    if(vatNo&&p.zatcaProfile?.customerType==='establishment')p.zatcaProfile={...p.zatcaProfile,customerType:'registered'};
+    const type=p.zatcaProfile?.customerType,T=(en,ar)=>ERPText.language==='ar'?ar:en;
+    if(type==='registered'&&!vatNo)throw Error(T('Enter the VAT number of a VAT-registered business','أدخل الرقم الضريبي للمنشأة المسجلة ضريبيًا'));
+    if(type==='individual'&&vatNo)throw Error(T('This customer has a VAT number. Choose VAT-registered business.','لهذا العميل رقم ضريبي. اختر: منشأة مسجلة ضريبيًا.'));
+    if(type==='individual'&&PERSON_ID_SCHEMES.every(s=>s!==p.zatcaProfile.idScheme)&&p.zatcaProfile.idNumber&&p.zatcaProfile.idScheme)throw Error(T('Use a personal identification for an individual (national ID, Iqama, passport or GCC ID)','استخدم معرّفًا شخصيًا للفرد (هوية وطنية أو إقامة أو جواز أو هوية خليجية)'));
+  }
   const list=partyList(kind);
   if(existing) list[list.indexOf(existing)]=p;
   else list.push(p);

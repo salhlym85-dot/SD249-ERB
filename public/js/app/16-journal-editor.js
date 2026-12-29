@@ -414,6 +414,7 @@ function partyForm(kind,p={},title){
       <label>${ERPText.markupLabel("Commercial registration (CR)")}<input name="crn" maxlength="32" dir="ltr" value="${esc(p.crn)}"></label>
       <label>${ERPText.markupLabel("Unified number")}<input name="unifiedNo" maxlength="32" dir="ltr" value="${esc(p.unifiedNo)}"></label>
       <label>${ERPText.markupLabel("VAT number (optional)")}<input name="vatNo" inputmode="numeric" maxlength="15" value="${esc(p.vatNo)}"></label>
+      ${kind==='cust'?`<label>${esc(ERPText.language==='ar'?'نوع العميل (يحدد نوع الفاتورة)':'Customer type (sets the invoice type)')}<select name="zatca_customerType"><option value="">${esc(customerTaxTypeLabel(''))}</option>${CUSTOMER_TAX_TYPES.map(([v])=>`<option value="${v}" ${(p.zatcaProfile?.customerType||(p.id?customerTaxType(p):''))===v?'selected':''}>${esc(customerTaxTypeLabel(v))}</option>`).join('')}</select></label>`:''}
       <label>${ERPText.markupLabel("City")}<input name="city" dir="auto" value="${esc(p.city)}"></label>
       <label>${ERPText.markupLabel("Payment terms (days)")}<input name="terms" type="number" value="${esc(p.terms??30)}" min="0"></label>
       <label>${ERPText.markupLabel("Attention (contact person)")}<input name="attention" dir="auto" value="${esc(p.attention)}"></label>

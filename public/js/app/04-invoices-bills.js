@@ -102,8 +102,9 @@ function planInvoice(d){
   });
   const cogsLines=[];
   Object.entries(cogs).forEach(([k,v])=>{const [ex,inv]=k.split('|'); cogsLines.push({account:ex,debit:v},{account:inv,credit:v});});
-  const subtype=buyer.vatNo?'standard':'simplified';
-  if(subtype==='standard'&&!validVat(buyer.vatNo)) throw new Error('Customer VAT number is invalid');
+  const subtype=customerInvoiceSubtype(buyer);
+  if(buyer.vatNo&&!validVat(buyer.vatNo)) throw new Error('Customer VAT number is invalid');
+  if(subtype==='standard'&&!buyer.vatNo&&!customerIdentification(buyer)) throw new Error(ERPText.language==='ar'?'أدخل السجل التجاري أو معرّفًا آخر للعميل. الفاتورة الضريبية لمنشأة غير مسجلة ضريبيًا تحتاجه.':'Enter the commercial registration or another identification of the customer. A tax invoice to a business that is not VAT registered needs it.');
   const c=calcLines([...picked,...extra]);
   const retPct=Math.min(100,Math.max(0,Number(d.retPct)||0));
   const ret=r2(c.total*retPct/100);
@@ -132,7 +133,7 @@ function createInvoiceCore(d){
   const stockMoveIds=applyInvoiceStock(stockIssues,d.date,irn);
   const doc=finalizeDoc({kind:'INV',subtype,irn,uuid:newUuid(),icv:S.icv+1,pih:S.lastHash,
     issueDate:d.date,issueTime:nowTime(),seller:{...S.company},
-    buyer:{name:buyer.name,nameAr:buyer.nameAr||'',vat:buyer.vatNo||'',city:buyer.city||''},
+    buyer:{name:buyer.name,nameAr:buyer.nameAr||'',vat:buyer.vatNo||'',city:buyer.city||'',...(subtype==='standard'&&!buyer.vatNo?customerIdentification(buyer):{})},
     lines:c.rows,net:c.net,vat:c.vat,total:c.total,byCat:c.byCat,ret,retPct});
   const inv={...doc,id:irn,no:irn,date:d.date,due:wfDue(d.date,so.payTerms,buyer.terms),customerId:buyer.id,
     paidTrade:0,paidRet:0,payments:[],jeId:je.id,cogsJeId:cj?cj.id:null,note:String(d.note||''),creditedBy:null,
