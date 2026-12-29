@@ -10,7 +10,7 @@ const ENVIRONMENTS=Object.freeze(['sandbox','simulation','production']);
 const COMPANY='sumou-company-v1',INITIAL_PIH='NWZlY2ViNjZmZmM4NmYzOGQ5NTI3ODZjNmQ2OTZjNzljMmRiYzIzOWRkNGU5MWI0NjcyOWQ3M2EyN2ZiNTdlOQ==';
 const UUID4=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const envCheck="CHECK(environment IN ('sandbox','simulation','production'))";
-const SCHEMA_VERSION=10;
+const SCHEMA_VERSION=11;
 const DDL=[
  "CREATE TABLE IF NOT EXISTS zatca_schema_version (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)",
  `CREATE TABLE IF NOT EXISTS zatca_settings(company_id TEXT NOT NULL, environment TEXT NOT NULL ${envCheck}, production_enabled INTEGER NOT NULL DEFAULT 0 CHECK(production_enabled=0),created_at TEXT NOT NULL, PRIMARY KEY(company_id,environment))`,
@@ -177,6 +177,10 @@ class FiscalStore{
     require('./zatca-advance-schema').migrate(this.db);
     require('./zatca-sql-immutability').migrate(this.db);
     this.db.exec('INSERT INTO zatca_schema_version VALUES(?,?)',10,stamp());
+   }
+   if(current<11){
+    require('./zatca-advance-recognition-schema').migrate(this.db);
+    this.db.exec('INSERT INTO zatca_schema_version VALUES(?,?)',11,stamp());
    }
 
   });
@@ -346,9 +350,11 @@ class FiscalStore{
     const certificateCount=Object.values(certificateWindows).reduce((sum,n)=>sum+n,0);
     const unissuedAdvanceSources=Number(this.db.one('SELECT COUNT(*) AS n FROM zatca_advance_sources s LEFT JOIN zatca_advance_source_cancellations c ON c.source_id=s.id WHERE s.company_id=? AND s.environment=? AND c.source_id IS NULL',c,e).n);
     const unissuedAdvanceReservations=Number(this.db.one('SELECT COUNT(*) AS n FROM zatca_advance_reservations r LEFT JOIN zatca_advance_reservation_cancellations c ON c.reservation_id=r.id WHERE r.company_id=? AND r.environment=? AND c.reservation_id IS NULL',c,e).n);
-    return {environment,units,unissuedAdvanceSources,unissuedAdvanceReservations,documentCount:Number(totals.documents),pendingCount:Number(totals.pending),rejectedCount:Number(totals.rejected),reconciliationCount:Number(totals.reconciliation),missingStateCount:Number(totals.missingState),certificateCount,certificateWindows,officialCsidVerified:false};
+    const localAdvanceRecognized=Number(this.db.one('SELECT COUNT(*) AS n FROM zatca_advance_recognition_receipts r JOIN zatca_advance_sources s ON s.id=r.source_id WHERE s.company_id=? AND s.environment=?',c,e).n);
+    const localAdvanceRecognitionPending=Number(this.db.one('SELECT COUNT(*) AS n FROM zatca_advance_recognition_intents i JOIN zatca_advance_sources s ON s.id=i.source_id LEFT JOIN zatca_advance_recognition_receipts r ON r.source_id=i.source_id WHERE s.company_id=? AND s.environment=? AND r.source_id IS NULL',c,e).n);
+    return {environment,units,unissuedAdvanceSources,unissuedAdvanceReservations,localAdvanceRecognized,localAdvanceRecognitionPending,documentCount:Number(totals.documents),pendingCount:Number(totals.pending),rejectedCount:Number(totals.rejected),reconciliationCount:Number(totals.reconciliation),missingStateCount:Number(totals.missingState),certificateCount,certificateWindows,officialCsidVerified:false};
    }),
-   readiness:{storage:version===SCHEMA_VERSION?'PASS':'NOT_VERIFIED',sellerBuyerFormats:'IMPLEMENTED_LOCAL',exactCalculation:'IMPLEMENTED_LOCAL',xmlOfficialSdk:'NOT_VERIFIED',credentials:'BLOCKED',apiSpecification:'NOT_VERIFIED',apiClearance:'BLOCKED',accountingPosting:'IMPLEMENTED_LOCAL',advancePlanning:'IMPLEMENTED_LOCAL',advanceFiscalIssuance:'BLOCKED',pdfA3:'BLOCKED',production:'BLOCKED'}};
+   readiness:{storage:version===SCHEMA_VERSION?'PASS':'NOT_VERIFIED',sellerBuyerFormats:'IMPLEMENTED_LOCAL',exactCalculation:'IMPLEMENTED_LOCAL',xmlOfficialSdk:'NOT_VERIFIED',credentials:'BLOCKED',apiSpecification:'NOT_VERIFIED',apiClearance:'BLOCKED',accountingPosting:'IMPLEMENTED_LOCAL',advancePlanning:'IMPLEMENTED_LOCAL',advanceTaxRecognition:'IMPLEMENTED_LOCAL',advanceFiscalIssuance:'BLOCKED',pdfA3:'BLOCKED',production:'BLOCKED'}};
  }
  // Read-only administration metadata. Never return raw fiscal XML, QR,
  // snapshots, response bodies, credential handles or key handles here.
@@ -379,6 +385,10 @@ class FiscalStore{
   throw issue('Customer delivery disabled until official clearance, trusted artifact validation and activation',409);
  }
  hasDocuments(){return !!this.db.one('SELECT id FROM zatca_documents LIMIT 1');}
- hasAdvancePlans(){return !!this.db.one('SELECT 1 AS present FROM zatca_advance_sources UNION ALL SELECT 1 FROM zatca_advance_reservations UNION ALL SELECT 1 FROM zatca_advance_allocations UNION ALL SELECT 1 FROM zatca_advance_reservation_cancellations UNION ALL SELECT 1 FROM zatca_advance_source_cancellations LIMIT 1');}
+ hasAdvancePlans(){
+  // Cloudflare Durable Object SQLite limits compound SELECT terms. A single
+  // boolean existence query covers every table without a seven-way UNION.
+  return !!this.db.one('SELECT 1 AS present WHERE EXISTS(SELECT 1 FROM zatca_advance_sources) OR EXISTS(SELECT 1 FROM zatca_advance_reservations) OR EXISTS(SELECT 1 FROM zatca_advance_allocations) OR EXISTS(SELECT 1 FROM zatca_advance_reservation_cancellations) OR EXISTS(SELECT 1 FROM zatca_advance_source_cancellations) OR EXISTS(SELECT 1 FROM zatca_advance_recognition_intents) OR EXISTS(SELECT 1 FROM zatca_advance_recognition_receipts)');
+ }
 }
 module.exports={FiscalStore,COMPANY,INITIAL_PIH,SCHEMA_VERSION,ENVIRONMENTS};

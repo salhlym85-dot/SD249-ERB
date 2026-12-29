@@ -1,0 +1,121 @@
+import assert from 'node:assert/strict';
+import {DatabaseSync} from 'node:sqlite';
+import {mkdtempSync,rmSync,readFileSync,mkdirSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {randomBytes} from 'node:crypto';
+import {createRequire} from 'node:module';
+import State from '../server/state.js';
+import Receipt from '../server/zatca-posting-receipt.js';
+import {FiscalStore,INITIAL_PIH} from '../server/zatca-store.js';
+import Advance from '../server/zatca-advance-reservation.js';
+import Recognition from '../server/zatca-local-advance-recognition.js';
+import Record from '../server/zatca-advance-recognition-record.js';
+import Reports from '../public/js/fiscal-note-report.js';
+import Recovery from '../server/zatca-recovery-checkpoint.js';
+import {exportBackup,restoreBackup,sqliteAdapter} from '../server/zatca-local-recovery-backup.mjs';
+import {invoiceHash} from '../server/zatca-hash-node.mjs';
+import {sqliteStorage} from './free-sqlite-adapter.mjs';
+import {ErpStore} from '../worker/engine.mjs';
+process.env.NODE_ENV='test';
+const folder=mkdtempSync(join(tmpdir(),'sumou-advance-tax-point-')),env='sandbox',user={role:'admin',username:'synthetic',name:'Synthetic administrator'},actor=user.username,auth={isolatedTest:true},options={isolatedTest:true,canonicalHash:invoiceHash};
+const classification={kind:'ORDINARY_PRIVATE_DOMESTIC_ONE_OFF_CONSIDERATION',vatBasis:'invoice',refundableDeposit:false,continuousSupply:false,governmentContract:false,previousTaxInvoice:false,supplyPerformedAtReceipt:false,contractReference:'SYNTHETIC-PRIVATE-CONTRACT'};
+const fixture=()=>{
+ const data=JSON.parse(readFileSync(new URL('../seed/empty-company.json',import.meta.url),'utf8'));
+ const profile={street:'Synthetic street',building:'1234',district:'District',postal:'34425',country:'SA',idScheme:'CRN',idNumber:'1234567890'};
+ data.fyStart='2026-01-01';data.settings.vatRate=15;data.company={...data.company,nameAr:'شركة اختبار',vatNo:'300000000000003',city:'الخبر',zatcaProfile:profile};
+ data.customers=[{id:'C1',name:'Synthetic buyer',vatNo:'300000000000013',city:'الخبر',active:true,zatcaProfile:{...profile,idNumber:'9876543210',vatRegistered:'yes'}}];
+ if(!data.coa.some(a=>a.code==='2290'))data.coa.push({code:'2290',name:'Customer advance',type:'liability'});
+ data.directInvoiceDrafts=[{id:'D1',no:'D1',date:'2026-12-28',customerId:'C1',lines:[{desc:'One-off synthetic service',qty:1,price:1000,cat:'S',unit:'PCS',account:'4100'}],retPct:0,status:'draft',zatcaDraft:{transaction:'standard',supplyDate:'2026-12-28'}}];
+ data.payments=[];for(const [i,date] of ['2026-11-29','2026-11-30'].entries()){
+  const id='RCPT-'+(i+1);data.payments.push({id,no:id,kind:'in',date,partnerId:'C1',amount:115,account:'1100',journal:'BANK',jeId:id,allocations:[],advance:115});data.journal.push({id,date,source:'RCPT',journal:'BANK',memo:'Synthetic unallocated receipt',lines:[{account:'1100',debit:115,credit:0},{account:'2290',partner:'C1',debit:0,credit:115}]});}
+ return data;
+};
+const registerInput=(i,rev)=>({draftId:'D1',receiptId:'RCPT-'+i,taxable:'100.00',vat:'15.00',classification,expectedRevision:rev});
+const ledger=(data,account)=>data.journal.flatMap(j=>j.lines).filter(l=>l.account===account).reduce((n,l)=>n+Math.round((l.debit-l.credit)*100),0);
+const noFiscal=store=>{assert.equal(store.db.one('SELECT COUNT(*) AS n FROM zatca_documents').n,0);assert.ok(store.db.rows('SELECT * FROM zatca_document_sequences').every(s=>s.icv===0&&s.last_hash===INITIAL_PIH));};
+const unit=store=>store.registerUnit({environment:env,egsId:'ADV-TEST',serial:'SYNTHETIC'},actor);
+const openDb=file=>{const db=new DatabaseSync(file);db.exec('PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL');return db;};
+try{
+ const ws=sqliteStorage(join(folder,'worker.sqlite'));
+ try{
+  const w=new ErpStore(ws);w.commit(fixture(),w.current(),user,'isolated taxable advance receipts',{strict:true});unit(w.zatca);const before=w.current();
+  const a=Advance.registerWorker(w.zatca,env,registerInput(1,before.meta.rev),actor,auth,w,user),b=Advance.registerWorker(w.zatca,env,registerInput(2,before.meta.rev),actor,auth,w,user);
+  assert.throws(()=>Recognition.prepareWorker(w.zatca,'production',a.sourceId,actor,auth,w,user),/live posting disabled/);
+  const conflict=Advance.registerWorker(w.zatca,'simulation',registerInput(1,before.meta.rev),actor,auth,w,user);assert.throws(()=>Recognition.prepareWorker(w.zatca,env,a.sourceId,actor,auth,w,user),/other environment/);Advance.cancelSource(w.zatca,'simulation',{sourceId:conflict.sourceId,reason:'Synthetic conflict relinquished'},actor,auth,user);
+  const prepared=Recognition.prepareWorker(w.zatca,env,a.sourceId,actor,auth,w,user);assert.equal(prepared.status,'LOCAL_ADVANCE_RECOGNITION_PREPARED');assert.equal(prepared.fiscalDocumentIssued,false);
+  assert.throws(()=>Recognition.prepareWorker(w.zatca,env,b.sourceId,actor,auth,w,user),/earlier advance recognition/);
+  assert.throws(()=>Advance.cancelSource(w.zatca,env,{sourceId:a.sourceId,reason:'Synthetic cancellation'},actor,auth,user),/cannot be cancelled/);
+  assert.throws(()=>w.commit({...before.data,company:{...before.data.company,email:'other@example.invalid'}},before,user,'unrelated mutation during recognition'),/recovery/);
+  assert.throws(()=>Recognition.applyWorker(w.zatca,env,a.sourceId,actor,{...auth,failInsideWorkerCommit:true},w,user),/Injected crash/);assert.equal(w.current().meta.rev,before.meta.rev);assert.equal(Record.rows(w.current().data).length,0);assert.equal(w.zatca.db.one('SELECT COUNT(*) AS n FROM zatca_advance_recognition_receipts').n,0);
+  const attempts=await Promise.all(Array.from({length:100},()=>new Promise(resolve=>setImmediate(resolve)).then(()=>Recognition.applyWorker(w.zatca,env,a.sourceId,actor,auth,w,user))));assert.equal(attempts.filter(r=>r.status==='LOCAL_ADVANCE_RECOGNITION_POSTED').length,1);assert.equal(w.current().meta.rev,before.meta.rev+1);
+  const first=w.current().data;assert.equal(ledger(first,'1100'),23000);assert.equal(ledger(first,'2290'),-21500);assert.equal(ledger(first,'2100'),-1500);assert.equal(ledger(first,'4100'),0);assert.equal(Receipt.hash(first.payments),Receipt.hash(before.data.payments));
+  Recognition.prepareWorker(w.zatca,env,b.sourceId,actor,auth,w,user);Recognition.applyWorker(w.zatca,env,b.sourceId,actor,auth,w,user);
+  // Nov VAT recognition can be closed, while December's final supply
+  // remains open and uses verified historical tax-point evidence.
+  const recognized=w.current(),locked=structuredClone(recognized.data);locked.settings.taxLock='2026-11-30';w.commit(locked,recognized,user,'close November VAT after verified isolated recognition');
+  const final=w.current(),rows=Record.validate(final.data);assert.equal(rows.length,2);assert.equal(ledger(final.data,'1100'),23000);assert.equal(ledger(final.data,'2290'),-20000);assert.equal(ledger(final.data,'2100'),-3000);assert.equal(ledger(final.data,'4100'),0);
+  const tamperedReport=structuredClone(final.data);tamperedReport.journal=tamperedReport.journal.filter(j=>j.id!==rows[0].journalId);assert.equal(Reports.advanceTaxRows(tamperedReport,'2026-11-01','2026-11-30').invalid.length,1);
+  const tax=Reports.advanceTaxRows(final.data,'2026-11-01','2026-11-30');assert.equal(tax.invalid.length,0);assert.equal(tax.valid.reduce((n,r)=>n+r.byCat.S.taxable,0),200);assert.equal(tax.valid.reduce((n,r)=>n+r.byCat.S.vat,0),30);
+  const lockedReceipt=structuredClone(final.data);lockedReceipt.payments[0].memo='attempt to alter closed recognized receipt';assert.throws(()=>w.commit(lockedReceipt,final,user,'alter locked receipt'),/recognition|advance|locked/i);
+  const reserved=Advance.reserveWorker(w.zatca,env,{requestId:'AFTER-RECOGNITION',draftId:'D1',expectedRevision:final.meta.rev,allocations:[{sourceId:a.sourceId,taxable:'50.00',vat:'7.50'},{sourceId:b.sourceId,taxable:'100.00',vat:'15.00'}]},actor,auth,w,user);
+  assert.equal(reserved.plan.currentSupplyVatNet,'127.50');assert.equal(reserved.plan.advanceApplied,'172.50');assert.equal(reserved.plan.remainingAdvanceLiability,'50.00');assert.equal(Receipt.hash(w.current().data),Receipt.hash(final.data));noFiscal(w.zatca);
+  const altered=structuredClone(final.data);altered.journal.find(j=>j.id===rows[0].journalId).lines[0].debit=14;assert.throws(()=>w.commit(altered,final,user,'alter isolated recognized VAT'),/recognition|advance VAT/i);
+  const reversed=structuredClone(final.data);reversed.journal.find(j=>j.id===rows[0].journalId).reversedBy='FAKE-REVERSE';assert.throws(()=>w.commit(reversed,final,user,'reverse recognized advance VAT'),/recognition|advance VAT/i);
+  const forged=structuredClone(final.data);forged.fiscalAdvanceRecognitions.push({...rows[0],id:'FORGED-ADV-REC'});assert.throws(()=>w.commit(forged,final,user,'forge recognized VAT'),/recognition|server-owned/i);
+  const diag=w.zatca.diagnostics().environments.find(e=>e.environment===env);assert.equal(diag.localAdvanceRecognized,2);assert.equal(diag.localAdvanceRecognitionPending,0);assert.equal(diag.documentCount,0);
+  Recovery.checkpoint(w.zatca,w.current(),options);console.log('PASS actual Worker isolated recognition journal, 100 idempotent retries, atomic rollback, prior-period VAT30/200 basis, unchanged cash/revenue, reserved later settlement without posting or ICV.');
+ }finally{ws.close();}
+ // Exact zero rounded VAT retains tax-point basis without a zero journal.
+ const tinyStorage=sqliteStorage(join(folder,'zero-rounding.sqlite'));
+ try{const tiny=fixture();tiny.payments[0].amount=0.03;tiny.payments[0].advance=0.03;tiny.journal[0].lines[0].debit=0.03;tiny.journal[0].lines[1].credit=0.03;
+  const w=new ErpStore(tinyStorage);w.commit(tiny,w.current(),user,'tiny isolated receipt',{strict:true});unit(w.zatca);const saved=w.current();const a=Advance.registerWorker(w.zatca,env,{...registerInput(1,1),taxable:'0.03',vat:'0.00'},actor,auth,w,user);
+  const p=Recognition.prepareWorker(w.zatca,env,a.sourceId,actor,auth,w,user);assert.equal(p.journalId,null);Recognition.applyWorker(w.zatca,env,a.sourceId,actor,auth,w,user);
+  assert.equal(w.current().data.journal.length,saved.data.journal.length);assert.equal(Record.rows(w.current().data)[0].vat,'0.00');const tax=Reports.advanceTaxRows(w.current().data,'2026-11-01','2026-11-30');assert.equal(tax.valid[0].byCat.S.taxable,0.03);assert.equal(tax.valid[0].byCat.S.vat,0);noFiscal(w.zatca);
+ }finally{tinyStorage.close();}
+ const dir=join(folder,'node');mkdirSync(dir);State.commit(dir,fixture(),{rev:0},user,'isolated Node taxable advances',{strict:true});const filename=join(dir,'zatca-fiscal.sqlite');let db=openDb(filename),store=new FiscalStore(sqliteAdapter(db));unit(store);const read=()=>State.loadState(dir);
+ try{
+  const a=Advance.registerNode(store,env,registerInput(1,1),actor,auth,dir,user),b=Advance.registerNode(store,env,registerInput(2,1),actor,auth,dir,user);
+  // Reconstruct the populated v10 baseline in the isolated fixture only.
+  // Source classifications and a live reservation must survive v11 unchanged.
+  Advance.reserveNode(store,env,{requestId:'V10-EXISTING-PLAN',draftId:'D1',expectedRevision:1,allocations:[{sourceId:a.sourceId,taxable:'50.00',vat:'7.50'}]},actor,auth,dir,user);
+  const oldTables=store.db.rows("SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'zatca_%' AND name<>'zatca_schema_version' AND name NOT LIKE 'zatca_advance_recognition_%' ORDER BY name").map(r=>r.name);
+  const oldData=Object.fromEntries(oldTables.map(t=>[t,store.db.rows('SELECT * FROM '+t+' ORDER BY rowid')]));
+  for(const r of store.db.rows("SELECT name FROM sqlite_master WHERE type='trigger' AND name LIKE '%_v11'"))store.db.exec('DROP TRIGGER '+r.name);
+  store.db.exec('DROP TABLE zatca_advance_recognition_receipts');store.db.exec('DROP TABLE zatca_advance_recognition_intents');
+  store.db.exec('DROP TRIGGER zatca_schema_version_no_delete');store.db.exec('DELETE FROM zatca_schema_version WHERE version=11');
+  store.db.exec("CREATE TRIGGER zatca_schema_version_no_delete BEFORE DELETE ON zatca_schema_version BEGIN SELECT RAISE(ABORT,'Immutable fiscal record'); END");
+  db.close();db=openDb(filename);store=new FiscalStore(sqliteAdapter(db));assert.equal(store.diagnostics().schemaVersion,11);
+  for(const t of oldTables)assert.deepEqual(store.db.rows('SELECT * FROM '+t+' ORDER BY rowid'),oldData[t],t);
+  assert.deepEqual(store.db.rows('PRAGMA foreign_key_check'),[]);noFiscal(store);
+  for(const t of ['zatca_advance_recognition_intents','zatca_advance_recognition_receipts'])assert.equal(store.db.one('SELECT COUNT(*) AS n FROM '+t).n,0);
+  Recognition.prepareNode(store,env,a.sourceId,actor,auth,dir,user);assert.throws(()=>Recognition.applyNode(store,env,a.sourceId,actor,{...auth,failAfterNodeCommit:true},dir,user),/Injected crash/);
+  const pointer=read();assert.equal(Record.rows(pointer.data).length,1);assert.throws(()=>Recovery.checkpoint(store,pointer,options),/recovery required/);
+  db.close();db=openDb(filename);store=new FiscalStore(sqliteAdapter(db));assert.equal(Recognition.applyNode(store,env,a.sourceId,actor,auth,dir,user).status,'LOCAL_ADVANCE_RECOGNITION_ALREADY_POSTED');assert.equal(read().meta.rev,pointer.meta.rev);
+  Recognition.prepareNode(store,env,b.sourceId,actor,auth,dir,user);Recognition.applyNode(store,env,b.sourceId,actor,auth,dir,user);noFiscal(store);
+  db.exec('PRAGMA recursive_triggers=OFF');
+  for(const t of ['zatca_advance_recognition_intents','zatca_advance_recognition_receipts']){
+    const row=store.db.one('SELECT * FROM '+t+' LIMIT 1'),cols=Object.keys(row);
+    assert.throws(()=>store.db.exec('INSERT OR REPLACE INTO '+t+' ('+cols.join(',')+') VALUES ('+cols.map(()=>'?').join(',')+')',...Object.values(row)),/replacement prohibited|already has a recognition intent/i);
+  }
+  const saved=read(),key=randomBytes(32),file=join(folder,'recognition.backup'),dest=join(folder,'restored');const exported=await exportBackup({store,db,erpDirectory:dir,output:file,key,options});const restored=restoreBackup({file,destination:dest,trustedAnchor:exported.anchor,key,options});assert.equal(restored.erpRevision,saved.meta.rev);assert.deepEqual(Record.rows(State.loadState(dest).data),Record.rows(saved.data));
+  const rdb=openDb(join(dest,'zatca-fiscal.sqlite'));try{const s=new FiscalStore(sqliteAdapter(rdb));assert.equal(Recognition.applyNode(s,env,a.sourceId,actor,auth,dest,user).status,'LOCAL_ADVANCE_RECOGNITION_ALREADY_POSTED');assert.equal(State.loadState(dest).meta.rev,saved.meta.rev);}finally{rdb.close();}
+  // Authenticated actual existing reporting code through Chromium on the
+  // isolated ERP. The recognition is a local journal, never a tax invoice.
+  process.env.DATA_DIR=dir;process.env.SECURE_COOKIES='0';const require=createRequire(import.meta.url);const {server}=require('../server/server');await new Promise(done=>server.listen(0,'127.0.0.1',done));let browser;
+  try{
+   const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');browser=await chromium.launch({headless:true,executablePath:process.env.CHROME_PATH});const page=await browser.newPage({baseURL:'http://127.0.0.1:'+server.address().port,viewport:{width:1440,height:960}});const errors=[];page.on('pageerror',e=>errors.push(e.message));
+   const setup=await page.request.post('/api/setup',{headers:{'X-ERP':'1'},data:{username:'taxadmin',name:'Synthetic Admin',password:'Local-only-synthetic-password'}});assert.equal(setup.status(),200);await page.goto('/');await page.waitForFunction(()=>window.ERPCloud?.state?.lastLocal&&S?.fiscalAdvanceRecognitions?.length===2,{},{timeout:20000});
+   const ui=await page.evaluate(()=>{const t=taxDocumentTotals('2026-11-01','2026-11-30'),m=ERPReturnForm.model('2026-11-01','2026-11-30'),ev=partyStatementEvents('cust','C1'),all=SumouSoaLandscape.calculate(soaLandscapeData('cust','C1','all','2026-11-01','2026-11-30')),open=SumouSoaLandscape.calculate(soaLandscapeData('cust','C1','outstanding','','2026-11-30'));return {all:all.balance/100,open:open.balance/100,ledgerBalance:foPartyLedgerBalance('cust','C1','2026-11-30'),subledger:foPartySubledgerBalance('cust','C1','2026-11-30'),net:t.sales.S.taxable,vat:t.sales.S.vat,unclassified:t.unclassified,ledger:m.ledger,docNet:m.docNet,difference:m.difference,statement:ev.reduce((n,e)=>n+e.debit-e.credit,0),recognized:ev.filter(e=>e.jeId&&e.desc.includes('Advance VAT')).length,invoices:S.invoices.length};});
+   assert.deepEqual(ui,{all:-200,open:-200,ledgerBalance:-200,subledger:-200,net:200,vat:30,unclassified:0,ledger:30,docNet:30,difference:0,statement:-200,recognized:2,invoices:0});assert.deepEqual(errors,[]);
+   const data=await (await page.request.get('/api/data')).json();const altered=structuredClone(data.data.fiscalAdvanceRecognitions);altered[0].vat='14.00';
+   const patch=await page.request.patch('/api/data',{headers:{'X-ERP':'1'},data:{baseRev:data.rev,changes:{fiscalAdvanceRecognitions:altered},remove:[]}});assert.notEqual(patch.status(),200);
+   const fakeJournal=structuredClone(data.data.journal);fakeJournal.push({...fakeJournal.at(-1),id:'ZADV-REC-FORGED'});
+   const forged=await page.request.patch('/api/data',{headers:{'X-ERP':'1'},data:{baseRev:data.rev,changes:{journal:fakeJournal},remove:[]}});assert.notEqual(forged.status(),200);
+   const cfg=[['localsales',{sales:'read'},true],['localhr',{hr:'read'},false]];
+   for(const [username,permissions,visible] of cfg){const created=await page.request.post('/api/users',{headers:{'X-ERP':'1'},data:{username,name:username,password:'Local-only-synthetic-password',role:'custom',permissions}});assert.equal(created.status(),200);const ctx=await browser.newContext({baseURL:'http://127.0.0.1:'+server.address().port});try{const login=await ctx.request.post('/api/login',{headers:{'X-ERP':'1'},data:{username,password:'Local-only-synthetic-password'}});assert.equal(login.status(),200);const res=await (await ctx.request.get('/api/data')).json();assert.equal(Array.isArray(res.data.fiscalAdvanceRecognitions),visible);const edit=await ctx.request.patch('/api/data',{headers:{'X-ERP':'1'},data:{baseRev:data.rev,changes:{fiscalAdvanceRecognitions:altered},remove:[]}});assert.notEqual(edit.status(),200);}finally{await ctx.close();}}
+   assert.equal(State.loadState(dir).meta.rev,data.rev);
+  }finally{await browser?.close();await new Promise(done=>server.close(done));}
+  console.log('PASS Node pointer/SQLite crash recovery and encrypted restore; authenticated Chromium VAT form 200 basis/30 VAT equals ledger, customer statement -200, no fiscal invoice or ICV.');
+ }finally{db.close();}
+}finally{rmSync(folder,{recursive:true,force:true});}
