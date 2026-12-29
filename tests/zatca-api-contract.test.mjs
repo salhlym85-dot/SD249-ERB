@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {randomUUID,createHash} from 'node:crypto';
+import {randomUUID,createHash,createPublicKey} from 'node:crypto';
 import {Buffer} from 'node:buffer';
 import {readFileSync} from 'node:fs';
 import {spawnSync} from 'node:child_process';
@@ -18,6 +18,7 @@ assert.equal(wire.wireShapeVerified,true);assert.equal(wire.signatureVerified,fa
 // is stored and it is intentionally not a ZATCA-compliant CSR.
 const verify=spawnSync('openssl',['req','-inform','DER','-verify','-noout','-text'],{input:wire.derBytes,encoding:'utf8'});
 assert.equal(verify.status,0,verify.stderr);assert.match(verify.stderr+verify.stdout,/self-signature verify OK/);assert.match(verify.stdout,/secp256k1/);
+const pub=spawnSync('openssl',['req','-inform','DER','-pubkey','-noout'],{input:wire.derBytes});assert.equal(pub.status,0);const expectedSPKI=createPublicKey(pub.stdout).export({format:'der',type:'spki'});
 assert.equal(describeHistoricalSandboxCompliance().historicalExampleOnly,true);
 assert.equal(describeHistoricalSandboxCompliance().currentSwaggerVerified,false);
 assert.equal(describeHistoricalSandboxCompliance().liveEnabled,false);
@@ -39,12 +40,12 @@ assert.throws(()=>prepare('clearance',env,{...input,invoiceHash:'eA=='}));
 assert.throws(()=>prepare('clearance',env,{...input,credential:{...credential,kind:'COMPLIANCE'}}));
 assert.throws(()=>prepare('reporting',env,input));assert.equal(prepare('reporting',env,{...input,explicitClearanceDisabledTestEvidence:true}).url.endsWith('/reporting/single'),true);
 const compliance={...credential,kind:'COMPLIANCE'};
-const csid=prepare('complianceCsid',env,{testOnly,csr,otp:'000000',language:'ar'});
-for(const bad of [wire.derBytes.toString('base64'),Buffer.from('synthetic CSR bytes').toString('base64'),Buffer.from(pem.toString()+'extra data').toString('base64'),Buffer.from(pem.toString().replaceAll('CERTIFICATE REQUEST','PRIVATE KEY')).toString('base64'),'bad!'])assert.throws(()=>prepare('complianceCsid',env,{testOnly,csr:bad,otp:'000000'}),/CSR|certificate-request/);
+const csid=prepare('complianceCsid',env,{testOnly,csr,expectedSPKI,otp:'000000',language:'ar'});
+for(const bad of [wire.derBytes.toString('base64'),Buffer.from('synthetic CSR bytes').toString('base64'),Buffer.from(pem.toString()+'extra data').toString('base64'),Buffer.from(pem.toString().replaceAll('CERTIFICATE REQUEST','PRIVATE KEY')).toString('base64'),'bad!'])assert.throws(()=>prepare('complianceCsid',env,{testOnly,csr:bad,expectedSPKI,otp:'000000'}),/CSR|certificate-request/);
 assert.equal(csid.headers.OTP,'000000');assert.equal(csid.headers['Accept-Language'],'ar');assert.deepEqual(csid.body,{csr});assert.equal(csid.url.endsWith('/compliance'),true);
 assert.equal(prepare('complianceInvoice',env,{...input,credential:compliance}).url.endsWith('/compliance/invoices'),true);
 assert.deepEqual(prepare('productionCsid',env,{testOnly,credential:compliance,complianceRequestId:'TEST-123'}).body,{compliance_request_id:'TEST-123'});
-assert.equal(prepare('renewCsid',env,{testOnly,credential,csr,otp:'000000'}).method,'PATCH');
+assert.equal(prepare('renewCsid',env,{testOnly,credential,csr,expectedSPKI,otp:'000000'}).method,'PATCH');
 const warning={code:'SYNTHETIC-WARNING',message:'Synthetic warning',status:'WARNING'};
 const err={code:'SYNTHETIC-ERROR',message:'Synthetic rejection',status:'ERROR'};
 const validationResults={status:'PASS',infoMessages:[],warningMessages:[],errorMessages:[]};
@@ -65,7 +66,7 @@ const sandboxCredential={...credential,environment:'sandbox'},sandbox={environme
 const sand=prepare('clearance','sandbox',{...input,credential:sandboxCredential,language:'en'});
 assert.equal(sand.url,'https://gw-fatoora.zatca.gov.sa/e-invoicing/developer-portal/invoices/clearance/single');assert.deepEqual(sand.body,r.body);assert.equal(sand.headers['Clearance-Status'],'1');assert.equal(sand.headers['Accept-Version'],'V2');assert.equal(sand.liveEnabled,false);assert.equal(sand.currentSwaggerVerified,false);
 const egsId='EGS-TEST-1',scoped={...sandboxCredential,egsId,requestID:123},scopedCompliance={...scoped,kind:'COMPLIANCE'};
-const provision={testOnly,egsId,csr,otp:123456};
+const provision={testOnly,egsId,csr,expectedSPKI,otp:123456};
 assert.equal(prepare('complianceCsid','sandbox',provision).headers.OTP,'123456');
 assert.equal(prepare('complianceCsid','sandbox',{...provision,otp:'000000'}).headers.OTP,'000000');
 assert.throws(()=>prepare('complianceCsid','sandbox',{...provision,otp:'abc123'}));

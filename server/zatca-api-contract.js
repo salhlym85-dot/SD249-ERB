@@ -7,7 +7,7 @@
 // Do not enable any network transport on the strength of these examples.
 const {Buffer}=require('node:buffer');
 const {decodeBase64}=require('./zatca-returned-artifact');
-const CsrWire=require('./zatca-csr-wire');
+const {verifySigned}=require('./zatca-csr-verification');
 const SANDBOX_ROOT='https://gw-fatoora.zatca.gov.sa/e-invoicing/developer-portal';
 const SANDBOX_DEACTIVATION='Clearance is deactiviated. Please use the /invoices/reporting/single endpoint instead.';
 const ROOT=Object.freeze({
@@ -61,8 +61,12 @@ function prepare(operation,environment,input={}){
   if(environment==='sandbox'&&(operation!=='clearance'||c.egsId!==undefined)&&(c.egsId!==input.egsId||!requestId(c.requestID)))fail('Credential EGS identity must match request');
   headers.Authorization='Basic '+Buffer.from(c.binarySecurityToken+':'+c.secret,'utf8').toString('base64');
  }
- let body;
- if(o.body==='csr'){CsrWire.inspect(input.csr);body={csr:input.csr};}
+ let body,csrEvidence,verifiedSPKI;
+ if(o.body==='csr'){
+  const suppliedKey=input.expectedSPKI,submittedCsr=input.csr;
+  verifiedSPKI=suppliedKey instanceof Uint8Array?Buffer.from(suppliedKey):null;
+  csrEvidence=verifySigned(submittedCsr,verifiedSPKI);body={csr:submittedCsr};
+ }
  else if(o.body==='request'){if(!goodAscii(input.complianceRequestId,128))fail('Invalid compliance request ID');
   if(environment==='sandbox'&&(!decimalRequestId(input.complianceRequestId)||!requestId(input.credential.requestID)||String(input.credential.requestID)!==input.complianceRequestId))fail('Compliance request ID must match scoped credential');
   body={compliance_request_id:input.complianceRequestId};}
@@ -77,8 +81,8 @@ function prepare(operation,environment,input={}){
   if(environment==='sandbox')headers['Clearance-Status']='0';
  }
  if(operation==='renewCsid'&&environment==='sandbox'&&!requestId(input.credential.requestID))fail('Renewal requires scoped prior Production CSID identity');
- const request={...meta,operation,testOnly:true};
- Object.defineProperties(request,{headers:{value:Object.freeze(headers)},body:{value:Object.freeze(body)}});
+ const request={...meta,operation,testOnly:true,...(csrEvidence?{csrEvidence}: {})};
+ Object.defineProperties(request,{headers:{value:Object.freeze(headers)},body:{value:Object.freeze(body)},...(verifiedSPKI?{verifiedSPKI:{value:verifiedSPKI}}:{})});
  return Object.freeze(request);
 }
 function messages(value,strictType=null){
