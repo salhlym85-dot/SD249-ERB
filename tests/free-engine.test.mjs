@@ -38,7 +38,7 @@ try{
  const login=async u=>(await api('login','POST',{username:u,password})).cookie;
  const draft=await login('draft'),poster=await login('poster'),approver=await login('approver'),controller=await login('controller'),viewer=await login('viewer'),sales=await login('salesonly');
  const fiscal=await api('zatca/status','GET',undefined,admin);
- ok(fiscal.status===200&&fiscal.body.schemaVersion===9&&fiscal.body.productionEnabled===false&&fiscal.body.transmissionEnabled===false&&fiscal.body.environments.length===3,'Worker administrator reads isolated fiscal readiness; transmission disabled');
+ ok(fiscal.status===200&&fiscal.body.schemaVersion===10&&fiscal.body.productionEnabled===false&&fiscal.body.transmissionEnabled===false&&fiscal.body.environments.length===3,'Worker administrator reads isolated fiscal readiness; transmission disabled');
  ok((await api('zatca/status')).status===401&&(await api('zatca/status','GET',undefined,sales)).status===403&&(await api('zatca/status','GET',undefined,viewer)).status===403,'Worker fiscal diagnostics require administrator authorization');
  ok([draft,poster,approver,controller,viewer,sales].every(Boolean),'six employee accounts authenticate');
  ok(!('journal'in (await api('data','GET',undefined,sales)).body.data),'sales-only account receives no ledger');
