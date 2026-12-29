@@ -111,5 +111,8 @@ function partyDirectory(kind,label,linked){
 }
 function vParties(){
   const linked=ERPAccess.referencedPartyIds(S,[...S.customers,...S.suppliers].map(p=>p.id));
-  return `<h2>${esc(partyL('Customers & vendors','العملاء والموردون'))}</h2>${partyDirectory('cust',partyL('Customers','العملاء'),linked)}${partyDirectory('sup',partyL('Vendors','الموردون'),linked)}`;
+  // Sales shows customers, Purchase shows vendors, and Accounting the side whose menu was used.
+  const app=appOfView('parties'),side=app==='sales'?'cust':app==='purchase'?'sup':ui.partySide;
+  const list={cust:()=>partyDirectory('cust',partyL('Customers','العملاء'),linked),sup:()=>partyDirectory('sup',partyL('Vendors','الموردون'),linked)};
+  return list[side]?list[side]():`<h2>${esc(partyL('Customers & vendors','العملاء والموردون'))}</h2>${list.cust()}${list.sup()}`;
 }

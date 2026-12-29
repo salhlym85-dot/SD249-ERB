@@ -47,13 +47,13 @@ function vSalesPersons(){
   const list=qtCfg().contacts;
   const rows=list.map((c,i)=>`<tr data-record-id="${esc('contact-'+i)}"><td>${esc(c.name)}</td><td>${esc(c.title||'')}</td><td>${esc(c.email||'')}</td><td>${esc(c.phone||'')}</td>
     <td><button class="ghost" onclick="removeQTContact(${i})">${ERPText.markupLabel("Remove")}</button></td></tr>`).join('')||'<tr><td colspan="5" class="muted">No sales persons yet. Add one below; it can then be chosen on each quotation.</td></tr>';
-  return `<h2>${ERPText.markupLabel("Sales persons")}</h2>
+  return `<h2>${ERPText.markupLabel("Sales Team")}</h2>
   <div class="card"><h3>${ERPText.markupLabel("Add sales person")}</h3>
     <form class="grid" onsubmit="return saveQTContact(event)">
       <label>${ERPText.markupLabel("Name")}<input name="name" required></label><label>${ERPText.markupLabel("Designation")}<input name="title" placeholder="e.g. Marketing Executive"></label>
       <label>${ERPText.markupLabel("Email")}<input name="email"></label><label>${ERPText.markupLabel("Contact number")}<input name="phone"></label>
       <div class="actions"><button>${ERPText.markupLabel("Add sales person")}</button></div></form></div>
-  <div class="card"><h3>${ERPText.markupLabel("Sales persons")}</h3>
+  <div class="card">
     <table><tr><th>${ERPText.markupLabel("Name")}</th><th>${ERPText.markupLabel("Designation")}</th><th>${ERPText.markupLabel("Email")}</th><th>${ERPText.markupLabel("Contact number")}</th><th></th></tr>${rows}</table>
     <p class="muted">The chosen sales person prints in the Contact Person box of each quotation.</p></div>`;
 }

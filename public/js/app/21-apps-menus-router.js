@@ -113,7 +113,7 @@ function navHtmlCore(){
   const app=appOfView(view);ui.app=app;
   if(app==='accounting'){
     const grp=(view==='parties'||view==='balconf')&&ui.partySide==='sup'?'vend':({gll:'rep',fincompare:'rep',cashforecast:'rep'}[view]||ACC_GROUP[view]||view);
-    const top=ACC_MENU.filter(m=>m.items?m.items.some(it=>!it.h&&!it.off&&allowedMenu(it)):canView(m.v)).map(m=>m.items?ddHtml(m,grp):`<button class="acc-nav-button ${grp===m.k?'on':''}" onclick="go('${m.v}')">${accIcon((ACC_MENU_META[m.k]||['info'])[0])}<span>${esc(ERPText.text(m.l))}</span></button>`).join('');
+    const top=ACC_MENU.filter(m=>m.items?m.items.some(it=>!it.h&&!it.off&&allowedMenu(it)):canView(m.v)).map(m=>m.items?ddHtml(m,grp):`<button class="acc-nav-button ${grp===m.k?'on':''}" onclick="${m.js||`go('${m.v}')`}">${accIcon((ACC_MENU_META[m.k]||['info'])[0])}<span>${esc(ERPText.text(m.l))}</span></button>`).join('');
     return `<span class="appname acc-appname">${ERPText.markupLabel("Accounting")}</span><div class="menu accounting-menu">${top}</div>`;
   }
   const security=app==='settings'&&window.ERPCloud?.active&&ERPCloud.state.user?.role==='admin'?("<button class=\"st-settings-users\" type=\"button\" onclick=\"openSecuritySettings()\">"+ERPText.markupLabel("Users &amp; permissions")+"</button>"):'';

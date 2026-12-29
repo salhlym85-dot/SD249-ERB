@@ -198,6 +198,6 @@ function vCRM(){
         ${leadOpen===l.id?`<tr><td colspan="10">${leadActivityPanel(l)}</td></tr>`:''}`;}).join('')
     ||'<tr><td colspan="10" class="muted">No leads yet. Click New to add one.</td></tr>';
   return `${pageHead('Leads & opportunities','crm')}
-    <div style="display:flex;gap:10px;flex-wrap:wrap;margin:8px 0 12px">${cards}</div>${form}
+    ${ui.crmView==='list'||avState('crm').open?`<div style="display:flex;gap:10px;flex-wrap:wrap;margin:8px 0 12px">${cards}</div>`:''}${form}
     ${crmToolbar()}${ui.crmView==='list'||avState('crm').open?`    <div class="card"><table><thead><tr><th>${ERPText.markupLabel("Lead")}</th><th>${ERPText.markupLabel("Phone / email")}</th><th>${ERPText.markupLabel("Source")}</th><th>${ERPText.markupLabel("Stage")}</th><th class="n">${ERPText.markupLabel("Value (SAR)")}</th><th>${ERPText.markupLabel("Next follow-up")}</th><th>${ERPText.markupLabel("Customer")}</th><th>${ERPText.markupLabel("Quotation")}</th><th>${ERPText.markupLabel("Last activity")}</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>`:crmBoardHtml()}${crmDrawerHtml()}`;
 }

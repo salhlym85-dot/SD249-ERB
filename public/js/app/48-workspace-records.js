@@ -15,7 +15,7 @@ const recordSpecs={
  emp:['employees','Employees','الموظفون',[]],
  parties:['','Customers & suppliers','العملاء والموردون',[]],
  crm:['leads','Leads & opportunities','العملاء المحتملون والفرص',[-1]],
- sper:['','Sales persons','مندوبو المبيعات',[-1],'saveQTContact'],
+ sper:['','Sales Team','مندوبو المبيعات',[-1],'saveQTContact'],
  invdoc:['stockDocs','Stock documents','مستندات المخزون',[-1],'stkSubmit'],
  invwh:['warehouses','Warehouses','المستودعات',[-1],'addWarehouse'],
  vouch:['payments','Receipt & payment vouchers','سندات القبض والصرف',[-1]]

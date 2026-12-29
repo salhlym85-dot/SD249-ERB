@@ -36,7 +36,7 @@ if(typeof ACC_MENU!=='undefined'){
       {h:'Approvals'},{l:'Approvals queue',js:"cyGo('apflow','approvals')"},
       {h:'Review'},{l:'Accounting review',js:"ddGo('vrev')"},{l:'Reconciliation & Period Close',js:"ddGo('financeops')"}]},
     {k:'fup',l:'Collections & Follow-Ups',v:'fup'},
-    {...old.rep,l:'Reports',items:[{l:'Reporting center',js:"rcHome()"},...(Array.isArray(old.rep.items)?old.rep.items:[])]},
+    {k:'rep',l:'Reports',v:'rep',js:'rcHome()'},
     // Account Reports, Chart of Accounts and Assets already sit under Reports and Journals & Accounts.
     old.cfg&&{...old.cfg,l:'Settings',items:old.cfg.items.filter(it=>!['Account Reports','Chart of Accounts','Assets'].includes(it.l)&&it.h!=='Financial Reports')}
   ].filter(Boolean);
@@ -111,7 +111,7 @@ const divisionLabel=d=>typeof ERPDivision!=='undefined'?ERPDivision.label(d):(d|
 function vReportsHub(kind){
   const o=rpPeriod(kind),rows=rpRows(kind),total=rows.reduce((s,r)=>s+r.net,0);
   const groups=kind==='sales'?[['customer','Customer'],['product','Product'],['salesperson','Salesperson'],['division','Division'],['month','Month']]:[['supplier','Supplier'],['account','Expense account'],['division','Division'],['month','Month']];
-  const links=kind==='sales'?[['arg','Receivables ageing'],['soprofit','Profit by order'],['stm','Customer statements'],['balconf','Balance confirmations']]:[['apg','Payables ageing'],['stm','Supplier statements'],['tobill','Pending Supplier Bills']];
+  const links=kind==='sales'?[['arg','Receivables ageing'],['stm','Customer statements'],['balconf','Balance confirmations']]:[['apg','Payables ageing'],['stm','Supplier statements'],['tobill','Pending Supplier Bills']];
   const title=kind==='sales'?'Sales Reports':'Purchase Reports';
   return `<div class="pagehead"><h2>${ERPText.markupLabel(title)}</h2></div>
   <div class="card"><div class="bar">
