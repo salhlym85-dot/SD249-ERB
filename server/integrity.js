@@ -221,6 +221,57 @@ function inspect(d){
  }
  return issues.concat(Commercial.inspectCommercial(d));
 }
+/* Checks on records added or changed by a save (historical data is left as it is). */
+const live=r=>r&&typeof r==='object'&&!['void','voided','cancelled','canceled','reversed'].includes(String(r.status||'').toLowerCase());
+function savedChanges(key,next,old){
+ const before=new Map(list(old,key).filter(Boolean).map(r=>[r.id,r]));
+ return list(next,key).filter(r=>r&&!eq(before.get(r.id),r)).map(r=>[r,before.get(r.id)]);
+}
+// A posted vendor bill keeps its accounting facts while its journal entry exists. Resetting it to a draft removes the
+// entry in the same save (and the period locks apply to that entry); otherwise the bill cannot be changed or deleted.
+const BILL_FACTS=['date','supplierId','supplierInvNo','lines','net','vat','total','byCat','jeId','no'];
+// Receiving stock against a bill line records progress on the line; that is not a change to the bill.
+const billFact=(b,f)=>f==='lines'?list(b,'lines').map(l=>l&&typeof l==='object'?Object.fromEntries(Object.entries(l).filter(([k])=>!['recvBase','recvValue'].includes(k))):l):b?.[f];
+function postedBillIssues(next,old){
+ const bad=[],entries=new Set(list(next,'journal').map(j=>j?.id)),now=new Map(list(next,'bills').filter(Boolean).map(b=>[b.id,b]));
+ for(const b of list(old,'bills')){
+  if(!b?.jeId||!entries.has(b.jeId))continue;
+  const c=now.get(b.id);
+  if(!c)bad.push({code:'posted_bill_immutable',ref:b.no||b.id,detail:'A posted vendor bill cannot be deleted while its journal entry exists. Reset it to draft instead.'});
+  else if(BILL_FACTS.some(f=>!eq(billFact(b,f),billFact(c,f))))bad.push({code:'posted_bill_immutable',ref:b.no||b.id,detail:'A posted vendor bill cannot be changed. Reset it to draft, or record a supplier credit.'});
+ }
+ return bad;
+}
+// Paid amounts follow money: a document's paid amount rises only with a new posted entry in the same save, never
+// exceeds its total, and receipts or payments cannot allocate more than a document's total.
+function settlementIssues(next,old){
+ const bad=[],oldIds=new Set(list(old,'journal').map(j=>j?.id)),newEntry=list(next,'journal').some(j=>j&&!oldIds.has(j.id));
+ const paidOf=(k,d)=>k==='bills'?(cents(d?.paid??0)??0):(cents(d?.paidTrade??0)??0)+(cents(d?.paidRet??0)??0);
+ const touched=new Set();
+ for(const k of ['invoices','bills'])for(const [d,p] of savedChanges(k,next,old)){
+  touched.add(d.id);
+  const paid=paidOf(k,d),total=cents(d.total);
+  if(total!==null&&paid>total)bad.push({code:'overpaid_document',ref:d.no||d.id,detail:'Paid amount exceeds the document total'});
+  if(paid>paidOf(k,p)&&!newEntry)bad.push({code:'paid_without_payment',ref:d.no||d.id,detail:'Record a receipt or payment to change the paid amount'});
+ }
+ for(const [pay] of savedChanges('payments',next,old))for(const a of list(pay,'allocations'))if(a?.docId)touched.add(a.docId);
+ if(!touched.size)return bad;
+ const allocated=new Map();
+ for(const pay of list(next,'payments'))if(live(pay))for(const a of list(pay,'allocations'))if(touched.has(a?.docId))allocated.set(a.docId,(allocated.get(a.docId)||0)+(cents(a.amount)??0));
+ for(const k of ['invoices','bills'])for(const d of list(next,k))if(d&&allocated.has(d.id)&&cents(d.total)!==null&&allocated.get(d.id)>cents(d.total))
+  bad.push({code:'overallocated_document',ref:d.no||d.id,detail:'Receipts or payments allocate more than the document total'});
+ return bad;
+}
+// One payroll per month and one bill per supplier invoice number.
+function duplicateIssues(next,old){
+ const bad=[];
+ const runs=new Map();for(const p of list(next,'payrolls'))if(live(p)&&p.period)runs.set(p.period,(runs.get(p.period)||0)+1);
+ for(const [p] of savedChanges('payrolls',next,old))if(live(p)&&runs.get(p.period)>1)bad.push({code:'duplicate_payroll',ref:p.period,detail:'Payroll for this month has already been posted'});
+ const invNo=b=>b.supplierId+'|'+String(b.supplierInvNo||'').trim().toLowerCase(),seen=new Map();
+ for(const b of list(next,'bills'))if(b&&String(b.supplierInvNo||'').trim())seen.set(invNo(b),(seen.get(invNo(b))||0)+1);
+ for(const [b] of savedChanges('bills',next,old))if(String(b.supplierInvNo||'').trim()&&seen.get(invNo(b))>1)bad.push({code:'duplicate_supplier_invoice',ref:b.supplierInvNo,detail:'A bill with this supplier invoice number already exists'});
+ return bad;
+}
 function issuedDocumentChanges(next,old,strict,archived=null){
  const bad=[];
  const additions=[];
@@ -262,6 +313,12 @@ function issuedDocumentChanges(next,old,strict,archived=null){
    number++;
    if(doc.icv!==number||doc.pih!==hash||!str(doc.hash)||!str(doc.irn)||doc.no!==doc.irn)
     bad.push({code:'invalid_tax_append',ref:doc.id,detail:'A tax document must extend the current counter and hash chain exactly once.'});
+   // The hash in the chain must be the hash of the document's own XML (without its QR code), as the browser computes it.
+   if(typeof doc.xml==='string'&&str(doc.qr)){
+    const unsigned=doc.xml.replace('<cac:AdditionalDocumentReference><cbc:ID>QR</cbc:ID><cac:Attachment><cbc:EmbeddedDocumentBinaryObject mimeCode="text/plain">'+doc.qr+'</cbc:EmbeddedDocumentBinaryObject></cac:Attachment></cac:AdditionalDocumentReference>','');
+    if(Buffer.from(createHash('sha256').update(unsigned,'utf8').digest('hex'),'latin1').toString('base64')!==doc.hash)
+     bad.push({code:'tax_hash_mismatch',ref:doc.id,detail:'The document hash does not match its XML.'});
+   }
    hash=doc.hash;
   }
   if(next.icv!==number||next.lastHash!==hash)
@@ -410,6 +467,7 @@ function guard(next,old,{strict=false,locks=true,user,onSalesApprovals,archived=
  bad.push(...expenseIssues(next,strict?null:old,user),...attachmentIssues(next,old,{strict,storedProblem}));
  if(!strict)bad.push(...SalesActivities.issues(next,old));
  if(old&&!strict)bad.push(...billFileIssues(next,old,user));
+ if(old&&!strict)bad.push(...postedBillIssues(next,old),...settlementIssues(next,old),...duplicateIssues(next,old));
  bad.push(...timesheetSignatureIssues(next,strict?null:old,user));
  // A product used by a sales order is archived, not deleted, so the orders keep their product.
  if(old&&!strict){const kept=new Set(list(next,'items').map(i=>i?.id)),used=new Set(list(next,'salesOrders').flatMap(so=>list(so,'lines').map(l=>l?.itemId)).filter(Boolean));
@@ -455,10 +513,13 @@ function guard(next,old,{strict=false,locks=true,user,onSalesApprovals,archived=
   for(const k of ['lockDate','salesLock','purchaseLock','taxLock']){const a=old.settings?.[k]||'',b=next.settings?.[k]||'';if(b&&!date(b)||a&&b<a)bad.push({code:'invalid_lock',ref:k,detail:'Lock date cannot move backwards or be invalid'}); }
   const before=new Map(list(old,'journal').map(j=>[j?.id,j])),now=new Map(list(next,'journal').map(j=>[j?.id,j]));
   const accounts=new Map(list(next,'coa').map(a=>[a?.code,a]));
+  // The tax lock covers every entry on a VAT account, whatever posted it (manual entries, expense claims, bank charges).
+  const vatAccounts=new Set(['1300','2100',...list(old.settings?.vatLedger,'input'),...list(old.settings?.vatLedger,'output')]);
+  const onVat=j=>Array.isArray(j.lines)&&j.lines.some(l=>vatAccounts.has(String(l?.account)));
   for(const id of new Set([...before.keys(),...now.keys()])){
    const a=before.get(id),b=now.get(id);if(eq(a,b))continue;
    for(const j of [a,b].filter(Boolean)){
-    const locked=['lockDate',...(domains[j.source]||[])].find(k=>date(old.settings?.[k])&&j.date<=old.settings[k]);
+    const locked=['lockDate',...(domains[j.source]||[]),...(onVat(j)?['taxLock']:[])].find(k=>date(old.settings?.[k])&&j.date<=old.settings[k]);
     if(locked){bad.push({code:'locked_period',ref:id,detail:'Entry falls in a closed period ('+locked+')'});break}
    }
    if(b&&Array.isArray(b.lines)&&!eq(a?.lines,b.lines))for(const l of b.lines)if(accounts.get(l?.account)?.active===false)bad.push({code:'inactive_account',ref:id,detail:'Inactive account '+l.account});

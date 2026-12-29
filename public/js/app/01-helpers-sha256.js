@@ -1,18 +1,25 @@
 /* ---------- helpers ---------- */
 const $=s=>document.querySelector(s);
-const fmt=n=>(Number(n)||0).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
-const r2=n=>Math.round((Number(n)||0)*100)/100;
-const amt=n=>(Number(n)||0).toFixed(2);
+// One formatter reused: toLocaleString with options builds a new formatter on every call, which slowed large screens.
+const FMT2=new Intl.NumberFormat('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+const fmt=n=>FMT2.format(Number(n)||0);
+// Half-up rounding on the decimal value: 1.5 × 15% is 0.225 and rounds to 0.23. Multiplying binary floats first
+// (0.22499999…) rounded thousands of VAT amounts down by a halala.
+const roundTo=(n,places)=>{const f=10**places;return Math.round(Number(((Number(n)||0)*f).toPrecision(15)))/f;};
+const r2=n=>roundTo(n,2);
+const amt=n=>r2(n).toFixed(2);
 // An hourly rate is a monthly rate ÷ 260 kept to four decimals for the calculation (owner, 24 Dec 2026). Screens and
 // printouts show two decimals (fmt); the e-invoice XML carries the exact unit price so its amounts agree.
 const amtP=n=>{let t=(Math.round((Number(n)||0)*1000000)/1000000).toFixed(6);while(/\.\d{2,}0$/.test(t))t=t.slice(0,-1);return t;};
-const r6=n=>Math.round((Number(n)||0)*1000000)/1000000;
-const r4=n=>Math.round((Number(n)||0)*10000)/10000;
+const r6=n=>roundTo(n,6);
+const r4=n=>roundTo(n,4);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const jsAttrString=value=>esc(JSON.stringify(String(value??'')));
 const ymd=x=>`${x.getFullYear()}-${String(x.getMonth()+1).padStart(2,'0')}-${String(x.getDate()).padStart(2,'0')}`;
-const today=()=>new Date().toLocaleDateString('en-CA',{timeZone:RIYADH});
-const nowTime=()=>new Date().toLocaleTimeString('en-GB',{timeZone:RIYADH,hour12:false});
+// Formatters are made on first use and then reused.
+let RIYADH_DATE=null,RIYADH_TIME=null;
+const today=()=>(RIYADH_DATE||=new Intl.DateTimeFormat('en-CA',{timeZone:RIYADH})).format(new Date());
+const nowTime=()=>(RIYADH_TIME||=new Intl.DateTimeFormat('en-GB',{timeZone:RIYADH,hourCycle:'h23',hour:'2-digit',minute:'2-digit',second:'2-digit'})).format(new Date());
 const addDays=(d,n)=>{const x=new Date(d+'T00:00:00');x.setDate(x.getDate()+n);return ymd(x);};
 const daysBetween=(a,b)=>Math.round((new Date(b+'T00:00:00')-new Date(a+'T00:00:00'))/86400000);
 const sum=(arr,k)=>r2(arr.reduce((s,x)=>s+(Number(x[k])||0),0));

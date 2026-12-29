@@ -217,7 +217,7 @@ function rentalBillOrderLines(po,line){
   return po.lines.filter(x=>rentalBillUnit(x.unit)===rentalBillUnit(line.unit)&&String(x.account)===String(line.account)&&x.cat===line.cat&&Math.abs(Number(x.price)-line.price)<1e-8&&cpoRemaining(x)>=line.qty-1e-8);
 }
 function rentalBillingAllowed(){
-  return erpModuleWrite('rental')&&erpModuleAction('sales','approve')&&erpModuleAction('sales','post')&&erpModuleAction('accounting','post');
+  return erpModuleWrite('rental')&&erpModuleAction('sales','approve')&&erpModuleAction('sales','post')&&erpCanPost('INV');
 }
 function issueBill(cid,from,to,invDate,cpoId,mapping,reference,includeMob=true,limits={}){
   if(!rentalBillingAllowed())throw Error('Rental editing and Sales approval, Sales posting and Accounting posting grants are required.');

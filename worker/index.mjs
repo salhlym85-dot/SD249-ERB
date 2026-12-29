@@ -34,7 +34,7 @@ export class ErpCompany extends DurableObject {
 }
 export default {
  async fetch(request,env){
-  try{return await routeRequest(request,env.ASSETS,req=>env.ERP.get(env.ERP.idFromName('sumou-company-v1')).fetch(req))}
+  try{return await routeRequest(request,env.ASSETS,req=>env.ERP.get(env.ERP.idFromName('sumou-company-v1')).fetch(req),String(env.CF_VERSION_METADATA?.id||'').replace(/[^A-Za-z0-9-]/g,'').slice(0,40))}
   catch(e){console.error('ERP service unavailable',String(e?.message||e).slice(0,200));return new Response(JSON.stringify({error:'Service temporarily unavailable or free quota exceeded. No unconfirmed change should be treated as saved.'}),{status:503,headers:{'Content-Type':'application/json','Cache-Control':'no-store','X-Robots-Tag':'noindex, nofollow, noarchive'}})}
  }
 }

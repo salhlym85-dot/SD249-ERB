@@ -66,7 +66,7 @@ const deny=()=>toast('Not permitted. Contact your administrator.',true);
      (lines already counted through an order are skipped). Credited invoices count as zero. */
   const PR={from:'',to:'',cust:'',proj:'',open:null};
   const pesc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  const pnum=n=>(Number(n)||0).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+  const pnum=n=>FMT2.format(Number(n)||0);
   const pr2=n=>Math.round((Number(n)||0)*100)/100;
   function prAccType(code){ const S=get('S'); const a=(S.coa||[]).find(x=>x.code===String(code)); return a?String(a.type||'').toLowerCase():''; }
   const isRev=t=>t==='revenue'||t==='income', isExp=t=>t==='expense';
@@ -591,7 +591,8 @@ const deny=()=>toast('Not permitted. Contact your administrator.',true);
   function vBalConf(){
     axCss(); const S=get('S'), cfg=bcCfg(), today=get('today')(); if(!BC.asOf) BC.asOf=today;
     const parties=(BC.kind==='cust'?S.customers:S.suppliers)||[];
-    const rows=parties.map(p=>({p,bal:bcBalance(BC.kind,p.id,BC.asOf),last:bcList().filter(r=>r.kind===BC.kind&&r.partyId===p.id).slice(-1)[0]}))
+    const many=get('foPartyLedgerBalances'),balance=typeof many==='function'?many(BC.kind,BC.asOf):id=>bcBalance(BC.kind,id,BC.asOf);
+    const rows=parties.map(p=>({p,bal:balance(p.id),last:bcList().filter(r=>r.kind===BC.kind&&r.partyId===p.id).slice(-1)[0]}))
       .filter(r=>(!BC.onlyNonZero||Math.abs(r.bal)>0.004)&&(!BC.q||r.p.name.toLowerCase().includes(BC.q.toLowerCase()))).sort((a,b)=>Math.abs(b.bal)-Math.abs(a.bal));
     const tot=rows.reduce((a,r)=>a+r.bal,0), selN=rows.filter(r=>BC.sel[r.p.id]).length;
     const stPill=r=>!r?'<span class="ax-pill grey">Not sent</span>':r.status==='agreed'?("<span class=\"ax-pill ok\">"+ERPText.markupLabel("Agreed")+"</span>"):r.status==='disputed'?("<span class=\"ax-pill bad\">"+ERPText.markupLabel("Disputed")+"</span>"):'<span class="ax-pill warn">Prepared · awaiting reply</span>';

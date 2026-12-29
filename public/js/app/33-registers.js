@@ -168,9 +168,9 @@ function reportCenter(){
 }
 function statementModel({kind='cust',id,from,to,only}){
  if(!validDate(to)||from&&(!validDate(from)||from>to))throw Error('Check statement dates');
- const result=[];
+ const result=[],index=partyJournalIndex(kind);
  for(const p of soaParties(kind).filter(c=>!id||id===c.id)){
-  const data=soaData(kind,p.id,from,to,partyStatementEvents(kind,p.id));
+  const data=soaData(kind,p.id,from,to,partyStatementEvents(kind,p.id,index));
   if(!id&&only&&Math.abs(data.close)<0.005)continue;
   const open=openItems(kind,p.id,to),buckets=[0,0,0,0,0,0];
   for(const i of open){const days=Math.floor((Date.parse(to)-Date.parse(i.due))/86400000);buckets[days<=0?0:Math.min(5,Math.ceil(days/30))]+=i.out}
