@@ -3,6 +3,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {randomUUID,createHash} from 'node:crypto';
 import {resolve} from 'node:path';
 import Store from '../server/zatca-store.js';
+import Money from '../server/zatca-money.js';
 import Life from '../server/zatca-local-lifecycle.js';
 import {sqliteAdapter} from '../server/zatca-local-recovery-backup.mjs';
 import {localIssuer} from '../server/zatca-local-issue.mjs';
@@ -16,6 +17,11 @@ const issue=localIssuer(store,schemas),make=(number,more={})=>issue({environment
 const value=()=>source.prepare('SELECT id,uuid,icv,pih,invoice_hash,submitted_xml,xml_integrity_hash FROM zatca_documents ORDER BY icv').all();
 process.env.NODE_ENV='test';
 store.registerUnit({environment,egsId,serial:'SYNTHETIC'},actor);store.registerUnit({environment:'simulation',egsId,serial:'SYNTHETIC'},actor);
+const restricted=new DatabaseSync(':memory:');try{
+ const s=new Store.FiscalStore(sqliteAdapter(restricted));s.registerUnit({environment,egsId,serial:'SYNTHETIC'},actor);
+ const now=new Date().toISOString();restricted.prepare('INSERT INTO zatca_certificates VALUES(?,?,?,?,?,?,?,?,?,?,?,?)').run(randomUUID(),Store.COMPANY,environment,egsId,'COMPLIANCE','synthetic-fingerprint','synthetic-key-ref','synthetic-credential-ref',now,now,'LOCAL_TEST_ONLY',now);
+ assert.throws(()=>rehearse386Copy(restricted,{isolatedTest:true}),/Certificate-backed/);
+}finally{restricted.close();}
 try{
  const initial=await make('STORED-1'),flow=new Life.LocalFiscalLifecycle(store,{canonicalHash:invoiceHash,isolatedTest:true});
  flow.queue(environment,initial.id,actor);const attempt=flow.claim(environment,initial.id,actor);flow.finish(environment,initial.id,attempt.attemptId,{testOnly:true,outcome:'REJECTED',explicitRejection:true,httpStatus:400,code:'SYNTHETIC_REJECTION'},actor);
@@ -60,11 +66,17 @@ try{
   // keeping authoritative source clearance and actual allocation blocked.
   const finalInput=document('FINAL-388'),nextIdentity={...identity,uuid:randomUUID(),icv:identity.icv+1,pih:a.invoiceHash},final=session.final(finalInput,nextIdentity,[{advanceId:a.id,category:'S',rate:'15.00',taxable:'50.00',vat:'7.50'}]);
   assert.equal(final.validation.status,'PASS');assert.equal(final.calculation.payable,'57.50');
-  const finalId=randomUUID(),finalXML=Buffer.from(final.xml),finalHash=createHash('sha256').update(finalXML).digest('hex'),finalArgs=[finalId,Store.COMPANY,environment,egsId,'FINAL-388','FINAL-388','388',nextIdentity.uuid,nextIdentity.icv,nextIdentity.pih,final.invoiceHash,now,nextIdentity.issueDate,nextIdentity.issueTime,JSON.stringify({...finalInput,calculation:final.calculation,testOnly:true}),finalXML,finalHash,null,null,null,actor];
+  const finalSnapshot={...finalInput,financial:{...finalInput.financial,prepayments:final.prepayments},calculation:final.calculation,privateAllocations:final.privateAllocations,testOnly:true};
+  assert.deepEqual(Money.calculate(finalSnapshot.financial),finalSnapshot.calculation,'Stored immutable financial input must reproduce exactly the adjusted calculation');
+  const finalId=randomUUID(),finalXML=Buffer.from(final.xml),finalHash=createHash('sha256').update(finalXML).digest('hex'),finalArgs=[finalId,Store.COMPANY,environment,egsId,'FINAL-388','FINAL-388','388',nextIdentity.uuid,nextIdentity.icv,nextIdentity.pih,final.invoiceHash,now,nextIdentity.issueDate,nextIdentity.issueTime,JSON.stringify(finalSnapshot),finalXML,finalHash,null,null,null,actor];
   db.exec('BEGIN IMMEDIATE');db.prepare(insert).run(...finalArgs);
   db.prepare('UPDATE zatca_document_sequences SET icv=?,last_hash=?,updated_at=? WHERE company_id=? AND environment=? AND egs_id=?').run(nextIdentity.icv,final.invoiceHash,now,Store.COMPANY,environment,egsId);
   db.prepare("INSERT INTO zatca_document_state VALUES(?,'READY_FOR_CLEARANCE','UNPOSTED','PENDING',?)").run(finalId,now);
-  db.prepare("INSERT INTO zatca_outbox VALUES(?,'DISABLED',0,NULL,?)").run(finalId,now);db.exec('COMMIT');
+  db.prepare("INSERT INTO zatca_outbox VALUES(?,'DISABLED',0,NULL,?)").run(finalId,now);
+  db.prepare('INSERT INTO zatca_validation_results VALUES(?,?,?,?,?)').run(randomUUID(),finalId,'ISOLATED_SCHEMA_REHEARSAL_ONLY',JSON.stringify({status:'PASS',officialClearanceVerified:false}),now);db.exec('COMMIT');
+  const persisted=JSON.parse(db.prepare('SELECT snapshot_json FROM zatca_documents WHERE id=?').get(finalId).snapshot_json);
+  assert.deepEqual(Money.calculate(persisted.financial),persisted.calculation);
+  assert.deepEqual(persisted.privateAllocations,final.privateAllocations);
   assert.equal(db.prepare("SELECT pih FROM zatca_documents WHERE id=?").get(finalId).pih,a.invoiceHash);assert.equal(db.prepare("SELECT icv FROM zatca_document_sequences WHERE environment='sandbox'").get().icv,7);
   assert.throws(()=>db.prepare('DELETE FROM zatca_documents WHERE id=?').run(id),/Immutable/);
   assert.throws(()=>db.prepare('UPDATE zatca_documents SET document_type=? WHERE id=?').run('388',id),/Immutable/);

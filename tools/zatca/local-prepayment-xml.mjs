@@ -29,9 +29,15 @@ export function createPrepaymentCandidate({isolatedTest,environment,schemaDir}={
  function advance(input,identity){
   ensureNormal(input,'386');
   if(identities.has(identity.uuid?.toLowerCase())||seenNumbers.has(input.businessNumber?.trim()))fail('Duplicate advance identity or number');
-  const result=generate({...input,documentType:'388'},identity);
+  // BR-KSA-15 requires KSA-5 ActualDeliveryDate for type 388, not 386.
+  // The ordinary builder requires a date; omit the temporary node for an
+  // advance with no actual supply. Never label a planned date as delivered.
+  const hasDelivery=!!input.supplyDate;
+  if(!hasDelivery&&input.supplyEndDate)fail('Advance actual supply end date requires actual supply date');
+  const result=generate({...input,documentType:'388',supplyDate:input.supplyDate||identity.issueDate},identity);
   if(result.calculation.rounding!=='0.00'||cents(result.calculation.total,'total')<=0n)fail('Advance rounding and nonpositive advances are unsupported');
   const d=parse(result.xml);one(d.documentElement,'cbc','InvoiceTypeCode').textContent='386';
+  if(!hasDelivery)d.documentElement.removeChild(one(d.documentElement,'cac','Delivery'));
   const xml=serializer.serializeToString(d),validationResult=xsd(xml),hash=invoiceHash(xml),integrityHash=sha(xml);
   sources.set(identity.uuid.toLowerCase(),{input:structuredClone(input),identity:structuredClone(identity),calculation:result.calculation,xml,hash,integrityHash});
   identities.add(identity.uuid.toLowerCase());seenNumbers.add(input.businessNumber.trim());

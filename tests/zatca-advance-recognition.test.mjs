@@ -3,7 +3,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {mkdtempSync,rmSync,readFileSync,mkdirSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {randomBytes} from 'node:crypto';
+import {randomBytes,randomUUID} from 'node:crypto';
 import {createRequire} from 'node:module';
 import State from '../server/state.js';
 import Receipt from '../server/zatca-posting-receipt.js';
@@ -15,6 +15,9 @@ import Reports from '../public/js/fiscal-note-report.js';
 import Recovery from '../server/zatca-recovery-checkpoint.js';
 import {exportBackup,restoreBackup,sqliteAdapter} from '../server/zatca-local-recovery-backup.mjs';
 import {invoiceHash} from '../server/zatca-hash-node.mjs';
+import {rehearse386Copy,rehearseBound386NodeCopy} from '../tools/zatca/local-386-migration-rehearsal.mjs';
+import {openBound386Stage} from '../tools/zatca/local-bound-386.mjs';
+import {resolve} from 'node:path';
 import {sqliteStorage} from './free-sqlite-adapter.mjs';
 import {ErpStore} from '../worker/engine.mjs';
 process.env.NODE_ENV='test';
@@ -73,7 +76,7 @@ try{
   const p=Recognition.prepareWorker(w.zatca,env,a.sourceId,actor,auth,w,user);assert.equal(p.journalId,null);Recognition.applyWorker(w.zatca,env,a.sourceId,actor,auth,w,user);
   assert.equal(w.current().data.journal.length,saved.data.journal.length);assert.equal(Record.rows(w.current().data)[0].vat,'0.00');const tax=Reports.advanceTaxRows(w.current().data,'2026-11-01','2026-11-30');assert.equal(tax.valid[0].byCat.S.taxable,0.03);assert.equal(tax.valid[0].byCat.S.vat,0);noFiscal(w.zatca);
  }finally{tinyStorage.close();}
- const dir=join(folder,'node');mkdirSync(dir);State.commit(dir,fixture(),{rev:0},user,'isolated Node taxable advances',{strict:true});const filename=join(dir,'zatca-fiscal.sqlite');let db=openDb(filename),store=new FiscalStore(sqliteAdapter(db));unit(store);const read=()=>State.loadState(dir);
+ const dir=join(folder,'node');mkdirSync(dir);const nodeFixture=fixture();Object.assign(nodeFixture.payments[1],{account:'1000',journal:'CASH'});Object.assign(nodeFixture.journal[1],{journal:'CASH'});nodeFixture.journal[1].lines[0].account='1000';State.commit(dir,nodeFixture,{rev:0},user,'isolated Node taxable advances',{strict:true});const filename=join(dir,'zatca-fiscal.sqlite');let db=openDb(filename),store=new FiscalStore(sqliteAdapter(db));unit(store);store.registerUnit({environment:env,egsId:'ADV-ALT',serial:'SYNTHETIC-ALT'},actor);const read=()=>State.loadState(dir);
  try{
   const a=Advance.registerNode(store,env,registerInput(1,1),actor,auth,dir,user),b=Advance.registerNode(store,env,registerInput(2,1),actor,auth,dir,user);
   // Reconstruct the populated v10 baseline in the isolated fixture only.
@@ -98,6 +101,57 @@ try{
     const row=store.db.one('SELECT * FROM '+t+' LIMIT 1'),cols=Object.keys(row);
     assert.throws(()=>store.db.exec('INSERT OR REPLACE INTO '+t+' ('+cols.join(',')+') VALUES ('+cols.map(()=>'?').join(',')+')',...Object.values(row)),/replacement prohibited|already has a recognition intent/i);
   }
+  // Canonical stage rehearsal on genuinely populated v11 advance state:
+  // original classifications, active reservation, durable recognition SQL
+  // intents/receipts and audit remain byte-identical; no source ICV consumed.
+  const stage=rehearseBound386NodeCopy(db,{isolatedTest:true,erpDirectory:dir});try{
+   const tables=['zatca_advance_sources','zatca_advance_reservations','zatca_advance_allocations','zatca_advance_recognition_intents','zatca_advance_recognition_receipts'];
+   for(const table of tables){const old=store.db.rows('SELECT * FROM '+table+' ORDER BY rowid');assert.ok(old.length,table);assert.deepEqual(stage.db.prepare('SELECT * FROM '+table+' ORDER BY rowid').all(),old,table);}
+   assert.equal(stage.db.prepare('SELECT MAX(version) AS n FROM zatca_schema_version').get().n,12);
+   assert.equal(store.diagnostics().schemaVersion,11);noFiscal(store);
+   const schemaDir=process.env.ZATCA_UBL_XSD_DIR||resolve('generated/zatca-runtime/schemas');
+   const unbound=rehearse386Copy(db,{isolatedTest:true});try{assert.throws(()=>openBound386Stage(unbound,{isolatedTest:true,schemaDir}),/Verified isolated/);}finally{unbound.db.close();}
+   assert.throws(()=>openBound386Stage({...stage},{isolatedTest:true,schemaDir}),/Verified isolated/);
+   const bound=openBound386Stage(stage,{isolatedTest:true,schemaDir}),savedERP=read(),beforeERP=Receipt.hash(savedERP);
+   const issue=(sourceId,extra={},erp=savedERP)=>bound.issue({environment:env,egsId:'ADV-TEST',sourceId,...extra},erp,actor);
+   assert.throws(()=>issue(a.sourceId,{environment:'production'}),/Isolated/);
+   assert.throws(()=>issue(a.sourceId,{environment:'simulation'}),/scope/);
+   const invalid=structuredClone(savedERP);invalid.data.journal=invalid.data.journal.filter(j=>j.id!==Record.rows(invalid.data)[0].journalId);
+   assert.throws(()=>issue(a.sourceId,{},invalid),/recognition|journal|checkpoint/i);
+   const stale=structuredClone(savedERP);stale.meta.rev--;assert.throws(()=>issue(a.sourceId,{},stale),/checkpoint/);
+   const concurrent=await Promise.allSettled(Array.from({length:100},(_,i)=>new Promise(done=>setImmediate(done)).then(()=>issue(a.sourceId,i?{egsId:'ADV-ALT'}:{}))));assert.equal(concurrent.filter(x=>x.status==='fulfilled').length,1);assert.equal(concurrent.filter(x=>x.status==='rejected'&&/already exists/.test(x.reason.message)).length,99);const first=concurrent[0].value;assert.equal(stage.db.prepare("SELECT icv FROM zatca_document_sequences WHERE egs_id='ADV-ALT'").get().icv,0);assert.equal(first.icv,1);assert.equal(first.officialClearanceVerified,false);assert.equal(first.accountingReposted,false);
+   const original=stage.db.prepare('SELECT * FROM zatca_documents WHERE id=?').get(first.id);
+   assert.equal(original.document_type,'386');assert.equal(original.pih,INITIAL_PIH);
+   const snap=JSON.parse(original.snapshot_json);assert.equal(snap.taxPoint,'2026-11-29');assert.equal(snap.plannedSupplyDate,'2026-12-28');assert.ok(!Buffer.from(original.submitted_xml).toString('utf8').includes('ActualDeliveryDate'));assert.ok(!Buffer.from(original.submitted_xml).toString('utf8').includes('PaymentMeansCode'));assert.equal(snap.calculation.total,'115.00');assert.equal(snap.recognitionBinding.sourceId,a.sourceId);
+   assert.equal(invoiceHash(Buffer.from(original.submitted_xml).toString('utf8')),first.invoiceHash);
+   assert.throws(()=>issue(a.sourceId),/already exists/);
+   assert.equal(bound.rejectOrUnknown(env,first.id,actor,'REJECTED').status,'REJECTED');
+   const intervening=issue(b.sourceId);assert.equal(intervening.icv,2);const cashDoc=stage.db.prepare('SELECT submitted_xml FROM zatca_documents WHERE id=?').get(intervening.id);assert.match(Buffer.from(cashDoc.submitted_xml).toString('utf8'),/<cbc:PaymentMeansCode>10<\/cbc:PaymentMeansCode>/);
+   assert.throws(()=>issue(a.sourceId),/latest rejected/);
+   const corrected=issue(a.sourceId,{replacesId:first.id});assert.equal(corrected.icv,3);assert.notEqual(corrected.uuid,first.uuid);
+   const chain=stage.db.prepare('SELECT id,icv,pih,invoice_hash,replaces_id FROM zatca_documents ORDER BY icv').all();assert.equal(chain[1].pih,chain[0].invoice_hash);assert.equal(chain[2].pih,chain[1].invoice_hash);assert.equal(chain[2].replaces_id,first.id);
+   assert.equal(bound.rejectOrUnknown(env,corrected.id,actor,'UNKNOWN').status,'CLEARANCE_UNKNOWN');assert.throws(()=>issue(a.sourceId,{replacesId:corrected.id}),/uncertain/);
+   assert.throws(()=>bound.rejectOrUnknown(env,intervening.id,actor,'CLEARED'),/Only bound/);
+   stage.db.exec('PRAGMA recursive_triggers=OFF');
+   const binding=stage.db.prepare('SELECT * FROM zatca_advance_document_bindings WHERE document_id=?').get(first.id);
+   assert.throws(()=>stage.db.prepare('INSERT OR REPLACE INTO zatca_advance_document_bindings VALUES(?,?,?,?,?,?)').run(...Object.values(binding)),/replacement prohibited|scope/);
+   assert.throws(()=>stage.db.prepare('UPDATE zatca_advance_document_bindings SET marker_hash=? WHERE document_id=?').run('fake',first.id),/Immutable/);
+   // With the true chain tip, a deliberately unbound raw insertion
+   // cannot advance the counter even when every ordinary column is valid.
+   const forgedId=randomUUID(),forgedUUID=randomUUID(),last=stage.db.prepare('SELECT * FROM zatca_documents WHERE id=?').get(corrected.id),columns=Object.keys(last);
+   stage.db.exec('BEGIN IMMEDIATE');try{
+    const forged={...last,id:forgedId,uuid:forgedUUID,icv:4,pih:last.invoice_hash};
+    stage.db.prepare('INSERT INTO zatca_documents ('+columns.join(',')+') VALUES ('+columns.map(()=>'?').join(',')+')').run(...Object.values(forged));
+    assert.throws(()=>stage.db.prepare('INSERT INTO zatca_advance_document_bindings VALUES(?,?,?,?,?,?)').run(forgedId,binding.source_id,binding.source_hash,binding.plan_hash,'fake',binding.receipt_hash),/binding scope/);
+    assert.throws(()=>stage.db.prepare("UPDATE zatca_document_sequences SET icv=4,last_hash=? WHERE egs_id='ADV-TEST'").run(forged.invoice_hash),/requires recognition binding/);
+   }finally{stage.db.exec('ROLLBACK');}
+   assert.equal(stage.db.prepare("SELECT icv FROM zatca_document_sequences WHERE egs_id='ADV-TEST'").get().icv,3);
+
+   assert.deepEqual(stage.db.prepare('PRAGMA foreign_key_check').all(),[]);
+   assert.equal(Receipt.hash(read()),beforeERP);noFiscal(store);
+   console.log('PASS bound 386 isolated canonical issuance uses persisted advance recognition, exact source totals, rejection/intervening/correction chain, unknown blocks replacement, ERP and source unchanged.');
+
+  }finally{stage.db.close();}
   const saved=read(),key=randomBytes(32),file=join(folder,'recognition.backup'),dest=join(folder,'restored');const exported=await exportBackup({store,db,erpDirectory:dir,output:file,key,options});const restored=restoreBackup({file,destination:dest,trustedAnchor:exported.anchor,key,options});assert.equal(restored.erpRevision,saved.meta.rev);assert.deepEqual(Record.rows(State.loadState(dest).data),Record.rows(saved.data));
   const rdb=openDb(join(dest,'zatca-fiscal.sqlite'));try{const s=new FiscalStore(sqliteAdapter(rdb));assert.equal(Recognition.applyNode(s,env,a.sourceId,actor,auth,dest,user).status,'LOCAL_ADVANCE_RECOGNITION_ALREADY_POSTED');assert.equal(State.loadState(dest).meta.rev,saved.meta.rev);}finally{rdb.close();}
   // Authenticated actual existing reporting code through Chromium on the
