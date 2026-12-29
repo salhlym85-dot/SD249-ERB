@@ -15,6 +15,7 @@ import attachments from '../server/document-attachments.js';
 import Files from '../server/invoice-files.js';
 import YearArchive from '../server/year-archive.js';
 import ZatcaStore from '../server/zatca-store.js';
+import ZatcaAdvanceReservation from '../server/zatca-advance-reservation.js';
 import ZatcaPreflight from '../server/zatca-erp-preflight.js';
 import ZatcaPreflightXml from '../server/zatca-preflight-xml.js';
 import ZatcaAccounting from '../server/zatca-accounting-plan.js';
@@ -197,6 +198,7 @@ export class ErpStore{
   if(!validData(data))throw problem(400,'Not valid ERP data (chart of accounts or journal missing)');
   let salesApprovals=[];
   Requests.protectVouchers(this,old.data,data);
+  ZatcaAdvanceReservation.guard(this.zatca,data,old.meta.rev+1);
   Integrity.guard(data,old.data,{strict,locks,storedProblem:f=>this.files.recordProblem(f),user:guardUser,archived,fiscalReceiptPermit,onSalesApprovals:records=>{salesApprovals=records;}});
   const raw=Buffer.from(JSON.stringify(data),'utf8');if(raw.length>LIMITS.dataBytes)throw problem(413,'Company data exceeds the 12 MiB free deployment limit. Export a verified backup before migrating to a larger host.');
   const packed=attachments.packFiles(data);
@@ -502,7 +504,7 @@ export class ErpEngine{
     return response(200,{event:JSON.parse(S.one('SELECT payload FROM doc_events WHERE id=?',ev.id).payload)})}
    if(route==='data'&&method==='GET'){const x=need();if(x)return x;const old=S.current();return response(200,{rev:old.meta.rev,data:Access.project(old.data,me),savedBy:old.meta.savedBy,savedAt:old.meta.savedAt})}
    if(route==='data'&&['PUT','PATCH'].includes(method)){
-    if(method==='PUT'&&S.zatca.hasDocuments()){const denied=need('admin');if(denied)return denied;return fail(409,'Fiscal documents exist. Full company replacement requires a verified fiscal recovery procedure.');}
+    if(method==='PUT'&&(S.zatca.hasDocuments()||S.zatca.hasAdvancePlans())){const denied=need('admin');if(denied)return denied;return fail(409,'Fiscal documents or unissued advance evidence exist. Full company replacement requires a verified fiscal recovery procedure.');}
     const x=need(method==='PUT'?'admin':'edit');if(x)return x;const b=parsed;me=recheck();
     if(method==='PUT'&&me.role!=='admin')return fail(403,'Administrator only');
     const old=S.current();
@@ -584,7 +586,7 @@ export class ErpEngine{
     return new Response(JSON.stringify(data),{status:200,headers:{...SEC_HEADERS,'Content-Type':'application/json','Content-Disposition':'attachment; filename="'+hm[1].replace('.gz','')+'"','Cache-Control':'no-store'}})
    }
    if(route==='restore'&&method==='POST'){
-    if(S.zatca.hasDocuments()){const denied=need('admin');if(denied)return denied;return fail(409,'Fiscal documents exist. Backup restoration requires a verified fiscal recovery procedure.');}
+    if((S.zatca.hasDocuments()||S.zatca.hasAdvancePlans())){const denied=need('admin');if(denied)return denied;return fail(409,'Fiscal documents or unissued advance evidence exist. Backup restoration requires a verified fiscal recovery procedure.');}
     const x=need('admin');if(x)return x;const b=await input();me=recheck();if(me.role!=='admin')return fail(403,'Administrator only');
     const old=S.current();if(!Number.isSafeInteger(b.baseRev)||b.baseRev!==old.meta.rev)return fail(409,'Newer data exists. Refresh the backup list before restoring.',old.meta);
     const name=String(b.file||''),data=S.backup(name);if(!data)return fail(404,'Backup not found');

@@ -47,7 +47,9 @@ const {server}=require('../server/server');
  const matrix=page.locator('[data-zatca-readiness-matrix]');
  await matrix.locator('[data-zatca-gate=apiSpecification]').getByText('Current official API specification — Not verified',{exact:true}).waitFor();
  assert.match(await matrix.locator('[data-zatca-gate=production]').innerText(),/Blocked/);
+ assert.match(await matrix.locator('[data-zatca-gate=advanceFiscalIssuance]').innerText(),/386.*Blocked/);
  const envSummary=page.locator('[data-zatca-environment-summary][data-environment=sandbox]');
+ assert.match(await envSummary.innerText(),/Unissued local advance sources: 0.*Unissued reservations: 0.*Not fiscal documents/);
  assert.match(await envSummary.innerText(),/Local units: 15/);assert.match(await envSummary.locator('[data-zatca-counts]').innerText(),/Pending: 0.*Rejected: 0.*Needs reconciliation: 0/);
  assert.match(await envSummary.innerText(),/Official CSID not verified/);
  assert.match(await envSummary.locator('[data-zatca-certificate-windows]').innerText(),/Stored expiry passed: 1.*Stored expiry within 30 days: 1/);
@@ -63,6 +65,8 @@ const {server}=require('../server/server');
 
  const acceptLanguageDialog=dialog=>dialog.accept();page.on('dialog',acceptLanguageDialog);await page.locator('#erpLanguage').click();await page.waitForFunction(()=>document.documentElement.lang==='ar'&&window.ERPCloud?.state?.lastLocal);await go('set');await page.getByRole('button',{name:'فحص الجاهزية',exact:true}).click();
  await matrix.locator('[data-zatca-gate=apiSpecification]').getByText('مواصفات واجهة الربط الرسمية الحالية — غير متحقق',{exact:true}).waitFor();
+ assert.match(await matrix.locator('[data-zatca-gate=advanceFiscalIssuance]').innerText(),/386.*غير متاح/);
+ assert.match(await envSummary.innerText(),/مصادر الدفعات المقدمة المحلية غير المصدرة: 0.*الحجوزات غير المصدرة: 0.*ليست مستندات ضريبية/);
  assert.match(await envSummary.locator('[data-zatca-counts]').innerText(),/قيد الانتظار: 0.*المرفوضة: 0.*تحتاج تسوية: 0/);
  assert.match(await envSummary.locator('[data-zatca-certificate-windows]').innerText(),/انقضى تاريخ الانتهاء المحفوظ: 1.*تاريخ الانتهاء المحفوظ خلال 30 يومًا: 1/);
 

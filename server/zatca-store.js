@@ -10,7 +10,7 @@ const ENVIRONMENTS=Object.freeze(['sandbox','simulation','production']);
 const COMPANY='sumou-company-v1',INITIAL_PIH='NWZlY2ViNjZmZmM4NmYzOGQ5NTI3ODZjNmQ2OTZjNzljMmRiYzIzOWRkNGU5MWI0NjcyOWQ3M2EyN2ZiNTdlOQ==';
 const UUID4=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const envCheck="CHECK(environment IN ('sandbox','simulation','production'))";
-const SCHEMA_VERSION=9;
+const SCHEMA_VERSION=10;
 const DDL=[
  "CREATE TABLE IF NOT EXISTS zatca_schema_version (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)",
  `CREATE TABLE IF NOT EXISTS zatca_settings(company_id TEXT NOT NULL, environment TEXT NOT NULL ${envCheck}, production_enabled INTEGER NOT NULL DEFAULT 0 CHECK(production_enabled=0),created_at TEXT NOT NULL, PRIMARY KEY(company_id,environment))`,
@@ -171,6 +171,13 @@ class FiscalStore{
     this.db.exec(`CREATE TRIGGER IF NOT EXISTS zatca_reported_synthetic_v9 BEFORE UPDATE OF status ON zatca_document_state WHEN NEW.status='REPORTED_UNDER_OFFICIAL_FALLBACK' AND NEW.status<>OLD.status AND NOT EXISTS(SELECT 1 FROM zatca_validation_results v WHERE v.document_id=NEW.document_id AND v.validator='SYNTHETIC_REPORTING_TEST_ONLY' AND json_extract(v.result_json,'$.officialReportingVerified')=0) BEGIN SELECT RAISE(ABORT,'Isolated local reporting evidence required; live reporting disabled'); END`);
     this.db.exec('INSERT INTO zatca_schema_version VALUES(?,?)',9,stamp());
    }
+   if(current<10){
+    // Additive planning tables only: no canonical document type change,
+    // no ICV, actual 386 document or accounting posting.
+    require('./zatca-advance-schema').migrate(this.db);
+    require('./zatca-sql-immutability').migrate(this.db);
+    this.db.exec('INSERT INTO zatca_schema_version VALUES(?,?)',10,stamp());
+   }
 
   });
  }
@@ -250,6 +257,7 @@ class FiscalStore{
   // It persists the caller's verified validator results as immutable evidence.
   if(!Array.isArray(input.validations)||!input.validations.length||input.validations.some(v=>v.status!=='PASS'||!text(v.validator,100)))throw issue('Successful local validation evidence required');
   return this.db.tx(()=>{
+   if(kind==='388'&&this.db.one('SELECT a.id FROM zatca_advance_sources a LEFT JOIN zatca_advance_source_cancellations c ON c.source_id=a.id WHERE a.company_id=? AND a.draft_id=? AND c.source_id IS NULL LIMIT 1',company,business))throw issue('Unissued advance evidence blocks ordinary fiscal issuance; actual 386/388 workflow required',409);
    const seq=this.sequence(env,egs);
    if(seq.icv!==expected||seq.pih!==pih)throw issue('Fiscal sequence advanced; regenerate with the latest counter and hash',409);
    let reservation=null,noteReservation=null;
@@ -336,9 +344,11 @@ class FiscalStore{
     const certificateWindows={INVALID_DATES:0,NOT_YET_VALID:0,EXPIRED:0,EXPIRING_WITHIN_30_DAYS:0,WITHIN_STORED_DATES:0};
     for(const row of this.db.rows('SELECT '+certificateWindowSql+' AS window, COUNT(*) AS n FROM zatca_certificates WHERE company_id=? AND environment=? GROUP BY window',...certificateParams,c,e))certificateWindows[row.window]=Number(row.n);
     const certificateCount=Object.values(certificateWindows).reduce((sum,n)=>sum+n,0);
-    return {environment,units,documentCount:Number(totals.documents),pendingCount:Number(totals.pending),rejectedCount:Number(totals.rejected),reconciliationCount:Number(totals.reconciliation),missingStateCount:Number(totals.missingState),certificateCount,certificateWindows,officialCsidVerified:false};
+    const unissuedAdvanceSources=Number(this.db.one('SELECT COUNT(*) AS n FROM zatca_advance_sources s LEFT JOIN zatca_advance_source_cancellations c ON c.source_id=s.id WHERE s.company_id=? AND s.environment=? AND c.source_id IS NULL',c,e).n);
+    const unissuedAdvanceReservations=Number(this.db.one('SELECT COUNT(*) AS n FROM zatca_advance_reservations r LEFT JOIN zatca_advance_reservation_cancellations c ON c.reservation_id=r.id WHERE r.company_id=? AND r.environment=? AND c.reservation_id IS NULL',c,e).n);
+    return {environment,units,unissuedAdvanceSources,unissuedAdvanceReservations,documentCount:Number(totals.documents),pendingCount:Number(totals.pending),rejectedCount:Number(totals.rejected),reconciliationCount:Number(totals.reconciliation),missingStateCount:Number(totals.missingState),certificateCount,certificateWindows,officialCsidVerified:false};
    }),
-   readiness:{storage:version===9?'PASS':'NOT_VERIFIED',sellerBuyerFormats:'IMPLEMENTED_LOCAL',exactCalculation:'IMPLEMENTED_LOCAL',xmlOfficialSdk:'NOT_VERIFIED',credentials:'BLOCKED',apiSpecification:'NOT_VERIFIED',apiClearance:'BLOCKED',accountingPosting:'IMPLEMENTED_LOCAL',pdfA3:'BLOCKED',production:'BLOCKED'}};
+   readiness:{storage:version===SCHEMA_VERSION?'PASS':'NOT_VERIFIED',sellerBuyerFormats:'IMPLEMENTED_LOCAL',exactCalculation:'IMPLEMENTED_LOCAL',xmlOfficialSdk:'NOT_VERIFIED',credentials:'BLOCKED',apiSpecification:'NOT_VERIFIED',apiClearance:'BLOCKED',accountingPosting:'IMPLEMENTED_LOCAL',advancePlanning:'IMPLEMENTED_LOCAL',advanceFiscalIssuance:'BLOCKED',pdfA3:'BLOCKED',production:'BLOCKED'}};
  }
  // Read-only administration metadata. Never return raw fiscal XML, QR,
  // snapshots, response bodies, credential handles or key handles here.
@@ -369,5 +379,6 @@ class FiscalStore{
   throw issue('Customer delivery disabled until official clearance, trusted artifact validation and activation',409);
  }
  hasDocuments(){return !!this.db.one('SELECT id FROM zatca_documents LIMIT 1');}
+ hasAdvancePlans(){return !!this.db.one('SELECT 1 AS present FROM zatca_advance_sources UNION ALL SELECT 1 FROM zatca_advance_reservations UNION ALL SELECT 1 FROM zatca_advance_allocations UNION ALL SELECT 1 FROM zatca_advance_reservation_cancellations UNION ALL SELECT 1 FROM zatca_advance_source_cancellations LIMIT 1');}
 }
 module.exports={FiscalStore,COMPANY,INITIAL_PIH,SCHEMA_VERSION,ENVIRONMENTS};

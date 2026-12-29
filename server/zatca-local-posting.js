@@ -161,7 +161,7 @@ function apply(store,environment,id,actor,authorization,erp){
 }
 function applyNode(store,environment,id,actor,authorization,dir,user){
  requireTest(authorization);const State=require('./state');
- return apply(store,environment,id,actor,authorization,{atomic:false,read:()=>State.loadState(dir),commit:(data,current,permit)=>State.commit(dir,data,current.meta,user,'Local fiscal posting exercise',{fiscalReceiptPermit:permit})});
+ return apply(store,environment,id,actor,authorization,{atomic:false,read:()=>State.loadState(dir),commit:(data,current,permit)=>{require('./zatca-advance-reservation').guard(store,data,current.meta.rev+1);return State.commit(dir,data,current.meta,user,'Local fiscal posting exercise',{fiscalReceiptPermit:permit});}});
 }
 function applyWorker(store,environment,id,actor,authorization,erpStore,user){
  requireTest(authorization);if(store.db!==erpStore)fail('Worker posting requires a shared SQLite transaction');

@@ -133,6 +133,7 @@ let writing=Promise.resolve();const validData=State.validData;
 async function storeData(data,user,note,strict=false,extra={}){
  if(discussionStore||fs.existsSync(path.join(DATA,"discussions.sqlite")))try{require("./requests").protectVouchers(discussService().db,committed.data,data)}
  catch(e){if(e.code===409)e.code=422;throw e}
+ if(fiscalStore||fs.existsSync(path.join(DATA,'zatca-fiscal.sqlite')))require('./zatca-advance-reservation').guard(zatcaFiscalStore(),data,(meta?.rev||0)+1);
  const previous=committed.data,result=State.commit(DATA,data,meta,user,note,{before:previous,strict,locks:!strict,storedProblem:f=>invoiceFiles().recordProblem(f),...extra});
  committed=result.state;meta=committed.meta;
  if(fileStore||fs.existsSync(path.join(DATA,'files.sqlite')))try{invoiceFiles().record(meta.rev,data,previous);if(Date.now()-lastSweep>3600e3){lastSweep=Date.now();invoiceFiles().sweep();}}catch(e){console.error('Invoice file index warning:',e.message)}
@@ -300,7 +301,7 @@ async function api(req,res,route){
     const data=committed.data;
     return send(res,200,{rev:data?meta.rev:0,data:Access.project(data,me),savedBy:meta.savedBy,savedAt:meta.savedAt}); }
   if(route==='data'&&method==='PUT'){ if(!need('admin')) return;
-    if(zatcaFiscalStore().hasDocuments())return send(res,409,{error:'Fiscal documents exist. Full company replacement requires a verified fiscal recovery procedure.'});
+    if(zatcaFiscalStore().hasDocuments()||zatcaFiscalStore().hasAdvancePlans())return send(res,409,{error:'Fiscal documents or unissued advance evidence exist. Full company replacement requires a verified fiscal recovery procedure.'});
     const b=await readBody(req);
     if(!validData(b.data)) return send(res,400,{error:'Not valid ERP data (chart of accounts or journal missing)'});
     let out;
@@ -413,7 +414,7 @@ async function api(req,res,route){
     const json=zlib.gunzipSync(fs.readFileSync(p));
     res.writeHead(200,{'Content-Type':'application/json','Content-Disposition':`attachment; filename="${hm[1].replace('.gz','')}"`,'Cache-Control':'no-store',...SEC_HEADERS}); return res.end(json); }
   if(route==='restore'&&method==='POST'){ if(!need('admin')) return;
-    if(zatcaFiscalStore().hasDocuments())return send(res,409,{error:'Fiscal documents exist. Backup restoration requires a verified fiscal recovery procedure.'}); const b=await readBody(req);
+    if(zatcaFiscalStore().hasDocuments()||zatcaFiscalStore().hasAdvancePlans())return send(res,409,{error:'Fiscal documents or unissued advance evidence exist. Backup restoration requires a verified fiscal recovery procedure.'}); const b=await readBody(req);
     const name=String(b.file||''); if(!/^(rev-\d{8}|\d{4}-\d{2}-\d{2})\.json\.gz$/.test(name)) return send(res,400,{error:'Choose a history file'});
     const p=path.join(name.startsWith('rev-')?F.hist:F.daily,name); if(!fs.existsSync(p)) return send(res,404,{error:'Not found'});
     const data=JSON.parse(zlib.gunzipSync(fs.readFileSync(p)).toString('utf8')); if(!validData(data)) return send(res,400,{error:'That file is not valid ERP data'});

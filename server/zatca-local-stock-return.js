@@ -62,7 +62,7 @@ function applyNode(store,environment,input,actor,authorization,dir,user){
  authorize(authorization,environment,actor,user);
  const State=require('./state');
  return apply(store,environment,input,actor,authorization,user,{
-  read:()=>State.loadState(dir),commit:(data,current,permit)=>State.commit(dir,data,current.meta,user,'Isolated inspected material return',{fiscalReceiptPermit:permit})
+  read:()=>State.loadState(dir),commit:(data,current,permit)=>{require('./zatca-advance-reservation').guard(store,data,current.meta.rev+1);return State.commit(dir,data,current.meta,user,'Isolated inspected material return',{fiscalReceiptPermit:permit});}
  });
 }
 function applyWorker(store,environment,input,actor,authorization,erpStore,user){
