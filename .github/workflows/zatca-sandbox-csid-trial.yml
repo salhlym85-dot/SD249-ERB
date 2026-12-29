@@ -1,9 +1,9 @@
-name: One isolated Sandbox PCSID association and conditional clearance
+name: Final isolated Sandbox PCSID public-key diagnostic
 # The exact explicitly selected one-shot branch cannot trigger this on main,
 # PR, schedule, or a subsequent push. A re-run is denied. Synthetic invoice only.
 on:
   push:
-    branches: [dot/zatca-sandbox-pcsid-association-20261229]
+    branches: [dot/zatca-sandbox-pcsid-binding-diagnostic-20261229]
 permissions:
   contents: read
 jobs:

@@ -88,7 +88,7 @@ function sendOnce(req,operation){
   }catch{finish({status:null,value:null});}
  });
 }
-const gated=egsId=>process.env.GITHUB_ACTIONS==='true'&&process.env.GITHUB_REF==='refs/heads/dot/zatca-sandbox-pcsid-association-20261229'&&process.env.GITHUB_RUN_ATTEMPT==='1'&&process.env.SUMOU_SANDBOX_SINGLE_TRIAL==='DOCUMENTED_SYNTHETIC_ONLY'&&egsId==='synthetic-pcsid-association-compliance';
+const gated=egsId=>process.env.GITHUB_ACTIONS==='true'&&process.env.GITHUB_REF==='refs/heads/dot/zatca-sandbox-pcsid-binding-diagnostic-20261229'&&process.env.GITHUB_RUN_ATTEMPT==='1'&&process.env.SUMOU_SANDBOX_SINGLE_TRIAL==='DOCUMENTED_SYNTHETIC_ONLY'&&egsId==='synthetic-pcsid-binding-diagnostic';
 export function matchedSandboxPcsid(status,value,spki){
  if(status!==200||!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).some(k=>!['requestID','dispositionMessage','binarySecurityToken','secret','errors','tokenType'].includes(k))||Object.hasOwn(value,'errors')&&value.errors!==null||Object.hasOwn(value,'tokenType')&&value.tokenType!==X509_URI||
   !Number.isSafeInteger(value.requestID)||value.requestID<=0||value.dispositionMessage!=='ISSUED'||typeof value.secret!=='string'||!value.secret.length||value.secret.length>2000||!/^[\x21-\x7e]+$/.test(value.secret))return null;

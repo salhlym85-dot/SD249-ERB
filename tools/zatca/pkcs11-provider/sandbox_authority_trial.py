@@ -16,15 +16,15 @@ from csr_candidate import name, RawExtension, TEMPLATE_OID, SAN_OID
 from provider import ProtectedKeys, Scope
 from test_provider import setup_token, MODULE
 
-SCOPE = Scope('sandbox', 'synthetic-pcsid-association-compliance')
+SCOPE = Scope('sandbox', 'synthetic-pcsid-binding-diagnostic')
 # ZATCA Developer Portal manual pp.68,78–80: dummy VAT 15 digits starts/ends
 # 3; standard-only 1000; serial mask. The supplied Sandbox Swagger 2.1.0
 # public CSR example uses UTF8String template+legacy SAN OIDs; this is a
 # documentary candidate, not a claim that the current authority accepts it.
 SUBJECT = [('2.5.4.6','SA','printable'),('2.5.4.11','Synthetic Branch','utf8'),
            ('2.5.4.10','Synthetic Sandbox Company','utf8'),
-           ('2.5.4.3','Sandbox-EGS-Test-0005','utf8')]
-SAN = [('2.5.4.4','1-Synthetic|2-SandboxERP|3-TestOnly-0005','utf8'),
+           ('2.5.4.3','Sandbox-EGS-Test-0006','utf8')]
+SAN = [('2.5.4.4','1-Synthetic|2-SandboxERP|3-TestOnly-0006','utf8'),
        ('0.9.2342.19200300.100.1.1','300000000000003','utf8'),
        ('2.5.4.12','1000','utf8'),('2.5.4.26','Fictional Sandbox Address','utf8'),
        ('2.5.4.15','Synthetic Test Services','utf8')]
@@ -67,7 +67,7 @@ def main():
     if sys.argv[1:] and not live:
         raise RuntimeError('Invalid sandbox trial option')
     if live and (os.environ.get('GITHUB_ACTIONS')!='true' or
-        os.environ.get('GITHUB_REF')!='refs/heads/dot/zatca-sandbox-pcsid-association-20261229' or
+        os.environ.get('GITHUB_REF')!='refs/heads/dot/zatca-sandbox-pcsid-binding-diagnostic-20261229' or
         os.environ.get('GITHUB_RUN_ATTEMPT')!='1' or
         os.environ.get('SUMOU_SANDBOX_SINGLE_TRIAL')!='DOCUMENTED_SYNTHETIC_ONLY'):
         raise RuntimeError('Sandbox submission guard denied')

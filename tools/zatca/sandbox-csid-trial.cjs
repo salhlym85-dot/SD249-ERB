@@ -9,8 +9,27 @@ const {prepare}=require('../../server/zatca-api-contract');
 const {parseSandboxToken,parse:inspectCertificate}=require('../../server/zatca-certificate-inspection');
 const {decodeBase64}=require('../../server/zatca-returned-artifact');
 const URL_FIXED='https://gw-fatoora.zatca.gov.sa/e-invoicing/developer-portal/compliance';
-const scope='synthetic-pcsid-association-compliance';
+const scope='synthetic-pcsid-binding-diagnostic';
 
+// Independent public-certificate observation only. A parseable mismatched
+// certificate is evidence of failure, NEVER a credential to use.
+function publicCertificateDiagnostic(token,expectedSPKI){
+ const result={outerBase64:false,innerBase64:false,certificateParsed:false,publicKeyMatches:false};
+ let outer;try{outer=decodeBase64(token,65536);result.outerBase64=true;}catch{return result;}
+ const formats=[];
+ try{const inner=outer.toString('ascii');if(Buffer.from(inner,'ascii').equals(outer)){const der=decodeBase64(inner,65536);result.innerBase64=true;formats.push(['DOCUMENTED_NESTED_BASE64',der,true]);}}catch{}
+ formats.push(['DIRECT_DER_BASE64',outer,true]);
+ if(/^-----BEGIN CERTIFICATE-----\r?\n[A-Za-z0-9+/=\r\n]+\r?\n-----END CERTIFICATE-----\r?\n?$/.test(outer.toString('ascii')))formats.push(['PEM_BASE64',outer,false]);
+ for(const [encoding,bytes,der] of formats){
+  try{
+   const c=new X509Certificate(bytes);if(der&&!c.raw.equals(bytes))continue;
+   const key=c.publicKey.export({format:'der',type:'spki'}),start=Date.parse(c.validFrom),end=Date.parse(c.validTo),now=Date.now();
+   if(!Number.isFinite(start)||!Number.isFinite(end)||end<=start)continue;
+   return {...result,certificateParsed:true,encoding,publicKeyMatches:Buffer.from(expectedSPKI).equals(key),keyCurve:c.publicKey.asymmetricKeyDetails?.namedCurve==='secp256k1'?'secp256k1':'OTHER',validity:now<start?'NOT_YET_VALID':now>=end?'EXPIRED':'WITHIN_VALIDITY',certificateFingerprint:createHash('sha256').update(c.raw).digest('hex'),returnedPublicKeyFingerprint:createHash('sha256').update(key).digest('hex'),expectedPublicKeyFingerprint:createHash('sha256').update(expectedSPKI).digest('hex')};
+  }catch{}
+ }
+ return result;
+}
 // Describe only allowlisted field presence and types. Remote text and unknown
 // property keys, tokens, secrets and request IDs are never printed.
 const KNOWN_FIELDS=['requestID','requestId','dispositionMessage','binarySecurityToken','secret','tokenType','errors','value','message','result','status'];
@@ -25,6 +44,7 @@ function safeShape(value,spki,depth=0){
   disposition,secretPresentAscii:typeof value.secret==='string'&&value.secret.length>0&&value.secret.length<=2000&&/^[\x21-\x7e]+$/.test(value.secret),
   certificateObservation:'NOT_VERIFIED'};
  if(typeof value.binarySecurityToken==='string'){
+  result.publicCertificateDiagnostic=publicCertificateDiagnostic(value.binarySecurityToken,spki);
   for(const format of ['DOCUMENTED_NESTED_BASE64','DIRECT_DER_BASE64','PEM_BASE64']){
    try{
     let cert;
@@ -91,7 +111,7 @@ async function main(){
  const prepared=prepare('complianceCsid','sandbox',{testOnly:true,egsId:scope,csr,expectedSPKI:spki,otp:123345});
  console.log(JSON.stringify({scope:'SYNTHETIC_SANDBOX_ONLY',csrSignatureVerified:prepared.csrEvidence.signatureVerified,publicKeyMatches:prepared.csrEvidence.publicKeyMatches,csrDerSha256:prepared.csrEvidence.csrDerSha256,officialProfileVerified:false}));
  if(!flag){console.log('LOCAL_PROOF_ONLY_NO_REQUEST');return;}
- if(process.env.GITHUB_ACTIONS!=='true'||process.env.GITHUB_REF!=='refs/heads/dot/zatca-sandbox-pcsid-association-20261229'||process.env.GITHUB_RUN_ATTEMPT!=='1'||process.env.SUMOU_SANDBOX_SINGLE_TRIAL!=='DOCUMENTED_SYNTHETIC_ONLY')throw Error('Authority trial gate denied');
+ if(process.env.GITHUB_ACTIONS!=='true'||process.env.GITHUB_REF!=='refs/heads/dot/zatca-sandbox-pcsid-binding-diagnostic-20261229'||process.env.GITHUB_RUN_ATTEMPT!=='1'||process.env.SUMOU_SANDBOX_SINGLE_TRIAL!=='DOCUMENTED_SYNTHETIC_ONLY')throw Error('Authority trial gate denied');
  const r=await sendOnce(prepared);
  const classified=classify(r.status,r.value,spki);
  console.log(JSON.stringify({...classified,responseContentClass:r.media||'NO_RESPONSE',jsonParsed:r.jsonParsed===true,responseBytes:r.responseBytes??null,responseShape:safeShape(r.value,spki)}));
@@ -102,4 +122,4 @@ async function main(){
 
 }
 if(require.main===module)main().catch(()=>{console.error('Sandbox trial blocked; no automatic retry');process.exitCode=1;});
-module.exports={classify,safeShape};
+module.exports={classify,safeShape,publicCertificateDiagnostic};
