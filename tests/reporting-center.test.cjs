@@ -41,10 +41,11 @@ const {server}=require(repo+'/server/server');const {chromium}=require(process.e
 
  // Menu: every report opens its window; "Reporting center" opens the list.
  await p.evaluate(()=>go('dash','accounting'));
- const menu=async l=>{await p.locator('#nav .ddtop',{hasText:'Reports'}).click();await p.locator('#nav .dd.is-open .acc-menu-item',{hasText:l}).first().click();};
+ const reports=()=>p.locator('#nav .acc-nav-button',{hasText:'Reports'}).click();
+ const menu=async k=>{await reports();await p.locator('.rc-home [data-report='+k+']').click();};
  for(const [l,k] of [['Trial Balance','tb'],['Profit and Loss','is'],['Balance Sheet','bs'],['General Ledger','gl'],['Partner Ledger','pl'],['Cash and Bank Book','cash'],['Journal Report','jr'],['VAT Summary','vatsum'],['Receivables Aging','ar'],['Payables Aging','ap'],['Equipment Utilisation','util'],['Comparative Statements','fincompare'],['Cash-flow Forecast','cashforecast']]){
-  await menu(l);assert.equal(await p.evaluate(()=>rep.type),k,l);assert.equal(await p.locator('#rcFilters[role=dialog]').count(),1,l);await p.locator('#rcFilters footer button',{hasText:'Cancel'}).click();assert.equal(await p.locator('#rcFilters').count(),0);assert.equal(await p.locator('.rc-home').count(),1,'nothing was run: the list of reports');}
- await menu('Reporting center');assert.equal(await p.locator('.rc-open').count(),15);await p.locator('[data-report=soa]').click();await p.locator('#soaForm').waitFor();
+  await menu(k);assert.equal(await p.evaluate(()=>rep.type),k,l);assert.equal(await p.locator('#rcFilters[role=dialog]').count(),1,l);await p.locator('#rcFilters footer button',{hasText:'Cancel'}).click();assert.equal(await p.locator('#rcFilters').count(),0);assert.equal(await p.locator('.rc-home').count(),1,'nothing was run: the list of reports');}
+ await reports();assert.equal(await p.locator('.rc-open').count(),15);await p.locator('[data-report=soa]').click();await p.locator('#soaForm').waitFor();
  await p.evaluate(()=>{go('dash','accounting');go('tbw','accounting');});assert.deepEqual(await p.evaluate(()=>[view,rep.type]),['tbw','tb'],'the former address');assert.equal(await p.locator('#rcFilters .st-periods').count(),0,'one row of quick dates');const print=p.locator('#rcFilters button[value=print]');assert.deepEqual(await print.evaluate(b=>[getComputedStyle(b).color,getComputedStyle(b).backgroundColor]),['rgb(255, 255, 255)','rgb(11, 35, 66)']);
  console.log('PASS every report opens its filter window, list of reports');
 

@@ -87,13 +87,13 @@ async function main(){
 
     for(const [route,kind,source] of [
       ['parties','customers','الاسم بالإنجليزية,السجل التجاري,الرقم الموحد,مسؤول الاتصال\nTest Customer,0012345678,7000000001,Contact Fixture'],
-      ['parties','suppliers','name\nTest Supplier'],
+      ['vendors','suppliers','name\nTest Supplier'],
       ['emp','employees','name,identity_type,identity_no,nationality,basic\nTest Employee,nid,1091234567,Saudi,3500'],
       ['items','items','name,type,price\nTest Product,material,77.50'],
       ['invwh','warehouses','code,name\nWH-X01,Test Yard'],
       ['coa','coa','code,name,type\n6909,Test ledger account,Expenses']
     ]){
-      await go(route);
+      if(route==='vendors')await page.evaluate(()=>window.ddGo('parties','sec-sup'));else await go(route);
       await open(kind);
       await upload(source);
       await dialog.locator('[data-import-review] :is(h3,.banner)').first().waitFor({timeout:5000}).catch(()=>{});
@@ -109,7 +109,7 @@ async function main(){
     assert.equal(saved.items.find(p=>p.name==='Test Product').price,77.5);
     assert.equal(saved.warehouses.find(p=>p.code==='WH-X01').name,'Test Yard');
     assert.equal(saved.coa.find(p=>p.code==='6909').name,'Test ledger account');
-    assert.match((await page.evaluate(()=>VIEWS.parties())),/<h4 dir="auto">Save<\/h4>/);
+    assert.match((await page.evaluate(()=>{ui.partySide='cust';return VIEWS.parties();})),/<h4 dir="auto">Save<\/h4>/);
     console.log('PASS remaining directories save through the server without replacing existing records');
 
     await go('fleet');
