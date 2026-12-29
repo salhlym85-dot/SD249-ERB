@@ -57,7 +57,7 @@ const password='UI-test-Sumou-2026';
  const all=['Preview','Print / PDF','Linked documents'];
  const expect={draft:['Edit','Submit for review',...all,'Cancel'],review:['Approve','Return to draft',...all,'Cancel'],approved:[...all,'Cancel'],cancelled:all};
  for(const [k,list] of Object.entries(expect)){await open(p,ids[k]);assert.deepEqual(await btns(p),list,k);}
- const E=await session('editor');await E.login();await open(E.p,ids.review);assert.deepEqual(await btns(E.p),all,'editor: no Approve, Return or Cancel without the rights');
+ const E=await session('editor');await E.login();await open(E.p,ids.review);assert.deepEqual(await btns(E.p),['Approve',...all],'editor: Approve with sales edit access (owner, 29 Dec 2026); no Return or Cancel without the rights');
  const R=await session('reader');await R.login();await open(R.p,ids.draft);assert.deepEqual(await btns(R.p),all,'read-only');
  console.log('PASS actions per status (draft, review, approved, cancelled) and role (manager, editor, read-only)');
 
