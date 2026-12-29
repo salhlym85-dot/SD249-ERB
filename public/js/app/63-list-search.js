@@ -147,11 +147,12 @@ function lsPanelHtml(key,spec,records){
   const parts=[];
   // Ready-made filters of this list, one labelled row per kind.
   const titles={state:lsT('Document','المستند'),pay:lsT('Payment','السداد'),free:lsT('Allocation','التخصيص')},rows=new Map();
-  for(const p of spec.presets){const g=p.group||p.id;rows.set(g,(rows.get(g)||'')+item(f.presets.includes(p.id),p.label,'preset',p.id));}
+  const tabbed=lsQuick(spec,records,f),inTabs=(act,a)=>tabbed.some(x=>x.act===act&&x.a===a);
+  for(const p of spec.presets){if(inTabs('preset',p.id))continue;const g=p.group||p.id;rows.set(g,(rows.get(g)||'')+item(f.presets.includes(p.id),p.label,'preset',p.id));}
   for(const [g,body] of rows)parts.push(lsLine(titles[g]||lsT('Show','عرض'),body));
   // Columns with few different values are offered as ticks.
   for(const x of spec.fields){
-    if(x.type!=='text'||x.values===false)continue;
+    if(x.type!=='text'||x.values===false||inTabs('value',x.id))continue;
     const seen=[...new Set(records.map(r=>spec.value(r,x.id)).filter(v=>!lsBlank(v)))];
     if(!x.values&&(seen.length<2||seen.length>8||seen.length>=records.length||seen.some(v=>v.length>40)))continue;
     if(!seen.length)continue;
@@ -191,7 +192,7 @@ function lsBar(key,spec,records,refresh,placeholder){
   const count=x=>records.filter(r=>x.act==='preset'?spec.presets.find(p=>p.id===x.a).test(r):spec.value(r,x.a)===x.v).length;
   const all=!f.presets.length&&!f.values.status;
   const tabs=quick.length?`<div class="ls-quick" role="group" aria-label="${esc(lsT('Quick filters','تصفية سريعة'))}"><button type="button" class="ls-all${all?' on':''}" data-ls="all" data-ls-key="${esc(key)}">${esc(lsT('All','الكل'))}<span class="ls-num">${records.length}</span></button>${quick.map(x=>`<button type="button" aria-pressed="${x.on}" data-ls="${x.act}" data-ls-key="${esc(key)}" data-a="${esc(x.a)}" data-v="${esc(x.v)}">${esc(x.label)}<span class="ls-num">${count(x)}</span></button>`).join('')}</div>`:'';
-  return `<div class="ls" data-ls-bar="${esc(key)}"><div class="ls-row"><div class="od-search ls-box">${lsIcon(LS_SEARCH)}${lsChips(key,spec,f)}<input type="search" data-ls-q data-ls-key="${esc(key)}" value="${esc(f.q)}" placeholder="${esc(placeholder||lsT('Search…','بحث…'))}" aria-label="${esc(placeholder||lsT('Search','بحث'))}" autocomplete="off"></div><button type="button" class="ls-toggle" data-ls="menu" data-ls-key="${esc(key)}" aria-haspopup="menu" aria-expanded="${s.menu}">${lsIcon(LS_SLIDERS)}${esc(lsT('Filters','تصفية'))}${used?` <span class="ls-n">${used}</span>`:''}</button></div>${tabs}${s.menu?lsPanelHtml(key,spec,records):''}</div>`;
+  return `<div class="ls" data-ls-bar="${esc(key)}"><div class="ls-row"><div class="od-search ls-box">${lsIcon(LS_SEARCH)}${lsChips(key,spec,f)}<input type="search" data-ls-q data-ls-key="${esc(key)}" value="${esc(f.q)}" placeholder="${esc(placeholder||lsT('Search…','بحث…'))}" aria-label="${esc(placeholder||lsT('Search','بحث'))}" autocomplete="off"></div>${spec.plain?'':`<button type="button" class="ls-toggle" data-ls="menu" data-ls-key="${esc(key)}" aria-haspopup="menu" aria-expanded="${s.menu}">${lsIcon(LS_SLIDERS)}${esc(lsT('Filters','تصفية'))}${used?` <span class="ls-n">${used}</span>`:''}</button>`}</div>${tabs}${s.menu&&!spec.plain?lsPanelHtml(key,spec,records):''}</div>`;
 }
 
 /* ---- clicks and typing ---- */
@@ -295,6 +296,8 @@ function lsMount(input,tables){
   if(!cols.length)return false;
   const key='t:'+view+':'+cols.map(c=>c.label).join('|');
   const spec=lsSpec(rows,cols.map(c=>({id:'c'+c.i,label:c.label,get:r=>lsCell(r.cells[c.i])})),{text:r=>r.textContent.replace(/\s+/g,' ')});
+  // Sales Reports already has its own Group by box.
+  spec.plain=table.dataset.reportHub==='sales';
   const host=document.createElement('span');host.className='ls-host';input.replaceWith(host);
   const refresh=typing=>{
     if(!typing){lsDraw(key);}

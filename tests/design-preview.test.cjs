@@ -22,9 +22,10 @@ const {server}=require('../server/server');
  // Sign-in opens the Sumou workspace with the permitted apps (commit 0fc0b61); the accounting dashboard is one click away.
  assert.equal(await page.evaluate(()=>view),'home');
  await page.evaluate(()=>go('dash','accounting'));await page.waitForFunction(()=>view==='dash');
- await page.locator('.ddtop').filter({hasText:'Reports'}).click();
+ await page.locator('.ddtop').filter({hasText:'Journals'}).click();
  assert.equal(await page.locator('.dd.is-open').count(),1);
- await page.locator('.dd.is-open .ddpanel button').filter({hasText:'Trial Balance'}).click();
+ await page.locator('.acc-nav-button').filter({hasText:'Reports'}).click();
+ await page.locator('.rc-home [data-report=tb]').click();
  assert.deepEqual(await page.evaluate(()=>[view,rep.type]),['rep','tb']);await page.locator('#rcFilters button[value=view]').click();console.log('PASS click navigation and menu selection');
  await page.locator('.st-global-search').click();await page.locator('#stCommandInput').fill('Quotations');
  await page.locator('#stCommandInput').press('Enter');assert.equal(await page.evaluate(()=>view),'qt');console.log('PASS keyboard workspace search');

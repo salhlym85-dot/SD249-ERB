@@ -110,6 +110,7 @@ Products = المنتجات
 Product = المنتج
 Leads & opportunities = العملاء المحتملون والفرص
 Sales persons = مندوبي المبيعات
+Sales Team = فريق المبيعات
 Sales person = مندوب المبيعات
 Profit by order = الربح حسب الأمر
 Purchase orders = أوامر الشراء

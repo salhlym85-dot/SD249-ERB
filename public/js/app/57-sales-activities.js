@@ -36,6 +36,8 @@ const saWaiting=()=>[...saList(),...saLeads()].filter(a=>saMine(a)&&(saIn.overdu
 const saOption=(v,cur,label)=>`<option value="${esc(v)}" ${v===cur?'selected':''}>${esc(label)}</option>`;
 const saFilter=(key,s,label,all,options)=>`<select class="av-filter" data-sa-filter="${key}" aria-label="${esc(label)}" onchange="avState('sact').${key}=this.value;avState('sact').page=0;render()"><option value="">${esc(all)}</option>${options.map(([v,l])=>saOption(v,s[key]||'',l)).join('')}</select>`;
 const saCfg={
+  // The Type, Salesperson and Priority boxes already filter this list.
+  plainSearch:true,
   title:['Activities & Follow-ups','الأنشطة والمتابعات'],empty:['No activities match.','لا توجد أنشطة مطابقة.'],section:'salesActivities',
   rows:()=>[...saList(),...saLeads()].sort((a,b)=>SA.open(b)-SA.open(a)||(SA.open(a)?SA.due(a).localeCompare(SA.due(b)):SA.due(b).localeCompare(SA.due(a)))||String(b.no).localeCompare(String(a.no))).map(a=>({id:a.id,rec:a})),
   status:r=>saStatus(r.rec),

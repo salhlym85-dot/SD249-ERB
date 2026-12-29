@@ -44,10 +44,11 @@ const password='UI-test-Sumou-2026';let n=0;const check=(v,l)=>{assert.ok(v,l);c
   await p.fill('#app [data-ls-q]','s-001');await p.press('#app [data-ls-q]','Enter');check(await rows()===2,'Two tags show either one');
   await dropAll();check(await rows()===2&&!(await chips()).length,'Removing tags shows everything');
   await menu();check(await p.locator('#app .ls-panel h4').count()===3,'Panel has Show only, Arrange by and Saved searches');
-  await item('ls-filters','Overdue');check(await rows()===1&&await p.getAttribute('#app .ls-quick button:has-text("Overdue")','aria-pressed')==='true','Overdue filter lights its quick button');
+  check(await p.locator('#app .ls-filters .ls-item',{hasText:/^Overdue$|^To pay$|^Draft$|^Paid$/}).count()===0,'The panel does not repeat the quick tabs');
+  await p.click('#app h2');await p.click('#app .ls-quick button:has-text("Overdue")');await menu();check(await rows()===1,'The Overdue tab filters');
   check(await p.locator('#app .ls-panel').count()===1,'The menu stays open while ticking');
   await item('ls-filters','Posted');check(await rows()===1,'Filters of different kinds must all match');
-  await item('ls-filters','Overdue');await item('ls-filters','Posted');
+  await p.click('#app h2');await p.click('#app .ls-quick .ls-all');await menu();await item('ls-filters','Posted');
   await p.click('#app h2');await p.click('#app .ls-quick button:has-text("Overdue")');check(await rows()===1,'One tap on a quick button filters');await p.click('#app .ls-quick .ls-all');check(await rows()===2,'All shows everything again');await p.click('#app .ls-quick button:has-text("Overdue")');await p.click('#app .ls-quick button:has-text("Overdue")');await menu();
   await item('ls-filters','Invoice Date');await p.click('#app .ls-panel .ls-sub .ls-item >> nth=0');
   const month=await p.evaluate(()=>S.invoices.filter(i=>i.date.startsWith(today().slice(0,7))).length);
@@ -93,7 +94,7 @@ const password='UI-test-Sumou-2026';let n=0;const check=(v,l)=>{assert.ok(v,l);c
   await show('crm','sales');check(await p.locator('#app .ls .ls-toggle').count()===1&&await p.locator('#app input[type=search]').count()===1,'CRM leads: one search bar');
   await p.click('#app .ls-toggle');check(await p.locator('#app .ls-panel h4').count()===2,'CRM: Show only and Saved searches');await p.keyboard.press('Escape');
   check(await p.evaluate(()=>JSON.stringify([S.invoices,S.bills,S.journal]))===before,'Searching changes no records');
-  await show('inv','accounting');await menu();await shot('menu-en');await item('ls-filters','To pay');await item('ls-groups','Customer');await p.click('#app h2');await p.click('#app tr.ls-group button >> nth=0');await shot('grouped-en');await dropAll();await p.click('#app .ls-quick button:has-text("To pay")');await shot('quick-en');await dropAll();
+  await show('inv','accounting');await menu();await shot('menu-en');await item('ls-filters','Posted');await item('ls-groups','Customer');await p.click('#app h2');await p.click('#app tr.ls-group button >> nth=0');await shot('grouped-en');await dropAll();await p.click('#app .ls-quick button:has-text("To pay")');await shot('quick-en');await dropAll();
   await p.evaluate(()=>localStorage.setItem('sumou-erp-language','ar'));await p.reload();await p.waitForFunction(()=>window.ERPCloud?.state?.lastLocal&&typeof lsBar==='function');
   await show('bill','accounting');await menu();check(await p.locator('#app .ls-panel h4:has-text("إظهار فقط")').count()===1,'Arabic wording');await shot('menu-ar');
   await p.click('#app h2');await p.setViewportSize({width:390,height:844});await show('bill','accounting');await menu();

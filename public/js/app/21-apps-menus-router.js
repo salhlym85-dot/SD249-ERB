@@ -93,7 +93,7 @@ const ACC_MENU=[
    {h:'Analytic Accounting'},{l:'Analytic Distribution Models',off:1},{l:'Analytic Accounts',off:1},{l:'Analytic Plans',off:1}]}
 ];
 // The party list and balance confirmations serve both sides; remember which menu opened them.
-function ddGo(v,anchor){ if(v==='parties') ui.partySide=anchor==='sec-sup'?'sup':'cust'; go(v); if(anchor) setTimeout(()=>document.getElementById(anchor)?.scrollIntoView({block:'start'}),50); }
+function ddGo(v,anchor){ if(v==='parties') ui.partyAsk=anchor==='sec-sup'?'sup':'cust'; go(v); if(anchor) setTimeout(()=>document.getElementById(anchor)?.scrollIntoView({block:'start'}),50); }
 const ACC_MENU_META={
  dash:['info','Financial overview'],cust:['users','Customer invoices, payments and balances'],vend:['users','Supplier bills, payments and balances'],acc:['file','Journals, entries, ledgers and assets'],rev:['check','Review accounting records and checks'],fup:['message','Outstanding items and follow-ups'],rep:['file','Financial statements and tax returns'],cfg:['settings','Account and journal configuration']
 };
@@ -113,7 +113,7 @@ function navHtmlCore(){
   const app=appOfView(view);ui.app=app;
   if(app==='accounting'){
     const grp=(view==='parties'||view==='balconf')&&ui.partySide==='sup'?'vend':({gll:'rep',fincompare:'rep',cashforecast:'rep'}[view]||ACC_GROUP[view]||view);
-    const top=ACC_MENU.filter(m=>m.items?m.items.some(it=>!it.h&&!it.off&&allowedMenu(it)):canView(m.v)).map(m=>m.items?ddHtml(m,grp):`<button class="acc-nav-button ${grp===m.k?'on':''}" onclick="go('${m.v}')">${accIcon((ACC_MENU_META[m.k]||['info'])[0])}<span>${esc(ERPText.text(m.l))}</span></button>`).join('');
+    const top=ACC_MENU.filter(m=>m.items?m.items.some(it=>!it.h&&!it.off&&allowedMenu(it)):canView(m.v)).map(m=>m.items?ddHtml(m,grp):`<button class="acc-nav-button ${grp===m.k?'on':''}" onclick="${m.js||`go('${m.v}')`}">${accIcon((ACC_MENU_META[m.k]||['info'])[0])}<span>${esc(ERPText.text(m.l))}</span></button>`).join('');
     return `<span class="appname acc-appname">${ERPText.markupLabel("Accounting")}</span><div class="menu accounting-menu">${top}</div>`;
   }
   const security=app==='settings'&&window.ERPCloud?.active&&ERPCloud.state.user?.role==='admin'?("<button class=\"st-settings-users\" type=\"button\" onclick=\"openSecuritySettings()\">"+ERPText.markupLabel("Users &amp; permissions")+"</button>"):'';
@@ -172,7 +172,10 @@ function go(v,workspace){
   window.closeRequests?.();
   if(!canView(v))return toast('Access denied: contact your administrator.',true);
   if(v!==view){ if(typeof workspaceRecordExit==='function')workspaceRecordExit(view); ui.newOpen={}; ui.wfDirect=false; billDraftEdit=''; draft={so:'',po:'',cpo:''}; }
-  toggleLauncher(false,false); ui.app=appOfView(v,workspace||ui.app); view=v; render();
+  toggleLauncher(false,false); ui.app=appOfView(v,workspace||ui.app); view=v;
+  // Each visit shows one directory: the one asked for, else the one belonging to this app.
+  if(v==='parties'){ui.partySide=ui.partyAsk||(ui.app==='purchase'?'sup':ui.app==='sales'?'cust':ui.partySide||'cust');delete ui.partyAsk;}
+  render();
 }
 document.addEventListener('keydown',e=>{if(e.key==='Escape') toggleLauncher(false);});
 
@@ -181,11 +184,11 @@ let commandIndex=null;
 function invalidateCommandIndex(){commandIndex=null;}
 function buildCommandIndex(){
   const out=[];
-  const add=(group,label,meta,viewName,icon='•')=>out.push({group:ERPText.text(group),label,meta,viewName,icon});
-  const routes=[['Dashboard','dash','⌂'],['Calendar','calendar','▦'],['Customers & Suppliers','parties','♙'],['Customer Invoices','inv','▤'],['Vendor Bills','bill','▧'],['Quotations','qt','◇'],['Monthly Timesheets','sts','?'],['Purchase Orders','po','▣'],['Journal Entries','je','≡'],['General Ledger','gll','≋'],['Trial Balance','tbw','Σ'],['Bank Reconciliation','financeops','▤'],['Finance Operations','financeops','⚙'],['Comparative Statements','fincompare','▤'],['Cash-flow Forecast','cashforecast','↗'],['Fixed Assets','fa','▦'],['VAT & ZATCA','vatr','%'],['Reports','tbw','▥'],['Company & Data','set','⚙']];
-  routes.forEach(([label,v,ic])=>add('Menus & actions',ERPText.text(label),ERPText.text('Open workspace'),v,ic));
-  (S.customers||[]).forEach(x=>add('Contacts',x.name||x.code||'Customer',x.phone||x.vatNo||'Customer', 'parties','♙'));
-  (S.suppliers||[]).forEach(x=>add('Contacts',x.name||x.code||'Supplier',x.phone||x.vatNo||'Supplier','parties','♙'));
+  const add=(group,label,meta,viewName,icon='•',side)=>out.push({group:ERPText.text(group),label,meta,viewName,icon,side});
+  const routes=[['Dashboard','dash','⌂'],['Calendar','calendar','▦'],['Customers','parties','♙','cust'],['Vendors','parties','♙','sup'],['Customer Invoices','inv','▤'],['Vendor Bills','bill','▧'],['Quotations','qt','◇'],['Monthly Timesheets','sts','?'],['Purchase Orders','po','▣'],['Journal Entries','je','≡'],['General Ledger','gll','≋'],['Trial Balance','tbw','Σ'],['Bank Reconciliation','financeops','▤'],['Finance Operations','financeops','⚙'],['Comparative Statements','fincompare','▤'],['Cash-flow Forecast','cashforecast','↗'],['Fixed Assets','fa','▦'],['VAT & ZATCA','vatr','%'],['Reports','tbw','▥'],['Company & Data','set','⚙']];
+  routes.forEach(([label,v,ic,side])=>add('Menus & actions',ERPText.text(label),ERPText.text('Open workspace'),v,ic,side));
+  (S.customers||[]).forEach(x=>add('Contacts',x.name||x.code||'Customer',x.phone||x.vatNo||'Customer', 'parties','♙','cust'));
+  (S.suppliers||[]).forEach(x=>add('Contacts',x.name||x.code||'Supplier',x.phone||x.vatNo||'Supplier','parties','♙','sup'));
   (S.invoices||[]).forEach(x=>add('Customer invoices',x.no||x.number||'Invoice',`${x.customer||x.party||''} · ${x.date||''}`,'inv','▤'));
   (S.bills||[]).forEach(x=>add('Vendor bills',x.no||x.number||'Bill',`${x.supplier||x.party||''} · ${x.date||''}`,'bill','▧'));
   (S.journal||[]).forEach(x=>add('Journal entries',x.id||x.no||'Journal entry',`${x.date||''} · ${x.memo||''}`,'je','≡'));
@@ -209,7 +212,7 @@ function stRenderCommand(q){
 }
 function stOpenCommand(){const el=document.getElementById('stCommand');if(!el)return;invalidateCommandIndex();el.classList.add('open');const inp=document.getElementById('stCommandInput');inp.value='';stRenderCommand('');setTimeout(()=>inp.focus(),20);}
 function stCloseCommand(){invalidateCommandIndex();window._stCmdItems=[];document.getElementById('stCommand')?.classList.remove('open');}
-function stChooseCommand(i){const x=(window._stCmdItems||[])[i];if(!x)return;stCloseCommand();go(x.viewName,ERPAccess.routeMap[x.viewName]||'sales');}
+function stChooseCommand(i){const x=(window._stCmdItems||[])[i];if(!x)return;stCloseCommand();if(x.side)ui.partyAsk=x.side;go(x.viewName,x.side==='sup'?'purchase':ERPAccess.routeMap[x.viewName]||'sales');}
 document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();stOpenCommand();}if(e.key==='Escape')stCloseCommand();});
 document.addEventListener('input',e=>{if(e.target&&e.target.id==='stCommandInput')stRenderCommand(e.target.value);});
 
