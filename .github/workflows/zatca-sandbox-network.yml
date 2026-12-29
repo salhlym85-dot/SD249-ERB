@@ -1,0 +1,22 @@
+name: ZATCA sandbox connectivity (HEAD only)
+on:
+  push:
+    paths:
+      - '.github/workflows/zatca-sandbox-network.yml'
+      - 'tools/zatca/check-sandbox-network.mjs'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  read-only-network-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Verify diagnostic safeguards (no network)
+        run: node tests/zatca-network-diagnostic.test.mjs
+      - name: Read-only official endpoint reachability
+        run: node tools/zatca/check-sandbox-network.mjs
