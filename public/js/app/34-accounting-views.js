@@ -18,20 +18,26 @@ const AV_OVERDUE=['Overdue','متأخرة','bad'],AV_PAID=['Paid','مدفوعة'
 
 /* ---- generic list and open view ---- */
 // The list's search and filters; previous and next in an open record move through the same results.
-function avRows(k,cfg=AV[k]){
-  const s=avState(k),q=s.q.trim().toLowerCase();
-  return cfg.rows().filter(r=>(!q||cfg.text(r).toLowerCase().includes(q))&&(!s.st||cfg.status(r)[0]===s.st)&&(!cfg.filterFn||cfg.filterFn(r,s)));
+// s.st is a status set by a dashboard link; s.q words set by other screens.
+function avFiltered(k,cfg){
+  const s=avState(k),all=cfg.rows(),spec=lsAvSpec(k,cfg,all),f=lsState(k).f;
+  if(s.st){const hit=all.find(r=>cfg.status(r)[0]===s.st),label=hit?avT(...cfg.status(hit).slice(0,2)):avT(s.st,s.st);f.values.status=[label];s.st='';}
+  if(s.q){f.q=s.q;s.q='';}
+  return {all,spec,rows:all.filter(r=>(!cfg.filterFn||cfg.filterFn(r,s))&&lsMatch(f,spec,r))};
 }
+// Record views (contracts, customers, fleet …) pass their own short list with no columns: nothing to search there.
+function avRows(k,cfg=AV[k]){return cfg.cols?avFiltered(k,cfg).rows:cfg.rows();}
 function avList(k,cfg,top=''){
   const s=avState(k);
-  let rows=avRows(k,cfg);
-  const pages=Math.max(1,Math.ceil(rows.length/AV_PAGE));s.page=Math.min(s.page,pages-1);
-  const slice=rows.slice(s.page*AV_PAGE,(s.page+1)*AV_PAGE),from=rows.length?s.page*AV_PAGE+1:0,to=s.page*AV_PAGE+slice.length;
-  const statuses=[...new Map(cfg.rows().map(r=>{const st=cfg.status(r);return [st[0],st];})).values()];
-  const body=slice.map(r=>`<tr class="so-row${cfg.dim?.(r)?' av-dim':''}" tabindex="0" data-av="${esc(r.id)}" onclick="avOpen('${k}','${esc(r.id)}')" onkeydown="if(event.key==='Enter')avOpen('${k}','${esc(r.id)}')">${cfg.cols.map(c=>`<td class="${c[3]||''}">${c[2](r)}</td>`).join('')}<td>${avPill(cfg.status(r))}</td></tr>`).join('')||`<tr><td colspan="${cfg.cols.length+1}" class="muted">${esc(avT(cfg.empty[0],cfg.empty[1]))}</td></tr>`;
+  const {all,spec,rows}=avFiltered(k,cfg),grouped=lsActiveGroups(lsState(k).f,spec).length>0;
+  // Filtering starts again at the first page.
+  const sig=JSON.stringify(lsState(k).f);if(s.sig!==undefined&&s.sig!==sig)s.page=0;s.sig=sig;
+  const pages=grouped?1:Math.max(1,Math.ceil(rows.length/AV_PAGE));s.page=Math.max(0,Math.min(s.page,pages-1));
+  const slice=grouped?rows:rows.slice(s.page*AV_PAGE,(s.page+1)*AV_PAGE),from=rows.length?s.page*AV_PAGE+1:0,to=s.page*AV_PAGE+slice.length;
+  const line=r=>`<tr class="so-row${cfg.dim?.(r)?' av-dim':''}" tabindex="0" data-av="${esc(r.id)}" onclick="avOpen('${k}','${esc(r.id)}')" onkeydown="if(event.key==='Enter')avOpen('${k}','${esc(r.id)}')">${cfg.cols.map(c=>`<td class="${c[3]||''}">${c[2](r)}</td>`).join('')}<td>${avPill(cfg.status(r))}</td></tr>`;
+  const body=(grouped?lsTree(k,spec,rows).map(x=>x.head!==undefined?lsHeadRow(k,x,cfg.cols.length+1):line(x.record)).join(''):slice.map(line).join(''))||`<tr><td colspan="${cfg.cols.length+1}" class="muted">${esc(all.length?lsT('Nothing matches this search','لا توجد نتائج لهذا البحث'):avT(cfg.empty[0],cfg.empty[1]))}</td></tr>`;
   return `<div class="od-head">${cfg.newBtn?cfg.newBtn():''}<h2>${esc(avT(cfg.title[0],cfg.title[1]))}</h2>
-    <label class="od-search">🔍<input type="search" value="${esc(s.q)}" placeholder="${esc(avT('Search','بحث'))}" oninput="avState('${k}').q=this.value;avState('${k}').page=0;soListRefresh()"></label>
-    <select class="av-filter" aria-label="${esc(avT('Status','الحالة'))}" onchange="avState('${k}').st=this.value;avState('${k}').page=0;render()"><option value="">${esc(avT('All statuses','كل الحالات'))}</option>${statuses.map(st=>`<option value="${esc(st[0])}" ${s.st===st[0]?'selected':''}>${esc(avT(st[0],st[1]))}</option>`).join('')}</select>${cfg.filters?cfg.filters(s):''}
+    ${lsBar(k,spec,all,typing=>typing?soListRefresh():render())}${cfg.filters?cfg.filters(s):''}
     <span class="od-pager"><bdi>${from}-${to} / ${rows.length}</bdi><button type="button" class="ghost" ${s.page<=0?'disabled':''} onclick="avState('${k}').page--;render()" aria-label="${esc(avT('Previous','السابق'))}">‹</button><button type="button" class="ghost" ${s.page+1>=pages?'disabled':''} onclick="avState('${k}').page++;render()" aria-label="${esc(avT('Next','التالي'))}">›</button></span></div>
   ${cfg.toolbar?`<div class="av-toolbar">${cfg.toolbar(rows)}</div>`:''}${top}${cfg.summary?cfg.summary(rows):''}
   <div class="card od-card"><table class="od-table" data-av-list="${k}"><thead><tr>${cfg.cols.map(c=>`<th class="${c[3]||''}">${esc(avT(c[0],c[1]))}</th>`).join('')}<th>${esc(avT('Status','الحالة'))}</th></tr></thead><tbody>${body}</tbody></table></div>`;
@@ -241,7 +247,10 @@ function avInvRows(){
   return [...drafts.reverse(),...(S.invoices||[]).slice().reverse().map(i=>({id:i.id,kind:'inv',rec:i}))];
 }
 function avDraftTotal(r){try{const so=r.type==='so'?S.salesOrders.find(s=>s.id===r.rec.soId):null;const lines=so?so.lines.map(l=>({...l,qty:avNum(r.rec.qtys?.[l.id])})).filter(l=>l.qty>0):(r.rec.lines||[]);return calcLines(lines).total;}catch{return 0;}}
-const avInvCfg={title:['Customer Invoices','فواتير العملاء'],empty:['No invoices yet','لا توجد فواتير بعد'],rows:avInvRows,status:avInvStatus,
+const avDraftFirst=(status)=>[{id:'draft',group:'state',en:'Draft',ar:'مسودة',test:r=>r.kind==='draft'&&status(r)!==AV_REVIEW},{id:'review',group:'state',en:'Waiting approval',ar:'بانتظار الاعتماد',test:r=>status(r)===AV_REVIEW},{id:'posted',group:'state',en:'Posted',ar:'مرحّلة',test:r=>r.kind!=='draft'}];
+const avDue=(out,status)=>[{id:'topay',group:'pay',en:'To pay',ar:'للسداد',test:r=>r.kind!=='draft'&&out(r)>0.005},{id:'partly',group:'pay',en:'Partly paid',ar:'مدفوعة جزئياً',test:r=>status(r)===AV_PART},{id:'paid',group:'pay',en:'Paid',ar:'مدفوعة',test:r=>status(r)===AV_PAID},{id:'overdue',group:'pay',en:'Overdue',ar:'متأخرة',test:r=>status(r)===AV_OVERDUE}];
+const avInvCfg={presets:[...avDraftFirst(avInvStatus),...avDue(r=>r.rec.creditedBy?0:invCalc(r.rec).out,avInvStatus),{id:'credited',group:'pay',en:'Credited',ar:'ملغاة بإشعار دائن',test:r=>!!r.rec.creditedBy}],
+  more:[{id:'so',en:'Sales order',ar:'أمر البيع',get:r=>r.rec.soNo||S.salesOrders.find(s=>s.id===r.rec.soId)?.no||''},{id:'sp',en:'Salesperson',ar:'المندوب',get:r=>{const so=S.salesOrders.find(s=>s.id===r.rec.soId);return so&&typeof soPerson==='function'?soPerson(so)||'':'';}}],title:['Customer Invoices','فواتير العملاء'],empty:['No invoices yet','لا توجد فواتير بعد'],rows:avInvRows,status:avInvStatus,
   text:r=>[r.rec.no,custName(r.rec.customerId||S.salesOrders.find(s=>s.id===r.rec.soId)?.customerId),r.rec.soNo].join(' '),
   newBtn:()=>erpModuleWrite('sales')||erpModuleWrite('accounting')?`<button type="button" onclick="toggleNew('inv')">${esc(showing('inv')?avT('Close','إغلاق'):avT('New','جديد'))}</button>`:'',
   cols:[['Number','الرقم',r=>`<b>${esc(r.kind==='draft'?avT('Draft','مسودة'):r.rec.no)}</b>${r.kind==='draft'?` <small class="muted">${esc(r.rec.no||'')}</small>`:''}`],['Customer','العميل',r=>esc(custName(r.rec.customerId||S.salesOrders.find(s=>s.id===r.rec.soId)?.customerId))],['Invoice Date','تاريخ الفاتورة',r=>esc(r.rec.date||'')],['Due Date','تاريخ الاستحقاق',r=>esc(r.rec.due||'—')],['Total','الإجمالي',r=>avMoney(r.kind==='draft'?avDraftTotal(r):r.rec.total),'n'],['Amount Due','المبلغ المستحق',r=>r.kind==='draft'?'—':avMoney(invCalc(r.rec).out),'n']]};
@@ -294,7 +303,8 @@ function avCnOpen(r){
 }
 
 /* ---- Customer and vendor payments (sections 16 and 21.3) ---- */
-function avPayCfg(kind){const isIn=kind==='in';return {title:isIn?['Customer payments','مدفوعات العملاء']:['Vendor payments','مدفوعات الموردين'],empty:['No payments yet','لا توجد مدفوعات بعد'],
+function avPayCfg(kind){const isIn=kind==='in';return {
+  presets:[{id:'draft',group:'state',en:'Draft',ar:'مسودة',test:r=>r.kind==='draft'},{id:'posted',group:'state',en:'Paid',ar:'مدفوعة',test:r=>r.kind!=='draft'},{id:'free',group:'free',en:'Unallocated amount',ar:'مبلغ غير مخصص',test:r=>r.kind!=='draft'&&pmFree(r.rec)>0.005}],title:isIn?['Customer payments','مدفوعات العملاء']:['Vendor payments','مدفوعات الموردين'],empty:['No payments yet','لا توجد مدفوعات بعد'],
   // Drafts (saved, or reset from a posted payment) are list rows too, as in invoices and bills.
   rows:()=>[...(typeof payDrafts==='function'?payDrafts():[]).filter(d=>d.kind===kind).slice().reverse().map(d=>({id:'d:'+d.id,kind:'draft',rec:d})),
     ...(S.payments||[]).filter(p=>p.kind===kind).slice().sort((a,b)=>String(b.date).localeCompare(String(a.date))).map(p=>({id:p.id,rec:p}))],
@@ -359,7 +369,8 @@ function avBillStatus(r){
   if(r.kind==='draft')return r.rec.status==='review'?AV_REVIEW:AV_DRAFT;
   const b=r.rec,out=r2(b.total-(b.paid||0));if(out<=0.005)return AV_PAID;if(b.due<today())return AV_OVERDUE;return b.paid>0?AV_PART:AV_POSTED;
 }
-const avBillCfg={title:['Vendor bills','فواتير الموردين'],empty:['No bills yet','لا توجد فواتير موردين بعد'],status:avBillStatus,
+const avBillCfg={presets:[...avDraftFirst(avBillStatus),...avDue(r=>r2(r.rec.total-(r.rec.paid||0)),avBillStatus)],
+  more:[{id:'acd',en:'Accounting date',ar:'تاريخ القيد',get:r=>r.kind==='draft'?'':avJe(r.rec.jeId)?.date||r.rec.date||''},{id:'po',en:'Purchase order',ar:'أمر الشراء',get:r=>r.rec.poNo||(S.purchaseOrders||[]).find(p=>p.id===r.rec.poId)?.no||''}],title:['Vendor bills','فواتير الموردين'],empty:['No bills yet','لا توجد فواتير موردين بعد'],status:avBillStatus,
   rows:()=>[...(typeof billDrafts==='function'?billDrafts():[]).slice().reverse().map(d=>({id:'d:'+d.id,kind:'draft',rec:d})),...(S.bills||[]).slice().reverse().map(b=>({id:b.id,kind:'bill',rec:b}))],
   text:r=>[r.rec.no,r.rec.supplierInvNo,(S.suppliers||[]).find(s=>s.id===r.rec.supplierId)?.name,r.rec.poNo].join(' '),
   newBtn:()=>erpModuleWrite('purchase')||erpModuleWrite('accounting')?`<button type="button" onclick="toggleNew('bill')">${esc(showing('bill')?avT('Close','إغلاق'):avT('New','جديد'))}</button>`:'',
@@ -385,7 +396,7 @@ function avBillOpen(r){
 }
 
 /* ---- Journal entries (sections 19 and 21.5) ---- */
-const avJeCfg={title:['Journal entries','قيود اليومية'],empty:['No journal entries','لا توجد قيود'],
+const avJeCfg={more:[{id:'rev',en:'Reversal',ar:'العكس',get:r=>r.rec.reversedBy?avT('Reversed','معكوس'):r.rec.reversalOf?avT('Reversing entry','قيد عكسي'):''}],title:['Journal entries','قيود اليومية'],empty:['No journal entries','لا توجد قيود'],
   rows:()=>(typeof jeRows==='function'?jeRows():[...(S.jeDrafts||[]),...(S.journal||[])]).map(e=>({id:e.id,rec:e})),
   status:r=>r.rec.status==='draft'?AV_DRAFT:AV_POSTED,text:r=>[r.rec.id,r.rec.memo,typeof jePartnerName==='function'?jePartnerName(r.rec):'',typeof jrnName==='function'?jrnName(jrnOf(r.rec)):''].join(' '),
   newBtn:()=>erpModuleWrite('accounting')?`<button type="button" onclick="newJournalEntry('')">${esc(avT('New entry','قيد جديد'))}</button>`:'',

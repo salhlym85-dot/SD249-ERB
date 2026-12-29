@@ -19,12 +19,13 @@ const exLog=x=>(S.audit||[]).filter(a=>a&&a.ref===x.id);
 const exSum=f=>r2(exList().filter(f).reduce((a,x)=>a+exTotal(x),0));
 const exCanHr=()=>erpModuleWrite('hr');
 const exCanAcc=()=>erpModuleWrite('accounting');
-function exRows(sec=exUi.sec){
-  const q=exUi.q.trim().toLowerCase();
+const exListFields=()=>[['date','Date','التاريخ',x=>x.date],['emp','Employee','الموظف',x=>exEmp(x)],['desc','Description','الوصف',x=>x.description],['cat','Category','الفئة',x=>exCatName(x.category)],['vendor','Vendor','المورد',x=>x.vendor],['ref','Reference','المرجع',x=>x.reference],['paid','Paid by','دفع بواسطة',x=>x.paidBy],['status','Status','الحالة',x=>x.status],['total','Total','الإجمالي',x=>fmt(exTotal(x))]].map(([id,en,ar,get])=>({id,label:soT(en,ar),get,...(id==='status'||id==='paid'?{values:true}:{})}));
+function exFound(sec=exUi.sec){
   const pick={mine:()=>true,approve:x=>x.status==='submitted',post:x=>x.status==='approved'||x.status==='posted'&&!x.paid}[sec]||(()=>true);
-  return exList().filter(pick).filter(x=>!q||[exEmp(x),x.description,exCatName(x.category),x.reference,x.vendor].join(' ').toLowerCase().includes(q))
-    .slice().sort((a,b)=>String(b.date).localeCompare(String(a.date))||String(b.id).localeCompare(String(a.id)));
+  const all=exList().filter(pick).slice().sort((a,b)=>String(b.date).localeCompare(String(a.date))||String(b.id).localeCompare(String(a.id)));
+  return lsList('ex',exListFields(),all,x=>[exEmp(x),x.description,exCatName(x.category),x.reference,x.vendor].join(' '));
 }
+function exRows(sec=exUi.sec){return exFound(sec).found;}
 function exGo(sec){exUi.sec=sec;exUi.page=0;exUi.open='';exUi.creating=false;exUi.msg=null;render();window.scrollTo?.(0,0);}
 function exOpen(id){exUi.open=id;exUi.creating=false;exUi.msg=null;render();window.scrollTo?.(0,0);}
 function exNew(){exUi.open='';exUi.creating=true;exUi.msg=null;render();window.scrollTo?.(0,0);}
@@ -46,24 +47,27 @@ function exSections(){
 const exMsg=()=>{if(!exUi.msg)return '';const [k,t]=exUi.msg;return `<div class="ex-msg ex-${k}" role="status">${esc(t)}</div>`;};
 
 /* ---- lists: My Expenses and the two queues ---- */
-function exTable(rows){
-  const body=rows.map(x=>{const acts=exLog(x).length;return `<tr class="so-row" tabindex="0" data-exp="${esc(x.id)}" onclick="exOpen('${esc(x.id)}')" onkeydown="if(event.key==='Enter')exOpen('${esc(x.id)}')">
+function exTable(rows,groups){
+  const line=x=>{const acts=exLog(x).length;return `<tr class="so-row" tabindex="0" data-exp="${esc(x.id)}" onclick="exOpen('${esc(x.id)}')" onkeydown="if(event.key==='Enter')exOpen('${esc(x.id)}')">
     <td class="so-chk" onclick="event.stopPropagation()"><input type="checkbox" aria-label="${esc(x.description||x.id)}"></td>
     <td><span class="so-avatar">${esc(soInitials(exEmp(x)))}</span> ${esc(exEmp(x))}</td><td>${esc(x.description||'')}</td><td>${esc(x.date||'')}</td><td>${esc(exCatName(x.category))}</td><td>${esc(exPaidBy(x))}</td>
-    <td>🕓${acts?` <small>${acts}</small>`:''}</td><td>${x.receipt?'📎<sup>1</sup>':''}</td><td class="n">${exMoney(exTotal(x))}</td><td>${exPill(x)}</td></tr>`;}).join('')
+    <td>🕓${acts?` <small>${acts}</small>`:''}</td><td>${x.receipt?'📎<sup>1</sup>':''}</td><td class="n">${exMoney(exTotal(x))}</td><td>${exPill(x)}</td></tr>`;};
+  const body=(groups?groups.map(g=>g.head!==undefined?lsHeadRow('ex',g,10):line(g.record)).join(''):rows.map(line).join(''))
     ||`<tr><td colspan="10" class="muted">${esc(soT('Nothing here.','لا يوجد شيء هنا.'))}</td></tr>`;
   return `<table class="od-table ex-table"><thead><tr><th class="so-chk"><input type="checkbox" aria-label="${esc(soT('Select all','تحديد الكل'))}"></th><th>${esc(soT('Employee','الموظف'))}</th><th>${esc(soT('Description','الوصف'))}</th><th>${esc(soT('Expense Date','تاريخ المصروف'))}</th><th>${esc(soT('Category','الفئة'))}</th><th>${esc(soT('Paid By','الدفع بواسطة'))}</th><th>${esc(soT('Activities','الأنشطة'))}</th><th></th><th class="n">${esc(soT('Total','الإجمالي'))}</th><th>${esc(soT('Status','الحالة'))}</th></tr></thead><tbody>${body}</tbody></table>`;
 }
-function exListHead(title,showNew,rows){
+function exListHead(title,showNew,rows,spec){
   const pages=Math.max(1,Math.ceil(rows.length/EX_PAGE));exUi.page=Math.min(exUi.page,pages-1);
   const from=rows.length?exUi.page*EX_PAGE+1:0,to=Math.min(rows.length,(exUi.page+1)*EX_PAGE);
   return `<div class="od-head">${showNew&&exCanHr()?`<button type="button" onclick="document.getElementById('claimUpload').click()">${esc(soT('Upload','رفع'))}</button><input hidden id="claimUpload" type="file" accept="image/jpeg,image/png,application/pdf" onchange="exUpload(this)"><button type="button" onclick="exNew()">${esc(soT('New','جديد'))}</button>`:''}
     <h2>${esc(title)}</h2>
-    <label class="od-search">🔍<input type="search" value="${esc(exUi.q)}" placeholder="${esc(soT('Search…','بحث…'))}" aria-label="${esc(soT('Search expenses','بحث في المصروفات'))}" oninput="exUi.q=this.value;exUi.page=0;soListRefresh()"></label>
+    ${lsBar('ex',spec,exList(),typing=>typing?soListRefresh():render(),soT('Search expenses','بحث في المصروفات'))}
     <span class="od-pager">${from}-${to} / ${rows.length}<button type="button" class="ghost" ${exUi.page<=0?'disabled':''} onclick="exUi.page--;render()" aria-label="${esc(soT('Previous','السابق'))}">‹</button><button type="button" class="ghost" ${exUi.page+1>=pages?'disabled':''} onclick="exUi.page++;render()" aria-label="${esc(soT('Next','التالي'))}">›</button></span></div>`;
 }
 function exListPage(){
-  const sec=exUi.sec,rows=exRows(sec),slice=rows.slice(exUi.page*EX_PAGE,(exUi.page+1)*EX_PAGE);
+  const sec=exUi.sec,{spec,found:rows}=exFound(sec),grouped=lsActiveGroups(lsState('ex').f,spec).length>0,sig=sec+JSON.stringify(lsState('ex').f);
+  if(exUi.sig!==undefined&&exUi.sig!==sig)exUi.page=0;exUi.sig=sig;
+  const slice=rows.slice(exUi.page*EX_PAGE,(exUi.page+1)*EX_PAGE),groups=grouped?lsTree('ex',spec,rows):null;
   const title=soT(...EX_SECTIONS.find(s=>s[0]===sec).slice(1));
   let top='';
   if(sec==='mine'){
@@ -73,7 +77,7 @@ function exListPage(){
     const total=r2(rows.reduce((a,x)=>a+exTotal(x),0));
     top=`<p class="muted ex-note">${esc(sec==='approve'?soT('Submitted expenses waiting for the manager.','مصروفات مُرسلة بانتظار المدير.'):soT('Approved expenses waiting for Accounts to post, then to pay or reimburse.','مصروفات معتمدة بانتظار الحسابات للترحيل ثم السداد أو التعويض.'))} ${esc(soT('Open an expense to act on it.','افتح المصروف لاتخاذ الإجراء.'))} ${esc(soT('Total','الإجمالي'))}: <b>${exMoney(total)}</b> ${esc(soT('in','في'))} ${rows.length} ${esc(soT('expense(s).','مصروف.'))}</p>`;
   }
-  return exListHead(title,sec==='mine',rows)+exMsg()+top+exTable(slice);
+  return exListHead(title,sec==='mine',rows,spec)+exMsg()+top+exTable(slice,groups);
 }
 
 /* ---- Upload creates a draft with the receipt attached (A3.3) ---- */

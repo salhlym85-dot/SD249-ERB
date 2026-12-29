@@ -64,10 +64,9 @@ function poBillingStatus(p){
   return ['Nothing to Bill','لا شيء للفوترة','grey'];
 }
 function poStage(p){const s=docStatus(p);return s==='approved'||s==='confirmed'||wfConfirmed(p)?2:s==='review'||s==='sent'?1:0;}
-function poRows(){
-  const q=poUi.q.trim().toLowerCase();
-  return soArr('purchaseOrders').slice().reverse().filter(p=>!q||[p.no,poSupplier(p).name,poSource(p),poBuyer(p),p.supplierRef].join(' ').toLowerCase().includes(q));
-}
+const poListFields=()=>[['no','Reference','المرجع',p=>p.no],['date','Order Date','تاريخ الأمر',p=>p.date],['vendor','Vendor','المورد',p=>poSupplier(p).name],['buyer','Buyer','المشتري',p=>poBuyer(p)],['source','Source document','المستند المصدر',p=>poSource(p)],['ref','Vendor reference','مرجع المورد',p=>p.supplierRef],['status','Status','الحالة',p=>p.status],['total','Total','الإجمالي',p=>fmt(p.total??p.net)]].map(([id,en,ar,get])=>({id,label:soT(en,ar),get,...(id==='status'?{values:true}:{})}));
+function poFound(){return lsList('po',poListFields(),soArr('purchaseOrders').slice().reverse(),p=>[p.no,poSupplier(p).name,poSource(p),poBuyer(p),p.supplierRef].join(' '));}
+function poRows(){return poFound().found;}
 function poSplitBase(base){
   // The existing screen holds the creation, edit, conditions and document cards; they stay available here.
   const full=base();let html=full;const head=pageHead('Purchase orders','po'),at=html.indexOf(head);if(at>=0)html=html.slice(0,at)+html.slice(at+head.length);
@@ -77,17 +76,20 @@ function poSplitBase(base){
   return {top:html.slice(0,cut),bottom:end>0?html.slice(end+'</table></div>'.length):''};
 }
 function vPurchaseOrdersList(base){
-  const rows=poRows(),pages=Math.max(1,Math.ceil(rows.length/PO_PAGE));poUi.page=Math.min(poUi.page,pages-1);
-  const slice=rows.slice(poUi.page*PO_PAGE,(poUi.page+1)*PO_PAGE),from=rows.length?poUi.page*PO_PAGE+1:0,to=poUi.page*PO_PAGE+slice.length;
+  const {spec,found:rows}=poFound(),grouped=lsActiveGroups(lsState('po').f,spec).length>0,sig=JSON.stringify(lsState('po').f);
+  if(poUi.sig!==undefined&&poUi.sig!==sig)poUi.page=0;poUi.sig=sig;
+  const pages=grouped?1:Math.max(1,Math.ceil(rows.length/PO_PAGE));poUi.page=Math.max(0,Math.min(poUi.page,pages-1));
+  const slice=grouped?rows:rows.slice(poUi.page*PO_PAGE,(poUi.page+1)*PO_PAGE),from=rows.length?poUi.page*PO_PAGE+1:0,to=poUi.page*PO_PAGE+slice.length;
   const parts=poSplitBase(base);if(parts.editor!=null)return parts.editor;
   const {top,bottom}=parts;
-  const body=slice.map(p=>{const b=poBuyer(p),acts=(p.notes||[]).length;return `<tr class="so-row" tabindex="0" data-po="${esc(p.id)}" onclick="poOpen('${esc(p.id)}')" onkeydown="if(event.key==='Enter')poOpen('${esc(p.id)}')">
+  const line=p=>{const b=poBuyer(p),acts=(p.notes||[]).length;return `<tr class="so-row" tabindex="0" data-po="${esc(p.id)}" onclick="poOpen('${esc(p.id)}')" onkeydown="if(event.key==='Enter')poOpen('${esc(p.id)}')">
     <td class="so-chk" onclick="event.stopPropagation()"><input type="checkbox" aria-label="${esc(p.no)}"></td><td><b>${esc(p.no)}</b></td><td>${esc(p.deliveryDate||p.deadline||p.date||'')}</td><td>${esc(poSupplier(p).name||'')}</td>
     <td>${b?`<span class="so-avatar" style="background:#b02a5b">${esc(soInitials(b))}</span> ${esc(b)}`:'<span class="muted">—</span>'}</td><td>${esc(poSource(p)||'—')}</td><td>🕓${acts?` <small>${acts}</small>`:''}</td>
-    <td class="n">${fmt(p.total??p.net)} ${soT('SAR','ر.س')}</td><td>${soPill(poBillingStatus(p))}</td></tr>`;}).join('')||`<tr><td colspan="9" class="muted">${esc(soT('No purchase orders yet','لا توجد أوامر شراء بعد'))}</td></tr>`;
+    <td class="n">${fmt(p.total??p.net)} ${soT('SAR','ر.س')}</td><td>${soPill(poBillingStatus(p))}</td></tr>`;};
+  const body=(grouped?lsTree('po',spec,rows).map(x=>x.head!==undefined?lsHeadRow('po',x,9):line(x.record)).join(''):slice.map(line).join(''))||`<tr><td colspan="9" class="muted">${esc(soT('No purchase orders yet','لا توجد أوامر شراء بعد'))}</td></tr>`;
   return `<div class="od-head">${erpModuleWrite('purchase')?`<button type="button" onclick="toggleNew('po')">${esc(showing('po')?soT('Close','إغلاق'):soT('New','جديد'))}</button>`:''}
     <h2>${esc(soT('Purchase Orders','أوامر الشراء'))}</h2>
-    <label class="od-search">🔍<input type="search" value="${esc(poUi.q)}" placeholder="${esc(soT('Search reference, vendor, source document or buyer','ابحث بالمرجع أو المورد أو المستند المصدر أو المشتري'))}" oninput="poUi.q=this.value;poUi.page=0;soListRefresh()"></label>
+    ${lsBar('po',spec,soArr('purchaseOrders'),typing=>typing?soListRefresh():render(),soT('Search reference, vendor, source document or buyer','ابحث بالمرجع أو المورد أو المستند المصدر أو المشتري'))}
     <span class="od-pager">${from}-${to} / ${rows.length}<button type="button" class="ghost" ${poUi.page<=0?'disabled':''} onclick="poUi.page--;render()" aria-label="${esc(soT('Previous','السابق'))}">‹</button><button type="button" class="ghost" ${poUi.page+1>=pages?'disabled':''} onclick="poUi.page++;render()" aria-label="${esc(soT('Next','التالي'))}">›</button></span></div>
   ${top}
   <div class="card od-card"><table class="od-table" data-po-list><thead><tr><th class="so-chk"></th><th>${esc(soT('Reference','المرجع'))}</th><th>${esc(soT('Order Deadline','موعد الأمر'))}</th><th>${esc(soT('Vendor','المورد'))}</th><th>${esc(soT('Buyer','المشتري'))}</th><th>${esc(soT('Source Document','المستند المصدر'))}</th><th>${esc(soT('Activities','الأنشطة'))}</th><th class="n">${esc(soT('Total','الإجمالي'))}</th><th>${esc(soT('Billing Status','حالة الفوترة'))}</th></tr></thead><tbody>${body}</tbody></table>

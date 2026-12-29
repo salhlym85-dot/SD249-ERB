@@ -7,6 +7,8 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),asse
 const repo=path.resolve(__dirname,'..'),OUT=process.env.UI_OUTPUT||'';
 process.env.DATA_DIR=fs.mkdtempSync(path.join(os.tmpdir(),'prf-window-'));process.env.NODE_ENV='test';process.env.SECURE_COOKIES='0';
 const {server}=require(repo+'/server/server');const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
+// Status is ticked in the search menu.
+const pickStatus=async(p,k,v)=>{await p.evaluate(([k,v])=>{const f=lsState(k).f;if(v)f.values.status=[v];else delete f.values.status;render();},[k,v]);};
 const password='UI-test-Sumou-2026';
 (async()=>{
  await new Promise(d=>server.listen(0,'127.0.0.1',d));const base='http://127.0.0.1:'+server.address().port;
@@ -37,8 +39,8 @@ const password='UI-test-Sumou-2026';
  assert.equal((await p.locator('[data-av-list] thead').innerText()).replace(/\s+/g,' ').trim(),'Request Date Requested by Purpose Lines Estimate Needed by PO / RFQ Status');
  assert.equal(await p.locator('[data-av-list] tbody button').count(),0,'no buttons on rows');
  assert.match((await p.locator('.prq-sum').innerText()).replace(/\s+/g,' '),/Waiting approval: 32 57,600\.00 Approved, to order: 32 57,600\.00 Sent for quotes: 0 PO raised: 0/);
- await p.locator('select.av-filter').nth(0).selectOption('Waiting approval');assert.ok(await p.evaluate(()=>avRows('prf').length===32));
- await p.locator('select.av-filter').nth(0).selectOption('');
+ await pickStatus(p,'prf','Waiting approval');assert.ok(await p.evaluate(()=>avRows('prf').length===32));
+ await pickStatus(p,'prf','');
  await p.evaluate(()=>{avState('prf').page=1;render();});const rowId=await p.locator('tr[data-av]').nth(4).getAttribute('data-av');
  await p.locator('tr[data-av]').nth(4).focus();await p.keyboard.press('Enter');await p.locator('#app .od-title h1').waitFor();
  await p.locator('.od-crumb button',{hasText:'Purchase requests'}).click();await p.waitForTimeout(150);

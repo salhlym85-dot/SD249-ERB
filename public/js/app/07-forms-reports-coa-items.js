@@ -483,7 +483,7 @@ function xlsCard(el){
   const cols=head.map((h,i)=>i).filter(i=>!['actions','print','record payment'].includes(head[i].textContent.trim().toLowerCase()));
   const H=cols.map(i=>head[i].textContent.trim());
   const N=cols.map((i,k)=>head[i].classList.contains('n')?k:-1).filter(k=>k>=0);
-  const body=trs.slice(1).filter(tr=>tr.style.display!=='none'&&!tr.classList.contains('tot')&&!tr.querySelector('td[colspan]'));
+  const body=trs.slice(1).filter(tr=>tr.style.display!=='none'&&!tr.dataset.lsHead&&!tr.classList.contains('tot')&&!tr.querySelector('td[colspan]'));
   const rows=body.map(tr=>cols.map((i,k)=>{
     const td=tr.children[i];
     if(!td||td.querySelector('button,select,input,form,a')) return '';

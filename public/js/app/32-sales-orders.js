@@ -96,28 +96,30 @@ function soRelated(s){
 }
 
 /* ---- list ---- */
-function soRows(){
-  const q=soUi.q.trim().toLowerCase();
-  return soArr('salesOrders').slice().reverse().filter(s=>!q||[s.no,custName(s.customerId),s.cpoNo,soPerson(s)].join(' ').toLowerCase().includes(q));
-}
+const soListFields=()=>[['no','Number','الرقم',s=>s.no],['date','Order Date','تاريخ الأمر',s=>s.date],['cust','Customer','العميل',s=>custName(s.customerId)],['cpo','Customer PO','أمر شراء العميل',s=>s.cpoNo],['person','Salesperson','المندوب',s=>soPerson(s)],['project','Project','المشروع',s=>(S.projects||[]).find(p=>p.id===s.projectId)?.name],['status','Status','الحالة',s=>s.status],['total','Total','الإجمالي',s=>fmt(s.total)]].map(([id,en,ar,get])=>({id,label:soT(en,ar),get,...(id==='status'?{values:true}:{})}));
+function soFound(){return lsList('so',soListFields(),soArr('salesOrders').slice().reverse(),s=>[s.no,custName(s.customerId),s.cpoNo,soPerson(s)].join(' '));}
+function soRows(){return soFound().found;}
 function vSalesOrdersList(base){
-  const rows=soRows(),pages=Math.max(1,Math.ceil(rows.length/SO_PAGE));soUi.page=Math.min(soUi.page,pages-1);
-  const slice=rows.slice(soUi.page*SO_PAGE,(soUi.page+1)*SO_PAGE);
+  const {spec,found:rows}=soFound(),grouped=lsActiveGroups(lsState('so').f,spec).length>0,sig=JSON.stringify(lsState('so').f);
+  if(soUi.sig!==undefined&&soUi.sig!==sig)soUi.page=0;soUi.sig=sig;
+  const pages=grouped?1:Math.max(1,Math.ceil(rows.length/SO_PAGE));soUi.page=Math.max(0,Math.min(soUi.page,pages-1));
+  const slice=grouped?rows:rows.slice(soUi.page*SO_PAGE,(soUi.page+1)*SO_PAGE);
   const from=rows.length?soUi.page*SO_PAGE+1:0,to=soUi.page*SO_PAGE+slice.length;
   let form=(draft.wfEdit||ui.wfDirect?wfOrderForm('so',soArr('salesOrders').find(x=>x.id===draft.wfEdit)):'')+(typeof g1SoPOCard==='function'?g1SoPOCard():'')+(typeof wfRelatedCard==='function'?wfRelatedCard():'');
   if(showing('so')&&!draft.wfEdit&&!ui.wfDirect)form=base();
   if(form)return `<div class="od-head"><button onclick="ui.newOpen.so=false;ui.wfDirect=false;ui.g1po=null;draft.wfEdit='';draft.wfRelated=null;render()">← ${soT('Sales Orders','أوامر البيع')}</button>${showing('so')&&!ui.wfDirect&&!draft.wfEdit&&g1Cfg().allowDirectSO&&erpModuleWrite('sales')?'<button class="ghost" onclick="wfDirectSO()">'+ERPText.text('New direct sales order')+'</button>':''}</div>${form}`;
-  const body=slice.map(s=>{
+  const line=s=>{
     const person=soPerson(s),acts=typeof saCount==='function'?saCount('soId',s.id):0;
     return `<tr class="so-row" tabindex="0" data-so="${esc(s.id)}" onclick="soOpen('${esc(s.id)}')" onkeydown="if(event.key==='Enter')soOpen('${esc(s.id)}')">
       <td class="so-chk" onclick="event.stopPropagation()"><input type="checkbox" aria-label="${esc(s.no)}"></td><td><b>${esc(s.no)}</b></td><td>${esc(s.date||'')}</td><td>${esc(custName(s.customerId))}</td><td>${esc((typeof soProjectLabel==='function'?soProjectLabel(s):'')||'—')}</td>
       <td>${person?`<span class="so-avatar">${esc(soInitials(person))}</span> ${esc(person)}`:'<span class="muted">—</span>'}</td>
       <td title="${esc(soT('Open activities','الأنشطة المفتوحة'))}">🕓${acts?` <small>${acts}</small>`:''}</td><td class="n">${fmt(s.total)} ${soT('SAR','ر.س')}</td><td>${soPill(soInvoiceStatus(s))}</td></tr>`;
-  }).join('')||`<tr><td colspan="9" class="muted">${esc(soT('No sales orders yet','لا توجد أوامر بيع بعد'))}</td></tr>`;
+  };
+  const body=(grouped?lsTree('so',spec,rows).map(x=>x.head!==undefined?lsHeadRow('so',x,9):line(x.record)).join(''):slice.map(line).join(''))||`<tr><td colspan="9" class="muted">${esc(soT('No sales orders yet','لا توجد أوامر بيع بعد'))}</td></tr>`;
   return `<div class="od-head">
     ${erpModuleWrite('sales')?`<button type="button" data-so-new onclick="ui.wfDirect=!ui.wfDirect;draft.wfEdit='';ui.newOpen.so=false;render()">${esc(ui.wfDirect?soT('Close','إغلاق'):soT('New','جديد'))}</button>`:''}
     <h2>${esc(soT('Sales Orders','أوامر البيع'))}</h2>
-    <label class="od-search">🔍<input type="search" value="${esc(soUi.q)}" placeholder="${esc(soT('Search number, customer, customer PO or salesperson','ابحث بالرقم أو العميل أو أمر شراء العميل أو المندوب'))}" oninput="soUi.q=this.value;soUi.page=0;soListRefresh()"></label>
+    ${lsBar('so',spec,soArr('salesOrders'),typing=>typing?soListRefresh():render(),soT('Search number, customer, customer PO or salesperson','ابحث بالرقم أو العميل أو أمر شراء العميل أو المندوب'))}
     <span class="od-pager">${from}-${to} / ${rows.length}<button type="button" class="ghost" ${soUi.page<=0?'disabled':''} onclick="soUi.page--;render()" aria-label="${esc(soT('Previous','السابق'))}">‹</button><button type="button" class="ghost" ${soUi.page+1>=pages?'disabled':''} onclick="soUi.page++;render()" aria-label="${esc(soT('Next','التالي'))}">›</button></span></div>
   ${form}
   <div class="card od-card"><table class="od-table" data-so-list><thead><tr><th class="so-chk"></th><th>${esc(soT('Number','الرقم'))}</th><th>${esc(soT('Order Date','تاريخ الأمر'))}</th><th>${esc(soT('Customer','العميل'))}</th><th>${esc(soT('Project','المشروع'))}</th><th>${esc(soT('Salesperson','المندوب'))}</th><th>${esc(soT('Activities','الأنشطة'))}</th><th class="n">${esc(soT('Total','الإجمالي'))}</th><th>${esc(soT('Invoice Status','حالة الفوترة'))}</th></tr></thead><tbody>${body}</tbody></table>

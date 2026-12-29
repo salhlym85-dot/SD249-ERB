@@ -102,18 +102,22 @@ function linkLeadQuote(leadId,q){
 }
 
 /* ---- CRM kanban board, drawer, WhatsApp ---- */
-ui.crmView=ui.crmView||'board'; ui.crmQ=ui.crmQ||''; ui.crmDrawer=ui.crmDrawer||'';
+ui.crmView=ui.crmView||'board'; ui.crmDrawer=ui.crmDrawer||'';
 function crmWaLink(phone){
   let d=String(phone||'').replace(/[^0-9]/g,''); if(!d) return '';
   if(d.startsWith('00')) d=d.slice(2); else if(d.startsWith('05')&&d.length===10) d='966'+d.slice(1); else if(d.startsWith('0')) d='966'+d.slice(1);
   return 'https://wa.me/'+d;
 }
-function crmSearch(v){ ui.crmQ=v; render(); const el=document.getElementById('crmQ'); if(el){ el.focus(); el.setSelectionRange(v.length,v.length); } }
 function crmSetView(v){ ui.crmView=v; render(); }
-function crmMatches(l){ const q=String(ui.crmQ||'').trim().toLowerCase(); return !q||[l.name,l.contact,l.phone,l.email,l.notes,l.source].join(' ').toLowerCase().includes(q); }
+// The board is already laid out by stage, so the search bar filters it and does not group it.
+function crmSpec(){const stage=k=>CRM_STAGES.find(x=>x[0]===k)?.[1]||k;
+  return lsSpec(crmList(),[['name','Name','الاسم',l=>l.name],['contact','Contact','جهة الاتصال',l=>l.contact],['source','Source','المصدر',l=>l.source],['stage','Stage','المرحلة',l=>ERPText.text(stage(l.stage))],['follow','Follow-up','المتابعة',l=>l.followUp,'date'],['value','Value','القيمة',l=>fmt(Number(l.value)||0),'num']].map(([id,en,ar,get,type])=>({id,label:lsT(en,ar),get,group:false,...(type?{type}:{}),...(id==='source'||id==='stage'?{values:true}:{})})),{text:l=>[l.phone,l.email,l.notes].join(' ')});}
+let crmShown=null;
+function crmMatches(l){return !crmShown||crmShown.has(l.id);}
+function crmFound(){const spec=crmSpec(),f=lsState('crm').f;crmShown=new Set(crmList().filter(l=>lsMatch(f,spec,l)).map(l=>l.id));return spec;}
 function crmToolbar(){
   return `<div class="bar" style="margin:6px 0 10px"><div class="inline"><button type="button" class="${ui.crmView==='list'?'ghost':''}" onclick="crmSetView('board')">${ERPText.markupLabel("Board")}</button><button type="button" class="${ui.crmView==='list'?'':'ghost'}" onclick="crmSetView('list')">${ERPText.markupLabel("List")}</button></div><span style="flex:1"></span>
-    <input id="crmQ" type="search" placeholder="Search leads, contacts, companies…" value="${esc(ui.crmQ)}" oninput="crmSearch(this.value)" style="min-width:260px"></div>`;
+    ${lsBar('crm',crmFound(),crmList(),typing=>typing?soListRefresh():render(),lsT('Search leads, contacts, companies…','ابحث عن العملاء المحتملين…'))}</div>`;
 }
 function crmBoardHtml(){
   const t=today(), col={new:'#3b82f6',contacted:'#f59e0b',quoted:'#8b5cf6',won:'#10b981',lost:'#9ca3af'};

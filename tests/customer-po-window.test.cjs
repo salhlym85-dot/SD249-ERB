@@ -9,6 +9,8 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),asse
 const repo=path.resolve(__dirname,'..'),OUT=process.env.UI_OUTPUT||'';
 process.env.DATA_DIR=fs.mkdtempSync(path.join(os.tmpdir(),'cpo-window-'));process.env.NODE_ENV='test';process.env.SECURE_COOKIES='0';
 const {server}=require(repo+'/server/server');const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
+// Status is ticked in the search menu.
+const pickStatus=async(p,k,v)=>{await p.evaluate(([k,v])=>{const f=lsState(k).f;if(v)f.values.status=[v];else delete f.values.status;render();},[k,v]);};
 const password='UI-test-Sumou-2026';
 (async()=>{
  await new Promise(d=>server.listen(0,'127.0.0.1',d));const base='http://127.0.0.1:'+server.address().port;
@@ -47,7 +49,7 @@ const password='UI-test-Sumou-2026';
  await p.evaluate(()=>go('cpo','sales'));
  assert.equal((await p.locator('[data-av-list] thead').innerText()).replace(/\s+/g,' ').trim(),'System no. Customer PO no. Customer Validity Total Sales orders Status');
  assert.equal(await p.locator('[data-av-list] tbody button').count(),0,'no buttons on rows');
- await p.locator('select.av-filter').nth(0).selectOption('Confirmed');await p.locator('select.av-filter').nth(1).selectOption('c2');await p.locator('select.av-filter').nth(2).selectOption('old');
+ await pickStatus(p,'cpo','Confirmed');await p.locator('select.av-filter').nth(0).selectOption('c2');await p.locator('select.av-filter').nth(1).selectOption('old');
  const filtered=await p.evaluate(()=>avRows('cpo').map(r=>r.id));assert.equal(filtered.length,250);
  assert.ok(await p.evaluate(ids=>ids.every(id=>{const o=S.customerPos.find(x=>x.id===id);return o.customerId==='c2'&&wfConfirmed(o);}),filtered));
  await p.evaluate(()=>{avState('cpo').page=2;render();});
@@ -56,7 +58,7 @@ const password='UI-test-Sumou-2026';
  assert.match(await p.locator('.od-crumb .od-pager').innerText(),/^191 \/ 250/);
  await p.locator('.od-crumb .od-pager button').nth(1).click();assert.equal(await p.evaluate(()=>avState('cpo').open),filtered[191]);
  await p.locator('.od-crumb button',{hasText:'Customer POs'}).click();await p.waitForTimeout(150);
- assert.deepEqual(await p.evaluate(()=>{const s=avState('cpo');return [s.page,s.st,s.customer,s.sort,document.activeElement?.dataset?.av];}),[2,'Confirmed','c2','old',filtered[191]]);
+ assert.deepEqual(await p.evaluate(()=>{const s=avState('cpo');return [s.page,(lsState('cpo').f.values.status||[''])[0],s.customer,s.sort,document.activeElement?.dataset?.av];}),[2,'Confirmed','c2','old',filtered[191]]);
  const download=p.waitForEvent('download');await p.locator('.av-toolbar button',{hasText:'Export Excel'}).click();
  const xl=require('./xlsx-read.cjs')(await (await download).path());
  assert.equal(xl.length,251);assert.equal(xl[1][0],await p.evaluate(id=>S.customerPos.find(x=>x.id===id).no,filtered[0]));

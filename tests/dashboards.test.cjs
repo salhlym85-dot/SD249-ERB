@@ -90,7 +90,7 @@ const password='UI-test-Sumou-2026';
  const quick=['prf','rfq','po','grn','sts','tobill','bill','payout','payreq','parties','items','apflow','prep','pflow'];
  for(const v of quick){await p.evaluate(()=>go('pdash','purchase'));await p.locator(`[data-db-quick="${v}"]`).click();assert.equal(await p.evaluate(()=>view),v,'quick access '+v);}
  await p.evaluate(()=>go('pdash','purchase'));await p.locator('.st-priority-row',{hasText:'Purchase requests waiting approval'}).click();
- assert.deepEqual(await p.evaluate(()=>[view,avState('prf').st]),['prf','Waiting approval']);
+ assert.deepEqual(await p.evaluate(()=>[view,lsState('prf').f.values.status]),['prf',['Waiting approval']]);
  if(OUT){await p.evaluate(()=>{dbUi.purchase.tab='all';go('pdash','purchase');});await p.screenshot({path:path.join(OUT,'purchase-dashboard.png'),fullPage:true});}
  console.log('PASS purchase dashboard: 8 cards from the documents, spend by vendor, billing status, needs attention, 14 quick-access sections, tabs, row opens the PO');
 

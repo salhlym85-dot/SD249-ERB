@@ -105,7 +105,7 @@ const password='UI-test-Sumou-2026';
   assert.equal(await flush(p),null,'lost quotation accepted by the server');
   await p.evaluate(()=>{avBack('qt');avState('qt').st='Lost';render();});
   assert.equal(await p.locator('#app tr[data-av]').count(),1,'Lost is a list status');
-  await p.evaluate(()=>{avState('qt').st='';render();});
+  await p.evaluate(()=>{delete lsState('qt').f.values.status;render();});
   await p.evaluate(id=>avOpen('qt',id),ids.q1);await click(p,'Reopen as draft');
   assert.deepEqual(await p.evaluate(id=>{const q=S.quotations.find(x=>x.id===id);return [q.status,q.closeReason||''];},ids.q1),['draft','']);
   promptAnswer='Customer project postponed';await click(p,'Cancel quotation');

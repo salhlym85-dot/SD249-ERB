@@ -7,6 +7,8 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),asse
 const repo=path.resolve(__dirname,'..'),OUT=process.env.UI_OUTPUT||'';
 process.env.DATA_DIR=fs.mkdtempSync(path.join(os.tmpdir(),'cts-window-'));process.env.NODE_ENV='test';process.env.SECURE_COOKIES='0';
 const {server}=require(repo+'/server/server');const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
+// Status is ticked in the search menu.
+const pickStatus=async(p,k,v)=>{await p.evaluate(([k,v])=>{const f=lsState(k).f;if(v)f.values.status=[v];else delete f.values.status;render();},[k,v]);};
 const password='UI-test-Sumou-2026';
 (async()=>{
  await new Promise(d=>server.listen(0,'127.0.0.1',d));const base='http://127.0.0.1:'+server.address().port;
@@ -45,8 +47,8 @@ const password='UI-test-Sumou-2026';
  await p.evaluate(()=>go('cts','sales'));
  assert.equal((await p.locator('[data-av-list] thead').innerText()).replace(/\s+/g,' ').trim(),'No. Customer Sales order Period Rows Quantity Approval reference Invoice Status');
  assert.equal(await p.locator('[data-av-list] tbody button').count(),0,'no buttons on rows');
- await p.locator('select.av-filter').nth(0).selectOption('Approved');assert.ok(await p.evaluate(()=>avRows('cts').length===31&&avRows('cts').every(r=>r.rec.status==='approved')));
- await p.locator('select.av-filter').nth(0).selectOption('');
+ await pickStatus(p,'cts','Approved');assert.ok(await p.evaluate(()=>avRows('cts').length===31&&avRows('cts').every(r=>r.rec.status==='approved')));
+ await pickStatus(p,'cts','');
  await p.evaluate(()=>{avState('cts').page=1;render();});const rowId=await p.locator('tr[data-av]').nth(2).getAttribute('data-av');
  await p.locator('tr[data-av]').nth(2).focus();await p.keyboard.press('Enter');await p.locator('#app .od-title h1').waitFor();
  await p.locator('.od-crumb button',{hasText:'Customer timesheets'}).click();await p.waitForTimeout(150);
