@@ -221,10 +221,12 @@ function qtDocxBlob(d){
   const desc=l=>(l.descAr?T(l.descAr,{sz:19,align:'left'}):'')+t19(l.desc);
   const price=v=>money(v,{sz:19,align:'right'});
   const mob=v=>v?(isNaN(Number(v))?t19(v,'center'):money(Number(v),{sz:19,align:'center'})):t19('N/A','center');
+  // Brand and Lead time print only when at least one line has them.
+  const mt=quotationMaterialColumns(d);
   const priceTbl=isMT
-    ?grid(['Sl no.','Product','Brand','Quantity','UOM','Price','Total price'],share([7,35,10,10,12,12,14]),['center','left','center','center','center','right','right'],
-      [...d.lines.map((l,i)=>[t19(String(i+1),'center'),desc(l),t19(l.brand||'','center'),t19(l.qty,'center'),t19(commercialUnitLabel(l.unit),'center'),price(l.price),price(r2(Number(l.qty)*Number(l.price)))]),
-       ...(d.transport?[[t19(''),t19(ERPText.text('Transportation charges')),t19(''),t19(''),t19(''),t19(''),price(d.transport)]]:[])])
+    ?grid(mt.map(c=>c.title),share(mt.map(c=>c.w)),mt.map(c=>c.align),
+      [...d.lines.map((l,i)=>mt.map(c=>c.key==='product'?desc(l):c.key==='price'||c.key==='total'?price(c.value(l,i)):t19(String(c.value(l,i)),c.align))),
+       ...(d.transport?[mt.map(c=>c.key==='product'?t19(ERPText.text('Transportation charges')):c.key==='total'?price(d.transport):t19(''))]:[])])
     :grid(['Sl no.','Description','UOM','Price','Mob de mob'],share([9,48.5,10,18,14.5]),['center','left','center','right','center'],
       d.lines.map((l,i)=>[t19(String(i+1),'center'),desc(l),t19(commercialUnitLabel(l.unit,true),'center'),price(l.price),mob(l.mob)]));
   const totalRow=(label,v,grand)=>{const o=grand?{fill:NAVY,pad:80,valign:'center'}:{borders:{bottom:RULE},pad:50};const c=grand?'FFFFFF':INK,sz=grand?22:19;
@@ -505,6 +507,18 @@ function qtTermItem(text){
   const m=String(text).match(/^([^:\n]{2,60}:)(\s[\s\S]*)$/);
   return m?'<b>'+esc(m[1])+'</b>'+commercialTermHtml(m[2]):commercialTermHtml(String(text));
 }
+// Columns of the material quotation, shared by the PDF / preview and Word. Product takes the space that is left.
+function quotationMaterialColumns(d){
+  const has=k=>(d.lines||[]).some(l=>String(l[k]||'').trim()),lead=has('leadTime');
+  const col=(key,title,w,align,value)=>({key,title,w,align,value});
+  const cols=[col('sl','Sl no.',7,'center',(l,i)=>i+1),col('product','Product',0,'left'),
+    ...(has('brand')?[col('brand','Brand',10,'center',l=>l.brand||'')]:[]),
+    col('qty','Quantity',lead?8:10,'center',l=>l.qty),col('uom','UOM',lead?8:12,'center',l=>commercialUnitLabel(l.unit)),
+    ...(lead?[col('lead','Lead time',11,'center',l=>l.leadTime||'')]:[]),
+    col('price','Price',12,'right',l=>l.price),col('total','Total price',14,'right',l=>r2(Number(l.qty)*Number(l.price)))];
+  cols[1].w=100-cols.reduce((n,c)=>n+c.w,0);
+  return cols;
+}
 function qtHtml(d){
   d=customerCopy(d);
   const cfg=qtCfg(), cu=custById(d.customerId)||{}, ct=d.contact||cfg.contacts[0]||{name:'',title:'',email:''};
@@ -514,8 +528,10 @@ function qtHtml(d){
   const mob=v=>v?(isNaN(Number(v))?esc(v):money(Number(v))):'N/A';
   const th=(cls,w,t)=>`<th class="${cls}" style="width:${w}%">${L(t)}</th>`;
   const eqTable=`<table class="qt-items"><thead><tr>${th('c',9,'Sl no.')}${th('',48.5,'Description')}${th('c',10,'UOM')}${th('r',18,'Price')}${th('c',14.5,'Mob de mob')}</tr></thead><tbody>${d.lines.map((l,i)=>`<tr><td class="c">${i+1}</td><td>${desc(l)}</td><td class="c">${esc(commercialUnitLabel(l.unit,true))}</td><td class="r">${money(l.price)}</td><td class="c">${mob(l.mob)}</td></tr>`).join('')}</tbody></table>`;
-  const tRow=d.transport?`<tr><td class="c"></td><td>${L('Transportation charges')}</td><td></td><td></td><td></td><td></td><td class="r">${money(d.transport)}</td></tr>`:'';
-  const mtTable=`<table class="qt-items"><thead><tr>${th('c',7,'Sl no.')}${th('',35,'Product')}${th('c',10,'Brand')}${th('c',10,'Quantity')}${th('c',12,'UOM')}${th('r',12,'Price')}${th('r',14,'Total price')}</tr></thead><tbody>${d.lines.map((l,i)=>`<tr><td class="c">${i+1}</td><td>${desc(l)}</td><td class="c">${esc(l.brand||'')}</td><td class="c">${esc(l.qty)}</td><td class="c">${esc(commercialUnitLabel(l.unit))}</td><td class="r">${money(l.price)}</td><td class="r">${money(r2(Number(l.qty)*Number(l.price)))}</td></tr>`).join('')}${tRow}</tbody></table>`;
+  const mt=quotationMaterialColumns(d),mtCls=c=>c.align==='right'?'r':c.align==='center'?'c':'';
+  const mtCell=(c,l,i)=>c.key==='product'?desc(l):c.key==='price'||c.key==='total'?money(c.value(l,i)):esc(c.value(l,i));
+  const tRow=d.transport?`<tr>${mt.map(c=>`<td class="${mtCls(c)}">${c.key==='product'?L('Transportation charges'):c.key==='total'?money(d.transport):''}</td>`).join('')}</tr>`:'';
+  const mtTable=`<table class="qt-items"><thead><tr>${mt.map(c=>th(mtCls(c),c.w,c.title)).join('')}</tr></thead><tbody>${d.lines.map((l,i)=>`<tr>${mt.map(c=>`<td class="${mtCls(c)}">${mtCell(c,l,i)}</td>`).join('')}</tr>`).join('')}${tRow}</tbody></table>`;
   const tot=(label,v,grand)=>`<tr${grand?' class="grand"':''}><td>${L(label)}</td><td>${money(v)}</td></tr>`;
   const totals=d.vatShow?`<table class="qt-totals"><tbody>${tot('Subtotal (excl. VAT)',d.net)}${tot('VAT',d.vat)}${tot('Grand total (incl. VAT)',d.total,true)}</tbody></table>`:'';
   const tsBlock=(d.useTimesheet&&d.timesheet&&d.timesheet.length)?`<div class="qt-sub">${L('Timesheet')}</div><table class="qt-items"><thead><tr><th>${L('Date')}</th><th>${L('Equipment')}</th><th>${L('Basis')}</th><th class="r">${L('Qty')}</th><th class="r">${L('Rate')}</th><th class="r">${L('Amount')}</th><th>${L('Remarks')}</th></tr></thead><tbody>${d.timesheet.map(r=>`<tr><td>${r.date}</td><td>${esc(r.equipment)}</td><td>${BASIS_LABEL[r.basis]}</td><td class="r">${r.qty}</td><td class="r">${fmt(r.rate)}</td><td class="r">${fmt(r2(r.qty*r.rate))}</td><td>${esc(r.remarks||'')}</td></tr>`).join('')}</tbody></table>`:'';
