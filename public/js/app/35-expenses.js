@@ -278,7 +278,7 @@ if(typeof APPS!=='undefined'&&APPS.hr){
   for(const it of APPS.hr.items)if(it[0]==='hrexp')it[1]='Employee Expenses';
 }
 if(typeof ACC_MENU!=='undefined')for(const m of ACC_MENU)for(const it of m.items||[])if(it.l==='Employee Expenses')it.js="ddGo('hrexp')";
-if(typeof ACC_GROUP!=='undefined')ACC_GROUP.hrexp='trx';
+if(typeof ACC_GROUP!=='undefined')ACC_GROUP.hrexp='vend';
 // The HR menu normally hides screens that the Accounting menu also lists; this screen belongs to both.
 if(typeof displayedModuleMenu==='function'){const exMenuBase=displayedModuleMenu;displayedModuleMenu=function(app,v){return v==='hrexp'||exMenuBase(app,v);};}
 if(typeof cyCurrent==='function'){const exCyBase=cyCurrent;cyCurrent=function(v){return v==='hrexp'?null:exCyBase(v);};}
