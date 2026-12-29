@@ -11,8 +11,10 @@ import {makeValidator} from '../../server/zatca-xsd-node.mjs';
 import contract from '../../server/zatca-api-contract.js';
 import certificates from '../../server/zatca-certificate-inspection.js';
 import artifact from '../../server/zatca-returned-artifact.js';
+import csrTrial from './sandbox-csid-trial.cjs';
 
 const root='https://gw-fatoora.zatca.gov.sa/e-invoicing/developer-portal';
+const X509_URI='http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-x509-token-profile-1.0#X509v3';
 const operations=Object.freeze({complianceInvoice:{url:root+'/compliance/invoices',fields:'invoice,invoiceHash,uuid'},productionCsid:{url:root+'/production/csids',fields:'compliance_request_id'},clearance:{url:root+'/invoices/clearance/single',fields:'invoice,invoiceHash,uuid'}});
 // Consistent synthetic-only non-pattern CR examples, not claims of official registration.
 const seller={name:'Synthetic Sandbox Company',vatNo:'300000000000003',idScheme:'CRN',idNumber:'1093847265',
@@ -86,9 +88,9 @@ function sendOnce(req,operation){
   }catch{finish({status:null,value:null});}
  });
 }
-const gated=egsId=>process.env.GITHUB_ACTIONS==='true'&&process.env.GITHUB_REF==='refs/heads/dot/zatca-sandbox-standard-suite-20261229'&&process.env.GITHUB_RUN_ATTEMPT==='1'&&process.env.SUMOU_SANDBOX_SINGLE_TRIAL==='DOCUMENTED_SYNTHETIC_ONLY'&&egsId==='synthetic-standard-suite-compliance';
+const gated=egsId=>process.env.GITHUB_ACTIONS==='true'&&process.env.GITHUB_REF==='refs/heads/dot/zatca-sandbox-pcsid-association-20261229'&&process.env.GITHUB_RUN_ATTEMPT==='1'&&process.env.SUMOU_SANDBOX_SINGLE_TRIAL==='DOCUMENTED_SYNTHETIC_ONLY'&&egsId==='synthetic-pcsid-association-compliance';
 export function matchedSandboxPcsid(status,value,spki){
- if(status!==200||!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).some(k=>!['requestID','dispositionMessage','binarySecurityToken','secret','errors'].includes(k))||Object.hasOwn(value,'errors')&&value.errors!==null||
+ if(status!==200||!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).some(k=>!['requestID','dispositionMessage','binarySecurityToken','secret','errors','tokenType'].includes(k))||Object.hasOwn(value,'errors')&&value.errors!==null||Object.hasOwn(value,'tokenType')&&value.tokenType!==X509_URI||
   !Number.isSafeInteger(value.requestID)||value.requestID<=0||value.dispositionMessage!=='ISSUED'||typeof value.secret!=='string'||!value.secret.length||value.secret.length>2000||!/^[\x21-\x7e]+$/.test(value.secret))return null;
  try{const inspected=certificates.parseSandboxToken(value.binarySecurityToken,spki);return inspected.validity==='WITHIN_VALIDITY'?inspected:null;}catch{return null;}
 }
@@ -110,7 +112,7 @@ export async function runStandardSuite(issued,egsId,spki){
  }
  const req=contract.prepare('productionCsid','sandbox',{testOnly:true,egsId,credential,complianceRequestId:String(issued.requestID)});
  const pc=await sendOnce(req,'productionCsid'),proof=matchedSandboxPcsid(pc.status,pc.value,spki);
- console.log(JSON.stringify({operation:'SANDBOX_TEST_PCSID_ONLY',httpStatus:pc.status,disposition:pc.value?.dispositionMessage==='ISSUED'?'ISSUED':'NOT_VERIFIED',matched:!!proof,certificateFingerprint:proof?.certificateFingerprint??null,certificateValidity:proof?.validity??null,errorsNull:pc.value?.errors===null,productionEnabled:false}));
+ console.log(JSON.stringify({operation:'SANDBOX_TEST_PCSID_ONLY',httpStatus:pc.status,disposition:pc.value?.dispositionMessage==='ISSUED'?'ISSUED':'NOT_VERIFIED',matched:!!proof,certificateFingerprint:proof?.certificateFingerprint??null,certificateValidity:proof?.validity??null,errorsNull:pc.value?.errors===null,tokenTypeKnownX509:pc.value?.tokenType===X509_URI,shape:csrTrial.safeShape(pc.value,spki),productionEnabled:false}));
  if(!proof){console.log('CLEARANCE_TEST_HELD_PCSID_NOT_VERIFIED');return;}
  const c=createStandardCandidate({schemaDir,scenario:'material',icv:++icv,pih});
  console.log(JSON.stringify(describeCandidate(c)));
