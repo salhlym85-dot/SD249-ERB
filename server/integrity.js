@@ -383,7 +383,8 @@ function billFileIssues(next,old,user){
  }
  return out;
 }
-function guard(next,old,{strict=false,locks=true,user,onSalesApprovals,archived=null,storedProblem=null,fiscalReceiptPermit=null}={}){
+function guard(next,old,{strict=false,locks=true,user,onSalesApprovals,archived=null,storedProblem=null,fiscalReceiptPermit=null,advanceRecognitionPermit=null}={}){
+ require('./zatca-advance-recognition-record').guard(next,old,advanceRecognitionPermit);
  FiscalPostingReceipt.guard(next,old,fiscalReceiptPermit);
  const after=inspect(next);
  // Legacy defects remain visible and may be repaired; a write may never introduce more defects.

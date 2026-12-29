@@ -67,5 +67,26 @@
    if(r.date<=asOf){trade=safe(trade+cents(r.trade));retention=safe(retention+cents(r.retention));}}
   return {trade:trade/100,retention:retention/100,total:safe(trade+retention)/100};
  }
- return Object.freeze({rows,forInvoice,delta,statement,taxRows,refundDelta,sign,cents});
+ // Actual isolated accounting tax-point marker only. Never a 386 invoice,
+ // authority clearance, customer-deliverable document or an unissued plan.
+ function advanceRows(data,requireJournal=false){
+  const input=data?.fiscalAdvanceRecognitions;if(input===undefined)return {valid:[],invalid:[]};
+  if(!Array.isArray(input))return {valid:[],invalid:['invalid-advance-collection']};
+  const seen=new Set(),sourceIds=new Set(),receiptIds=new Set(),valid=[],invalid=[];
+  for(const a of input){try{
+   if(!a||a.mode!=='LOCAL_TEST_ONLY'||a.officialClearanceVerified!==false||!a.id||!a.sourceId||!a.receiptId||!a.customerId||!date(a.taxPoint)||seen.has(a.id)||sourceIds.has(a.sourceId)||receiptIds.has(a.receiptId))throw Error('Invalid or duplicate advance VAT recognition');
+   const net=cents(a.net),vat=cents(a.vat),gross=cents(a.gross),rate=cents(a.rate);
+   const exact=Number((BigInt(net)*BigInt(rate)+5000n)/10000n);
+   if(net<=0||rate<=0||safe(net+vat)!==gross||vat!==exact||!!a.journalId!==(vat>0))throw Error('Invalid advance VAT amounts');
+   if(requireJournal||Array.isArray(data.journal)&&data.journal.length){
+    const matching=arr(data.journal).filter(j=>j.id===a.journalId);
+    if(vat){const j=matching[0],lines=arr(j?.lines);if(matching.length!==1||j.source!=='ZATCA-LOCAL-ADV-VAT'||j.date!==a.taxPoint||j.reversedBy||j.reversalOf||lines.length!==2||!lines.some(l=>l.account==='2290'&&l.partner===a.customerId&&cents(l.debit)===vat&&cents(l.credit)===0)||!lines.some(l=>l.account==='2100'&&cents(l.credit)===vat&&cents(l.debit)===0))throw Error('Advance VAT journal differs');}
+   }
+   seen.add(a.id);sourceIds.add(a.sourceId);receiptIds.add(a.receiptId);valid.push(a);
+  }catch(e){invalid.push(a?.id||'invalid-advance');}}
+  return {valid,invalid};
+ }
+ function advanceTaxRows(data,from,to){const r=advanceRows(data,true);return {valid:r.valid.filter(a=>inRange(a.taxPoint,from,to)).map(a=>({id:a.id,date:a.taxPoint,sign:1,byCat:{S:{taxable:cents(a.net)/100,vat:cents(a.vat)/100}}})),invalid:r.invalid};}
+ function advanceStatement(data,customerId){return advanceRows(data).valid.filter(a=>a.customerId===customerId&&cents(a.vat)>0).map(a=>({date:a.taxPoint,type:'Journal entry',ref:a.id,desc:'Advance VAT tax point (local test, not a tax invoice)',jeId:a.journalId,debit:cents(a.vat)/100,credit:0}));}
+ return Object.freeze({rows,forInvoice,delta,statement,taxRows,refundDelta,advanceRows,advanceTaxRows,advanceStatement,sign,cents});
 });

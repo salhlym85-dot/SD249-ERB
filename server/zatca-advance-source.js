@@ -40,9 +40,14 @@ function draft(erp,draftId,today){
  if(p.snapshot.financial.lines.some(l=>l.category!=='S'||l.rate!==p.snapshot.financial.lines[0].rate))fail('Only a single standard VAT rate is supported by this accounting candidate');
  return {snapshot:p.snapshot,plan,customerId:p.source.customerId,supplyDate:p.snapshot.supplyDate};
 }
-function receiptEvidence(data,id,customerId,supplyDate,today){
+function receiptEvidence(data,id,customerId,supplyDate,today,{allowRecognizedHistory=false}={}){
  const r=one(data.payments,id,'Posted customer advance receipt');
- if(r.kind!=='in'||r.partnerId!==customerId||!validDate(r.date)||r.date>=supplyDate||r.date>today||r.date<data.fyStart||['lockDate','salesLock','taxLock'].some(k=>data.settings?.[k]&&r.date<=data.settings[k]))fail('Receipt must belong to the customer and precede supply in an open period');
+ const recognized=require('./zatca-advance-recognition-record').validate(data).filter(x=>x.customerId===customerId);
+ const verifiedHistorical=allowRecognizedHistory&&recognized.some(x=>x.receiptId===id&&x.taxPoint===r.date);
+ // Initially classifying/recognizing an advance requires an open receipt
+ // period. After immutable recognition, historical receipt evidence may
+ // remain in a closed VAT period while the final supply stays open.
+ if(r.kind!=='in'||r.partnerId!==customerId||!validDate(r.date)||r.date>=supplyDate||r.date>today||!verifiedHistorical&&(r.date<data.fyStart||['lockDate','salesLock','taxLock'].some(k=>data.settings?.[k]&&r.date<=data.settings[k])))fail('Receipt must belong to the customer and precede supply in an open period or verified recognized historical period');
  if(!Array.isArray(r.allocations)||r.allocations.length||r.directInvoice||arr(r.links).length||cents(r.advance,'advance')!==cents(r.amount,'amount')||cents(r.amount)<=0n)fail('Unallocated whole customer receipt required');
  if(arr(data.advanceApplications).some(x=>x.partnerId===customerId)||arr(data.advanceRefunds).some(x=>x.partnerId===customerId))fail('Earlier advance activity requires allocation reconciliation');
  const j=one(data.journal,r.jeId,'Posted customer advance journal');
@@ -55,12 +60,16 @@ function receiptEvidence(data,id,customerId,supplyDate,today){
  // historical allocations were consumed.
  const accountLiability=arr(data.journal).flatMap(x=>arr(x.lines)).filter(l=>l.account==='2290'&&(l.partner||l.partnerId)===customerId).reduce((n,l)=>n+cents(l.credit??0)-cents(l.debit??0),0n);
  const unallocated=arr(data.payments).filter(x=>x.kind==='in'&&x.partnerId===customerId).reduce((n,x)=>n+cents(x.advance??0),0n);
- if(accountLiability!==unallocated||gross>accountLiability)fail('Customer advance balance requires reconciliation');
+ const vatRecognized=recognized.reduce((n,x)=>n+cents(x.vat),0n),thisVat=recognized.filter(x=>x.receiptId===id).reduce((n,x)=>n+cents(x.vat),0n);
+ // The original gross receipt stays immutable; only the explicitly verified
+ // tax point reclassification moves its VAT out of 2290. Never treat the net
+ // liability as a second cash receipt or additional unallocated gross amount.
+ if(accountLiability!==unallocated-vatRecognized||gross-thisVat>accountLiability)fail('Customer advance balance requires reconciliation');
  return {receipt:r,journal:j,gross};
 }
-function prepareSource(erp,input,today=todaySaudi()){
+function prepareSource(erp,input,today=todaySaudi(),options={}){
  scope(input?.classification);
- const d=draft(erp,input.draftId,today),e=receiptEvidence(erp.data,input.receiptId,d.customerId,d.supplyDate,today);
+ const d=draft(erp,input.draftId,today),e=receiptEvidence(erp.data,input.receiptId,d.customerId,d.supplyDate,today,options);
  const rate=d.snapshot.financial.lines[0].rate,net=cents(input.taxable,'taxable'),vat=cents(input.vat,'VAT');
  if(net<=0n||net+vat!==e.gross||vat!==rounded({n:net*cents(rate,'rate'),d:10000n},0))fail('Receipt and exact taxable/VAT amount differ');
  const classification=structuredClone(input.classification);
@@ -70,10 +79,10 @@ function prepareSource(erp,input,today=todaySaudi()){
 function revalidateSource(erp,source,today=todaySaudi()){
  const d=draft(erp,source.draftId,today);
  if(source.customerId!==d.customerId||source.supplyDate!==d.supplyDate||source.partyHash!==Receipt.hash({seller:d.snapshot.seller,buyer:d.snapshot.buyer})||erp.meta.rev<source.sourceRevision)fail('Advance supply or party binding changed');
- const e=receiptEvidence(erp.data,source.receiptId,d.customerId,d.supplyDate,today);
+ const e=receiptEvidence(erp.data,source.receiptId,d.customerId,d.supplyDate,today,{allowRecognizedHistory:true});
  if(Receipt.hash(e.receipt)!==source.receiptHash||Receipt.hash(e.journal)!==source.receiptJournalHash)fail('Previously classified receipt or journal changed');
  if(source.rate!==d.snapshot.financial.lines[0].rate)fail('VAT rate changed; prior VAT settlement accounting requires review');
- const result=prepareSource(erp,{draftId:source.draftId,receiptId:source.receiptId,classification:source.classification,taxable:source.net,vat:source.vat},today).result;
+ const result=prepareSource(erp,{draftId:source.draftId,receiptId:source.receiptId,classification:source.classification,taxable:source.net,vat:source.vat},today,{allowRecognizedHistory:true}).result;
  if(Receipt.hash({...result,sourceRevision:source.sourceRevision})!==Receipt.hash(source))fail('Advance classification evidence changed');
  return d;
 }

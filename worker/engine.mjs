@@ -16,6 +16,7 @@ import Files from '../server/invoice-files.js';
 import YearArchive from '../server/year-archive.js';
 import ZatcaStore from '../server/zatca-store.js';
 import ZatcaAdvanceReservation from '../server/zatca-advance-reservation.js';
+import ZatcaAdvanceRecognitionRecord from '../server/zatca-advance-recognition-record.js';
 import ZatcaPreflight from '../server/zatca-erp-preflight.js';
 import ZatcaPreflightXml from '../server/zatca-preflight-xml.js';
 import ZatcaAccounting from '../server/zatca-accounting-plan.js';
@@ -193,13 +194,14 @@ export class ErpStore{
  }
  hasYear(year){return !!this.one('SELECT year FROM year_archives WHERE year=?',year);}
  deleteYear(year){this.tx(()=>{this.exec('DELETE FROM year_chunks WHERE year=?',year);this.exec('DELETE FROM year_archives WHERE year=?',year);this.files.year(year,null);});}
- commit(data,old,user,note,{strict=false,event='save',locks=!strict,guardUser=user,archived=null,fiscalReceiptPermit=null,localFiscalFinalize=null}={}){
+ commit(data,old,user,note,{strict=false,event='save',locks=!strict,guardUser=user,archived=null,fiscalReceiptPermit=null,localFiscalFinalize=null,advanceRecognitionPermit=null,localAdvanceFinalize=null}={}){
+  if(localAdvanceFinalize&&(!ZatcaAdvanceRecognitionRecord.isPermit(advanceRecognitionPermit)||typeof localAdvanceFinalize!=='function'||localFiscalFinalize))throw problem(403,'Local advance recognition test permit required');
   if(localFiscalFinalize&&(!FiscalPostingReceipt.isPermit(fiscalReceiptPermit)||typeof localFiscalFinalize!=='function'))throw problem(403,'Local fiscal test permit required');
   if(!validData(data))throw problem(400,'Not valid ERP data (chart of accounts or journal missing)');
   let salesApprovals=[];
   Requests.protectVouchers(this,old.data,data);
-  ZatcaAdvanceReservation.guard(this.zatca,data,old.meta.rev+1);
-  Integrity.guard(data,old.data,{strict,locks,storedProblem:f=>this.files.recordProblem(f),user:guardUser,archived,fiscalReceiptPermit,onSalesApprovals:records=>{salesApprovals=records;}});
+  ZatcaAdvanceReservation.guard(this.zatca,data,old.meta.rev+1,advanceRecognitionPermit);
+  Integrity.guard(data,old.data,{strict,locks,storedProblem:f=>this.files.recordProblem(f),user:guardUser,archived,fiscalReceiptPermit,advanceRecognitionPermit,onSalesApprovals:records=>{salesApprovals=records;}});
   const raw=Buffer.from(JSON.stringify(data),'utf8');if(raw.length>LIMITS.dataBytes)throw problem(413,'Company data exceeds the 12 MiB free deployment limit. Export a verified backup before migrating to a larger host.');
   const packed=attachments.packFiles(data);
   const payload=packed.files.size?Buffer.from(JSON.stringify(packed.snapshot),'utf8'):raw;
@@ -226,6 +228,7 @@ export class ErpStore{
    if(Date.now()-(this.swept||0)>3600e3){this.swept=Date.now();this.files.sweep(this.rows('SELECT rev FROM snapshots').map(r=>r.rev));}
    this.audit(event,user.username,'company','revision '+meta.rev);
    if(localFiscalFinalize)localFiscalFinalize(meta.rev);
+   if(localAdvanceFinalize)localAdvanceFinalize(meta.rev);
    for(const record of salesApprovals)this.audit('sales_control_override',user.username,record.ref,`${record.kind}: ${record.checks.join(', ')}; revision ${meta.rev}`);
   });
   return meta;

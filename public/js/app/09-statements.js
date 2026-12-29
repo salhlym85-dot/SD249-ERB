@@ -23,6 +23,7 @@ function partyEvents(kind,id){
     });
     S.creditNotes.filter(n=>n.customerId===id).forEach(n=>ev.push({date:n.issueDate,type:'Credit note',ref:n.no,desc:n.reason,debit:0,credit:n.total}));
     ev.push(...FiscalNoteReport.statement(S,id));
+    ev.push(...FiscalNoteReport.advanceStatement(S,id));
     for(const i of S.invoices.filter(i=>i.customerId===id&&i.localFiscalTestOnly))for(const r of i.fiscalRefunds||[])ev.push({date:r.date,type:'Credit note refund',ref:i.no,desc:'Fiscal credit refund',debit:r.amount,credit:0,jeId:r.jeId});
     S.invoices.filter(i=>i.customerId===id&&(i.refunds||[]).length).forEach(i=>(i.refunds||[]).forEach(r=>ev.push({date:r.date,type:'Credit note refund',ref:i.no,desc:'Refund paid to customer',debit:r.amount,credit:0})));
   }else{

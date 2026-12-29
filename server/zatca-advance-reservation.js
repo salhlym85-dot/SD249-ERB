@@ -38,6 +38,7 @@ function registerInside(store,env,input,actor,erp){
  if(old){const original=readSource(old);if(db.one('SELECT source_id FROM zatca_advance_source_cancellations WHERE source_id=?',id))fail('Unissued source classification was cancelled; separate review required');
   assertCurrent(erp,original);if(bodyHash({...s,sourceRevision:original.sourceRevision})!==bodyHash(original))fail('Receipt already classified with different advance evidence');return {sourceId:id,sourceHash:old.source_hash,erpRevision:original.sourceRevision,status:'UNISSUED_SOURCE_ALREADY_REGISTERED',...flags};}
  ensureRevision(erp,input.expectedRevision);
+ if(db.one('SELECT i.source_id FROM zatca_advance_recognition_intents i JOIN zatca_advance_sources s ON s.id=i.source_id WHERE s.company_id=? AND (s.receipt_id=? OR s.receipt_journal_id=?)',COMPANY,s.receiptId,s.receiptJournalId))fail('Advance receipt already has an isolated recognition intent');
  if(db.one("SELECT id FROM zatca_documents WHERE company_id=? AND business_id=? AND document_type='388' LIMIT 1",COMPANY,s.draftId))fail('Existing fiscal document requires separate advance reconciliation');
  if(activeForDraft(db,env,s.draftId).length)fail('Cancel active unissued reservation before changing source classification');
  if(sourcesForDraft(db,env,s.draftId).some(r=>readSource(r).classification.contractReference!==s.classification.contractReference))fail('Contract reference differs from earlier classified advances');
@@ -112,10 +113,11 @@ function cancelInside(store,env,input,actor,kind){
  if(!row)fail('Unissued advance record not found',404);if(isSource)readSource(row);else readReservation(db,row);
  const old=db.one('SELECT * FROM '+cancellations+' WHERE '+column+'=?',id);if(old){if(old.reason!==why||old.created_by!==actor)fail('Cancellation already recorded with different evidence');return {[field]:id,status:'UNISSUED_ALREADY_CANCELLED',...flags};}
  if(isSource&&activeForDraft(db,env,row.draft_id).length)fail('Cancel active unissued reservation first');
+ if(isSource&&db.one('SELECT source_id FROM zatca_advance_recognition_intents WHERE source_id=?',id))fail('Advance recognition intent cannot be cancelled or reversed automatically');
  db.exec('INSERT INTO '+cancellations+' VALUES(?,?,?,?)',id,why,now(),actor);store.audit(env,null,null,'unissued_local_advance_'+kind+'_cancelled',actor,{id});
  return {[field]:id,status:'UNISSUED_CANCELLED',...flags};
 }
-function run(store,env,input,actor,auth,user,read,action){authorize(env,actor,auth,user);return store.db.tx(()=>action(store,env,input,actor,read()));}
+function run(store,env,input,actor,auth,user,read,action){authorize(env,actor,auth,user);return store.db.tx(()=>{const erp=read();require('./zatca-local-advance-recognition').verify(store,erp,{forWrite:true});return action(store,env,input,actor,erp);});}
 function registerNode(store,env,input,actor,auth,dir,user){return run(store,env,input,actor,auth,user,()=>require('./state').loadState(dir),registerInside);}
 function reserveNode(store,env,input,actor,auth,dir,user){return run(store,env,input,actor,auth,user,()=>require('./state').loadState(dir),reserveInside);}
 function registerWorker(store,env,input,actor,auth,erpStore,user){if(store.db!==erpStore)fail('Shared Worker SQLite store required');return run(store,env,input,actor,auth,user,()=>erpStore.current(),registerInside);}
@@ -128,5 +130,5 @@ function verify(store,erp){
  for(const r of db.rows('SELECT * FROM zatca_advance_reservations ORDER BY id')){const p=readReservation(db,r);if(p.sourceRevision>erp.meta.rev)fail('Unissued advance reservation belongs to a future ERP revision');if(!db.one('SELECT reservation_id FROM zatca_advance_reservation_cancellations WHERE reservation_id=?',r.id)){const active=activeForDraft(db,r.environment,r.draft_id);if(active.length!==1||active[0].id!==r.id||bodyHash(calculatePlan(db,r.environment,erp,r.draft_id,p.allocations,r.id,p.sourceRevision))!==r.plan_hash)fail('Reserved advance or supply evidence changed');}}
  if(db.one('SELECT a.reservation_id FROM zatca_advance_allocations a LEFT JOIN zatca_advance_reservations r ON r.id=a.reservation_id LEFT JOIN zatca_advance_sources s ON s.id=a.source_id WHERE r.id IS NULL OR s.id IS NULL LIMIT 1')||db.one('SELECT c.reservation_id FROM zatca_advance_reservation_cancellations c LEFT JOIN zatca_advance_reservations r ON r.id=c.reservation_id WHERE r.id IS NULL LIMIT 1')||db.one('SELECT c.source_id FROM zatca_advance_source_cancellations c LEFT JOIN zatca_advance_sources s ON s.id=c.source_id WHERE s.id IS NULL LIMIT 1'))fail('Orphan unissued advance evidence');
 }
-function guard(store,data,nextRevision){if(!store.hasAdvancePlans())return;try{verify(store,{data,meta:{rev:nextRevision}});}catch(e){fail('Unissued advance evidence must be cancelled or reconciled before changing ERP records: '+e.message,422);}}
-module.exports={registerNode,reserveNode,registerWorker,reserveWorker,cancelReservation,cancelSource,verify,guard,allocationCheck};
+function guard(store,data,nextRevision,recognitionPermit=null){if(!store.hasAdvancePlans())return;try{const erp={data,meta:{rev:nextRevision}};verify(store,erp);require('./zatca-local-advance-recognition').verify(store,erp,{forWrite:true,permit:recognitionPermit});}catch(e){fail('Unissued advance evidence must be cancelled or reconciled before changing ERP records: '+e.message,422);}}
+module.exports={readSource,registerNode,reserveNode,registerWorker,reserveWorker,cancelReservation,cancelSource,verify,guard,allocationCheck};

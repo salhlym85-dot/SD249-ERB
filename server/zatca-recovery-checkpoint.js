@@ -17,7 +17,7 @@ const tables={
  zatca_validation_results:'document_id,id',zatca_document_artifacts:'document_id,kind',zatca_audit_logs:'company_id,environment,id',
  zatca_outbox:'document_id',zatca_posting_intents:'document_id',zatca_posting_receipts:'document_id',
  zatca_fulfillment_reservations:'document_id',zatca_note_reservations:'document_id',zatca_onboarding_profiles:'company_id,environment,egs_id',zatca_local_pdf_attempts:'document_id,attempt_number',zatca_local_pdf_parts:'document_id,part_number',
- zatca_advance_sources:'id',zatca_advance_reservations:'id',zatca_advance_allocations:'reservation_id,source_id',zatca_advance_reservation_cancellations:'reservation_id',zatca_advance_source_cancellations:'source_id'
+ zatca_advance_sources:'id',zatca_advance_reservations:'id',zatca_advance_allocations:'reservation_id,source_id',zatca_advance_reservation_cancellations:'reservation_id',zatca_advance_source_cancellations:'source_id',zatca_advance_recognition_intents:'source_id',zatca_advance_recognition_receipts:'source_id'
 };
 const expectedStates={READY_FOR_CLEARANCE:'DISABLED',PENDING_CLEARANCE:'QUEUED',SUBMITTING:'CLAIMED',CLEARED:'DONE',REJECTED:'DONE',RETRY_PENDING:'QUEUED',CLEARANCE_UNKNOWN:'RECONCILIATION',OFFICIAL_FALLBACK_PENDING:'RECONCILIATION',REPORTED_UNDER_OFFICIAL_FALLBACK:'DONE'};
 const scoped=d=>JSON.stringify([d.company_id,d.environment,d.egs_id]);
@@ -53,6 +53,7 @@ function inspectInside(db,erp,canonicalHash){
  if(schema!==SCHEMA_VERSION)fail('Fiscal database schema differs');
  require('./zatca-local-stock-return').verifyLinks({db},erp.data,erp.meta.rev);
  require('./zatca-advance-reservation').verify({db},erp);
+ require('./zatca-local-advance-recognition').verify({db},erp);
  const t={};for(const [table,order] of Object.entries(tables))t[table]=db.rows('SELECT * FROM '+table+' ORDER BY '+order);
  if(t.zatca_settings.some(x=>x.company_id!==COMPANY||x.production_enabled!==0)||t.zatca_egs_units.some(x=>!envOK(x.environment)||x.company_id!==COMPANY))fail('Live or foreign company state cannot enter a local recovery checkpoint');
  const seqs=new Map(t.zatca_document_sequences.map(s=>[scoped(s),s])),tips=new Map(),docById=unique(t.zatca_documents,'id','Duplicate fiscal document');
