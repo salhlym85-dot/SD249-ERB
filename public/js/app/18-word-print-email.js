@@ -557,8 +557,22 @@ function qtHtml(d){
   table.qt-totals td+td{text-align:end;white-space:nowrap}
   table.qt-totals .grand td{background:#002A5C;color:#fff;font-weight:700;font-size:14.4px;padding:6px 12px;border:0}
   .qt-sub{color:#002A5C;font-weight:700;margin:10px 0 4px}
+  .qt-commercial.qt-compact{zoom:var(--qt-commercial-zoom,1)}
+  .qt-commercial.qt-compact .qt-top{gap:8px;margin-bottom:3px}
+  .qt-commercial.qt-compact .qt-top h1{margin-top:4px}
+  .qt-commercial.qt-compact .qt-box h3{padding:3px 9px;line-height:14px}
+  .qt-commercial.qt-compact .qt-box>div{padding:4px 9px;line-height:var(--qt-box-leading,16px)}
+  .qt-commercial.qt-compact .qt-intro{margin:4px 0}
+  .qt-commercial.qt-compact table.qt-items th{padding:3px 5px;font-size:11.2px;line-height:14px}
+  .qt-commercial.qt-compact table.qt-items td{padding:var(--qt-row-pad,3px) 5px;font-size:var(--qt-row-size,12px);line-height:var(--qt-row-leading,17px)}
+  .qt-commercial.qt-compact table.qt-totals{margin-top:5px}
+  .qt-commercial.qt-compact table.qt-totals td{padding:3px 8px;line-height:16px;font-size:12px}
+  .qt-commercial.qt-compact table.qt-totals .grand td{padding:4px 8px;font-size:13px}
+  .qt-commercial.qt-compact .qt-sub{margin:5px 0 3px}
   .qt-terms-page{margin:0;padding:8px 0 0;display:flow-root;break-inside:avoid-page;page-break-inside:avoid}
   .qt-terms-inner{display:flow-root;zoom:var(--qt-term-zoom,1);break-inside:avoid-page;page-break-inside:avoid}
+  .qt-terms-page.qt-terms-flow,.qt-terms-flow .qt-terms-inner{break-inside:auto;page-break-inside:auto}
+  .qt-terms-heading{break-after:avoid-page}
   .qt-terms-box{border:1px solid #B8C4D4}
   .qt-terms-heading{background:#E8ECF3;color:#002A5C;font-weight:700;font-size:14.4px;line-height:18px;padding:5px 11px;border-bottom:1px solid #B8C4D4}
   .terms{padding:5px 12px 3px}
@@ -568,6 +582,7 @@ function qtHtml(d){
   .terms li b{color:#111a26}
   .qt-closing{margin:2px 0 6px;padding-inline-start:35px;font-size:var(--qt-term-size,11px);line-height:var(--qt-term-leading,1.35);overflow-wrap:anywhere;break-inside:avoid}
   .qt-signs{margin-top:var(--qt-sign-gap,9px)}
+  .qt-end{break-inside:avoid-page;page-break-inside:avoid}
   .qt-signs .qt-box>div{height:var(--qt-sign-height,23mm)}
   .note{font-size:11.8px;color:#5c6773;text-align:center;margin:10px 0 0}
   .qt-fit-warning{padding:8px 12px;margin:8px 0;background:#fff5dc;color:#805517;border:1px solid #e9cf99;font-size:12px}
@@ -584,8 +599,8 @@ function qtHtml(d){
   ${tsBlock}</div>
   <section class="qt-terms-page" aria-label="Quotation terms and conditions"><div class="qt-terms-inner" id="qtTermsInner">
   <div class="qt-terms-box"><div class="qt-terms-heading">${L('Terms and conditions')}</div><div class="terms"><ol>${termsList}</ol>${closingHtml}</div></div>
-  <div class="qt-boxes qt-signs"><div class="qt-box"><h3>${L('Prepared by')}</h3><div></div></div><div class="qt-box"><h3>${L('Approved by')}</h3><div></div></div></div>
-  <p class="note"><span id="qtOnePage" hidden>Page 1 of 1 · </span>${note}</p>
+  <div class="qt-end"><div class="qt-boxes qt-signs"><div class="qt-box"><h3>${L('Prepared by')}</h3><div></div></div><div class="qt-box"><h3>${L('Approved by')}</h3><div></div></div></div>
+  <p class="note"><span id="qtOnePage" hidden>Page 1 of 1 · </span>${note}</p></div>
   </div></section>
   <script>
   function fitQuotationTerms(){
@@ -600,32 +615,35 @@ function qtHtml(d){
     const clone=termsPage.querySelector('.qt-terms-inner');clone.removeAttribute('id');
     probe.append(pricing,termsPage);document.body.appendChild(probe);
     const mm=h=>{const r=document.createElement('div');r.style.height=h+'mm';probe.appendChild(r);const px=r.getBoundingClientRect().height;r.remove();return px;};
-    const onePage=mm(frame?250:265), laterPage=mm(frame?240:265);
-    const pricingHeight=pricing.getBoundingClientRect().height;
-    const total=()=>pricingHeight+termsPage.getBoundingClientRect().height;
-    const styles=[[11,1.35,3,9],[11,1.3,2,7,21],[10.5,1.28,2,6,19],[10,1.25,1.5,5,17]];
+    const onePage=mm(frame?249:265), laterPage=mm(frame?240:265);
+    const total=()=>pricing.getBoundingClientRect().height+termsPage.getBoundingClientRect().height;
+    const styles=[[11,1.35,3,9],[11,1.3,2,7,21],[10.5,1.28,2,6,19],[10,1.25,1.5,5,17],[10,1.22,1,4,15],[9.5,1.22,1,4,15]];
+    const compact=[null,[1,16,3,12,17],[1,14.5,2,11.6,15],[0.95,14,2,11.6,15],[0.92,14,1.5,11.6,15]];
     function apply(el,style,zoom=1){const [size,leading,gap,signGap,signHeight=23]=style;el.style.setProperty('--qt-sign-height',signHeight+'mm');el.style.setProperty('--qt-term-size',size+'px');el.style.setProperty('--qt-term-leading',String(leading));el.style.setProperty('--qt-term-gap',gap+'px');el.style.setProperty('--qt-sign-gap',signGap+'px');el.style.setProperty('--qt-term-zoom',String(zoom));}
-    let style=styles[0],zoom=1;
-    apply(clone,style);
-    // Prefer the regular type size; use modest compaction only if this keeps the quotation on one page.
-    if(total()>onePage&&pricingHeight<onePage){
-      for(const candidate of styles.slice(1)){apply(clone,candidate);if(total()<=onePage){style=candidate;break;}}
-      apply(clone,style);
-    }
-    const single=total()<=onePage;
-    // A long terms block must fit a full page, regardless of the preceding commercial pages.
+    function compactPricing(el,p){el.classList.toggle('qt-compact',!!p);const keys=['--qt-commercial-zoom','--qt-box-leading','--qt-row-pad','--qt-row-size','--qt-row-leading'];for(const k of keys)el.style.removeProperty(k);if(p){el.style.setProperty(keys[0],String(p[0]));keys.slice(1).forEach((k,i)=>el.style.setProperty(k,p[i+1]+'px'));}}
+    let style=styles[0],zoom=1,commercialStyle=null,single=false;
+    // Use the same measured layout for preview and print. Try spacing and
+    // table compaction as well as terms; never drop content or squeeze
+    // a truly long quotation onto one page.
+    search:for(const p of compact){compactPricing(pricing,p);for(const candidate of styles){apply(clone,candidate);if(total()<=onePage){style=candidate;commercialStyle=p;single=true;break search;}}}
+    if(!single){compactPricing(pricing,null);apply(clone,style);}
+    compactPricing(commercial,commercialStyle);
+    // Only compact a terms block when it remains comfortably readable.
+    // Extensive conditions must flow across pages rather than be miniaturized.
+    let flow=false;
     if(!single&&termsPage.getBoundingClientRect().height>laterPage){
-      for(let size=10;size>=9;size-=.5){style=[size,1.22,1.5,5];apply(clone,style);if(termsPage.getBoundingClientRect().height<=laterPage)break;}
-      const height=clone.getBoundingClientRect().height;
-      if(height+8>laterPage)zoom=Math.min(1,(laterPage-12)/height);
+      let found=false;
+      for(const candidate of styles.slice(1)){apply(clone,candidate);if(termsPage.getBoundingClientRect().height<=laterPage){style=candidate;found=true;break;}}
+      if(!found){style=styles[0];flow=true;}
     }
+    section.parentElement.classList.toggle('qt-terms-flow',flow);
     apply(section,style,zoom);probe.remove();
     // One page: the page line is in the closing note, and the footer art sits at the foot of the sheet.
     document.getElementById('qtOnePage').hidden=!single;
     let one=document.getElementById('qtOne');
     if(single&&!one){one=document.createElement('style');one.id='qtOne';one.textContent='@page{mar'+'gin:0;@bottom-center{content:none}}'; /* word split: sumouSheet strips it otherwise */document.head.appendChild(one);}
     else if(!single&&one)one.remove();
-    if(warning){warning.hidden=zoom===1;warning.textContent=zoom<1?'Long custom terms have been scaled to keep every condition on a single page. Review legibility before printing.':'';}
+    if(warning){warning.hidden=true;warning.textContent='';}
   }
   window.addEventListener('beforeprint',fitQuotationTerms);
   window.addEventListener('load',fitQuotationTerms);
@@ -673,16 +691,16 @@ function docHtml(kind,id){
   <div class="box"><b>${esc(s.nameAr)}</b><br>${esc(s.nameEn)} · VAT No. | الرقم الضريبي: ${esc(s.vatNo)} · CR No. | السجل التجاري: ${esc(s.crn)}</div>
   <div class="box">${isBuy?'Supplier | المورد':'Customer | العميل'}: <b>${esc(party?.nameAr||'')}</b> ${esc(party?.name||'')}${party?.vatNo?'<br>VAT No. | الرقم الضريبي: '+esc(party.vatNo):''}${party?.attention?'<br>Attention: '+esc(party.attention):''}${party?.address?'<br>'+esc(party.address).replace(/\n/g,'<br>'):''}</div>
   <div class="box">No. | الرقم: <b>${esc(d.no)}</b> · Date | التاريخ: ${d.date}<br>${extra}</div>
-  <table><tr><th>#</th><th>Description | الوصف</th><th>${ERPText.markupLabel("UOM")}</th><th class="n">Qty | الكمية</th><th class="n">Rate | السعر</th><th class="n">Amount | المبلغ</th><th class="n">VAT | الضريبة</th></tr>${rows}
+  <table><thead><tr><th>#</th><th>Description | الوصف</th><th>${ERPText.markupLabel("UOM")}</th><th class="n">Qty | الكمية</th><th class="n">Rate | السعر</th><th class="n">Amount | المبلغ</th><th class="n">VAT | الضريبة</th></tr></thead><tbody>${rows}
     <tr class="tot"><td colspan="5">Total excl. VAT | الإجمالي قبل الضريبة</td><td class="n">${fmt(d.net)}</td><td></td></tr>
     <tr class="tot"><td colspan="5">VAT | الضريبة</td><td class="n">${fmt(d.vat)}</td><td></td></tr>
-    <tr class="tot"><td colspan="5">Total | الإجمالي</td><td class="n">${fmt(d.total)}</td><td></td></tr></table>
+    <tr class="tot"><td colspan="5">Total | الإجمالي</td><td class="n">${fmt(d.total)}</td><td></td></tr></tbody></table>
   ${tsBlock}
   ${payBlock}
   ${condBlock}
   ${terms}
   <p class="note">This document is not a tax invoice and does not post to the ledger. | هذا المستند ليس فاتورة ضريبية ولا يُرحَّل إلى الدفاتر.</p>
-  </body></html>`);
+  </body></html>`,{fit:true,margins:[12,12,12]});
 }
 function printAny(kind,id,preview=false){
   if(kind==='po'){

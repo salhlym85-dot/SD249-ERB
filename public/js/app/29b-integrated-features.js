@@ -485,7 +485,21 @@ const deny=()=>toast('Not permitted. Contact your administrator.',true);
   window.erpPrfPrint=function(id,preview=false){if(!allowed('purchase'))return deny(); const r=prfList().find(x=>x.id===id); if(!r) return; const S=get('S'), dxKV=get('dxKV'), dxSig=get('dxSig'), SR=get('SR')||'SAR ';
     const proj=(S.projects||[]).find(p=>p.id===r.projectId), sup=(S.suppliers||[]).find(x=>x.id===r.supplierId), tot=prfTotal(r);
     const rows=r.lines.map((l,i)=>`<tr><td class="c" style="text-align:center">${i+1}</td><td>${pesc(l.desc)}</td><td class="c" style="text-align:center">${pesc(l.unit)}</td><td class="r" style="text-align:right">${l.qty}</td><td class="r" style="text-align:right">${l.estPrice===''?'':pnum(l.estPrice)}</td><td class="r" style="text-align:right">${l.estPrice===''?'':pnum((Number(l.qty)||0)*(Number(l.estPrice)||0))}</td><td>${pesc(l.remarks||'')}</td></tr>`).join('');
-    return printPurchase('prf',r,art=>dxPage(r.no,`<h1>PURCHASE REQUEST FORM | نموذج طلب شراء</h1>
+    return printPurchase('prf',r,art=>dxPage(r.no,`<style>
+      /* Purchase request only: preserve fonts and approval artwork, reclaim
+         blank spacing and let item rows flow across A4 sheets. */
+      .prf-print h1{margin:4px 0 7px;padding:5px}
+      .prf-print .kv td{padding:4px 6px;overflow-wrap:anywhere}
+      .prf-print .grid th,.prf-print .grid td{padding:4px 6px;overflow-wrap:anywhere}
+      .prf-print .grid thead{display:table-header-group}
+      .prf-print .grid thead th.r{white-space:normal}
+      .prf-print .grid thead th:first-child,.prf-print .grid tbody td:first-child{white-space:nowrap}
+      .prf-print .grid tr,.prf-print .kv tr{break-inside:avoid}
+      .prf-print .sec{margin-top:8px;break-after:avoid}
+      .prf-print .sig{margin-top:18px;break-inside:avoid}
+      .prf-print .sl{height:28px}
+      .prf-print .note{margin-top:6px}
+      </style><div class="prf-print"><h1>PURCHASE REQUEST FORM | نموذج طلب شراء</h1>
       ${dxKV([[{k:'Request no. | رقم الطلب'},{v:`<b>${pesc(r.no)}</b>`},{k:'Date | التاريخ'},{v:pesc(r.date)}],
         [{k:'Requested by | مقدم الطلب'},{v:pesc(r.requestedBy)},{k:'Needed by | مطلوب بتاريخ'},{v:pesc(r.needBy||'')}],
         [{k:'Department | القسم'},{v:pesc(r.department||'')},{k:'Project | المشروع'},{v:pesc(proj?proj.code+' · '+proj.name:'')}],
@@ -493,11 +507,11 @@ const deny=()=>toast('Not permitted. Contact your administrator.',true);
         [{k:'Suggested supplier | المورد المقترح'},{v:pesc(sup?sup.name:'')+commercialPartyHtml(sup)},{k:'Status | الحالة'},{v:`${PRF_ST[r.status]||r.status}${r.poNo?' · '+pesc(r.poNo):''}`}],
         [{k:'Purpose | الغرض'},{v:pesc(r.purpose),span:3}]])}
       <div class="sec">Items requested | المواد المطلوبة</div>
-      <table class="grid"><tr><th class="c" style="text-align:center">#</th><th>Description | الوصف</th><th class="c" style="text-align:center">Unit | الوحدة</th><th class="r" style="text-align:right">Qty | الكمية</th><th class="r" style="text-align:right">Est. price | السعر التقديري</th><th class="r" style="text-align:right">Est. amount | المبلغ التقديري</th><th>Remarks | ملاحظات</th></tr>${rows}
-      <tr><th colspan="5" class="r" style="text-align:right">Estimated total (excl. VAT) | الإجمالي التقديري</th><th class="r" style="text-align:right">${tot?SR+pnum(tot):''}</th><th></th></tr></table>
+      <table class="grid"><colgroup><col style="width:5%"><col style="width:32%"><col style="width:9%"><col style="width:8%"><col style="width:15%"><col style="width:16%"><col style="width:15%"></colgroup><thead><tr><th class="c" style="text-align:center">#</th><th>Description | الوصف</th><th class="c" style="text-align:center">Unit | الوحدة</th><th class="r" style="text-align:right">Qty | الكمية</th><th class="r" style="text-align:right">Est. price | السعر التقديري</th><th class="r" style="text-align:right">Est. amount | المبلغ التقديري</th><th>Remarks | ملاحظات</th></tr></thead><tbody>${rows}
+      <tr><th colspan="5" class="r" style="text-align:right">Estimated total (excl. VAT) | الإجمالي التقديري</th><th class="r" style="text-align:right">${tot?SR+pnum(tot):''}</th><th></th></tr></tbody></table>
       ${r.status==='rejected'?`<p><b>Rejected by ${pesc(r.approvedBy)} on ${pesc(r.approvedOn)}:</b> ${pesc(r.rejectReason)}</p>`:''}
       ${dxSig([`Requested by | مقدم الطلب<br>${pesc(r.requestedBy)}`,'Department manager | مدير القسم','Procurement | المشتريات',`Approved by | الاعتماد${r.status!=='rejected'&&r.approvedBy?'<br>'+pesc(r.approvedBy)+' · '+pesc(r.approvedOn):''}${purchaseApprovalArt(art)}`])}
-      <p class="note">Purchasing raises the purchase order only after this request is approved. | لا يتم إصدار أمر الشراء إلا بعد اعتماد هذا الطلب.</p>`),preview); };
+      <p class="note">Purchasing raises the purchase order only after this request is approved. | لا يتم إصدار أمر الشراء إلا بعد اعتماد هذا الطلب.</p></div>`),preview); };
   function addPRF(){ const V=get('VIEWS'), A=get('APPS'); if(V&&!V.prf) V.prf=vPRF;
     if(A&&A.purchase){ if(!A.purchase.items.some(i=>i[0]==='prf')) A.purchase.items.unshift(['prf','Purchase requests']);
       const rq=A.purchase.items.find(i=>i[0]==='rfq'); if(rq) rq[1]='RFQs & supplier quotes'; }   // same page, clearer name next to Purchase requests

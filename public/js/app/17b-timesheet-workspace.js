@@ -109,7 +109,7 @@ ${letterheadSource()==='builtin'?'':`<div class="hd"><img class="lg" src="${TS_L
  <div class="meta"><div><label>${ERPText.markupLabel("Supplier")}</label><b>${esc(supplier.name||supName(t.supplierId))}</b>${supplier.nameAr?`<div dir="rtl">${esc(supplier.nameAr)}</div>`:''}</div><div><label>${ERPText.markupLabel("Start date")}</label><b>${esc(p.start)}</b></div><div><label>${ERPText.markupLabel("End date")}</label><b>${esc(p.end)}</b></div><div><label>${ERPText.markupLabel("Period")}</label><b>${dates.length} calendar days</b></div></div>
  ${tables.join('')}<section class="closing"><div class="totals"><div><small>${ERPText.markupLabel("REGULAR HOURS")}</small><b>${stsR(totals.regular).toFixed(2)}</b></div>${hasOT?`<div><small>${ERPText.markupLabel("OVERTIME HOURS")}</small><b>${stsR(totals.ot).toFixed(2)}</b></div>`:''}<div class="grand"><small>${ERPText.markupLabel("TOTAL HOURS")}</small><b>${stsR(totals.total).toFixed(2)}</b></div></div>${t.note?`<p class="note"><b>Note:</b> ${esc(t.note)}</p>`:''}
  <div class="sign"><div><strong>${ERPText.markupLabel("PREPARED BY")}</strong><p>${esc(t.preparedBy||'')}</p><div class="line"></div></div><div><strong>${ERPText.markupLabel("AUTHORIZED SIGNATURE")}</strong><p>${esc(t.approvedBy||'')}</p>${signed&&assets.signature?approvalImage(assets,'signature','Authorized signature'):'<div class="line"></div>'}</div><div><strong>${ERPText.markupLabel("COMPANY STAMP")}</strong>${signed&&assets.stamp?approvalImage(assets,'stamp','Company stamp'):("<div class=\"stampbox\">"+ERPText.markupLabel("STAMP")+"</div>")}</div></div></section>
- </body></html>`);
+ </body></html>`,{fit:true,margins:[9,9,12]});
 }
 
 

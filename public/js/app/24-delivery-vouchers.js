@@ -12,7 +12,7 @@ function dxPage(title,body){
   .stamp{display:inline-block;border:1.5px dashed #888;border-radius:50%;width:84px;height:84px;line-height:84px;color:#999;font-size:11px;text-align:center}
   .note{color:#555;font-size:11px;margin-top:10px} .noprint{margin:6px 0} @media print{.noprint{display:none!important}}
   </style></head><body><div class="noprint"><button onclick="window.print()">${ERPText.markupLabel("Print")}</button></div>
-  <img class="lh" src="${LETTERHEAD}" alt="${ERPText.markupLabel("Company letterhead")}">${body}</body></html>`);
+  <img class="lh" src="${LETTERHEAD}" alt="${ERPText.markupLabel("Company letterhead")}">${body}</body></html>`,{fit:true,margins:[10,10,10]});
 }
 function dxOpen(title,body,preview=false){return dpOpen(dxPage(title,body),preview);}
 const dxPartner=(kind,id)=>(kind==='in'?S.customers:S.suppliers).find(x=>x.id===id)||{};
@@ -211,8 +211,8 @@ function dnPrint(id,preview=false){
         <div class="gap"></div><div class="lbl">Reference | المرجع</div><div class="val">${refs||'—'}</div></td>
   </tr></table></div>
   <div class="sec"><span>MATERIALS DELIVERED</span><span dir="rtl">المواد المسلّمة</span></div>
-  <table class="tbl"><tr><th class="c" style="width:9%;white-space:nowrap">SL NO. | م</th><th>DESCRIPTION | الوصف</th><th class="c" style="width:13%;white-space:nowrap">UOM | الوحدة</th><th class="c" style="width:11%">QTY | الكمية</th><th style="width:26%">REMARKS | ملاحظات</th></tr>${rows}
-  <tr class="tot"><td colspan="3" class="r">Total quantity | إجمالي الكمية</td><td class="c">${total}</td><td></td></tr></table>
+  <table class="tbl"><thead><tr><th class="c" style="width:9%;white-space:nowrap">SL NO. | م</th><th>DESCRIPTION | الوصف</th><th class="c" style="width:13%;white-space:nowrap">UOM | الوحدة</th><th class="c" style="width:11%">QTY | الكمية</th><th style="width:26%">REMARKS | ملاحظات</th></tr></thead><tbody>${rows}
+  <tr class="tot"><td colspan="3" class="r">Total quantity | إجمالي الكمية</td><td class="c">${total}</td><td></td></tr></tbody></table>
   ${d.notes?`<div class="terms"><b>Notes | ملاحظات:</b> ${esc(d.notes)}</div>`:''}
   <div class="sec"><span>RECEIVER CONFIRMATION</span><span dir="rtl">إقرار المستلم</span></div>
   <div class="terms">The receiver confirms that the above materials were received in good condition and in the quantities stated.<br><span dir="rtl">يقر المستلم باستلام المواد الموضحة أعلاه بحالة جيدة وبالكميات المذكورة.</span></div>
@@ -222,7 +222,7 @@ function dnPrint(id,preview=false){
     <td><div class="h">RECEIVED BY | المستلم</div><div class="line"></div></td>
     <td><div class="h">COMPANY STAMP | الختم</div><div class="stamp">${ERPText.markupLabel("STAMP")}</div></td>
   </tr></table>
-  </body></html>`);
+  </body></html>`,{fit:true,margins:[10,12,18]});
   dpOpen(html,preview);
 }
 function dnActions(d){

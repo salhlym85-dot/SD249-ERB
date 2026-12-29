@@ -1,0 +1,44 @@
+name: One isolated ZATCA Sandbox CSID trial
+# The exact explicitly selected one-shot branch cannot trigger this on main,
+# PR, schedule, or a subsequent push. A re-run is denied. No invoice data.
+on:
+  push:
+    branches: [dot/zatca-sandbox-csid-schema-observation-20261229]
+permissions:
+  contents: read
+jobs:
+  isolated-csid:
+    if: ${{ github.event.created == true && github.run_attempt == '1' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      SUMOU_SANDBOX_SINGLE_TRIAL: DOCUMENTED_SYNTHETIC_ONLY
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install locked Node verification dependencies
+        run: npm ci --no-audit --no-fund
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install official distribution SoftHSM and isolated Python dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends softhsm2
+          dpkg-query -W softhsm2 libsofthsm2
+          python --version
+          python -m venv "$RUNNER_TEMP/sumou-sandbox-venv"
+          "$RUNNER_TEMP/sumou-sandbox-venv/bin/python" -m pip install --require-hashes --only-binary=:all: -r tools/zatca/pkcs11-provider/requirements.lock -r tools/zatca/pkcs11-provider/sandbox-runner-test.lock
+          module="$(dpkg -L libsofthsm2 | grep '/libsofthsm2\.so$' | head -n 1)"
+          test -f "$module"
+          echo "SUMOU_TEST_PKCS11_MODULE=$module" >> "$GITHUB_ENV"
+          echo "SUMOU_TEST_SOFTHSM_UTIL=$(command -v softhsm2-util)" >> "$GITHUB_ENV"
+      - name: Validate local guards before any authority request
+        run: |
+          node tests/zatca-sandbox-authority-trial.test.cjs
+          "$RUNNER_TEMP/sumou-sandbox-venv/bin/python" -B tools/zatca/pkcs11-provider/sandbox_authority_trial.py
+      - name: Single authorized synthetic Sandbox CSID request (no credential output)
+        run: |
+          "$RUNNER_TEMP/sumou-sandbox-venv/bin/python" -B tools/zatca/pkcs11-provider/sandbox_authority_trial.py --submit-sandbox-once
