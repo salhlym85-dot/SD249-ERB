@@ -1,6 +1,6 @@
 'use strict';
 const assert=require('node:assert/strict'), fs=require('node:fs'),os=require('node:os'),path=require('node:path'),{spawnSync}=require('node:child_process'),{X509Certificate}=require('node:crypto');
-const {classify}=require('../tools/zatca/sandbox-csid-trial.cjs');
+const {classify,safeShape}=require('../tools/zatca/sandbox-csid-trial.cjs');
 const root=fs.mkdtempSync(path.join(os.tmpdir(),'sumou-synthetic-csid-response-'));
 const exe=(...a)=>{const r=spawnSync('openssl',a,{encoding:'utf8'});assert.equal(r.status,0,r.stderr);return r.stdout;};
 try{
@@ -14,6 +14,14 @@ try{
  const candidate=classify(200,sample,spki);
  assert.equal(candidate.outcome,'SANDBOX_CSID_ISSUED_KEY_MATCHED');assert.equal(candidate.authorityCertificateTrustVerified,false);assert.equal(candidate.productionEnabled,false);assert.equal(candidate.standardInvoiceComplianceVerified,false);
  assert.ok(!JSON.stringify(candidate).includes(secret)&&!JSON.stringify(candidate).includes(syntheticToken));
+ const shape=safeShape({...sample,requestID:'123',tokenType:'arbitrary remote text',errors:null,[secret]:secret},spki);
+ assert.equal(shape.requestIdDecimalString,true);assert.equal(shape.disposition,'ISSUED');
+ assert.equal(shape.certificateObservation,'PUBLIC_KEY_MATCHED');assert.equal(shape.certificateEncoding,'DOCUMENTED_NESTED_BASE64');
+ assert.equal(shape.unknownFieldCount,1);assert.ok(!JSON.stringify(shape).includes(secret)&&!JSON.stringify(shape).includes(syntheticToken)&&!JSON.stringify(shape).includes('arbitrary remote text'));
+ assert.equal(safeShape({...sample,binarySecurityToken:cert.raw.toString('base64')},spki).certificateEncoding,'DIRECT_DER_BASE64');
+ assert.equal(safeShape({...sample,binarySecurityToken:fs.readFileSync(pem).toString('base64')},spki).certificateEncoding,'PEM_BASE64');
+ assert.equal(safeShape(sample,Buffer.from('unrelated')).certificateObservation,'NOT_VERIFIED');
+
  assert.equal(classify(200,{...sample,secret:''},spki).outcome,'HTTP_200_UNVERIFIED_RESPONSE');
  assert.equal(classify(200,{...sample,binarySecurityToken:'a'},spki).outcome,'HTTP_200_CERTIFICATE_RESPONSE_UNVERIFIED');
  assert.equal(classify(200,{...sample,unexpected:'secret'},spki).outcome,'HTTP_200_UNVERIFIED_RESPONSE');

@@ -3,7 +3,7 @@ name: One isolated ZATCA Sandbox CSID trial
 # PR, schedule, or a subsequent push. A re-run is denied. No invoice data.
 on:
   push:
-    branches: [dot/zatca-sandbox-csid-trial-20261229-runtime-fixed]
+    branches: [dot/zatca-sandbox-csid-schema-observation-20261229]
 permissions:
   contents: read
 jobs:

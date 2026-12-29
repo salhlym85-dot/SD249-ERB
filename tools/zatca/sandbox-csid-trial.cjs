@@ -3,12 +3,48 @@
 // No live production URL, no user VAT/credentials, no invoice transmission,
 // no response body or credential logging, no redirects or retries.
 const fs=require('node:fs'),https=require('node:https');
-const {createHash}=require('node:crypto');
+const {createHash,X509Certificate}=require('node:crypto');
 const Wire=require('../../server/zatca-csr-wire');
 const {prepare}=require('../../server/zatca-api-contract');
-const {parseSandboxToken}=require('../../server/zatca-certificate-inspection');
+const {parseSandboxToken,parse:inspectCertificate}=require('../../server/zatca-certificate-inspection');
+const {decodeBase64}=require('../../server/zatca-returned-artifact');
 const URL_FIXED='https://gw-fatoora.zatca.gov.sa/e-invoicing/developer-portal/compliance';
-const scope='synthetic-official-csid-trial';
+const scope='synthetic-independent-csid-schema-observation';
+
+// Describe only allowlisted field presence and types. Remote text and unknown
+// property keys, tokens, secrets and request IDs are never printed.
+const KNOWN_FIELDS=['requestID','requestId','dispositionMessage','binarySecurityToken','secret','tokenType','errors','value','message','result','status'];
+const kind=v=>v===null?'null':Array.isArray(v)?'array':typeof v;
+function safeShape(value,spki,depth=0){
+ const type=kind(value);if(type!=='object')return {kind:type};
+ const fields=Object.fromEntries(KNOWN_FIELDS.filter(k=>Object.hasOwn(value,k)).map(k=>[k,kind(value[k])]));
+ const id=value.requestID??value.requestId;
+ const disposition=['ISSUED','NOT_COMPLIANT','REJECTED'].includes(value.dispositionMessage)?value.dispositionMessage:'NOT_RECOGNIZED';
+ const result={kind:type,fields,unknownFieldCount:Object.keys(value).filter(k=>!KNOWN_FIELDS.includes(k)).length,
+  requestIdPositiveInteger:Number.isSafeInteger(id)&&id>0,requestIdDecimalString:typeof id==='string'&&/^[1-9]\d{0,15}$/.test(id),
+  disposition,secretPresentAscii:typeof value.secret==='string'&&value.secret.length>0&&value.secret.length<=2000&&/^[\x21-\x7e]+$/.test(value.secret),
+  certificateObservation:'NOT_VERIFIED'};
+ if(typeof value.binarySecurityToken==='string'){
+  for(const format of ['DOCUMENTED_NESTED_BASE64','DIRECT_DER_BASE64','PEM_BASE64']){
+   try{
+    let cert;
+    if(format==='DOCUMENTED_NESTED_BASE64')cert=parseSandboxToken(value.binarySecurityToken,spki);
+    else {
+      const bytes=decodeBase64(value.binarySecurityToken,65536);
+      if(format==='DIRECT_DER_BASE64'){const parsed=new X509Certificate(bytes);if(!parsed.raw.equals(bytes))continue;}
+      else if(!/^-----BEGIN CERTIFICATE-----\r?\n[A-Za-z0-9+/=\r\n]+\r?\n-----END CERTIFICATE-----\r?\n?$/.test(bytes.toString('ascii')))continue;
+      cert=inspectCertificate(bytes,spki);
+    }
+    result.certificateObservation='PUBLIC_KEY_MATCHED';result.certificateEncoding=format;
+    result.certificateValidity=cert.validity;result.certificateFingerprint=cert.certificateFingerprint;
+    break;
+   }catch{}
+  }
+ }
+ if(depth===0&&value.value&&kind(value.value)==='object')result.valueShape=safeShape(value.value,spki,1);
+ return result;
+}
+
 function classify(status,value,spki){
  const base={httpStatus:status,environment:'sandbox',productionEnabled:false,standardInvoiceComplianceVerified:false,actualClearanceVerified:false,authorityCertificateTrustVerified:false};
  if(status===400){
@@ -35,10 +71,11 @@ function sendOnce(prepared){
   let req;
   try{req=https.request(URL_FIXED,{method:'POST',rejectUnauthorized:true,headers:{...prepared.headers,'Content-Length':Buffer.byteLength(body)}},res=>{
     const status=res.statusCode;let n=0,chunks=[];
-    if(![200,400].includes(status)||!/^application\/json(?:\s*;|$)/i.test(res.headers['content-type']||'')){finish({status,value:null});res.resume();return;}
-    res.on('data',chunk=>{n+=chunk.length;if(n>256*1024){finish({status,value:null});res.destroy();}else chunks.push(chunk);});
-    res.on('error',()=>finish({status,value:null}));
-    res.on('end',()=>{let value=null;try{value=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks)));}catch{}finish({status,value});});
+    const media=!res.headers['content-type']?'MISSING':/^application\/json(?:\s*;|$)/i.test(res.headers['content-type'])?'JSON':'OTHER';
+    if(![200,400].includes(status)||media!=='JSON'){finish({status,value:null,media,jsonParsed:false});res.resume();return;}
+    res.on('data',chunk=>{n+=chunk.length;if(n>256*1024){finish({status,value:null,media,jsonParsed:false});res.destroy();}else chunks.push(chunk);});
+    res.on('error',()=>finish({status,value:null,media,jsonParsed:false}));
+    res.on('end',()=>{let value=null,jsonParsed=false;try{value=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks)));jsonParsed=true;}catch{}finish({status,value,media,jsonParsed,responseBytes:n});});
    });
    req.once('error',()=>finish({status:null,value:null}));
    timer=setTimeout(()=>{finish({status:null,value:null});req.destroy();},20000);
@@ -54,9 +91,9 @@ async function main(){
  const prepared=prepare('complianceCsid','sandbox',{testOnly:true,egsId:scope,csr,expectedSPKI:spki,otp:123345});
  console.log(JSON.stringify({scope:'SYNTHETIC_SANDBOX_ONLY',csrSignatureVerified:prepared.csrEvidence.signatureVerified,publicKeyMatches:prepared.csrEvidence.publicKeyMatches,csrDerSha256:prepared.csrEvidence.csrDerSha256,officialProfileVerified:false}));
  if(!flag){console.log('LOCAL_PROOF_ONLY_NO_REQUEST');return;}
- if(process.env.GITHUB_ACTIONS!=='true'||process.env.GITHUB_REF!=='refs/heads/dot/zatca-sandbox-csid-trial-20261229-runtime-fixed'||process.env.GITHUB_RUN_ATTEMPT!=='1'||process.env.SUMOU_SANDBOX_SINGLE_TRIAL!=='DOCUMENTED_SYNTHETIC_ONLY')throw Error('Authority trial gate denied');
+ if(process.env.GITHUB_ACTIONS!=='true'||process.env.GITHUB_REF!=='refs/heads/dot/zatca-sandbox-csid-schema-observation-20261229'||process.env.GITHUB_RUN_ATTEMPT!=='1'||process.env.SUMOU_SANDBOX_SINGLE_TRIAL!=='DOCUMENTED_SYNTHETIC_ONLY')throw Error('Authority trial gate denied');
  const r=await sendOnce(prepared);
- console.log(JSON.stringify(classify(r.status,r.value,spki)));
+ console.log(JSON.stringify({...classify(r.status,r.value,spki),responseContentClass:r.media||'NO_RESPONSE',jsonParsed:r.jsonParsed===true,responseBytes:r.responseBytes??null,responseShape:safeShape(r.value,spki)}));
 }
 if(require.main===module)main().catch(()=>{console.error('Sandbox trial blocked; no automatic retry');process.exitCode=1;});
-module.exports={classify};
+module.exports={classify,safeShape};
