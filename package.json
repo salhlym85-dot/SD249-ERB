@@ -80,7 +80,8 @@
     "test:document-uploads": "node tests/document-uploads.test.mjs && node tests/document-uploads-ui.test.cjs",
     "test:performance": "node tests/performance.test.cjs",
     "test:audit-fixes": "node tests/audit-fixes.test.cjs",
-    "test:job-roles": "node tests/job-roles.test.cjs"
+    "test:job-roles": "node tests/job-roles.test.cjs",
+    "test:customer-tax-type": "node tests/customer-tax-type.test.cjs"
   },
   "dependencies": {
     "@xmldom/xmldom": "0.9.12",
