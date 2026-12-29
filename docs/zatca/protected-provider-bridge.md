@@ -64,3 +64,57 @@ python test_bound_onboarding.py
 3. Operational certificate validity, revocation and rotation: TLS validates chain/validity and explicit leaf pin; this test proves pin removal after controlled restart only, not automatic CRL/OCSP or live revocation. Approved CA lifecycle, short-lived client certs, trust rotation and revocation propagation, draining/stopping all instances on removal, immutable security auditing and restricted operator role are still required. Changing pinned identity or token intentionally requires a separately reviewed reconciliation/rotation procedure; no silent replacement of an existing proof.
 4. Host supervision and rate/connection controls: current local server bounds request body, fields, idle keepalive, public output and shared state-lock wait (2 seconds), permits one active proof and never retries native PIN/login/signing; native call may outlive client timeout and current Worker binding request cancellation semantics were not verified. Use approved process timeout/supervision and firewall/handshake/header-rate controls for an actual origin. A timeout is not authority rejection and never authorizes new request ID/key; repeat only same approved ID in this local proof interface.
 5. Official current environment-specific CSR profile and successful standard-compliance schema remain unresolved; the bridge signs only generic non-ZATCA subject bytes. Do not submit its proof to ZATCA. Protected provider key provenance, official API credentials, official Sandbox/simulation acceptance and production activation require separate verified work. No authoritative results are simulated as real.
+
+## Read-only Simulation host prerequisite diagnostic (29 December 2026)
+
+Faisal authorized Simulation only; production remains disabled. The official
+[FATOORA user manual, p17–20](https://zatca.gov.sa/en/E-Invoicing/Introduction/Guidelines/Documents/Fatoora_Portal_User_Manual_English.pdf#page=17)
+requires the taxpayer portal and a short-lived OTP, and [p31](https://zatca.gov.sa/en/E-Invoicing/Introduction/Guidelines/Documents/Fatoora_Portal_User_Manual_English.pdf#page=31)
+specifies the five Simulation API URLs and the PrintableString
+`PREZATCA-Code-Signing` template. This does not settle the exact SAN wire
+profile or current Simulation API response schemas. The existing Developer
+Sandbox response evidence does not establish Simulation acceptance.
+
+Before generating an OTP, an authorized administrator may run the separate,
+**read-only** Linux/WSL2 diagnostic below on the eventual dedicated host.
+It requires an existing owner-only absolute configuration and distinct
+private token, lock and state directories. It does not install packages,
+create tokens/keys, read any PIN content, send a request or enable a service.
+Use the independently verified native module digest, not a digest obtained
+from an untrusted module. Paths and values below are placeholders only.
+
+```json
+{
+  "environment": "simulation",
+  "hostRoot": "/home/operator/private-simulation",
+  "stateDirectory": "/home/operator/private-simulation/state",
+  "lockDirectory": "/home/operator/private-simulation/locks",
+  "tokenDirectory": "/home/operator/private-simulation/tokens",
+  "module": "/verified/path/libsofthsm2.so",
+  "moduleSha256": "<independently verified SHA-256>",
+  "tokenSerialHex": "<isolated simulation token reference>",
+  "pinFile": "/home/operator/private-simulation/provider.pin"
+}
+```
+
+Owner-only file modes (0600), distinct owner-only directory modes (0700),
+non-aliased paths and native Linux filesystem (ext4/XFS/Btrfs) are prerequisites.
+A WSL-mounted Windows filesystem, tmpfs, overlay, symlink, hard link, unsafe
+permission, wrong module digest, duplicated JSON field, unknown setting, or
+non-Simulation environment is denied. The config should live inside the
+private root, outside runtime subdirectories. Do not put it or PINs in Git.
+Run `python3 -B tools/zatca/pkcs11-provider/simulation_host_preflight.py
+/absolute/private/host.json` from the source checkout.
+
+A `HOST_PREREQUISITES_CHECKED` result is **not** host readiness. The output
+explicitly leaves host persistence, disk encryption, backup/recovery,
+protected key access, official profile, OTP entry and transmission unverified
+or disabled. The diagnostic cannot establish actual storage retention or
+the authenticity of a module merely from a matching operator-provided digest.
+A trusted operator must subsequently verify these and the actual private
+token store configuration. If no approved host is available, this step is
+BLOCKED, regardless of synthetic local checks. No company data, certificate,
+OTP or credential is required by these checks. Run
+`node tests/zatca-simulation-host-preflight.test.cjs` on Linux for regression
+coverage; the test explicitly distinguishes simulated mount conditions from
+the real host's observed filesystem.
