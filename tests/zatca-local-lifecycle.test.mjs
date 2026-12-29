@@ -144,5 +144,38 @@ try{
 
 
 
+ // User-provided rendered Sandbox Swagger 2.1.0 response shapes. All
+ // returned XML below is synthetic, not an actual authority stamp.
+ const exact=await create('SANDBOX-DUPLICATE'),other=await create('SANDBOX-OTHER'),saved=drow(exact.id),beforeSequence=store.sequence(environment,egsId);
+ const identity={environment,egsId,uuid:saved.uuid,invoiceHash:saved.invoice_hash,xmlIntegrityHash:saved.xml_integrity_hash};
+ const goodBody={clearanceStatus:'CLEARED',clearedInvoice:mockReturned(exact.id).toString('base64'),validationResults:{status:'PASS',infoMessages:[{type:'INFO',category:'XSD validation',code:'XSD_ZATCA_VALID',message:'Synthetic pass',status:'PASS'}],warningMessages:[],errorMessages:[]}};
+ const observation=(httpStatus,body,extra={})=>({testOnly:true,requestIdentity:identity,sandboxResponse:{httpStatus,body},...extra});
+ enqueue(exact.id);const exactAttempt=claim(exact.id);
+ assert.equal(finish(exact.id,exactAttempt,observation(208,goodBody)).status,'CLEARANCE_UNKNOWN','first 208 requires reconciliation');
+ assert.equal(adapter.one('SELECT COUNT(*) AS n FROM zatca_document_artifacts WHERE document_id=?',exact.id).n,0);
+ const reconcile=body=>flow.reconcile(environment,exact.id,observation(208,body,{reconciliationEvidence:true}),actor);
+ for(const body of [{...goodBody,clearedInvoice:null},{...goodBody,clearedInvoice:mockReturned(other.id).toString('base64')},{...goodBody,clearedInvoice:Buffer.from(mockReturned(exact.id).toString('utf8').replace(/<ds:SignatureValue>[^<]+<\/ds:SignatureValue>/,'')).toString('base64')},{...goodBody,clearedInvoice:Buffer.from(mockReturned(exact.id).toString('utf8').replace('<cbc:ID>QR</cbc:ID>','<cbc:ID>WRONG</cbc:ID>')).toString('base64')}])assert.equal(reconcile(body).status,'CLEARANCE_UNKNOWN');
+ assert.equal(flow.reconcile(environment,exact.id,observation(208,goodBody,{reconciliationEvidence:true,requestIdentity:{...identity,invoiceHash:'wrong'}}),actor).status,'CLEARANCE_UNKNOWN');
+ await assert.rejects(()=>create('SANDBOX-DUPLICATE',{replacesId:exact.id}),/already has/);
+ assert.equal(reconcile(goodBody).status,'CLEARED');assert.deepEqual(Buffer.from(adapter.one("SELECT bytes FROM zatca_document_artifacts WHERE document_id=? AND kind='CLEARED_XML'",exact.id).bytes),mockReturned(exact.id));
+ const last=adapter.one('SELECT * FROM zatca_submission_attempts WHERE document_id=? ORDER BY attempt_number DESC LIMIT 1',exact.id),evidence=JSON.parse(last.response_json);
+ assert.equal(evidence.httpStatus,208);assert.equal(evidence.classification,'DUPLICATE_CLEARANCE_CANDIDATE');assert.equal(evidence.signatureVerified,false);assert.equal(evidence.officialClearanceVerified,false);assert.deepEqual(evidence.requestIdentity,identity);assert.equal(evidence.validation.status,'PASS');assert.equal(last.outcome,'CLEARED');
+ assert.deepEqual(store.sequence(environment,egsId),beforeSequence);assert.equal(drow(exact.id).uuid,saved.uuid);assert.equal(drow(exact.id).icv,saved.icv);assert.deepEqual(Buffer.from(drow(exact.id).submitted_xml),Buffer.from(saved.submitted_xml));
+ assert.throws(()=>reconcile(goodBody),/uncertain/);assert.throws(()=>adapter.exec('UPDATE zatca_submission_attempts SET response_json=? WHERE id=?','{}',last.id),/attempt transition/);assert.throws(()=>store.customerArtifact(environment,exact.id,'CLEARED_XML'),/Customer delivery disabled/);
+ assert.equal(adapter.one('SELECT COUNT(*) AS n FROM zatca_posting_receipts WHERE document_id=?',exact.id).n,0);
+ assert.equal(adapter.one('SELECT accounting_state FROM zatca_document_state WHERE document_id=?',exact.id).accounting_state,'UNPOSTED');
+ // Fresh 400 explicit not cleared is rejection; generic redirect and even
+ // documented 303 remain held pending separate authority/reporting evidence.
+ const rejected=await create('SANDBOX-400');const makeIdentity=id=>{const d=drow(id);return {environment,egsId,uuid:d.uuid,invoiceHash:d.invoice_hash,xmlIntegrityHash:d.xml_integrity_hash};};
+ enqueue(rejected.id);const a400=claim(rejected.id),error={type:'ERROR',category:'KSA',code:'BR-TEST',message:'Synthetic rejection',status:'ERROR'};
+ assert.equal(finish(rejected.id,a400,{testOnly:true,requestIdentity:makeIdentity(rejected.id),sandboxResponse:{httpStatus:400,body:{clearanceStatus:'NOT_CLEARED',clearedInvoice:null,validationResults:{status:'ERROR',infoMessages:[],warningMessages:[],errorMessages:[error]}}}}).status,'REJECTED');
+ for(const [n,message] of [['SANDBOX-303-GENERIC','generic'],['SANDBOX-303-DOCUMENTED','Clearance is deactiviated. Please use the /invoices/reporting/single endpoint instead.']]){
+  const d=await create(n);enqueue(d.id);assert.equal(finish(d.id,claim(d.id),{testOnly:true,requestIdentity:makeIdentity(d.id),sandboxResponse:{httpStatus:303,body:{message}}}).status,'CLEARANCE_UNKNOWN');assert.equal(flow.claimFallback(environment,d.id,actor),null);
+ }
+ const warned=await create('SANDBOX-202');enqueue(warned.id);const warning={type:'WARNING',category:'KSA',code:'BR-WARN',message:'Synthetic warning',status:'WARNING'};
+ assert.equal(finish(warned.id,claim(warned.id),{testOnly:true,requestIdentity:makeIdentity(warned.id),sandboxResponse:{httpStatus:202,body:{...goodBody,clearedInvoice:mockReturned(warned.id).toString('base64'),validationResults:{...goodBody.validationResults,status:'WARNING',warningMessages:[warning]}}}}).status,'CLEARED');
+ assert.equal(JSON.parse(adapter.one('SELECT response_json FROM zatca_submission_attempts WHERE document_id=?',warned.id).response_json).validation.warnings[0].code,'BR-WARN');
+ assert.ok(Recovery.checkpoint(store,erp,recoveryOptions).anchor);
+ console.log('PASS test-only documented Sandbox 208 reconciliation exact original XML and identity, mismatches stay unknown, immutable attempts/warnings, no counter reuse, no duplicate posting/customer delivery, 303 held and explicit 400 rejection.');
  console.log('PASS isolated test lifecycle only: partial credit reservations, excessive credit denial, debit reference, duplicate claim, timeout/unknown, no replacement, safe same-byte retry, explicit rejection and corrected hash chain, 303-only reporting fallback, same-byte retry, reporting rejection/reconciliation, no false clearance, checkpoint and crash/restart unknown, synthetic structural clearance and immutable returned bytes; no official clearance or accounting/PDF claimed.');
 }finally{db.close();rmSync(folder,{recursive:true,force:true});}

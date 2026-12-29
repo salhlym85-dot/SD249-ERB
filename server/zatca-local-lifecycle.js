@@ -8,7 +8,7 @@ const {randomUUID,createHash}=require('node:crypto');
 const {Buffer}=require('node:buffer');
 const {COMPANY}=require('./zatca-store');
 const {inspect,inspectIsolatedAdvance}=require('./zatca-returned-artifact');
-const {parseValidation}=require('./zatca-api-contract');
+const {parseValidation,classifyClearance}=require('./zatca-api-contract');
 const fail=(message,code=409)=>{throw Object.assign(Error(message),{code});};
 const at=()=>new Date().toISOString();
 const validActor=x=>typeof x==='string'&&x.trim()&&x.length<=100;
@@ -58,6 +58,7 @@ class LocalFiscalLifecycle{
  // supplied only with an explicit synthetic outcome by an isolated test harness.
  classify(d,result){
   if(!result||result.testOnly!==true)fail('Explicit isolated contract-test evidence required');
+  if(result.sandboxResponse!==undefined)return this.classifySandbox(d,result);
   const outcome=String(result.outcome||''),code=cleanCode(result.code),httpStatus=Number.isInteger(result.httpStatus)&&result.httpStatus>=100&&result.httpStatus<=599?result.httpStatus:null;
   const summary={testOnly:true,outcome,code:code||null,httpStatus};
   if(outcome==='UNKNOWN')return {status:'CLEARANCE_UNKNOWN',job:'RECONCILIATION',attempt:'UNKNOWN',summary};
@@ -80,6 +81,33 @@ class LocalFiscalLifecycle{
    return {status:'CLEARED',job:'DONE',attempt:'CLEARED',summary,associated};
   }
   fail('Unrecognized isolated response outcome');
+ }
+ // A distinct synthetic Sandbox response path uses the supplied rendered
+ // Swagger contract, not caller-selected status strings. No real access,
+ // signature verification or production authorization is implied.
+ classifySandbox(d,result){
+  if(d.environment!=='sandbox'||process.env.NODE_ENV!=='test'||result.testOnly!==true)fail('Sandbox contract fixture only');
+  const response=result.sandboxResponse,identity=result.requestIdentity,httpStatus=Number.isInteger(response?.httpStatus)&&response.httpStatus>=100&&response.httpStatus<=599?response.httpStatus:null;
+  const summary={testOnly:true,sandboxRenderedSwaggerDocumented:true,officialClearanceVerified:false,outcome:'UNKNOWN',code:'SYNTHETIC_SANDBOX_RESPONSE',httpStatus};
+  const unknown=reason=>({status:'CLEARANCE_UNKNOWN',job:'RECONCILIATION',attempt:'UNKNOWN',summary:{...summary,reason}});
+  const expected={environment:d.environment,egsId:d.egs_id,uuid:d.uuid,invoiceHash:d.invoice_hash,xmlIntegrityHash:d.xml_integrity_hash};
+  if(!identity||Object.keys(expected).some(k=>identity[k]!==expected[k])||Object.keys(identity).length!==Object.keys(expected).length||sha(bcopy(d.submitted_xml))!==d.xml_integrity_hash||result.outcome!==undefined)return unknown('SAVED_REQUEST_IDENTITY_DIFFERS');
+  summary.requestIdentity=expected;
+  const candidate=classifyClearance(httpStatus,response?.body,{environment:'sandbox'});
+  summary.classification=candidate.classification;if(candidate.validation)summary.validation=candidate.validation;
+  if(candidate.fallbackCandidate)summary.fallbackCandidate=true;
+  if(candidate.classification==='REJECTION_CANDIDATE'){
+   // A fresh explicit invalid request may be rejected. An earlier uncertain
+   // submission is not proven never-cleared merely by a later 400 response.
+   if(d.status==='CLEARANCE_UNKNOWN')return unknown('PRIOR_UNCERTAIN_REQUIRES_POSITIVE_RECONCILIATION');
+   return {status:'REJECTED',job:'DONE',attempt:'REJECTED',summary:{...summary,outcome:'REJECTED'}};
+  }
+  if(!['CLEARANCE_CANDIDATE','DUPLICATE_CLEARANCE_CANDIDATE'].includes(candidate.classification))return unknown(candidate.reason||'NON_DEFINITIVE_SANDBOX_RESPONSE');
+  if(httpStatus===208&&(d.status!=='CLEARANCE_UNKNOWN'||result.reconciliationEvidence!==true||!this.db.one("SELECT id FROM zatca_submission_attempts WHERE document_id=? AND outcome='UNKNOWN' AND finished_at IS NOT NULL LIMIT 1",d.id)))return unknown('DUPLICATE_REQUIRES_PRIOR_UNCERTAIN_SAVED_REQUEST');
+  let associated;
+  try{associated=d.document_type==='386'?inspectIsolatedAdvance(candidate.xmlBytes,d,this.canonicalHash):inspect(candidate.xmlBytes,d,this.canonicalHash);}
+  catch{return unknown('RETURNED_ARTIFACT_ASSOCIATION_FAILED');}
+  return {status:'CLEARED',job:'DONE',attempt:'CLEARED',summary:{...summary,outcome:'CLEARED',returnedXmlIntegrityHash:sha(associated.xmlBytes),signatureVerified:false},associated};
  }
  finish(environment,id,attemptId,result,who){
   this.checkWho(who);return this.db.tx(()=>{
@@ -113,7 +141,7 @@ class LocalFiscalLifecycle{
    if(d.status!=='CLEARANCE_UNKNOWN'||d.job_state!=='RECONCILIATION')fail('Document has no uncertain result to reconcile');
    if(this.hasFallbackEvidence(d))fail('Use separate reporting reconciliation after explicit 303');
    const decision=this.classify(d,result);
-   if(!['CLEARED','REJECTED','RETRY_PENDING'].includes(decision.status))fail('Definitive or retry-authorizing reconciliation evidence required');
+   if(!['CLEARED','REJECTED','RETRY_PENDING'].includes(decision.status)&&!(decision.status==='CLEARANCE_UNKNOWN'&&decision.summary.sandboxRenderedSwaggerDocumented===true))fail('Definitive or retry-authorizing reconciliation evidence required');
    if(result.reconciliationEvidence!==true)fail('Reconciliation evidence required');
    const attempt={id:randomUUID(),attempt_number:d.attempts+1},t=at();
    this.db.exec("INSERT INTO zatca_submission_attempts VALUES(?,?,?,?,?,?,?,?)",attempt.id,id,attempt.attempt_number,t,null,randomUUID(),'STARTED',null);

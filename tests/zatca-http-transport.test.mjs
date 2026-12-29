@@ -34,4 +34,13 @@ const reporting=await test(json({reportingStatus:'REPORTED',validationResults:va
 assert.equal((await test(json({reportingStatus:'REPORTED',validationResults:valid},202),'reporting',{...input,explicitClearanceDisabledTestEvidence:true})).classification,'OUTCOME_UNKNOWN');
 const timed=createLocalTransport({isolatedTest:true,timeoutMs:25,fetchFixture:async()=>new Promise(()=>{})});assert.equal((await timed('clearance',env,input)).reason,'NETWORK_TIMEOUT_UNKNOWN');
 const net=createLocalTransport({isolatedTest:true,fetchFixture:async()=>{throw Error('sensitive synthetic error never logged')}});const failure=await net('clearance',env,input);assert.equal(failure.reason,'NETWORK_OUTCOME_UNCERTAIN');assert.ok(!JSON.stringify(failure).includes('sensitive'));
+const sandboxInput={...input,credential:{...credential,environment:'sandbox'}};
+const sandboxClient=body=>createLocalTransport({isolatedTest:true,fetchFixture:async(url,req)=>{assert.equal(url,'https://gw-fatoora.zatca.gov.sa/e-invoicing/developer-portal/invoices/clearance/single');assert.equal(req.redirect,'manual');return body;}});
+const dup=await sandboxClient(json(cleared,208))('clearance','sandbox',sandboxInput);assert.equal(dup.classification,'DUPLICATE_CLEARANCE_CANDIDATE');assert.deepEqual(dup.xmlBytes,xml);assert.equal(dup.officialOperationVerified,false);
+assert.equal((await sandboxClient(json({...cleared,clearedInvoice:null},208))('clearance','sandbox',sandboxInput)).classification,'CLEARANCE_UNKNOWN');
+assert.equal((await sandboxClient(new Response('not json',{status:208,headers:{'Content-Type':'text/html'}}))('clearance','sandbox',sandboxInput)).reason,'INVALID_OR_OVERSIZED_RESPONSE');
+assert.equal((await sandboxClient(json({message:'Clearance is deactiviated. Please use the /invoices/reporting/single endpoint instead.'},303))('clearance','sandbox',sandboxInput)).fallbackCandidate,true);
+assert.equal((await sandboxClient(json({message:'redirect'},303))('clearance','sandbox',sandboxInput)).fallbackCandidate,undefined);
+assert.equal((await test(json(cleared,208))).classification,'CLEARANCE_UNKNOWN');
+console.log('PASS sandbox documented 208 response body retained non-enumerably, strict 303 JSON evidence without redirect, malformed responses unknown; no real transport.');
 console.log('PASS bounded isolated transport for documented API contract: exact request bytes/headers, redirect disabled, 303/401/429/5xx unknown, malformed/oversized JSON, timeout, secret redaction, no actual network or official finalization.');
