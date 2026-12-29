@@ -13,9 +13,10 @@ const r4=n=>Math.round((Number(n)||0)*10000)/10000;
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const jsAttrString=value=>esc(JSON.stringify(String(value??'')));
 const ymd=x=>`${x.getFullYear()}-${String(x.getMonth()+1).padStart(2,'0')}-${String(x.getDate()).padStart(2,'0')}`;
-const RIYADH_DATE=new Intl.DateTimeFormat('en-CA',{timeZone:RIYADH}),RIYADH_TIME=new Intl.DateTimeFormat('en-GB',{timeZone:RIYADH,hourCycle:'h23',hour:'2-digit',minute:'2-digit',second:'2-digit'});
-const today=()=>RIYADH_DATE.format(new Date());
-const nowTime=()=>RIYADH_TIME.format(new Date());
+// Formatters are made on first use and then reused.
+let RIYADH_DATE=null,RIYADH_TIME=null;
+const today=()=>(RIYADH_DATE||=new Intl.DateTimeFormat('en-CA',{timeZone:RIYADH})).format(new Date());
+const nowTime=()=>(RIYADH_TIME||=new Intl.DateTimeFormat('en-GB',{timeZone:RIYADH,hourCycle:'h23',hour:'2-digit',minute:'2-digit',second:'2-digit'})).format(new Date());
 const addDays=(d,n)=>{const x=new Date(d+'T00:00:00');x.setDate(x.getDate()+n);return ymd(x);};
 const daysBetween=(a,b)=>Math.round((new Date(b+'T00:00:00')-new Date(a+'T00:00:00'))/86400000);
 const sum=(arr,k)=>r2(arr.reduce((s,x)=>s+(Number(x[k])||0),0));
