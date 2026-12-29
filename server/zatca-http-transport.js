@@ -6,6 +6,8 @@
 const {Buffer}=require('node:buffer');
 const contract=require('./zatca-api-contract');
 const {parseSandboxToken}=require('./zatca-certificate-inspection');
+const {DOMParser}=require('@xmldom/xmldom');
+const {NS}=require('./zatca-ubl');
 const RENEWAL_X509='http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-x509-token-profile-1.0#X509v3';
 const MAX_RESPONSE=4*1024*1024;
 const fail=m=>{throw Object.assign(Error(m),{code:'ZATCA_TRANSPORT_DISABLED'});};
@@ -56,7 +58,24 @@ function sandboxCertificateResponse(operation,status,body,input){
  const result={...candidateBase,httpStatus:status,sandboxRenderedSwaggerDocumented:true,classification:recheck?'RENEWAL_COMPLIANCE_REQUIRED_CANDIDATE':'PROVISIONING_CANDIDATE',operation,requestID:credential.requestID,priorRequestID:input?.credential?.requestID??null,certificateTrustVerified:false,permitsCredentialReplacement:false,...(input.csrEvidence?{csrEvidence:input.csrEvidence}:{})};
  Object.defineProperty(result,'credentialCandidate',{value:credential});return Object.freeze(result);
 }
-function sandboxInvoiceResponse(operation,status,body){
+// Bind the observed standard-only response to the exact locally submitted bytes,
+// UUID and canonical invoice hash. A simplified/unknown XML document must not
+// inherit the standard response contract even if the fixture returns 200.
+async function standardIdentity(input){
+ try{
+  const xml=new TextDecoder('utf-8',{fatal:true}).decode(input.xml);
+  if(/<!\s*(DOCTYPE|ENTITY)\b/i.test(xml))return null;
+  const doc=new DOMParser({onError:(_l,m)=>{throw Error(m);}}).parseFromString(xml,'application/xml'),root=doc.documentElement;
+  if(root.namespaceURI!==NS.ubl||root.localName!=='Invoice')return null;
+  const one=(name)=>{const rows=Array.from(root.childNodes).filter(n=>n.nodeType===1&&n.namespaceURI===NS.cbc&&n.localName===name);if(rows.length!==1)throw Error('Ambiguous identity');return rows[0];};
+  const type=one('InvoiceTypeCode'),uuid=one('UUID').textContent;
+  if(!['388','381','383'].includes(type.textContent)||!/^01[01]{5}$/.test(type.getAttribute('name'))||uuid!==input.uuid)return null;
+  const {invoiceHash}=await import('./zatca-hash-node.mjs');
+  if(invoiceHash(xml)!==input.invoiceHash)return null;
+  return Object.freeze({documentType:type.textContent,uuid,invoiceHash:input.invoiceHash,egsId:input.egsId});
+ }catch{return null;}
+}
+function sandboxInvoiceResponse(operation,status,body,context){
  const fail=reason=>unknown(reason,status);
  const allowed=['validationResults','reportingStatus',...(operation==='complianceInvoice'?['clearanceStatus','qrSellertStatus','qrBuyertStatus']:[])];
  if(!body||typeof body!=='object'||Array.isArray(body)||Object.keys(body).some(k=>!allowed.includes(k)))return fail('UNVERIFIED_VALIDATION_SCHEMA');
@@ -64,9 +83,16 @@ function sandboxInvoiceResponse(operation,status,body){
   const exact=contract.documentedReportingDuplicate(body);
   return exact?{...fail('DOCUMENTED_DUPLICATE_REPORTING_REQUIRES_RECONCILIATION'),reconciliationRequired:true}:fail('UNVERIFIED_DUPLICATE_REPORTING_RESPONSE');
  }
- // Compliance example 200 describes SIMPLIFIED invoices and is inconsistent
- // JSON (singleton infoMessages, missing brace). Never infer standard success.
- if(operation==='complianceInvoice'&&status===200)return fail('STANDARD_COMPLIANCE_SUCCESS_SCHEMA_NOT_VERIFIED');
+ // Actual 29 Dec 2026 Sandbox observed 200 PASS for 388/381/383 and
+ // 202 WARNING for 388. These are compliance checks, NOT final clearance.
+ if(operation==='complianceInvoice'&&[200,202].includes(status)){
+  const identity=context?.standardDocument;if(!identity)return fail(status===200?'STANDARD_COMPLIANCE_SUCCESS_SCHEMA_NOT_VERIFIED':'UNVERIFIED_STANDARD_COMPLIANCE_IDENTITY');
+  const fields=['validationResults','reportingStatus','clearanceStatus','qrSellertStatus','qrBuyertStatus'];
+  if(Object.keys(body).length!==fields.length||fields.some(k=>!Object.hasOwn(body,k))||body.clearanceStatus!=='CLEARED'||body.reportingStatus!==null||body.qrSellertStatus!==null||body.qrBuyertStatus!==null)return fail('UNVERIFIED_STANDARD_COMPLIANCE_RESPONSE');
+  const validation=contract.parseValidation(body,{sandboxStrict:true});
+  if(!validation||validation.errors.length||!(status===200&&validation.status==='PASS'&&!validation.warnings.length||status===202&&validation.status==='WARNING'&&validation.warnings.length))return fail('INCONSISTENT_STANDARD_COMPLIANCE_RESPONSE');
+  return {...candidateBase,httpStatus:status,classification:'STANDARD_COMPLIANCE_CANDIDATE',identity,validation,standardSandboxEnvelopeObserved:true,permitsFinalization:false};
+ }
  const v=contract.parseValidation(body,{sandboxStrict:true});
  if(!v)return fail('UNVERIFIED_VALIDATION_SCHEMA');
  if(status===400&&v.status==='ERROR'&&v.errors.length&&!v.warnings.length&&body.reportingStatus==='NOT_REPORTED'&&(operation==='reporting'||body.clearanceStatus===null&&body.qrSellertStatus===null&&body.qrBuyertStatus===null))return {...candidateBase,httpStatus:status,classification:'REJECTION_CANDIDATE',validation:v};
@@ -80,7 +106,7 @@ function classify(operation,status,body,environment,input){
  if(status===406)return {...unknown('API_VERSION_REVIEW',status),requiresVersionReview:true};
  if(status===429)return {...unknown('RATE_LIMIT_REVIEW',status),retryCandidate:true};
  if(['complianceCsid','productionCsid','renewCsid'].includes(operation))return environment==='sandbox'?sandboxCertificateResponse(operation,status,body,input):parseProvisioning(status,body);
- if(environment==='sandbox')return sandboxInvoiceResponse(operation,status,body);
+ if(environment==='sandbox')return sandboxInvoiceResponse(operation,status,body,input);
  if(![200,202,400].includes(status))return unknown('NO_DEFINITIVE_OUTCOME',status);
  const validation=contract.parseValidation(body);
  if(!validation)return unknown('UNVERIFIED_VALIDATION_SCHEMA',status);
@@ -113,7 +139,7 @@ function createLocalTransport({isolatedTest,fetchFixture,timeoutMs=5000}={}){
  if(process.env.NODE_ENV!=='test'||isolatedTest!==true||typeof fetchFixture!=='function'||!Number.isInteger(timeoutMs)||timeoutMs<20||timeoutMs>30000)fail('Only explicit isolated API transport is enabled');
  return async function request(operation,environment,input){
   const req=contract.prepare(operation,environment,input);
-  const context={egsId:input?.egsId,csrEvidence:req.csrEvidence||null,expectedSPKI:req.verifiedSPKI?Buffer.from(req.verifiedSPKI):input?.expectedSPKI instanceof Uint8Array?Buffer.from(input.expectedSPKI):null,credential:input?.credential?{requestID:input.credential.requestID,publicKeyFingerprint:input.credential.publicKeyFingerprint}:null};
+  const context={egsId:input?.egsId,standardDocument:operation==='complianceInvoice'&&environment==='sandbox'?await standardIdentity(input):null,csrEvidence:req.csrEvidence||null,expectedSPKI:req.verifiedSPKI?Buffer.from(req.verifiedSPKI):input?.expectedSPKI instanceof Uint8Array?Buffer.from(input.expectedSPKI):null,credential:input?.credential?{requestID:input.credential.requestID,publicKeyFingerprint:input.credential.publicKeyFingerprint}:null};
   const controller=new AbortController();let timer;
   const execute=async()=>{
    let response;
