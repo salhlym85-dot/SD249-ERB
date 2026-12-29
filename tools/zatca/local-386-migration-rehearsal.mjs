@@ -6,11 +6,16 @@ import {isDeepStrictEqual} from 'node:util';
 import {sqliteAdapter} from '../../server/zatca-local-recovery-backup.mjs';
 import Store from '../../server/zatca-store.js';
 import Recovery from '../../server/zatca-recovery-checkpoint.js';
+import State from '../../server/state.js';
+import Receipt from '../../server/zatca-posting-receipt.js';
+import {invoiceHash} from '../../server/zatca-hash-node.mjs';
 const OLD="CHECK(document_type IN ('388','381','383'))",NEXT="CHECK(document_type IN ('388','381','383','386'))";
 const schema=db=>db.prepare("SELECT type,name,tbl_name,sql FROM sqlite_schema WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%' ORDER BY type,name").all().map(r=>({...r}));
 const quote=s=>{if(!/^zatca_[a-z0-9_]+$/i.test(s))throw Error('Unexpected fiscal table identifier');return '"'+s+'"';};
 const rows=(db,name)=>db.prepare('SELECT rowid AS _rehearsal_rowid,* FROM '+quote(name)+' ORDER BY rowid').all();
 const fail=m=>{throw Error(m);};
+const stages=new WeakSet(),erpAnchors=new WeakMap();
+export function isIsolated386Stage(stage){return process.env.NODE_ENV==='test'&&stages.has(stage);}
 export function rehearse386Copy(source,{isolatedTest=false}={}){
  if(process.env.NODE_ENV!=='test'||isolatedTest!==true||!(source instanceof DatabaseSync))fail('Isolated in-memory fiscal migration rehearsal only');
  const canonical=new DatabaseSync(':memory:');let target;
@@ -58,6 +63,27 @@ export function rehearse386Copy(source,{isolatedTest=false}={}){
    target.prepare('INSERT INTO zatca_schema_version VALUES(12,?)').run(new Date().toISOString());
    target.exec('COMMIT');
   }catch(e){target.exec('ROLLBACK');throw e;}
-  return {db:target,sourceVersion:11,candidateVersion:12,productionEnabled:false,officialClearanceVerified:false,sourceUnchanged:true,tableCount:tables.length};
+  const stage=Object.freeze({db:target,sourceVersion:11,candidateVersion:12,productionEnabled:false,officialClearanceVerified:false,sourceUnchanged:true,tableCount:tables.length});stages.add(stage);return stage;
  }catch(e){target?.close();throw e;}finally{canonical.close();}
 }
+
+// A bound stage is based on independently verified persisted Node ERP data,
+// not an arbitrary caller-provided object. This is a quiescent local proof,
+// not a cross-database production snapshot/cutover primitive.
+export function rehearseBound386NodeCopy(source,{isolatedTest,erpDirectory}={}){
+ if(process.env.NODE_ENV!=='test'||isolatedTest!==true||typeof erpDirectory!=='string'||!erpDirectory||!(source instanceof DatabaseSync))fail('Isolated Node ERP checkpoint required');
+ const options={isolatedTest:true,canonicalHash:invoiceHash},store={db:sqliteAdapter(source)},before=State.loadState(erpDirectory),initial=Recovery.checkpoint(store,before,options);
+ const stage=rehearse386Copy(source,{isolatedTest:true});
+ try{
+  const after=State.loadState(erpDirectory),latest=Recovery.checkpoint(store,after,options);
+  if(initial.anchor!==latest.anchor||Receipt.hash(before)!==Receipt.hash(after))fail('Fiscal or ERP source changed while creating bound stage');
+  erpAnchors.set(stage,{hash:Receipt.hash(after),anchor:latest.anchor,revision:after.meta.rev});
+  return stage;
+ }catch(e){stage.db.close();throw e;}
+}
+export function verifyBoundStageERP(stage,erp){
+ const anchor=erpAnchors.get(stage);
+ if(!isIsolated386Stage(stage)||!anchor||anchor.revision!==erp?.meta?.rev||anchor.hash!==Receipt.hash(erp))fail('ERP differs from verified persisted staging checkpoint');
+ return anchor.anchor;
+}
+export function hasBoundStageERP(stage){return isIsolated386Stage(stage)&&erpAnchors.has(stage);}
