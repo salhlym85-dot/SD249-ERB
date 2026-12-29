@@ -1,0 +1,62 @@
+'use strict';
+// A single isolated official Developer Sandbox request, not ERP onboarding.
+// No live production URL, no user VAT/credentials, no invoice transmission,
+// no response body or credential logging, no redirects or retries.
+const fs=require('node:fs'),https=require('node:https');
+const {createHash}=require('node:crypto');
+const Wire=require('../../server/zatca-csr-wire');
+const {prepare}=require('../../server/zatca-api-contract');
+const {parseSandboxToken}=require('../../server/zatca-certificate-inspection');
+const URL_FIXED='https://gw-fatoora.zatca.gov.sa/e-invoicing/developer-portal/compliance';
+const scope='synthetic-official-csid-trial';
+function classify(status,value,spki){
+ const base={httpStatus:status,environment:'sandbox',productionEnabled:false,standardInvoiceComplianceVerified:false,actualClearanceVerified:false,authorityCertificateTrustVerified:false};
+ if(status===400){
+  const allowed=new Set(['Missing-OTP','Invalid-OTP','Missing-CSR','Invalid-CSR']);
+  const codes=Array.isArray(value?.errors)?value.errors.map(x=>x?.code).filter(c=>allowed.has(c)):[];
+  return {...base,outcome:'SANDBOX_EXPLICIT_HTTP_REJECTION',documentedErrorCodes:[...new Set(codes)]};
+ }
+ if(status!==200)return {...base,outcome:'SANDBOX_OUTCOME_UNCERTAIN'};
+ if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).some(k=>!['requestID','dispositionMessage','binarySecurityToken','secret'].includes(k))||
+  !Number.isSafeInteger(value.requestID)||value.requestID<=0||value.dispositionMessage!=='ISSUED'||
+  typeof value.secret!=='string'||!value.secret.length||value.secret.length>2000||!/^[\x21-\x7e]+$/.test(value.secret))return {...base,outcome:'HTTP_200_UNVERIFIED_RESPONSE'};
+ try{
+  const inspected=parseSandboxToken(value.binarySecurityToken,spki);
+  if(inspected.validity!=='WITHIN_VALIDITY')return {...base,outcome:'HTTP_200_CERTIFICATE_NOT_CURRENT'};
+  return {...base,outcome:'SANDBOX_CSID_ISSUED_KEY_MATCHED',requestIdSha256:createHash('sha256').update(String(value.requestID)).digest('hex'),certificateFingerprint:inspected.certificateFingerprint,publicKeyFingerprint:inspected.publicKeyFingerprint,certificateValidity:inspected.validity};
+ }catch{return {...base,outcome:'HTTP_200_CERTIFICATE_RESPONSE_UNVERIFIED'};}
+}
+function sendOnce(prepared){
+ if(prepared.url!==URL_FIXED||prepared.method!=='POST'||prepared.operation!=='complianceCsid'||prepared.headers.OTP!=='123345'||prepared.headers.Authorization||Object.keys(prepared.body).join()!=='csr')throw Error('Unexpected sandbox request');
+ const body=JSON.stringify(prepared.body);
+ return new Promise(resolve=>{
+  let settled=false,timer;
+  const finish=x=>{if(settled)return;settled=true;clearTimeout(timer);resolve(x);};
+  let req;
+  try{req=https.request(URL_FIXED,{method:'POST',rejectUnauthorized:true,headers:{...prepared.headers,'Content-Length':Buffer.byteLength(body)}},res=>{
+    const status=res.statusCode;let n=0,chunks=[];
+    if(![200,400].includes(status)||!/^application\/json(?:\s*;|$)/i.test(res.headers['content-type']||'')){finish({status,value:null});res.resume();return;}
+    res.on('data',chunk=>{n+=chunk.length;if(n>256*1024){finish({status,value:null});res.destroy();}else chunks.push(chunk);});
+    res.on('error',()=>finish({status,value:null}));
+    res.on('end',()=>{let value=null;try{value=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks)));}catch{}finish({status,value});});
+   });
+   req.once('error',()=>finish({status:null,value:null}));
+   timer=setTimeout(()=>{finish({status:null,value:null});req.destroy();},20000);
+   req.end(body);
+  }catch{finish({status:null,value:null});}
+ });
+}
+async function main(){
+ const [csrFile,spkiFile,flag,...rest]=process.argv.slice(2);
+ if(!csrFile||!spkiFile||rest.length||flag&&flag!=='--submit-sandbox-once')throw Error('Invalid trial arguments');
+ process.env.NODE_ENV='test';
+ const spki=fs.readFileSync(spkiFile),csr=Wire.encodeDer(fs.readFileSync(csrFile));
+ const prepared=prepare('complianceCsid','sandbox',{testOnly:true,egsId:scope,csr,expectedSPKI:spki,otp:123345});
+ console.log(JSON.stringify({scope:'SYNTHETIC_SANDBOX_ONLY',csrSignatureVerified:prepared.csrEvidence.signatureVerified,publicKeyMatches:prepared.csrEvidence.publicKeyMatches,csrDerSha256:prepared.csrEvidence.csrDerSha256,officialProfileVerified:false}));
+ if(!flag){console.log('LOCAL_PROOF_ONLY_NO_REQUEST');return;}
+ if(process.env.GITHUB_ACTIONS!=='true'||process.env.GITHUB_REF!=='refs/heads/dot/zatca-sandbox-csid-trial-20261229'||process.env.GITHUB_RUN_ATTEMPT!=='1'||process.env.SUMOU_SANDBOX_SINGLE_TRIAL!=='DOCUMENTED_SYNTHETIC_ONLY')throw Error('Authority trial gate denied');
+ const r=await sendOnce(prepared);
+ console.log(JSON.stringify(classify(r.status,r.value,spki)));
+}
+if(require.main===module)main().catch(()=>{console.error('Sandbox trial blocked; no automatic retry');process.exitCode=1;});
+module.exports={classify};
