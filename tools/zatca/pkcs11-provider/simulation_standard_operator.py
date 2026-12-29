@@ -1,18 +1,21 @@
-"""Reviewed-candidate native standard compliance path; hard-disabled for live.
+"""Reviewed local operator-only native Simulation standard compliance path.
 
 The authority FAQ p76 permits platform-issued Compliance CSID as scoped API
 credential; its CA issuer trust remains unverified. Only exact Simulation
 compliance invoice endpoint may receive it. No OTP, signing, PCSID, production
-or redirect. Actual authorization requires separately reviewed operator
-activation, with a local confirmation and native host/recovery proof.
+or redirect. Requires verified native host/recovery proof and one actual
+operator confirmation for the exact three isolated capability checks.
 """
 import http.client
 import re
 import ssl
 import json
 import sys
+import os
+import stat
+from pathlib import Path
 from simulation_compliance_probe import HOST,LIMIT,Observation,_hard_deadline
-from simulation_standard_journal import PATH,TYPES,Request,StandardJournal
+from simulation_standard_journal import PATH,TYPES,Request,StandardJournal,HOLD,_strict_pass
 from simulation_operator_cli import require,_host,_no_core_and_lock_memory,OperatorError,_read_private
 from simulation_dispatch_anchor import DispatchAnchor
 from simulation_live_operator import _windows_security
@@ -29,7 +32,10 @@ def _exchange(wire,connection_factory):
         re.fullmatch(r'Basic [A-Za-z0-9+/=]+',wire.headers['Authorization']) and wire.headers['Connection']=='close'
         and wire.headers['Accept-Encoding']=='identity' and type(wire.body) is bytes and 0<len(wire.body)<400000,
         'EXACT_SCOPED_COMPLIANCE_WIRE_REQUIRED')
-    ctx=ssl.create_default_context()
+    # Fixed OS trust bundle prevents env override or SSLKEYLOGFILE side
+    # effect; no external CA paths or TLS options supplied by callers.
+    ctx=ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    ctx.load_verify_locations(cafile="/etc/ssl/certs/ca-certificates.crt")
     ctx.minimum_version=ssl.TLSVersion.TLSv1_2
     require(ctx.check_hostname and ctx.verify_mode==ssl.CERT_REQUIRED,'TLS_VERIFY_REQUIRED')
     conn=None;status=None
@@ -66,31 +72,50 @@ def _exact_receipt(facts,expected):
             and facts['scopedSimulationOpaqueCredentialCandidate'] and not facts['independentIssuerTrustVerified'],
             'REVIEWED_EXACT_SCOPED_INITIAL_RECEIPT_REQUIRED')
 
-def _operator_confirmation(document_type):
+def _operator_confirmation():
     require(sys.stdin.isatty() and sys.stderr.isatty(),'OPERATOR_TTY_REQUIRED')
-    require(input('Type SIMULATION '+document_type+' ONLY to confirm this single capability check: ')=='SIMULATION '+document_type+' ONLY',
-            'SCOPED_OPERATOR_CONFIRMATION_REQUIRED')
+    text='Type SIMULATION STANDARD CHECKS ONLY to confirm the three isolated capability checks (388,383,381): '
+    require(input(text)=='SIMULATION STANDARD CHECKS ONLY','SCOPED_OPERATOR_CONFIRMATION_REQUIRED')
 
-def _activation_gate():
-    # Future review must wire tested, protected operator entry with actual
-    # independently checked local runtime/document generator and approved
-    # post-response backup. No flag, env var or user argument overrides it.
-    raise OperatorError('SCOPED_STANDARD_OPERATOR_ACTIVATION_REVIEW_REQUIRED')
+def _system_tls_preflight():
+    p=Path('/etc/ssl/certs/ca-certificates.crt')
+    require(p.resolve(strict=True)==p,'SYSTEM_TLS_TRUST_PATH_MUST_BE_CANONICAL')
+    for parent in p.parents:
+        info=parent.lstat()
+        require(stat.S_ISDIR(info.st_mode) and info.st_uid==0 and not info.st_mode&0o022,'SYSTEM_TLS_TRUST_PATH_UNSAFE')
+    info=p.lstat()
+    require(stat.S_ISREG(info.st_mode) and info.st_uid==0 and not info.st_mode&0o022 and info.st_nlink==1,'SYSTEM_TLS_TRUST_BUNDLE_UNSAFE')
+    require(not os.environ.get('SSLKEYLOGFILE'),'TLS_SESSION_LOGGING_FORBIDDEN')
 
-def _candidate(host_config,operator_config,anchor_dir,recovery_root,expected_initial,document_type,
-               runtime,seller,expected_seller_sha):
-    _activation_gate()
-    require(document_type in TYPES,'STANDARD_CAPABILITY_ONLY')
+def _redacted(typ,result):
+    allowed={'classification','status','responseSha256','warnings','errors'}
+    require(type(result) is dict and type(result.get('classification')) is str and re.fullmatch(r'[A-Z0-9_]{1,100}',result['classification']),'UNEXPECTED_STANDARD_RESULT')
+    output={k:result[k] for k in allowed if k in result}
+    if 'status' in output:require(output['status'] is None or type(output['status']) is int and 100<=output['status']<=599,'UNEXPECTED_STANDARD_RESULT')
+    if 'responseSha256' in output:require(output['responseSha256'] is None or type(output['responseSha256']) is str and re.fullmatch(r'[0-9a-f]{64}',output['responseSha256']),'UNEXPECTED_STANDARD_RESULT')
+    for field in ('warnings','errors'):
+        if field in output:require(type(output[field]) is int and 0<=output[field]<=1000,'UNEXPECTED_STANDARD_RESULT')
+    return {'documentType':typ,**output}
+
+def _candidate(host_config,operator_config,anchor_dir,recovery_root,expected_initial,
+               runtime,seller,expected_seller_sha,*,expected_post_backup_sha):
+    # This is the only reviewed native series entry point. No sender option,
+    # no URL, no production, no CLI flags or environment switches.
     require(type(runtime) is Runtime and runtime.owner==0,'LOCAL_PINNED_ROOT_OWNED_BUILDER_REQUIRED')
-    _windows_security()
+    require(type(expected_post_backup_sha) is str and re.fullmatch(r'[0-9a-f]{64}',expected_post_backup_sha),'EXPECTED_POST_RESPONSE_BACKUP_SHA_REQUIRED')
+    _windows_security();_system_tls_preflight()
     provider,scope,request,profile,directory=_host(host_config,operator_config)
+    require(os.getuid()!=0 and os.geteuid()==os.getuid(),'UNPRIVILEGED_LOCAL_OPERATOR_REQUIRED')
     anchor=DispatchAnchor(anchor_dir,directory)
+    require(anchor.independent_filesystem and not anchor.isolated_test,'REAL_INDEPENDENT_NATIVE_ANCHOR_REQUIRED')
     journal=StandardJournal(directory,anchor=anchor)
     facts=journal.observe(provider,scope,request,profile)
     _exact_receipt(facts,expected_initial)
     recovery=verify_post_csid_recovery(host_config,operator_config,recovery_root,scope,request,facts['spkiSha256'],
         facts['responseSha256'],facts['certificateSha256'],facts['requestIdSha256'])
-    require(recovery['status']=='LOCAL_POST_CSID_ENCRYPTED_COPY_VERIFIED','POST_CSID_RECOVERY_REQUIRED')
+    require(recovery['status']=='LOCAL_POST_CSID_ENCRYPTED_COPY_VERIFIED' and recovery['encryptedImageSha256']==expected_post_backup_sha
+            and all(recovery.get(k)==facts[v] for k,v in (('rawSha256','responseSha256'),('certificateSha256','certificateSha256'),('requestIdSha256','requestIdSha256'),('spkiSha256','spkiSha256'))),
+            'EXACT_POST_CSID_RECOVERY_REQUIRED')
     require(recovery['encryptedImageSha256']!=facts['initialEncryptedBackupSha256'],'DISTINCT_POST_CSID_BACKUP_REQUIRED')
     approved=validate_seller(seller,profile,expected_seller_sha)
     suite_path=directory/(request+'.std-suite.quarantine')
@@ -99,17 +124,42 @@ def _candidate(host_config,operator_config,anchor_dir,recovery_root,expected_ini
     else:
         with journal._db() as db:
             require(not db.execute('SELECT 1 FROM std_suite WHERE request_id=?',(request,)).fetchone(),'MISSING_STANDARD_SUITE_ARCHIVE_HOLD')
+        journal.require_no_native_slots(scope)
         candidate=runtime.generate(approved,profile,expected_seller_sha)
     def verify_builder(value):
         return runtime.verify(value,approved,profile,expected_seller_sha)
     journal._prepare(provider,scope,request,profile,candidate,verify_builder,fixture_only=False)
-    # Do not prompt for OTP or regenerate credentials. Prompt one narrow
-    # capability check only, then durable anchor/dispatch is committed before
-    # the fixed native transport callback. No automatic retry.
-    def sender(wire):
-        _windows_security();_no_core_and_lock_memory()
-        _,_,_,receipt=verify_recovery_image(host_config,recovery_root)
-        require(receipt['encryptedImageSha256']==recovery['encryptedImageSha256'],'POST_CSID_RECOVERY_CHANGED_HOLD')
-        # Journal already has exact immutable capability dispatch and anchor.
-        return _exchange(wire,http.client.HTTPSConnection)
-    return journal._step(provider,scope,request,profile,document_type,verify_builder,sender,fixture_only=False,confirm=_operator_confirmation)
+    # One TTY confirmation authorizes exactly this pre-reviewed series. A
+    # replay never requests input for an already claimed slot. Each step
+    # separately commits durable external slot + vault dispatch before HTTP.
+    confirmed=False
+    def confirm(document_type):
+        nonlocal confirmed
+        require(document_type in TYPES,'STANDARD_CAPABILITY_ONLY')
+        if not confirmed:
+            _operator_confirmation()
+            confirmed=True
+    checks=[]
+    for document_type in TYPES:
+        def sender(wire):
+            _windows_security();_system_tls_preflight();_no_core_and_lock_memory()
+            _,_,_,receipt=verify_recovery_image(host_config,recovery_root)
+            require(receipt['encryptedImageSha256']==expected_post_backup_sha,'POST_CSID_RECOVERY_CHANGED_HOLD')
+            journal.require_native_dispatch(provider,scope,request,profile,document_type,wire)
+            return _exchange(wire,http.client.HTTPSConnection)
+        try:
+            result=journal._step(provider,scope,request,profile,document_type,verify_builder,sender,fixture_only=False,confirm=confirm)
+            checks.append(_redacted(document_type,result))
+            if not _strict_pass(result):break
+        except OperatorError as exc:
+            # Only application-generated uppercase hold codes may be shown.
+            code=str(exc)
+            checks.append({'documentType':document_type,'classification':code if re.fullmatch(r'[A-Z0-9_]{1,100}',code) else 'STANDARD_CHECK_BLOCKED_HOLD'})
+            break
+        except Exception:
+            checks.append({'documentType':document_type,'classification':'STANDARD_CHECK_BLOCKED_HOLD'})
+            break
+    complete=len(checks)==3 and all(_strict_pass(r) for r in checks)
+    return {'environment':'simulation','classification':'SIMULATION_STANDARD_CHECKS_ALL_PASS_CANDIDATE' if complete else 'SIMULATION_STANDARD_CHECKS_HELD',
+            'checks':checks,'initialResponseSha256':facts['responseSha256'],'postBackupSha256':expected_post_backup_sha,
+            'independentIssuerTrustVerified':False,'pcsidIssued':False,'clearanceVerified':False,**HOLD}

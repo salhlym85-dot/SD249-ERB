@@ -122,3 +122,20 @@ class DispatchAnchor:
                 _write_new(fd,e,expected)
             except FileExistsError:raise AnchorError('existing dispatch anchor; hold') from None
             require(_read(fd,r)==expected and _read(fd,e)==expected,'dispatch anchor integrity hold')
+
+    def slot_exists(self,egs_sha):
+        # Stable slot only: never reveal marker bytes to callers. Before
+        # generating a missing standard suite, even partial slot is a hold.
+        require(type(egs_sha) is str and re.fullmatch(r'[0-9a-f]{64}',egs_sha),'exact nonsecret slot hash required')
+        with self._verified() as fd:return _read(fd,'egs-'+egs_sha) is not None
+    def claim_slot_first(self,marker):
+        # Standard capability slot is stable under missing archive or stale
+        # vault restore. Write it BEFORE UUID marker: a crash after the
+        # first exclusive write permanently blocks replacement UUIDs.
+        r,e,expected=self._checked_marker(marker)
+        with self._verified() as fd:
+            try:
+                _write_new(fd,e,expected)
+                _write_new(fd,r,expected)
+            except FileExistsError:raise AnchorError('existing dispatch anchor; hold') from None
+            require(_read(fd,r)==expected and _read(fd,e)==expected,'dispatch anchor integrity hold')

@@ -11,7 +11,7 @@ import threading
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes,serialization
 from cryptography.hazmat.primitives.asymmetric import ec
-from simulation_standard_operator import _exchange,_activation_gate,_exact_receipt
+from simulation_standard_operator import _exchange,_exact_receipt
 from simulation_operator_cli import OperatorError
 from simulation_standard_journal import PATH,Request
 from simulation_compliance_probe import HOST,LIMIT,Observation
@@ -22,7 +22,6 @@ def refused(callback):
     raise AssertionError('activation or scope must remain blocked')
 
 def main():
-    refused(_activation_gate)
     expected={k:'a'*64 for k in ('responseSha256','certificateSha256','requestIdSha256','spkiSha256','csrSha256','anchorSha256')}
     facts={**expected,'scopedSimulationOpaqueCredentialCandidate':True,'independentIssuerTrustVerified':False}
     _exact_receipt(facts,expected)
@@ -75,5 +74,5 @@ def main():
             refused(lambda:_exchange(Request('/e-invoicing/core/invoices/clearance/single',wire.headers,wire.body),factory))
             assert len(seen)==5
         finally:server.shutdown();server.server_close();thread.join(timeout=5)
-    print('PASS hard-disabled native operator; exact reviewed receipt; real loopback hostname-verified TLS, exact fixed Basic-auth compliance wire, 200/202/400 parsing, 303/oversize/untrusted CA/production path denial; no authority traffic')
+    print('PASS exact reviewed receipt; real loopback hostname-verified TLS, exact fixed Basic-auth compliance wire, 200/202/400 parsing, 303/oversize/untrusted CA/production path denial; no authority traffic')
 if __name__=='__main__':main()
