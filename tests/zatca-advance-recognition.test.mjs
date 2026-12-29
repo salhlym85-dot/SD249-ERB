@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
-import {mkdtempSync,rmSync,readFileSync,mkdirSync} from 'node:fs';
+import {mkdtempSync,rmSync,readFileSync,mkdirSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {randomBytes,randomUUID} from 'node:crypto';
@@ -16,9 +16,10 @@ import Reports from '../public/js/fiscal-note-report.js';
 import Recovery from '../server/zatca-recovery-checkpoint.js';
 import {exportBackup,restoreBackup,sqliteAdapter} from '../server/zatca-local-recovery-backup.mjs';
 import {invoiceHash} from '../server/zatca-hash-node.mjs';
-import {rehearse386Copy,rehearseBound386NodeCopy} from '../tools/zatca/local-386-migration-rehearsal.mjs';
+import {rehearse386Copy,rehearseBound386NodeCopy,restoreBoundStageBackup} from '../tools/zatca/local-386-migration-rehearsal.mjs';
 import {openBound386Stage} from '../tools/zatca/local-bound-386.mjs';
 import {resolve} from 'node:path';
+import {spawnSync} from 'node:child_process';
 import {DOMParser} from '@xmldom/xmldom';
 import UBL from '../server/zatca-ubl.js';
 import Returned from '../server/zatca-returned-artifact.js';
@@ -183,7 +184,7 @@ try{
    assert.throws(()=>stage.db.prepare('INSERT INTO zatca_posting_intents VALUES(?,?,?,?,?,?,?,?)').run(finalCorrected.id,'LOCAL_TEST_ONLY','fake',1,'fake','fake','{}',new Date().toISOString()),/separate settlement/);
    assert.equal(stage.db.prepare("SELECT accounting_state FROM zatca_document_state WHERE document_id=?").get(finalCorrected.id).accounting_state,'UNPOSTED');
    assert.equal(stage.db.prepare("SELECT COUNT(*) AS n FROM zatca_posting_receipts").get().n,0);
-   const accounting=bound.createAccountingClone(savedERP);try{
+   let active=bound,activeStage=stage,recovered,accounting=bound.createAccountingClone(savedERP);try{
     assert.throws(()=>bound.createAccountingClone(savedERP),/Only one/);
     assert.throws(()=>bound.prepareSettlement(env,finalDocument.id,accounting,actor),/Cleared/);
     const intent=bound.prepareSettlement(env,finalCorrected.id,accounting,actor);
@@ -192,10 +193,28 @@ try{
     assert.throws(()=>bound.applySettlement(env,finalCorrected.id,accounting,actor,{failAfterPointer:true}),/Injected failure/);
     const saved=State.loadState(accounting.directory);assert.equal(saved.meta.rev,savedERP.meta.rev+1);
     assert.equal(stage.db.prepare('SELECT COUNT(*) AS n FROM zatca_final_advance_settlement_receipts').get().n,0);
-    const post=await Promise.all(Array.from({length:100},()=>new Promise(done=>setImmediate(done)).then(()=>bound.applySettlement(env,finalCorrected.id,accounting,actor))));
+    // Actual independent process must recover a durable SQL backup and
+    // exact ERP pointer, not reuse the original JavaScript capability.
+    const recoveryKey=randomBytes(32),backupFile=join(folder,'bound-pending.enc'),nextBackup=join(folder,'bound-posted.enc');
+    const backedUp=await bound.exportAccountingBackup(accounting,{key:recoveryKey,output:backupFile});
+    const base=rehearseBound386NodeCopy(db,{isolatedTest:true,erpDirectory:dir});openBound386Stage(base,{isolatedTest:true,schemaDir});
+    try{
+     assert.throws(()=>restoreBoundStageBackup(base,{key:recoveryKey,file:backupFile,trustedAnchor:'f'.repeat(64)}),/trusted latest/);
+     assert.throws(()=>restoreBoundStageBackup(base,{key:randomBytes(32),file:backupFile,trustedAnchor:backedUp.anchor}),/authentication failed/);
+     const damaged=JSON.parse(readFileSync(backupFile,'utf8')),tag=Buffer.from(damaged.tag,'base64');tag[0]^=1;damaged.tag=tag.toString('base64');const tampered=join(folder,'bound-tampered.enc');writeFileSync(tampered,JSON.stringify(damaged));assert.throws(()=>restoreBoundStageBackup(base,{key:recoveryKey,file:tampered,trustedAnchor:backedUp.anchor}),/authentication failed/);
+     const child=spawnSync(process.execPath,[resolve('tests/fixtures/zatca-bound-stage-recover.mjs')],{input:JSON.stringify({key:recoveryKey.toString('hex'),sourceFile:filename,sourceERP:dir,schemaDir,backupFile,trustedAnchor:backedUp.anchor,nextBackup,documentId:finalCorrected.id}),encoding:'utf8',timeout:60000});
+     assert.equal(child.status,0,child.stderr);const outcome=JSON.parse(child.stdout.trim().split('\n').at(-1));assert.equal(outcome.status,'LOCAL_TEST_SETTLEMENT_ALREADY_POSTED');assert.equal(outcome.erpRevision,saved.meta.rev);assert.equal(outcome.officialClearanceVerified,false);
+     assert.throws(()=>restoreBoundStageBackup(base,{key:recoveryKey,file:backupFile,trustedAnchor:outcome.anchor}),/trusted latest/);
+     recovered=restoreBoundStageBackup(base,{key:recoveryKey,file:nextBackup,trustedAnchor:outcome.anchor});
+     const reopened=openBound386Stage(recovered.stage,{isolatedTest:true,schemaDir}),restoredAccounting=reopened.recoveredAccountingClone();
+     bound.closeAccountingClone(accounting);active=reopened;activeStage=recovered.stage;accounting=restoredAccounting;
+    }finally{base.db.close();recoveryKey.fill(0);}
+    console.log('PASS independent process restored encrypted v12 fiscal stage and exact pending ERP marker; finalized once, stale anchor and wrong key rejected.');
+
+    const post=await Promise.all(Array.from({length:100},()=>new Promise(done=>setImmediate(done)).then(()=>active.applySettlement(env,finalCorrected.id,accounting,actor))));
     assert.ok(post.every(x=>x.status==='LOCAL_TEST_SETTLEMENT_ALREADY_POSTED'));
-    assert.equal(stage.db.prepare('SELECT COUNT(*) AS n FROM zatca_final_advance_settlement_receipts').get().n,1);
-    assert.equal(stage.db.prepare('SELECT accounting_state FROM zatca_document_state WHERE document_id=?').get(finalCorrected.id).accounting_state,'POSTED');
+    assert.equal(activeStage.db.prepare('SELECT COUNT(*) AS n FROM zatca_final_advance_settlement_receipts').get().n,1);
+    assert.equal(activeStage.db.prepare('SELECT accounting_state FROM zatca_document_state WHERE document_id=?').get(finalCorrected.id).accounting_state,'POSTED');
     const state=State.loadState(accounting.directory);assert.equal(state.meta.rev,saved.meta.rev);assert.equal(state.data.invoices.length,1);
     const inv=state.data.invoices[0],rec=Settlement.validate(state.data)[0];assert.equal(inv.paidTrade,0);assert.equal(inv.payments.length,0);assert.equal(rec.appliedGross,'172.50');
     assert.equal(ledger(state.data,'1100')+ledger(state.data,'1000'),23000);assert.equal(ledger(state.data,'2290'),-5000);assert.equal(ledger(state.data,'2100'),-15750);assert.equal(ledger(state.data,'4100'),-100000);assert.equal(ledger(state.data,'1200'),97750);
@@ -234,12 +253,21 @@ try{
      const collected=State.loadState(accounting.directory);assert.equal(ledger(collected.data,'1200'),0);assert.equal(ledger(collected.data,'2290'),-5000);assert.equal(ledger(collected.data,'1100')+ledger(collected.data,'1000'),120750);assert.equal(collected.data.invoices[0].paidTrade,977.5);
      await page.reload();await page.waitForFunction(()=>S?.invoices?.[0]?.paidTrade===977.5);
      const afterPayment=await page.evaluate(()=>({out:invCalc(S.invoices[0]).out,party:foPartyLedgerBalance('cust','C1','2026-12-31'),subLedger:foPartySubledgerBalance('cust','C1','2026-12-31'),vt:ERPReturnForm.model('2026-12-01','2026-12-31').difference}));assert.deepEqual(afterPayment,{out:0,party:-50,subLedger:-50,vt:0});
-     assert.equal(bound.applySettlement(env,finalCorrected.id,accounting,actor).status,'LOCAL_TEST_SETTLEMENT_ALREADY_POSTED');
+     assert.equal(active.applySettlement(env,finalCorrected.id,accounting,actor).status,'LOCAL_TEST_SETTLEMENT_ALREADY_POSTED');
+     const paidKey=randomBytes(32),paidFile=join(folder,'bound-paid.enc'),paidBackup=await active.exportAccountingBackup(accounting,{key:paidKey,output:paidFile});
+     const paidBase=rehearseBound386NodeCopy(db,{isolatedTest:true,erpDirectory:dir});openBound386Stage(paidBase,{isolatedTest:true,schemaDir});let paidRestore,paidAPI,paidClone;
+     try{
+      assert.throws(()=>restoreBoundStageBackup(paidBase,{key:paidKey,file:nextBackup,trustedAnchor:paidBackup.anchor}),/trusted latest/);
+      paidRestore=restoreBoundStageBackup(paidBase,{key:paidKey,file:paidFile,trustedAnchor:paidBackup.anchor});paidAPI=openBound386Stage(paidRestore.stage,{isolatedTest:true,schemaDir});paidClone=paidAPI.recoveredAccountingClone();
+      const paid=State.loadState(paidClone.directory);assert.equal(Receipt.hash(paid),Receipt.hash(collected));assert.equal(paidAPI.applySettlement(env,finalCorrected.id,paidClone,actor).status,'LOCAL_TEST_SETTLEMENT_ALREADY_POSTED');assert.equal(State.loadState(paidClone.directory).meta.rev,collected.meta.rev);assert.equal(paidRestore.stage.db.prepare('SELECT COUNT(*) AS n FROM zatca_final_advance_settlement_receipts').get().n,1);
+     }finally{if(paidAPI&&paidClone)paidAPI.closeAccountingClone(paidClone);paidRestore?.cleanup();paidBase.db.close();paidKey.fill(0);}
+     console.log('PASS encrypted final-stage recovery preserves exact subsequent cash receipt and rejects stale pre-payment anchor.');
+
      console.log('PASS real API rejects 977.51 over-allocation and excess, accepts exact 977.50 cash receipt, AR zero, remaining advance liability50, no duplicate settlement.');
 
     }finally{await cloneBrowser?.close();await new Promise(done=>cloneServer.close(done));delete req.cache[modulePath];}
 
-   }finally{bound.closeAccountingClone(accounting);}
+   }finally{active.closeAccountingClone(accounting);recovered?.cleanup();}
 
    assert.equal(Receipt.hash(read()),beforeERP);noFiscal(store);
    console.log('PASS structurally associated synthetic 386 returns and persisted final reservation: 172.50 prepaid, 977.50 payable, exact source XML references, rejection, uncertainty, and no ordinary accounting posting.');
