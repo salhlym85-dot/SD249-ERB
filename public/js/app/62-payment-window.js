@@ -23,7 +23,7 @@ function cpwStart(kind,d,partnerId=''){
   const code=d?.journal||(cpwJournal('BANK')?'BANK':bankJournals()[0]?.code)||'';
   const picks={...(d?.picks||{})},chosen=!!d&&(d.allocationMode==='manual'||Object.keys(picks).length>0);
   cpw={kind,draftId:d?.id||'',keepNo:d?.fromPosted?d.number||'':undefined,requestNo:d?.requestNo||'',partnerId:d?.partnerId||partnerId,date:d?.date||today(),amount:d?String(d.amount):'',journal:code,
-    method:d?.method||cpwMethodFor(code),memo:d?.memo||'',advanceInvoiceNo:d?.advanceInvoiceNo,picks,auto:!chosen,tab:'alloc',err:{},busy:false,file:null,requests:null};
+    method:d?.method||cpwMethodFor(code),memo:d?.memo||'',advanceInvoiceNo:d?.advanceInvoiceNo,picks,auto:!chosen,found:'',fromTicks:false,tab:'alloc',err:{},busy:false,file:null,requests:null};
   if(cpw.auto&&cpw.amount)cpwFill();
   cpwLoadRequests();
 }
@@ -37,7 +37,7 @@ function cpwDirty(){avDirty={save:()=>cpwSaveDraft(true),discard:()=>cpwClear(cp
 /* Send or Receive can be changed only while the payment is new. The customer or vendor is then chosen again. */
 function cpwSwitch(kind){
   if(!cpw||cpw.draftId||kind===cpw.kind)return;
-  const old=cpw.kind;Object.assign(cpw,{kind,partnerId:'',requestNo:'',requests:null,picks:{},auto:true,err:{}});
+  const old=cpw.kind;Object.assign(cpw,{kind,partnerId:'',requestNo:'',requests:null,picks:{},auto:true,found:'',fromTicks:false,err:{}});
   ui.newOpen['pay'+old]=false;avState(PW[old].view).creating=false;avState(PW[kind].view).creating=true;avState(PW[kind].view).open='';
   avDirty=null;go(PW[kind].view,'accounting');cpwDirty();
 }
@@ -47,7 +47,7 @@ function cpwFill(){
   for(const d of cpwDocs()){if(left<=0.004)break;const v=r2(Math.min(left,d.out));cpw.picks[d.id]=v;left=r2(left-v);}
 }
 function cpwSet(k,v){
-  cpw[k]=v;cpw.err[k]='';cpw.err.form='';cpwDirty();
+  cpw[k]=v;cpw.err[k]='';cpw.err.form='';cpwDirty();if(k==='amount')cpw.fromTicks=false;
   if(k==='journal'){cpw.method=cpwMethodFor(v);const m=document.getElementById('cpwMethod');if(m)m.value=cpw.method;}
   if(k==='amount'&&cpw.auto)cpwFill();
   cpwRefresh();
@@ -55,7 +55,7 @@ function cpwSet(k,v){
 function cpwPickParty(text){
   const t=text.trim().toLowerCase(),c=cpwK().list().find(x=>cpwLabel(x).toLowerCase()===t),id=c?.id||'';
   if(id===cpw.partnerId)return;
-  Object.assign(cpw,{partnerId:id,requestNo:'',requests:null,picks:{},auto:true});cpw.err.partnerId='';
+  Object.assign(cpw,{partnerId:id,requestNo:'',requests:null,picks:{},auto:true,found:''});cpw.err.partnerId='';
   cpwFill();cpwDirty();const r=document.getElementById('cpwRequest');if(r)r.value='';cpwLoadRequests();cpwRefresh();
 }
 /* Approved payment requests carry a typed payee name, so they are offered by matching name; a number can still be typed. */
@@ -73,17 +73,66 @@ async function cpwLoadRequests(){
 }
 function cpwRequestOptions(){return (cpw.requests||[]).map(x=>`<option value="${esc(x.no)}">${esc(fmt(x.amount))}</option>`).join('');}
 function cpwRequestList(){const el=document.getElementById('cpwRequests');if(el)el.innerHTML=cpwRequestOptions();}
+/* With no amount typed, the payment is the sum of the ticked documents and follows them. */
+function cpwPut(d){
+  if(!cpwAmt())cpw.fromTicks=true;
+  const left=r2(cpwAmt()-cpwUsed()+(Number(cpw.picks[d.id])||0));
+  if(!cpw.fromTicks&&left<=0)return false;
+  cpw.picks[d.id]=cpw.fromTicks?d.out:r2(Math.min(left,d.out));cpwFromTicks();return true;
+}
+function cpwFromTicks(){
+  if(!cpw.fromTicks)return;
+  cpw.amount=cpwUsed()?String(cpwUsed()):'';const a=document.getElementById('cpwAmount');if(a)a.value=cpw.amount;
+}
 function cpwTick(id,on){
   cpw.auto=false;cpwDirty();
-  if(!on)delete cpw.picks[id];
-  else{
-    const d=cpwDocs().find(x=>x.id===id),left=r2(cpwAmt()-cpwUsed()+(cpw.picks[id]||0));
-    if(!cpwAmt()){cpw.picks[id]=d.out;cpw.amount=String(cpwUsed());const a=document.getElementById('cpwAmount');if(a)a.value=cpw.amount;}
-    else if(left>0)cpw.picks[id]=r2(Math.min(left,d.out));
-  }
+  if(on)cpwPut(cpwDocs().find(x=>x.id===id));
+  else{delete cpw.picks[id];cpwFromTicks();}
   cpwRefresh();
 }
-function cpwAllocate(id,v){cpw.auto=false;cpwDirty();const n=r2(Number(v)||0);if(n>0)cpw.picks[id]=n;else delete cpw.picks[id];cpwRefresh(id);}
+/* Finding documents by the numbers in the customer's payment breakdown: the full number or its last digits. */
+/* Amounts pasted along with the numbers (1,200.00 or 450.5) are not document numbers. */
+const cpwTerms=text=>String(text).toLowerCase().replace(/(?<![\w\/-])(\d{1,3}(,\d{3})+(\.\d+)?|\d+\.\d{1,2})(?![\w\/-])/g,' ').split(/[\s,;،]+/).filter(Boolean);
+/* A short entry must be the whole last part of the number: 7 finds INV-0007, not INV-0017. */
+function cpwMatches(list,term){
+  const no=d=>String(d.no).toLowerCase(),exact=list.filter(d=>no(d)===term);if(exact.length)return exact;
+  if(/^\d+$/.test(term))return list.filter(d=>{const last=/\d+$/.exec(no(d));return !!last&&Number(last[0])===Number(term);});
+  return list.filter(d=>no(d).endsWith(term)&&!/[a-z0-9]/.test(no(d).slice(-term.length-1,-term.length)));
+}
+function cpwFilter(text){
+  const terms=cpwTerms(text),docs=cpwDocs();
+  for(const row of document.querySelectorAll('#cpw tr[data-cpw]')){
+    const no=String(docs.find(d=>d.id===row.dataset.cpw)?.no||'').toLowerCase();
+    row.hidden=!!terms.length&&!terms.some(t=>no.includes(t));
+  }
+}
+function cpwFindAdd(){
+  const terms=cpwTerms(document.getElementById('cpwFind')?.value||'');if(!terms.length)return;
+  const docs=cpwDocs(),isIn=cpw.kind==='in',all=(isIn?S.invoices:S.bills).filter(d=>(isIn?d.customerId:d.supplierId)===cpw.partnerId);
+  const found=[],say={added:[],listed:[],full:[],many:[],paid:[],none:[]};
+  for(const t of terms){
+    const m=cpwMatches(docs,t);
+    if(m.length===1){if(!found.includes(m[0]))found.push(m[0]);}
+    else if(m.length>1)say.many.push(t);
+    else(cpwMatches(all,t).length?say.paid:say.none).push(t);
+  }
+  /* The first number from the breakdown replaces the automatic oldest-first filling. */
+  if(found.length&&cpw.auto){cpw.picks={};cpw.auto=false;}
+  for(const d of found){
+    if(cpw.picks[d.id]>0)say.listed.push(d.no);
+    else(cpwPut(d)?say.added:say.full).push(d.no);
+  }
+  cpw.found=[['added','Added','أضيفت'],['listed','Already in this payment','موجودة في هذه الدفعة'],['full','No amount left for','لم يبق مبلغ لـ'],['many','More than one matches, type the full number','أكثر من مستند مطابق، اكتب الرقم كاملاً'],['paid','Nothing left to pay on','لا يوجد مبلغ متبق على'],['none','Not found','غير موجود']]
+    .filter(([k])=>say[k].length).map(([k,en,ar])=>`${avT(en,ar)}: ${say[k].join(', ')}`).join(' · ');
+  if(found.length)cpwDirty();
+  cpwRefresh();document.getElementById('cpwFind')?.focus();
+}
+function cpwFindHtml(){
+  return `<div class="cpw-find"><label for="cpwFind">${cpw.kind==='in'?cpwT('Find invoice by number','ابحث عن فاتورة برقمها'):cpwT('Find bill by number','ابحث عن فاتورة المورد برقمها')}</label>
+    <div><input id="cpwFind" autocomplete="off" placeholder="${cpwT('Type or paste the numbers from the payment breakdown','اكتب أو الصق الأرقام من تفصيل الدفعة')}" oninput="cpwFilter(this.value)" onkeydown="if(event.key==='Enter'){event.preventDefault();cpwFindAdd()}"><button type="button" class="ghost" onclick="cpwFindAdd()">${cpwT('Add to payment','أضف إلى الدفعة')}</button></div>
+    <p role="status" class="muted"><bdi>${esc(cpw.found)}</bdi></p></div>`;
+}
+function cpwAllocate(id,v){cpw.auto=false;cpw.fromTicks=false;cpwDirty();const n=r2(Number(v)||0);if(n>0)cpw.picks[id]=n;else delete cpw.picks[id];cpwRefresh(id);}
 function cpwAutoFill(){cpw.auto=true;cpwFill();cpwDirty();cpwRefresh();}
 function cpwNoDocument(){cpw.auto=false;cpw.picks={};cpw.err.form='';cpwDirty();cpwRefresh();}
 function cpwProblems(){
@@ -156,7 +205,7 @@ function cpwAllocHtml(){
   <span><button type="button" class="ghost" onclick="cpwAutoFill()">${cpwT('Oldest first','الأقدم أولاً')}</button> <button type="button" class="ghost" onclick="cpwNoDocument()">${cpwL('noDoc')}</button></span></div>
   <div class="cpw-scroll"><table class="od-table cpw-table"><thead><tr><th></th><th>${cpwL('doc')}</th><th>${cpwL('docDate')}</th><th>${cpwT('Due date','تاريخ الاستحقاق')}</th><th class="n">${cpwT('Amount due','المبلغ المستحق')}</th><th class="n">${cpwT('Payment','الدفعة')}</th><th class="n">${cpwT('Left to pay','المتبقي')}</th></tr></thead>
   <tbody>${docs.map(d=>{const v=Number(cpw.picks[d.id])||0,id=esc(d.id);return `<tr data-cpw="${id}" class="${v>0?'on':''}"><td><input type="checkbox" ${v>0?'checked':''} onchange="cpwTick('${id}',this.checked)" aria-label="${cpwT('Pay','سداد')} ${esc(d.no)}"></td><td><b>${esc(d.no)}</b></td><td>${esc(d.date||'')}</td><td>${esc(d.due||'—')}${d.due&&d.due<t?` <span class="so-pill so-bad">${cpwT('Overdue','متأخرة')}</span>`:''}</td><td class="n">${fmt(d.out)}</td>
-    <td class="n"><input type="number" min="0" step="0.01" max="${d.out}" value="${v?v.toFixed(2):''}" placeholder="0.00" oninput="cpwAllocate('${id}',this.value)" aria-label="${cpwT('Payment for','الدفعة عن')} ${esc(d.no)}"></td><td class="n" data-left>${fmt(r2(Math.max(0,d.out-v)))}</td></tr>`;}).join('')}</tbody></table></div>`;
+    <td class="n"><input type="number" min="0" step="0.01" max="${d.out}" value="${v?v.toFixed(2):''}" placeholder="0.00" oninput="cpwAllocate('${id}',this.value)" aria-label="${cpwT('Payment for','الدفعة عن')} ${esc(d.no)}"></td><td class="n" data-left>${fmt(r2(Math.max(0,d.out-v)))}</td></tr>`;}).join('')}</tbody></table></div>${cpwFindHtml()}`;
 }
 /* Preview only, with the same payable accounts as the posting code. The entry itself is made when confirmed. */
 function cpwLines(){

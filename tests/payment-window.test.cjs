@@ -116,6 +116,27 @@ const password='UI-test-Sumou-2026';let n=0;const check=(v,l)=>{assert.ok(v,l);c
    check((await p.$eval('#cpw .cpw-empty',e=>e.textContent)).includes('no unpaid'),word+': no unpaid documents, full advance is explained');
    await p.evaluate(()=>cpwClose());
   }
+  // Find by number, as listed in the customer's payment breakdown.
+  const find=async text=>{await p.fill('#cpwFind',text);await p.press('#cpwFind','Enter');return p.$eval('#cpw .cpw-find p',e=>e.textContent);};
+  await open('payin');await party('Sample Customer One');await amount(500);
+  await p.fill('#cpwFind','002');check(await p.locator('#cpw tr[data-cpw]:visible').count()===1,'Typing part of a number shows only that invoice');
+  let msg=await find('002');
+  check(msg.includes('INV-S-002'),'Found invoice replaces the automatic filling '+msg);
+  check((await alloc())[0]===0&&(await alloc())[1]===380&&await p.locator('#cpw tr[data-cpw]:visible').count()===2,'Only the invoice from the breakdown is paid and the list is whole again');
+  msg=await find('inv-s-001, INV-S-002 999');
+  if(shots)await p.screenshot({path:path.join(shots,'find-en.png'),fullPage:true});
+  check(msg.includes('INV-S-001')&&msg.includes('999')&&JSON.stringify(await alloc())==='[120,380]','Pasted numbers are added up to the amount; unknown ones are named '+msg);
+  check((await find('INV-S-')).includes('Not found'),'A part that is not the end of a number adds nothing');
+  await p.evaluate(()=>cpwClose());await open('payin');await party('Sample Customer One');
+  await find('INV-S-001 INV-S-002');
+  check(await p.$eval('#cpwAmount',e=>e.value)===String(await p.evaluate(()=>r2(openDocsFor('in','c1').reduce((n,d)=>n+d.out,0)))),'With no amount typed, the amount is the total of the found invoices');
+  await p.evaluate(()=>cpwClose());await open('payin');await party('Sample Customer One');
+  msg=await find('INV-S-002  1,380.00  450.5');
+  check(msg==='Added: INV-S-002','Amounts pasted with the numbers are ignored '+msg);
+  check((await find('01')).includes('INV-S-001'),'The last part of a number is enough, with or without leading zeros');
+  await p.evaluate(()=>cpwClose());await open('payout');await party('Sample Vendor One');await amount(100);
+  check((await find('BILL-S-002')).includes('BILL-S-002')&&JSON.stringify(await alloc())==='[0,100]','Vendor bills are found the same way');
+  await p.evaluate(()=>cpwClose());
   // Payment request: typed number stored and kept on reset.
   await open('payout');await party('Sample Vendor One');await amount(15);await p.fill('#cpwRequest','PRF-2026-000007');
   await btn('Confirm');await p.waitForSelector('#cpw',{state:'detached'});
