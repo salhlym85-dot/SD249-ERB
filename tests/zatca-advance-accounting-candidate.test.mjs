@@ -37,6 +37,8 @@ try{
  assert.deepEqual(a.accounting.recognitionJournalLines,[{account:'2290',partner:'C1',debit:'15.00',credit:'0.00'},{account:'2100',partner:'',debit:'0.00',credit:'15.00'}]);
  const finalInput={draftId:'D1',businessNumber:'FINAL-ONE-OFF',allocations:[{advanceId:a.advance.id,taxable:'50.00',vat:'7.50'},{advanceId:b.advance.id,taxable:'100.00',vat:'15.00'}]};
  const finalId=identity(3,'2026-12-28',b.advance.invoiceHash),final=fixture.prepareFinal(read(),finalInput,finalId);
+ assert.throws(()=>fixture.prepareFinal(read(),finalInput,{...finalId,issueDate:'2099-01-01'}),e=>e.rule==='BR-KSA-04'&&e.field==='issueDate');
+
  assert.equal(final.final.calculation.total,'1150.00');assert.equal(final.final.calculation.payable,'977.50');
  assert.deepEqual(final.balances,{advanceApplied:'172.50',tradeReceivable:'977.50',retentionReceivable:'0.00',advanceTaxPreviouslyRecognized:'22.50',currentSupplyVatNet:'127.50',remainingAdvanceLiability:'50.00'});
  assert.deepEqual(final.taxEvents.map(x=>[x.date,x.taxable,x.vat]),[['2026-11-29','100.00','15.00'],['2026-11-30','100.00','15.00'],['2026-12-28','850.00','127.50']]);

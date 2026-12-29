@@ -50,6 +50,10 @@ assert.equal(final.officialClearanceVerified,false);assert.equal(final.customerD
 // Changes to the returned object cannot change stored candidate evidence.
 a.calculation.breakdown[0].taxable='999.00';a.xml='changed';
 assert.equal(fixture.final(input,identity,allocations).invoiceHash,final.invoiceHash);
+ // Independent specialist reproduced future BT-2 dates with an XSD PASS.
+ assert.throws(()=>fixture.final(input,{...identity,issueDate:'2099-01-01'},allocations),e=>e.rule==='BR-KSA-04'&&e.field==='issueDate');
+ assert.throws(()=>fixture.advance({...aInput,businessNumber:'FUTURE-ADV'},{...id(4),issueDate:'2099-01-01'}),e=>e.rule==='BR-KSA-04'&&e.field==='issueDate');
+
 assert.throws(()=>fixture.final(input,identity,[{...allocations[0],taxable:'101.00',vat:'15.15'}]),/excessive/);
 assert.throws(()=>fixture.final(input,identity,[{...allocations[0],vat:'7.49'}]),/VAT allocation/);
 assert.throws(()=>fixture.final(input,identity,[{...allocations[0],rate:'5.00'}]),/mismatched/);

@@ -20,6 +20,7 @@ Official current listing: [ZATCA E-Invoice specifications](https://zatca.gov.sa/
 | Requirement | Source / rule | Implementation | Test | Status |
 |---|---|---|---|---|
 | UBL Invoice root and type 388/381/383, VAT code independent of language, profile reporting:1.0 | XML §11.2.1, BR-KSA-05, EN16931-01 | legacy `buildXml` correction from #27; separate `zatca-ubl.js` | zatca-xml; zatca-ubl-local | PASS local / OASIS XSD; SDK NOT VERIFIED |
+| Document issue date must not be later than the current day | XML v1.2 May 2023, p.47, [BR-KSA-04 (BT-2)](https://www.zatca.gov.sa/ar/E-Invoicing/SystemsDevelopers/Documents/20230519_ZATCA_Electronic_Invoice_XML_Implementation_Standard_%20vF.pdf#page=47) | shared server UBL builder rejects future issue dates using Saudi server date; applies to isolated 386 transformation and 388/381/383 | zatca-ubl-local; zatca-prepayment-candidate; zatca-advance-accounting-candidate | PASS local and Saudi-midnight boundary; official SDK/clearance remains unverified |
 | Standard subtype and explicit transaction flags | XML BR-KSA-06/07 | zatca-ubl.js; special types fail closed until mapped | zatca-ubl-local | PASS local subset |
 | VAT number format, not verification | XML BR-KSA-39/40/44/46 | zatca-validation.js | zatca-validation | PASS local |
 | Seller identification, name, address including building/district | BR-06, BR-KSA-08/09/37/66 | zatca-validation.js, zatca-ubl.js | zatca-validation; zatca-ubl-local | PASS local format and persisted ERP draft profile mapping; fiscal issuance BLOCKED |

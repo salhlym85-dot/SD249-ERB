@@ -5,6 +5,15 @@ import builder from '../server/zatca-ubl.js';
 import storage from '../server/zatca-store.js';
 import {canonicalizeInvoice,invoiceHash} from '../server/zatca-hash-node.mjs';
 const {NS,generate}=builder;
+const {validateIssueDate}=builder;
+const beforeSaudiMidnight=Date.parse('2026-12-28T20:59:59.999Z'),atSaudiMidnight=Date.parse('2026-12-28T21:00:00.000Z');
+assert.equal(validateIssueDate('2026-12-28',beforeSaudiMidnight),'2026-12-28');
+assert.throws(()=>validateIssueDate('2026-12-29',beforeSaudiMidnight),e=>e.rule==='BR-KSA-04'&&e.field==='issueDate');
+assert.equal(validateIssueDate('2026-12-29',atSaudiMidnight),'2026-12-29');
+assert.throws(()=>validateIssueDate('2026-12-30',atSaudiMidnight),e=>e.rule==='BR-KSA-04');
+assert.equal(validateIssueDate('2020-06-30',atSaudiMidnight),'2020-06-30');
+assert.throws(()=>validateIssueDate('2026-02-30',atSaudiMidnight),/Gregorian/);
+
 const id={uuid:randomUUID(),icv:1,pih:storage.INITIAL_PIH,issueDate:'2026-12-28',issueTime:'12:00:00'};
 const flags={thirdParty:false,nominal:false,exported:false,summary:false,selfBilled:false};
 const party={name:'شركة اختبار & <Test>',vatNo:'300000000000003',idScheme:'CRN',idNumber:'1012345678',street:'شارع الملك فهد',building:'1234',postal:'34425',district:'الخبر',city:'الخبر',country:'SA',additional:'1234'};
@@ -19,6 +28,9 @@ assert.equal(one(doc,'cbc','RegistrationName').textContent,party.name);
 assert.equal(one(doc,'cbc','Name').textContent,input.financial.lines[0].description);
 assert.equal(one(doc,'cbc','InvoicedQuantity').getAttribute('unitCode'),'HUR');
 assert.equal(result.status,'LOCAL_GENERATED_NOT_SDK_VALIDATED');
+ // Same guard for every current standard type from the shared server builder.
+ for(const type of ['388','381','383'])assert.throws(()=>generate({...input,documentType:type,originalNumber:'OLD-001',correctionReason:'Synthetic correction'},{...id,issueDate:'2099-01-01'}),e=>e.rule==='BR-KSA-04'&&e.field==='issueDate');
+
 for(const type of ['381','383']){
  const note=make({...input,documentType:type,originalNumber:'OLD-001',correctionReason:'تصحيح كمية'}).xml;
  if(xsd)assert.equal(xsd(note).status,'PASS');

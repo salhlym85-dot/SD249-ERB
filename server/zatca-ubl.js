@@ -9,6 +9,19 @@ const NS=Object.freeze({ubl:'urn:oasis:names:specification:ubl:schema:xsd:Invoic
 const fail=(rule,field,message)=>{throw Object.assign(Error(message),{rule,field});};
 const required=(x,field,max=1000)=>{if(typeof x!=='string'||!x.trim()||[...x].length>max||/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/u.test(x))fail('FIELD',field,'Missing or invalid '+field);return x.trim();};
 const day=(x,field)=>{if(!/^\d{4}-\d{2}-\d{2}$/.test(x||'')||!Number.isFinite(Date.parse(x+'T00:00:00Z'))||new Date(x+'T00:00:00Z').toISOString().slice(0,10)!==x)fail('BR-KSA-F-01',field,'Valid Gregorian date required');return x;};
+// ZATCA XML Implementation Standard v1.2 (May 2023), p.47:
+ // BR-KSA-04 applies to BT-2 / cbc:IssueDate, not to the business supply date.
+ // The builder reads server time; a pure helper accepts observation time for
+ // repeatable boundary tests only, never an issuance override.
+function validateIssueDate(issued,observedAt=Date.now()){
+ day(issued,'issueDate');
+ if(!Number.isFinite(observedAt))fail('BR-KSA-04','issueDate','Trusted issuance clock unavailable');
+ const now=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Riyadh',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(observedAt);
+ const date=Object.fromEntries(now.map(({type,value})=>[type,value]));
+ const today=date.year+'-'+date.month+'-'+date.day;
+ if(issued>today)fail('BR-KSA-04','issueDate','Document issue date cannot be in the future');
+ return issued;
+}
 function generate(input,identity){
  const type=String(input.documentType||'');if(!['388','381','383'].includes(type))fail('BR-KSA-05','documentType','Unsupported standard document type');
  const flags=input.flags,keys=['thirdParty','nominal','exported','summary','selfBilled'];
@@ -27,7 +40,7 @@ function generate(input,identity){
  if(!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(identity.uuid||''))fail('BR-KSA-03','uuid','UUID v4 required');
  if(!Number.isSafeInteger(identity.icv)||identity.icv<=0)fail('ICV','icv','Positive counter required');
  if(!/^(?:[A-Za-z0-9+/]{43}=|[A-Za-z0-9+/]{86}==)$/.test(identity.pih||''))fail('BR-KSA-26','pih','Valid previous invoice hash required');
- day(identity.issueDate,'issueDate');if(!/^([01]\d|2[0-3]):[0-5]\d:[0-5]\dZ?$/.test(identity.issueTime||''))fail('BR-KSA-F-02','issueTime','Valid issue time required');
+ validateIssueDate(identity.issueDate);if(!/^([01]\d|2[0-3]):[0-5]\d:[0-5]\dZ?$/.test(identity.issueTime||''))fail('BR-KSA-F-02','issueTime','Valid issue time required');
  if(type==='388'||input.supplyDate)day(input.supplyDate,'supplyDate');
  if(input.supplyEndDate&&(!input.supplyDate||day(input.supplyEndDate,'supplyEndDate')<input.supplyDate))fail('SUPPLY_DATE','supplyEndDate','Supply period end precedes start');
  if(type!=='388'){required(input.originalNumber,'originalNumber',127);required(input.correctionReason,'correctionReason');if(!input.paymentMeans)fail('BR-49','paymentMeans','Payment means code required on a note');}
@@ -88,4 +101,4 @@ function generate(input,identity){
  }
  return {xml:'<?xml version="1.0" encoding="UTF-8"?>'+new XMLSerializer().serializeToString(doc),calculation:calc,status:'LOCAL_GENERATED_NOT_SDK_VALIDATED'};
 }
-module.exports={generate,NS};
+module.exports={generate,validateIssueDate,NS};
