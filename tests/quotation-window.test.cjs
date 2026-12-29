@@ -61,7 +61,7 @@ const password='UI-test-Sumou-2026';
  assert.deepEqual(await p.evaluate(()=>{const s=avState('qt');return [s.page,(lsState('qt').f.values.status||[''])[0],s.sort,document.activeElement?.dataset?.av];}),[1,'Approved','total',rowId]);
  const download=p.waitForEvent('download');await p.locator('.av-toolbar button',{hasText:'Export Excel'}).click();
  const xl=require('./xlsx-read.cjs')(await (await download).path());assert.equal(xl.length,filtered.length+1);
- await p.evaluate(()=>{Object.assign(avState('qt'),{st:'',customer:'',sort:'new',page:0});});
+ await p.evaluate(()=>{delete lsState('qt').f.values.status;Object.assign(avState('qt'),{st:'',customer:'',sort:'new',page:0});});
  console.log('PASS list: no actions column, filters and sort, late page, Enter, back with state, export');
 
  // Actions per status and role.

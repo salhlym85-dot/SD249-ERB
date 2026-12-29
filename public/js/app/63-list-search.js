@@ -114,6 +114,9 @@ const lsHeadRow=(key,h,cols)=>`<tr class="ls-group" data-ls-head="1"><td colspan
   <span class="ls-sums">${h.sums.map(([l,v])=>`<span>${esc(l)}: <bdi>${fmt(v)}</bdi></span>`).join('')}</span></button></td></tr>`;
 
 /* ---- the bar ---- */
+const lsIcon=d=>`<svg class="ls-ico" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">${d}</svg>`;
+const LS_SEARCH='<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>',LS_SLIDERS='<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>';
+const lsLine=(label,body)=>`<div class="ls-line"><span class="ls-lab">${esc(label)}</span><div class="ls-set">${body}</div></div>`;
 function lsChips(key,spec,f){
   const chips=[],add=(label,kind,v)=>chips.push(`<span class="ls-chip"><bdi>${esc(label)}</bdi><button type="button" data-ls="drop" data-ls-key="${esc(key)}" data-kind="${kind}" data-v="${esc(v)}" aria-label="${esc(lsT('Remove','إزالة'))} ${esc(label)}">×</button></span>`);
   const or=' '+lsT('or','أو')+' ';
@@ -142,49 +145,53 @@ function lsPanelHtml(key,spec,records){
   const s=lsState(key),f=s.f;
   const item=(on,label,act,a,b='',extra='')=>`<button type="button" class="ls-item${on?' on':''}" role="menuitemcheckbox" aria-checked="${on}" data-ls="${act}" data-ls-key="${esc(key)}" data-a="${esc(a)}" data-v="${esc(b)}"><span class="ls-tick">${on?'✓':''}</span><bdi>${esc(label)}</bdi>${extra}</button>`;
   const parts=[];
-  // Ready-made filters of this list.
-  let last=null,block=[];
-  for(const p of spec.presets){if(last!==null&&(p.group||p.id)!==last){parts.push(block.join(''));block=[];}last=p.group||p.id;block.push(item(f.presets.includes(p.id),p.label,'preset',p.id));}
-  if(block.length)parts.push(block.join(''));
+  // Ready-made filters of this list, one labelled row per kind.
+  const titles={state:lsT('Document','المستند'),pay:lsT('Payment','السداد'),free:lsT('Allocation','التخصيص')},rows=new Map();
+  for(const p of spec.presets){const g=p.group||p.id;rows.set(g,(rows.get(g)||'')+item(f.presets.includes(p.id),p.label,'preset',p.id));}
+  for(const [g,body] of rows)parts.push(lsLine(titles[g]||lsT('Show','عرض'),body));
   // Columns with few different values are offered as ticks.
   for(const x of spec.fields){
     if(x.type!=='text'||x.values===false)continue;
     const seen=[...new Set(records.map(r=>spec.value(r,x.id)).filter(v=>!lsBlank(v)))];
     if(!x.values&&(seen.length<2||seen.length>8||seen.length>=records.length||seen.some(v=>v.length>40)))continue;
     if(!seen.length)continue;
-    parts.push(`<small>${esc(x.label)}</small>`+seen.sort().map(v=>item((f.values[x.id]||[]).includes(v),v,'value',x.id,v)).join(''));
+    parts.push(lsLine(x.label,seen.sort().map(v=>item((f.values[x.id]||[]).includes(v),v,'value',x.id,v)).join('')));
   }
   const dates=spec.fields.filter(x=>x.type==='date');
   const periods=dates.map(x=>{const open=s.sub==='p:'+x.id,sel=f.periods[x.id]||[];
     return `<button type="button" class="ls-item ls-more${sel.length?' on':''}" aria-expanded="${open}" data-ls="sub" data-ls-key="${esc(key)}" data-a="p:${esc(x.id)}"><span class="ls-tick">${sel.length?'✓':''}</span><bdi>${esc(x.label)}</bdi><span class="ls-caret">${open?'▴':'▾'}</span></button>`
       +(open?`<div class="ls-sub">${lsPeriodList().map(([v,l])=>item(sel.includes(v),l,'period',x.id,v)).join('')}</div>`:'');}).join('');
-  if(periods)parts.push(periods);
+  if(periods)parts.push(lsLine(lsT('Date','التاريخ'),periods));
   const first=spec.fields[0],pick=spec.by[s.addField]||first;
   const form=s.adding&&pick?`<div class="ls-custom">
     <select data-ls-field data-ls-key="${esc(key)}" aria-label="${esc(lsT('Field','الحقل'))}">${spec.fields.map(x=>`<option value="${esc(x.id)}"${x===pick?' selected':''}>${esc(x.label)}</option>`).join('')}</select>
     <select data-ls-op aria-label="${esc(lsT('Condition','الشرط'))}">${LS_OPS[pick.type].map(o=>`<option value="${o[0]}">${esc(lsT(o[1],o[2]))}</option>`).join('')}</select>
     <input data-ls-value type="${pick.type==='date'?'date':'text'}" ${pick.type==='num'?'inputmode="decimal"':''} aria-label="${esc(lsT('Value','القيمة'))}">
     <button type="button" data-ls="addcustom" data-ls-key="${esc(key)}">${esc(lsT('Apply','تطبيق'))}</button></div>`:'';
-  parts.push(`<button type="button" class="ls-item ls-more" data-ls="adding" data-ls-key="${esc(key)}"><span class="ls-tick"></span>${esc(lsT('Custom filter…','تصفية مخصصة…'))}</button>${form}`);
-  const filters=parts.join('<hr>');
+  parts.push(lsLine(lsT('Other','أخرى'),`<button type="button" class="ls-item ls-more" data-ls="adding" data-ls-key="${esc(key)}"><span class="ls-tick"></span>${esc(lsT('Custom filter…','تصفية مخصصة…'))}</button>${form}`));
+  const filters=parts.join('');
   const groupable=spec.fields.filter(x=>x.type!=='num'&&x.group!==false);
   const gset=g=>f.group.some(y=>y.field===g);
   const group=groupable.filter(x=>x.type==='text').map(x=>item(gset(x.id),x.label,'group',x.id)).join('')
-    +(groupable.some(x=>x.type==='date')?'<hr>':'')
     +groupable.filter(x=>x.type==='date').map(x=>{const open=s.sub==='g:'+x.id,cur=f.group.find(y=>y.field===x.id);
       return `<button type="button" class="ls-item ls-more${cur?' on':''}" aria-expanded="${open}" data-ls="sub" data-ls-key="${esc(key)}" data-a="g:${esc(x.id)}"><span class="ls-tick">${cur?'✓':''}</span><bdi>${esc(x.label)}</bdi><span class="ls-caret">${open?'▴':'▾'}</span></button>`
         +(open?`<div class="ls-sub">${LS_BY.map(([b])=>item(cur?.by===b,lsByName(b),'group',x.id,b)).join('')}</div>`:'');}).join('');
   const favs=lsFavs(key);
   const favorites=favs.map((v,i)=>`<div class="ls-fav">${item(false,v.name+(v.def?' ★':''),'fav',i)}<button type="button" class="ls-del" data-ls="delfav" data-ls-key="${esc(key)}" data-a="${i}" aria-label="${esc(lsT('Delete favorite','حذف المفضلة'))} ${esc(v.name)}">×</button></div>`).join('')
-    +(favs.length?'<hr>':'')+`<div class="ls-save"><label>${esc(lsT('Save current search','حفظ البحث الحالي'))}<input data-ls-name placeholder="${esc(lsT('Name','الاسم'))}" maxlength="60"></label><label class="ls-check"><input type="checkbox" data-ls-def> ${esc(lsT('Use by default','استخدمه تلقائياً'))}</label><button type="button" data-ls="save" data-ls-key="${esc(key)}">${esc(lsT('Save','حفظ'))}</button></div>`;
-  const col=(cls,title,body)=>`<div class="ls-col ${cls}"><h4>${esc(title)}</h4><div class="ls-tags">${body}</div></div>`;
-  return `<div class="ls-panel" role="menu">${col('ls-filters',lsT('Show only','إظهار فقط'),filters)}${groupable.length?col('ls-groups',lsT('Arrange by','ترتيب حسب'),group):''}${col('ls-favs',lsT('Saved searches','عمليات البحث المحفوظة'),favorites)}</div>`;
+    +`<div class="ls-save"><label>${esc(lsT('Save current search','حفظ البحث الحالي'))}<input data-ls-name placeholder="${esc(lsT('Name','الاسم'))}" maxlength="60"></label><label class="ls-check"><input type="checkbox" data-ls-def> ${esc(lsT('Use by default','استخدمه تلقائياً'))}</label><button type="button" data-ls="save" data-ls-key="${esc(key)}">${esc(lsT('Save','حفظ'))}</button></div>`;
+  const col=(cls,title,body)=>`<section class="ls-col ${cls}"><h4>${esc(title)}</h4>${body}</section>`;
+  const shown=records.filter(r=>lsMatch(f,spec,r)).length;
+  return `<div class="ls-panel" role="menu">${col('ls-filters',lsT('Show only','إظهار فقط'),filters)}${groupable.length?col('ls-groups',lsT('Arrange by','ترتيب حسب'),`<div class="ls-set">${group}</div>`):''}${col('ls-favs',lsT('Saved searches','عمليات البحث المحفوظة'),`<div class="ls-set">${favorites}</div>`)}
+    <footer class="ls-foot"><span><bdi>${shown}</bdi> ${esc(lsT('of','من'))} <bdi>${records.length}</bdi> ${esc(lsT('records','سجل'))}</span><button type="button" class="ls-clear" data-ls="clear" data-ls-key="${esc(key)}">${esc(lsT('Clear all','مسح الكل'))}</button><button type="button" class="ls-done" data-ls="menu" data-ls-key="${esc(key)}">${esc(lsT('Done','تم'))}</button></footer></div>`;
 }
 // refresh(typing): redraws the list after a change.
 function lsBar(key,spec,records,refresh,placeholder){
   const s=lsState(key);lsReg[key]={spec,records,refresh,placeholder};
   const f=s.f,quick=lsQuick(spec,records,f),used=f.presets.length+f.custom.length+Object.values(f.values).reduce((n,l)=>n+l.length,0)+Object.values(f.periods).reduce((n,l)=>n+l.length,0)+lsActiveGroups(f,spec).length;
-  return `<div class="ls" data-ls-bar="${esc(key)}"><div class="ls-row"><div class="od-search ls-box"><span aria-hidden="true">🔍</span>${lsChips(key,spec,f)}<input type="search" data-ls-q data-ls-key="${esc(key)}" value="${esc(f.q)}" placeholder="${esc(placeholder||lsT('Search…','بحث…'))}" aria-label="${esc(placeholder||lsT('Search','بحث'))}" autocomplete="off"></div><button type="button" class="ls-toggle" data-ls="menu" data-ls-key="${esc(key)}" aria-haspopup="menu" aria-expanded="${s.menu}">${esc(lsT('Filters','تصفية'))}${used?` <span class="ls-n">${used}</span>`:''}</button></div>${quick.length?`<div class="ls-quick">${quick.map(x=>`<button type="button" aria-pressed="${x.on}" data-ls="${x.act}" data-ls-key="${esc(key)}" data-a="${esc(x.a)}" data-v="${esc(x.v)}">${esc(x.label)}</button>`).join('')}</div>`:''}${s.menu?lsPanelHtml(key,spec,records):''}</div>`;
+  const count=x=>records.filter(r=>x.act==='preset'?spec.presets.find(p=>p.id===x.a).test(r):spec.value(r,x.a)===x.v).length;
+  const all=!f.presets.length&&!f.values.status;
+  const tabs=quick.length?`<div class="ls-quick" role="group" aria-label="${esc(lsT('Quick filters','تصفية سريعة'))}"><button type="button" class="ls-all${all?' on':''}" data-ls="all" data-ls-key="${esc(key)}">${esc(lsT('All','الكل'))}<span class="ls-num">${records.length}</span></button>${quick.map(x=>`<button type="button" aria-pressed="${x.on}" data-ls="${x.act}" data-ls-key="${esc(key)}" data-a="${esc(x.a)}" data-v="${esc(x.v)}">${esc(x.label)}<span class="ls-num">${count(x)}</span></button>`).join('')}</div>`:'';
+  return `<div class="ls" data-ls-bar="${esc(key)}"><div class="ls-row"><div class="od-search ls-box">${lsIcon(LS_SEARCH)}${lsChips(key,spec,f)}<input type="search" data-ls-q data-ls-key="${esc(key)}" value="${esc(f.q)}" placeholder="${esc(placeholder||lsT('Search…','بحث…'))}" aria-label="${esc(placeholder||lsT('Search','بحث'))}" autocomplete="off"></div><button type="button" class="ls-toggle" data-ls="menu" data-ls-key="${esc(key)}" aria-haspopup="menu" aria-expanded="${s.menu}">${lsIcon(LS_SLIDERS)}${esc(lsT('Filters','تصفية'))}${used?` <span class="ls-n">${used}</span>`:''}</button></div>${tabs}${s.menu?lsPanelHtml(key,spec,records):''}</div>`;
 }
 
 /* ---- clicks and typing ---- */
@@ -194,6 +201,8 @@ function lsAct(btn){
   const key=btn.dataset.lsKey,reg=lsReg[key];if(!reg)return;
   const s=lsState(key),f=s.f,act=btn.dataset.ls,a=btn.dataset.a,v=btn.dataset.v;
   if(act==='menu'){s.menu=!s.menu;for(const [k,o] of Object.entries(lsStates))if(k!==key)o.menu=false;}
+  else if(act==='all'){f.presets=[];delete f.values.status;}
+  else if(act==='clear'){s.f=lsFresh();s.open.clear();s.sub='';s.adding=false;}
   else if(act==='preset')f.presets=f.presets.includes(a)?f.presets.filter(x=>x!==a):[...f.presets,a];
   else if(act==='value')lsFlip(f.values,a,v);
   else if(act==='period')lsFlip(f.periods,a,v);

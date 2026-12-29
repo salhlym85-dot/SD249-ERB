@@ -48,7 +48,7 @@ const password='UI-test-Sumou-2026';let n=0;const check=(v,l)=>{assert.ok(v,l);c
   check(await p.locator('#app .ls-panel').count()===1,'The menu stays open while ticking');
   await item('ls-filters','Posted');check(await rows()===1,'Filters of different kinds must all match');
   await item('ls-filters','Overdue');await item('ls-filters','Posted');
-  await p.click('#app h2');await p.click('#app .ls-quick button:has-text("Overdue")');check(await rows()===1,'One tap on a quick button filters');await p.click('#app .ls-quick button:has-text("Overdue")');await menu();
+  await p.click('#app h2');await p.click('#app .ls-quick button:has-text("Overdue")');check(await rows()===1,'One tap on a quick button filters');await p.click('#app .ls-quick .ls-all');check(await rows()===2,'All shows everything again');await p.click('#app .ls-quick button:has-text("Overdue")');await p.click('#app .ls-quick button:has-text("Overdue")');await menu();
   await item('ls-filters','Invoice Date');await p.click('#app .ls-panel .ls-sub .ls-item >> nth=0');
   const month=await p.evaluate(()=>S.invoices.filter(i=>i.date.startsWith(today().slice(0,7))).length);
   check(await rows()===month,'Invoice Date: this month ('+month+')');
@@ -58,6 +58,7 @@ const password='UI-test-Sumou-2026';let n=0;const check=(v,l)=>{assert.ok(v,l);c
   check(await rows()===1,'Custom filter: total more than 600');
   await p.fill('#app [data-ls-name]','Big ones');await p.check('#app [data-ls-def]');await p.click('#app [data-ls="save"]');
   await p.click('#app h2');check(await p.locator('#app .ls-panel').count()===0,'Clicking outside closes the menu');
+  await menu();await p.click('#app .ls-clear');check(await rows()===2&&!(await chips()).length,'Clear all empties the search');await p.click('#app .ls-done');check(await p.locator('#app .ls-panel').count()===0,'Done closes the panel');
   await dropAll();await menu();await item('ls-favs','Big ones');check(await rows()===1,'A saved search brings its filters back');
   await p.reload();await p.waitForFunction(()=>window.ERPCloud?.state?.lastLocal&&typeof lsBar==='function');await show('inv','accounting');
   check(await rows()===1,'The default favorite is applied after reload');
@@ -92,7 +93,7 @@ const password='UI-test-Sumou-2026';let n=0;const check=(v,l)=>{assert.ok(v,l);c
   await show('crm','sales');check(await p.locator('#app .ls .ls-toggle').count()===1&&await p.locator('#app input[type=search]').count()===1,'CRM leads: one search bar');
   await p.click('#app .ls-toggle');check(await p.locator('#app .ls-panel h4').count()===2,'CRM: Show only and Saved searches');await p.keyboard.press('Escape');
   check(await p.evaluate(()=>JSON.stringify([S.invoices,S.bills,S.journal]))===before,'Searching changes no records');
-  await show('inv','accounting');await menu();await shot('menu-en');await item('ls-filters','To pay');await item('ls-groups','Customer');await p.click('#app h2');await p.click('#app tr.ls-group button >> nth=0');await shot('grouped-en');await dropAll();await p.click('#app .ls-quick button >> nth=1');await shot('quick-en');await dropAll();
+  await show('inv','accounting');await menu();await shot('menu-en');await item('ls-filters','To pay');await item('ls-groups','Customer');await p.click('#app h2');await p.click('#app tr.ls-group button >> nth=0');await shot('grouped-en');await dropAll();await p.click('#app .ls-quick button:has-text("To pay")');await shot('quick-en');await dropAll();
   await p.evaluate(()=>localStorage.setItem('sumou-erp-language','ar'));await p.reload();await p.waitForFunction(()=>window.ERPCloud?.state?.lastLocal&&typeof lsBar==='function');
   await show('bill','accounting');await menu();check(await p.locator('#app .ls-panel h4:has-text("إظهار فقط")').count()===1,'Arabic wording');await shot('menu-ar');
   await p.click('#app h2');await p.setViewportSize({width:390,height:844});await show('bill','accounting');await menu();
