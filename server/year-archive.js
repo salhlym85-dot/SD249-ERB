@@ -279,7 +279,8 @@ function mergeView(data,archives){
 function projectArchive(archive,user,data){
  const view=Access.project({...archive.collections,audit:archive.audit,lineTags:archive.lineTags||{},settings:data?.settings||{}},user)||{};
  const collections=Object.fromEntries(Object.entries(archive.collections||{}).filter(([k])=>Object.hasOwn(view,k)));
- return {...archive,collections,audit:Object.hasOwn(view,'audit')?archive.audit:[],lineTags:Object.hasOwn(view,'lineTags')?archive.lineTags:null};
+ // The audit trail is filtered like the live one: each user sees the events of the sections they may read.
+ return {...archive,collections,audit:Array.isArray(view.audit)?view.audit:[],lineTags:Object.hasOwn(view,'lineTags')?archive.lineTags:null};
 }
 
 module.exports={FORMAT,MOVABLE,planYear,restoreYear,mergeView,projectArchive,summaryId,validYear};

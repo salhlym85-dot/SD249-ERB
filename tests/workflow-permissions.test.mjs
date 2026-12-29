@@ -16,7 +16,8 @@ try{
  const editor=await login('editor'),sales=await login('sales'),reader=await login('reader'),buyer=await login('buyer'),approver=await login('approver');
  const patch=async(changes,who,expected=200)=>{const r=await api('data','PATCH',{baseRev:rev,changes,remove:[]},who.cookie);assert.equal(r.status,expected,JSON.stringify(r.body));if(expected===200)rev=r.body.rev;else assert.equal((await api('data','GET',undefined,admin)).body.rev,rev);return r;};
  assert.ok(Object.values(editor.body.user.actionPermissions).every(m=>Object.values(m).every(Boolean)));
- assert.ok(Object.values(sales.body.user.actionPermissions.sales).every(x=>x===false));
+ // Sales approvals belong to sales staff with edit access (owner, 29 Dec 2026); posting and cancelling stay separate.
+ assert.deepEqual(sales.body.user.actionPermissions.sales,{approve:true,post:false,cancel:false});
  const projected=(await api('data','GET',undefined,sales.cookie)).body.data;assert.equal(projected.settings.g1.creditMode,'block');assert.equal(projected.settings.g1.secretFixture,undefined);
  await patch({deliveryNotes:[{...dn,status:'loaded'}]},sales);
  let notes=[{...dn,status:'delivered'},{...dn,id:'DN-NEW',no:'DN-NEW',status:'planned',rows:[{desc:'New material',qty:1,unit:'EA'}]}];
@@ -34,7 +35,8 @@ try{
  await patch({deliveryNotes:[notes[0],{...notes[1],status:'pod',receivedBy:''}]},sales,403);
  await patch({deliveryNotes:[notes[0],{...notes[1],status:'cancelled'}]},sales);notes[1].status='cancelled';
  console.log('PASS sales write can create, update, mark legacy Issued, deliver, record POD and cancel unbilled delivery notes with no financial grants; unauthorized and fake links denied');
- await patch({quotations:[{id:'Q1',no:'Q1',status:'approved'}]},sales,403);
+ // Sales staff confirm quotations themselves (owner, 29 Dec 2026).
+ await patch({quotations:[{id:'Q1',no:'Q1',status:'approved'}]},sales);
  await patch({quotations:[{id:'Q1',no:'Q1',status:'approved'}]},approver);
  await patch({quotations:[{id:'Q1',no:'Q1',status:'draft'}]},editor);
  const j={id:'INV-TEST',date:'2026-01-01',source:'INV',memo:'Synthetic',lines:[{account:'1000',debit:100,credit:0},{account:'4100',debit:0,credit:100}]};

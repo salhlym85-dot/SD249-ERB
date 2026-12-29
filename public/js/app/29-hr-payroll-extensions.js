@@ -276,8 +276,12 @@ function hr43EosCalc(empId,endDate,reason){
   const e=S.employees.find(x=>x.id===empId); if(!e) throw new Error('Employee not found');
   if(!validDate(e.hireDate)||!validDate(endDate)||endDate<e.hireDate) throw new Error('Check the joining date and termination date.');
   const wage=r2(empMonthly(currentSalary(e)));
-  const start=new Date(e.hireDate+'T00:00:00Z'),end=new Date(endDate+'T00:00:00Z');
-  const days=Math.max(0,Math.floor((end-start)/86400000)+1), years=days/365;
+  // Service counted in calendar years (Article 84/85): whole years from the joining date to the day after the last day,
+  // and the part year as a share of that year. Dividing days by 365 let leap days push 5 years past the 5-year band.
+  const anniversary=n=>{const [y,m,d]=e.hireDate.split('-').map(Number),t=new Date(Date.UTC(y+n,m-1,d));if(t.getUTCMonth()!==m-1)t.setUTCDate(0);return t.getTime();};
+  const stop=Date.parse(endDate+'T00:00:00Z')+86400000;
+  let whole=0;while(anniversary(whole+1)<=stop)whole++;
+  const years=whole+(stop-anniversary(whole))/(anniversary(whole+1)-anniversary(whole));
   const first=Math.min(years,5),later=Math.max(0,years-5);
   const full=r2(wage*(0.5*first+later));
   let factor=1, note='Full award basis';

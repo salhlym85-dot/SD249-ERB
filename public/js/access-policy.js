@@ -146,7 +146,10 @@ const actions=['approve','post','cancel'];
 function validActionPermissions(p){return obj(p)&&Object.keys(p).every(m=>own(modules,m)&&obj(p[m])&&Object.keys(p[m]).every(a=>actions.includes(a)&&typeof p[m][a]==='boolean'));}
 // Full editor means all business operations, not account/security administration.
 // Custom accounts keep explicit approval/post/reversal grants on writable modules.
-function actionPermissions(user){return Object.fromEntries(Object.keys(modules).map(m=>[m,Object.fromEntries(actions.map(a=>[a,can(user,m,'write')&&(user?.role==='admin'||user?.role==='editor'||user?.actionPermissions?.[m]?.[a]===true)]))]));}
+// Sales is run by its own departments: confirming quotations, customer POs, sales orders and customer timesheets, and
+// the sales approvals on prices and credit, need Sales edit access and no separate approver (owner, 29 Dec 2026).
+const writerActions={sales:['approve']};
+function actionPermissions(user){return Object.fromEntries(Object.keys(modules).map(m=>[m,Object.fromEntries(actions.map(a=>[a,can(user,m,'write')&&(user?.role==='admin'||user?.role==='editor'||writerActions[m]?.includes(a)||user?.actionPermissions?.[m]?.[a]===true)]))]));}
 function canAction(user,m,a){return actions.includes(a)&&actionPermissions(user)[m]?.[a]===true;}
 // Signing a supplier timesheet with the company stamp is part of the work (owner, 27 Dec 2026): a user who may approve
 // purchase documents signs and cancels signatures; changing the stamp and signature themselves stays with the admin.
@@ -220,7 +223,9 @@ function authorizeActions(before,after,user,changed){
  const recKey=(r,i)=>String(r?.id??r?.code??r?.no??('@'+i));
  const rows=a=>Array.isArray(a)?new Map(a.map((r,i)=>[recKey(r,i),r])):new Map();
  const newPosted=(k,r)=>postingCollections.has(k)||financialStatus.has(String(r?.status||'').toLowerCase())||!!r?.jeId;
- const status=(k,r)=>String(r?.status??(r&&workflowDefaults.has(k)?'approved':'')).toLowerCase();
+ // A workflow document saved with an empty status counts as approved everywhere it is used (legacy records), so it
+ // needs the approval right like an approved one. A supplier PO marked sent is also treated as approved by the checks.
+ const status=(k,r)=>{const v=r?.status==null||r.status===''?(r&&workflowDefaults.has(k)?'approved':''):String(r.status).toLowerCase();return k==='purchaseOrders'&&v==='sent'?'approved':v;};
  for(const k of changed){
   const m=keys[k];if(!m)continue;
   const a=before[k],b=after[k];

@@ -459,7 +459,9 @@ function createQuotation(d, existing){
   } else {
     const discs=(d.lines||[]).map(l=>{ const x=Number(l.disc)||0; if(x<0||x>100) throw new Error('Discount must be between 0 and 100%'); return x; });
     lines=cleanLines((d.lines||[]).map((l,i)=>{
-      const out={...l,unit:qtUnitCode(l.unit),price:discs[i]?r2(Number(l.price)*(1-discs[i]/100)):l.price},hours=RENTAL_HOURS[l.rateBasis]||Number(l.rateHours)||0;
+      // The discounted price keeps six decimals like hourly prices: rounding it to halalas first (33.33 less 10% = 30.00)
+      // over-charged large quantities; the line amount is rounded once.
+      const out={...l,unit:qtUnitCode(l.unit),price:discs[i]?r6(Number(l.price)*(1-discs[i]/100)):l.price},hours=RENTAL_HOURS[l.rateBasis]||Number(l.rateHours)||0;
       // A discount lowers the monthly, daily, weekly or custom rate itself, so the rate and the hourly price still agree.
       if(discs[i]&&l.rateBasis&&hours>0){out.rateAmount=r2(Number(l.rateAmount)*(1-discs[i]/100));out.price=r6(out.rateAmount/hours);}
       return out;}),'revenue',true);

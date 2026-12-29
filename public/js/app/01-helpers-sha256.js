@@ -3,13 +3,16 @@ const $=s=>document.querySelector(s);
 // One formatter reused: toLocaleString with options builds a new formatter on every call, which slowed large screens.
 const FMT2=new Intl.NumberFormat('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
 const fmt=n=>FMT2.format(Number(n)||0);
-const r2=n=>Math.round((Number(n)||0)*100)/100;
-const amt=n=>(Number(n)||0).toFixed(2);
+// Half-up rounding on the decimal value: 1.5 × 15% is 0.225 and rounds to 0.23. Multiplying binary floats first
+// (0.22499999…) rounded thousands of VAT amounts down by a halala.
+const roundTo=(n,places)=>{const f=10**places;return Math.round(Number(((Number(n)||0)*f).toPrecision(15)))/f;};
+const r2=n=>roundTo(n,2);
+const amt=n=>r2(n).toFixed(2);
 // An hourly rate is a monthly rate ÷ 260 kept to four decimals for the calculation (owner, 24 Dec 2026). Screens and
 // printouts show two decimals (fmt); the e-invoice XML carries the exact unit price so its amounts agree.
 const amtP=n=>{let t=(Math.round((Number(n)||0)*1000000)/1000000).toFixed(6);while(/\.\d{2,}0$/.test(t))t=t.slice(0,-1);return t;};
-const r6=n=>Math.round((Number(n)||0)*1000000)/1000000;
-const r4=n=>Math.round((Number(n)||0)*10000)/10000;
+const r6=n=>roundTo(n,6);
+const r4=n=>roundTo(n,4);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const jsAttrString=value=>esc(JSON.stringify(String(value??'')));
 const ymd=x=>`${x.getFullYear()}-${String(x.getMonth()+1).padStart(2,'0')}-${String(x.getDate()).padStart(2,'0')}`;

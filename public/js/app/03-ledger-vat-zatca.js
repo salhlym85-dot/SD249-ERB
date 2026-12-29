@@ -2,10 +2,14 @@
 const LOCK_KEYS={sales:'salesLock',purchase:'purchaseLock',tax:'taxLock'}, LOCK_NAMES={sales:'Sales',purchase:'Purchase',tax:'Tax return'};
 const LOCK_BY_SOURCE={INV:['sales','tax'],CN:['sales','tax'],BILL:['purchase','tax'],PAY:['purchase'],COGS:['sales'],RCPT:['sales'],REF:['sales']};
 // the latest lock that covers an entry dated `date` of this source, or null
-function lockFor(source,date){
+// The tax lock also covers any entry with a line on a VAT account, whatever posted it (lines given).
+const vatAccountCodes=()=>new Set(['1300','2100',...(S.settings?.vatLedger?.input||[]),...(S.settings?.vatLedger?.output||[])]);
+function lockFor(source,date,lines){
   const s=S.settings||{}, hits=[];
   if(s.lockDate) hits.push({date:s.lockDate,name:'Global'});
-  (LOCK_BY_SOURCE[source]||[]).forEach(t=>{ if(s[LOCK_KEYS[t]]) hits.push({date:s[LOCK_KEYS[t]],name:LOCK_NAMES[t]}); });
+  const kinds=new Set(LOCK_BY_SOURCE[source]||[]);
+  if(Array.isArray(lines)){const vat=vatAccountCodes();if(lines.some(l=>vat.has(String(l?.account))))kinds.add('tax');}
+  kinds.forEach(t=>{ if(s[LOCK_KEYS[t]]) hits.push({date:s[LOCK_KEYS[t]],name:LOCK_NAMES[t]}); });
   const blocking=hits.filter(h=>date<=h.date).sort((a,b)=>a.date<b.date?1:-1);
   return blocking[0]||null;
 }
@@ -23,6 +27,7 @@ function post(date,memo,lines,source='',journal='',keepId=''){
   if(ls.some(l=>l.debit&&l.credit)) throw new Error('A line cannot be both debit and credit');
   const dr=sum(ls,'debit'), cr=sum(ls,'credit');
   if(Math.abs(dr-cr)>0.005) throw new Error(`Entry does not balance: debits ${fmt(dr)} vs credits ${fmt(cr)}`);
+  const vatLock=lockFor(source,date,ls); if(vatLock) throw new Error(`Period is locked up to ${vatLock.date} (${vatLock.name} lock)`);
   if(source==='JE'){ const sig=entrySig(date,memo,ls); const dup=S.journal.find(j=>j.source==='JE'&&entrySig(j.date,j.memo,j.lines)===sig); if(dup) throw new Error(`Duplicate journal entry: ${dup.id} already has the same date, memo and lines`); }
   const selectedJournal=journalFor(source,ls,journal);
   if(keepId&&!ERPAccess.validTransactionNumber(keepId)) throw new Error('Use 1–40 letters, digits, periods, underscores, slashes or hyphens for the transaction number.');
@@ -105,16 +110,21 @@ function buildXml(doc,qr){
   x+=`<cac:AccountingSupplierParty><cac:Party>`
     +`<cac:PartyIdentification><cbc:ID schemeID="CRN">${esc(s.crn)}</cbc:ID></cac:PartyIdentification>`
     +`<cac:PostalAddress>${s.street?`<cbc:StreetName>${esc(s.street)}</cbc:StreetName>`:''}<cbc:CityName>${esc(s.city)}</cbc:CityName>${s.postal?`<cbc:PostalZone>${esc(s.postal)}</cbc:PostalZone>`:''}<cac:Country><cbc:IdentificationCode>SA</cbc:IdentificationCode></cac:Country></cac:PostalAddress>`
-    +`<cac:PartyTaxScheme><cbc:CompanyID>${s.vatNo}</cbc:CompanyID><cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme></cac:PartyTaxScheme>`
+    +`<cac:PartyTaxScheme><cbc:CompanyID>${doc.xmlUnitVersion>=2?esc(s.vatNo):s.vatNo}</cbc:CompanyID><cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme></cac:PartyTaxScheme>`
     +`<cac:PartyLegalEntity><cbc:RegistrationName>${esc(s.nameAr||s.nameEn)}</cbc:RegistrationName></cac:PartyLegalEntity>`
     +`</cac:Party></cac:AccountingSupplierParty>`;
+  const v2=doc.xmlUnitVersion>=2;
   if(doc.subtype==='standard'){
     const b=doc.buyer;
     x+=`<cac:AccountingCustomerParty><cac:Party>`
       +`<cac:PostalAddress>${b.city?`<cbc:CityName>${esc(b.city)}</cbc:CityName>`:''}<cac:Country><cbc:IdentificationCode>SA</cbc:IdentificationCode></cac:Country></cac:PostalAddress>`
-      +`<cac:PartyTaxScheme><cbc:CompanyID>${b.vat}</cbc:CompanyID><cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme></cac:PartyTaxScheme>`
+      +`<cac:PartyTaxScheme><cbc:CompanyID>${v2?esc(b.vat):b.vat}</cbc:CompanyID><cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme></cac:PartyTaxScheme>`
       +`<cac:PartyLegalEntity><cbc:RegistrationName>${esc(b.nameAr||b.name)}</cbc:RegistrationName></cac:PartyLegalEntity>`
       +`</cac:Party></cac:AccountingCustomerParty>`;
+  }else if(v2){
+    // A simplified invoice may have no buyer details; the element itself is required by the UBL schema.
+    const b=doc.buyer||{},name=b.nameAr||b.name;
+    x+=`<cac:AccountingCustomerParty><cac:Party>${name?`<cac:PartyLegalEntity><cbc:RegistrationName>${esc(name)}</cbc:RegistrationName></cac:PartyLegalEntity>`:''}</cac:Party></cac:AccountingCustomerParty>`;
   }
   const cats=['S','Z','E','O'].filter(c=>doc.byCat[c]&&(doc.byCat[c].taxable||doc.byCat[c].vat));
   x+=`<cac:TaxTotal><cbc:TaxAmount currencyID="SAR">${amt(doc.vat)}</cbc:TaxAmount>`;
@@ -133,7 +143,7 @@ function buildXml(doc,qr){
     +`<cbc:PayableAmount currencyID="SAR">${amt(doc.total)}</cbc:PayableAmount></cac:LegalMonetaryTotal>`;
   const lt='InvoiceLine', qt='InvoicedQuantity';
   doc.lines.forEach((l,i)=>{
-    const unit=doc.xmlUnitVersion===1?invoiceXmlUnit(l.unit):'EA';
+    const unit=doc.xmlUnitVersion>=1?invoiceXmlUnit(l.unit):'EA';
     x+=`<cac:${lt}><cbc:ID>${i+1}</cbc:ID><cbc:${qt} unitCode="${unit}">${l.qty}</cbc:${qt}><cbc:LineExtensionAmount currencyID="SAR">${amt(l.net)}</cbc:LineExtensionAmount>`
       +`<cac:TaxTotal><cbc:TaxAmount currencyID="SAR">${amt(l.vat)}</cbc:TaxAmount><cbc:RoundingAmount currencyID="SAR">${amt(l.net+l.vat)}</cbc:RoundingAmount></cac:TaxTotal>`
       +`<cac:Item><cbc:Name>${esc(l.descAr||l.desc)}</cbc:Name><cac:ClassifiedTaxCategory><cbc:ID>${l.cat}</cbc:ID><cbc:Percent>${(CATRATE[l.cat]*100).toFixed(2)}</cbc:Percent><cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme></cac:ClassifiedTaxCategory></cac:Item>`
@@ -173,7 +183,9 @@ function invoiceQrSvg(text,size){
 }
 const docHash=doc=>btoa(sha256Hex(enc(buildXml(doc,''))));
 function finalizeDoc(doc){
-  doc.xmlUnitVersion=1;
+  // Version 2: the buyer party is always present (UBL requires it, also on simplified invoices) and VAT numbers are
+  // escaped. Older documents keep the XML they were issued with.
+  doc.xmlUnitVersion=2;
   doc.hash=docHash(doc);
   doc.qr=qrFor(doc);
   doc.xml=buildXml(doc,doc.qr);
@@ -231,6 +243,15 @@ function taxDocumentTotals(from,to){
     if(!claim.reference?.trim()||j?.source!=='HR-EXP'||j.reversedBy||!j.lines.some(l=>l.account==='1300'&&l.debit===claim.vat)||r2(claim.amount*.15)!==claim.vat){unclassified++;continue}
     purch.S.taxable=r2(purch.S.taxable+claim.amount);
     purch.S.vat=r2(purch.S.vat+claim.vat);
+  }
+  // Input VAT on bank charges is posted from the bank statement (no supplier bill): the fee it was charged on is the
+  // taxable amount at 15%.
+  for(const j of S.journal){
+    if(j.source!=='IMP'||j.reversedBy||!inRange(j.date,from,to)||!/^Input VAT on bank charge/.test(j.memo||''))continue;
+    const vat=r2((j.lines||[]).filter(l=>l.account==='1300').reduce((n,l)=>n+(Number(l.debit)||0)-(Number(l.credit)||0),0));
+    if(!vat)continue;
+    purch.S.taxable=r2(purch.S.taxable+r2(vat/.15));
+    purch.S.vat=r2(purch.S.vat+vat);
   }
   return {sales,purch,unclassified};
 }

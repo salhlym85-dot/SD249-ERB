@@ -76,7 +76,9 @@
   const by=a=>a==='create'?r.events[0]:a==='approve2'?live.filter(e=>e.action==='approve')[1]:live.find(e=>e.action===a),name=u=>s.names?.[String(u).toLowerCase()]||u;
   const list=[['create',t('Prepared','الإعداد'),r.owner]];
   if(r.payment)list.push(['check',t('Checked','المراجعة'),r.checker]);
-  if(r.payment)list.push(['approve',t('Approval 1','الاعتماد الأول'),r.approver1||''],['approve2',t('Approval 2','الاعتماد الثاني'),r.approver2||'']);else list.push(['approve',t('Approved','اعتماد المدير'),'']);
+  // One approval releases a payment; a second step appears only when the request names Approver 2 (or used two before).
+  const second=!!r.approver2||r.status==='second'||live.filter(e=>e.action==='approve').length>1;
+  if(r.payment)list.push(['approve',second?t('Approval 1','الاعتماد الأول'):t('Approved','الاعتماد'),r.approver1||''],...(second?[['approve2',t('Approval 2','الاعتماد الثاني'),r.approver2||'']]:[]));else list.push(['approve',t('Approved','اعتماد المدير'),'']);
   list.push(['complete',r.payment?t('Paid','السداد'):t('Done','التنفيذ'),r.officer]);
   let open=false;
   return '<ol class="rqSteps">'+list.map(([a,title,who])=>{
@@ -180,11 +182,11 @@
 
   const officers='<option value="">'+t('Choose a person','اختر شخصًا')+'</option>'+s.users.map(u=>'<option value="'+esc(u)+'">'+esc(s.names?.[u]&&s.names[u]!==u?s.names[u]+' (@'+u+')':u)+'</option>').join('');
   const payFields=fields.slice(0,-1).map(([key,en,ar,type])=>`<label>${t(en,ar)}${Array.isArray(type)?'<select name="'+key+'">'+opts(type)+'</select>':'<input name="'+key+'" maxlength="150" type="'+(type||'text')+'" '+(type==='number'?'min="0.01" step=".01" inputmode="decimal"':'')+'>'}</label>`).join('');
-  // Package: the creator picks the checker, Approver 1 and Approver 2 from users holding those rights.
+  // The creator picks the checker and the approver from users holding those rights; a second approver is optional.
   const eligible=right=>s.users.filter(u=>u!==s.me&&s.rights?.[u]?.[right]);
-  const chooser=['check','approve1','approve2'].every(k=>eligible(k).length);
-  const pick=(name,right,en,ar)=>'<label>'+t(en,ar)+'<select name="'+name+'"><option value="">—</option>'+eligible(right).map(u=>'<option value="'+esc(u)+'">'+esc(s.names?.[u]||u)+'</option>').join('')+'</select></label>';
-  const people=chooser?'<div class="rqFields rqPeople">'+pick('checker','check','Checker','المدقق')+pick('approver1','approve1','Approver 1','المعتمِد الأول')+pick('approver2','approve2','Approver 2','المعتمِد الثاني')+'</div><p class="rqHint">'+t('Three different people. You cannot choose yourself. Only users with approval rights are listed.','ثلاثة أشخاص مختلفون، ولا يمكنك اختيار نفسك. تظهر فقط أسماء من لديهم صلاحية الاعتماد.')+'</p>':'';
+  const chooser=['check','approve1'].every(k=>eligible(k).length);
+  const pick=(name,right,en,ar,none='—')=>'<label>'+t(en,ar)+'<select name="'+name+'"><option value="">'+none+'</option>'+eligible(right).map(u=>'<option value="'+esc(u)+'">'+esc(s.names?.[u]||u)+'</option>').join('')+'</select></label>';
+  const people=chooser?'<div class="rqFields rqPeople">'+pick('checker','check','Checker','المدقق')+pick('approver1','approve1','Approver','المعتمِد')+(eligible('approve2').length?pick('approver2','approve2','Second approver (optional)','معتمِد ثانٍ (اختياري)',t('None','بدون')):'')+'</div><p class="rqHint">'+t('One approval is enough; add a second approver only when needed. Different people; you cannot choose yourself. Only users with approval rights are listed.','يكفي اعتماد واحد، وأضف معتمِدًا ثانيًا عند الحاجة فقط. أشخاص مختلفون ولا يمكنك اختيار نفسك. تظهر فقط أسماء من لديهم صلاحية الاعتماد.')+'</p>':'';
   const rightsTable='<form data-action="rights"><h4>'+t('Approval rights','صلاحيات الاعتماد')+'</h4><table class="rqRights"><thead><tr><th>'+t('User','المستخدم')+'</th><th>'+t('Can check','مدقق')+'</th><th>'+t('Approver 1','المعتمِد الأول')+'</th><th>'+t('Approver 2','المعتمِد الثاني')+'</th></tr></thead><tbody>'+s.users.map(u=>'<tr><td>'+esc(s.names?.[u]||u)+' <small>@'+esc(u)+'</small></td>'+['check','approve1','approve2'].map(k=>'<td><input type="checkbox" data-user="'+esc(u)+'" data-right="'+k+'" aria-label="'+esc((s.names?.[u]||u)+' · '+k)+'" '+(s.rights?.[u]?.[k]?'checked':'')+'></td>').join('')+'</tr>').join('')+'</tbody></table><button>'+t('Save approval rights','حفظ صلاحيات الاعتماد')+'</button></form>';
   const approverSignature=!s.admin&&(s.rights?.[s.me]?.approve1||s.rights?.[s.me]?.approve2)?'<details class="rqAdmin"><summary>'+t('My signature','توقيعي')+' <small>'+(s.signed?t('Signature saved','التوقيع محفوظ'):t('Needed before you approve','مطلوب قبل الاعتماد'))+'</small></summary><form data-action="signature"><label>'+t('My signature · PNG or JPEG','توقيعي · PNG أو JPEG')+'<input required type="file" name="file" accept="image/png,image/jpeg"></label><button>'+t('Save signature','حفظ التوقيع')+'</button></form></details>':'';
   dialog.setAttribute('aria-label',title);

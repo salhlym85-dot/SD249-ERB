@@ -122,6 +122,10 @@ setInterval(()=>{ const t=Date.now(); for(const [k,s] of sessions) if(s.exp<t) s
 const fails=new Map(),WINDOW=15*60e3;
 function ipOf(req){return (TRUST_PROXY&&String(req.headers['x-forwarded-for']||'').split(',').at(-1).trim())||req.socket.remoteAddress||'?'}
 function limited(key,limit=8){const f=fails.get(key);return !!(f&&f.n>=limit&&Date.now()-f.t<WINDOW)}
+// Short bursts per signed-in user for routes that add stored records (print/e-mail events, requests).
+const bursts=new Map();
+function burst(key,limit,ms=60e3){const now=Date.now();let b=bursts.get(key);if(!b||now-b.t>=ms)b={n:0,t:now};b.n++;if(bursts.size>20000&&!bursts.has(key))bursts.delete(bursts.keys().next().value);bursts.set(key,b);return b.n>limit;}
+function unfail(key){const f=fails.get(key);if(f&&f.n>0)f.n--;}
 function failed(key){let f=fails.get(key);if(!f||Date.now()-f.t>=WINDOW)f={n:0,t:Date.now()};f.n++;if(fails.size>20000&&!fails.has(key))fails.delete(fails.keys().next().value);fails.set(key,f)}
 setInterval(()=>{for(const [k,v] of fails)if(Date.now()-v.t>=WINDOW)fails.delete(k)},600e3).unref();
 function loginKeys(req,username){return ['account:'+String(username||'').slice(0,40).toLowerCase(),'ip:'+ipOf(req)]}
@@ -268,7 +272,8 @@ async function api(req,res,route){
     const u=users.find(x=>x.username.toLowerCase()===String(b.username||'').toLowerCase()),stored=u&&!u.disabled?u.pw:null;
     // Reserve the attempt before the asynchronous KDF; unknown users take the same modern KDF path.
     failed(accountKey);failed(ipKey);
-    const ok=await checkPw(b.password,stored);
+    // A busy server is not a wrong password: give the reserved attempt back.
+    let ok;try{ok=await checkPw(b.password,stored);}catch(e){if(e.code===503){unfail(accountKey);unfail(ipKey);}throw e;}
     if(!ok||!u||u.disabled||u.pw!==stored){security('login_failed','anonymous',String(b.username||'').slice(0,40));return send(res,401,{error:'Wrong user name or password'});}
     const previousLogin=u.lastLogin;if(Passwords.shouldUpgrade(stored)){const upgraded=await hashPw(b.password);if(u.disabled||u.pw!==stored)return send(res,401,{error:'Wrong user name or password'});u.pw=upgraded;}
     fails.delete(accountKey);const fip=fails.get(ipKey);if(fip)fip.n=Math.max(0,fip.n-1);u.lastLogin=new Date().toISOString();try{saveUsers()}catch(e){u.pw=stored;if(previousLogin===undefined)delete u.lastLogin;else u.lastLogin=previousLogin;throw e}security('login',u.username,u.username);
@@ -276,8 +281,13 @@ async function api(req,res,route){
   }
   if(route==='logout'&&method==='POST'){ if(sess){sessions.delete(sess.sid);liveHub.sweep();security('logout',me.username,me.username);} return send(res,200,{ok:true},{'Set-Cookie':cookie('',0)}); }
   if(route==='me'&&method==='GET'){ if(!me) return send(res,401,{error:'Please sign in'}); return send(res,200,{user:pub(Access.workspaceUser(me,committed.data))}); }
-  if(route==='password'&&method==='POST'){ if(!need()) return; const b=await readBody(req,16*1024),stored=me.pw;
-    if(!await checkPw(b.current,stored)) return send(res,400,{error:'Current password is wrong'});
+  if(route==='password'&&method==='POST'){ if(!need()) return; const b=await readBody(req,16*1024),stored=me.pw,pwKey='password:'+me.username.toLowerCase();
+    // Guessing the current password from a signed-in session is limited like sign-in (the Worker does the same).
+    if(limited(pwKey,5))return send(res,429,{error:'Too many failed attempts. Try again in 15 minutes.'});
+    failed(pwKey);
+    let right;try{right=await checkPw(b.current,stored);}catch(e){if(e.code===503)unfail(pwKey);throw e;}
+    if(!right) return send(res,400,{error:'Current password is wrong'});
+    fails.delete(pwKey);
     if(!validPassword(b.password)) return send(res,400,{error:'New password must be at least 10 characters'});
     const nextPassword=await hashPw(b.password);if(!sessionUser(req)||me.disabled||me.pw!==stored)return send(res,401,{error:'Session expired'});me.pw=nextPassword;try{saveUsers()}catch(e){me.pw=stored;throw e} revoke(me.username,sess.sid); security('password_changed',me.username,me.username); return send(res,200,{ok:true}); }
 
@@ -290,6 +300,7 @@ async function api(req,res,route){
     const body=method==='GET'?{}:await readBody(req,route==='requests'?1500000:method==='POST'&&/\/messages$/.test(route)?Discuss.LIMITS.bodyBytes:method==='PATCH'&&route.startsWith('discuss/profile/')?Discuss.LIMITS.profileBodyBytes:80*1024);
     const fresh=sessionUser(req);if(!fresh)return send(res,401,{error:'Session expired'});
     const actor=Access.workspaceUser(fresh.u,committed.data);
+    if(route==='requests'&&method==='POST'&&body.action==='create'&&burst('request:'+fresh.u.username.toLowerCase(),30))return send(res,429,{error:'Too many requests. Try again in a minute.'});
     if(route==='requests'){try{await writing;return send(res,200,require('./requests').handle(discussService(),method,method==='GET'?Object.fromEntries(new URL(req.url,'http://localhost').searchParams):body,actor,()=>committed.data))}catch(e){if(Number.isInteger(e.code))return send(res,e.code,{error:e.message});throw e}}
     if(!Access.discussionRouteEnabled(actor,route))return send(res,403,{error:'Discussion is disabled for this company'});
     try{return send(res,200,discussService().handle(route,method,body,actor,new URL(req.url,'http://localhost').searchParams))}
@@ -326,7 +337,8 @@ async function api(req,res,route){
     if(!section||!docId)return send(res,200,{events:audit});
     const docs=Access.keyCan(Access.workspaceUser(fresh.u,committed.data),section)?[...docEvents().values()].filter(e=>e.section===section&&e.docId===docId):[];
     return send(res,200,{events:DocEvents.forDocument(audit,docs,section,docId)})}
-  if(route==='activity'&&method==='POST'){if(!need())return;const b=await readBody(req);await writing;const fresh=sessionUser(req);if(!fresh)return send(res,401,{error:'Session expired'});
+  if(route==='activity'&&method==='POST'){if(!need())return;const b=await readBody(req,16*1024);await writing;const fresh=sessionUser(req);if(!fresh)return send(res,401,{error:'Session expired'});
+    if(burst('activity:'+fresh.u.username.toLowerCase(),120))return send(res,429,{error:'Too many requests. Try again in a minute.'});
     let ev;try{ev=DocEvents.build(b,fresh.u,committed.data,Access)}catch(e){return send(res,e.code||400,{error:e.message})}
     const store=docEvents();if(!store.has(ev.id)){fs.appendFileSync(path.join(DATA,'doc-events.jsonl'),JSON.stringify(ev)+'\n',{mode:0o600});store.set(ev.id,ev);}
     return send(res,200,{event:store.get(ev.id)})}
@@ -457,8 +469,13 @@ async function api(req,res,route){
   return send(res,404,{error:'Unknown API route'});
 }
 
+/* Local installations (no PUBLIC_ORIGIN, not production) answer only to an IP address or localhost. A web page that
+   points its own domain at this computer (DNS rebinding) is refused, so it cannot create the first administrator or
+   read data. Set PUBLIC_ORIGIN to use a host name. */
+const LOCAL_HOST=/^(?:localhost|\d{1,3}(?:\.\d{1,3}){3}|\[[0-9a-f:.]+\])(?::\d{1,5})?$/i;
 const server=http.createServer(async(req,res)=>{
   try{
+    if(!PROD&&!PUBLIC_ORIGIN&&!LOCAL_HOST.test(String(req.headers.host||'')))return send(res,421,{error:'Use the server by its IP address or localhost, or set PUBLIC_ORIGIN.'});
     const u=req.url||'/';
     if(u.startsWith('/api/')) return await api(req,res,u.slice(5).split('?')[0].replace(/\/+$/,''));
     if(req.method!=='GET'&&req.method!=='HEAD') return send(res,405,{error:'Method not allowed'});
