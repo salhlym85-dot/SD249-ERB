@@ -8,6 +8,8 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),asse
 const repo=path.resolve(__dirname,'..'),OUT=process.env.UI_OUTPUT||'';
 process.env.DATA_DIR=fs.mkdtempSync(path.join(os.tmpdir(),'qt-window-'));process.env.NODE_ENV='test';process.env.SECURE_COOKIES='0';
 const {server}=require(repo+'/server/server');const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
+// Status is ticked in the search menu.
+const pickStatus=async(p,k,v)=>{await p.evaluate(([k,v])=>{const f=lsState(k).f;if(v)f.values.status=[v];else delete f.values.status;render();},[k,v]);};
 const password='UI-test-Sumou-2026';
 (async()=>{
  await new Promise(d=>server.listen(0,'127.0.0.1',d));const base='http://127.0.0.1:'+server.address().port;
@@ -45,10 +47,10 @@ const password='UI-test-Sumou-2026';
  assert.equal((await p.locator('[data-av-list] thead').innerText()).replace(/\s+/g,' ').trim(),'No. Revision Date Customer Valid until Pricing Total Status');
  assert.equal(await p.locator('[data-av-list] tbody button').count(),0,'no buttons on rows');
  assert.equal(await p.locator('details.workspace-settings').count(),1,'print settings and standard terms stay under the list');
- await p.locator('select.av-filter').nth(1).selectOption('c1');
+ await p.locator('select.av-filter').nth(0).selectOption('c1');
  assert.ok(await p.evaluate(()=>avRows('qt').length===203&&avRows('qt').every(r=>r.rec.customerId==='c1')),'customer filter');
- await p.locator('select.av-filter').nth(1).selectOption('');
- await p.locator('select.av-filter').nth(0).selectOption('Approved');await p.locator('select.av-filter').nth(2).selectOption('total');
+ await p.locator('select.av-filter').nth(0).selectOption('');
+ await pickStatus(p,'qt','Approved');await p.locator('select.av-filter').nth(1).selectOption('total');
  const filtered=await p.evaluate(()=>avRows('qt').map(r=>r.id));
  assert.ok(await p.evaluate(ids=>ids.every(id=>{const q=S.quotations.find(x=>x.id===id);return docStatus(q)==='approved';})&&ids.every((id,i)=>!i||S.quotations.find(x=>x.id===ids[i-1]).total>=S.quotations.find(x=>x.id===id).total),filtered));
  await p.evaluate(()=>{avState('qt').page=1;render();});
@@ -56,7 +58,7 @@ const password='UI-test-Sumou-2026';
  await row.focus();await p.keyboard.press('Enter');await p.locator('#app .od-title h1').waitFor();
  assert.match(await p.locator('.od-crumb .od-pager').innerText(),new RegExp('^86 / '+filtered.length));
  await p.locator('.od-crumb button',{hasText:'Quotations'}).click();await p.waitForTimeout(150);
- assert.deepEqual(await p.evaluate(()=>{const s=avState('qt');return [s.page,s.st,s.sort,document.activeElement?.dataset?.av];}),[1,'Approved','total',rowId]);
+ assert.deepEqual(await p.evaluate(()=>{const s=avState('qt');return [s.page,(lsState('qt').f.values.status||[''])[0],s.sort,document.activeElement?.dataset?.av];}),[1,'Approved','total',rowId]);
  const download=p.waitForEvent('download');await p.locator('.av-toolbar button',{hasText:'Export Excel'}).click();
  const xl=require('./xlsx-read.cjs')(await (await download).path());assert.equal(xl.length,filtered.length+1);
  await p.evaluate(()=>{Object.assign(avState('qt'),{st:'',customer:'',sort:'new',page:0});});

@@ -76,16 +76,19 @@ function eqStatus(u,d){
 }
 const eqPeriod=x=>x?`${x.from||'…'} → ${x.to||eqT('open','مفتوحة')}`:'—';
 function eqList(){
-  const q=eqUi.q.trim().toLowerCase();
-  const rows=eqArr('fleet').filter(u=>!q||[u.code,u.plate,u.category,eqOwnerText(u)].join(' ').toLowerCase().includes(q)).slice().sort((a,b)=>String(a.code).localeCompare(String(b.code)));
-  const body=rows.map(u=>{const d=eqDocs(u),cur=d.now||d.next,soNo=cur?.soNo||'',customer=cur?eqCustomerName(cur.customerId):'';
+    const all=eqArr('fleet').slice().sort((a,b)=>String(a.code).localeCompare(String(b.code))),docs=new Map(all.map(u=>[u.id,eqDocs(u)]));
+  const cur=u=>docs.get(u.id).now||docs.get(u.id).next;
+  const spec=lsSpec(all,[['code','Machine','المعدة',u=>u.code],['plate','Plate','اللوحة',u=>u.plate],['cat','Category','الفئة',u=>ERPText.text(u.category||'')],['owner','Owner','المالك',u=>eqOwnerText(u)],['cust','Customer','العميل',u=>cur(u)?eqCustomerName(cur(u).customerId):''],['status','Status','الحالة',u=>lsPlain(soPill(eqStatus(u,docs.get(u.id))))]].map(([id,en,ar,get])=>({id,label:eqT(en,ar),get,...(id==='status'?{values:true}:{})})));
+  const f=lsState('equip').f,rows=all.filter(u=>lsMatch(f,spec,u));
+  const line=u=>{const d=docs.get(u.id),cur=d.now||d.next,soNo=cur?.soNo||'',customer=cur?eqCustomerName(cur.customerId):'';
     return `<tr class="so-row" tabindex="0" data-unit="${esc(u.id)}" onclick="eqUi.open='${esc(u.id)}';render()" onkeydown="if(event.key==='Enter'){eqUi.open='${esc(u.id)}';render()}">
       <td><b>${esc(u.code)}</b></td><td>${esc(u.plate||'—')}</td><td>${esc(ERPText.text(u.category||''))}</td><td>${esc(eqOwnerText(u))}</td>
       <td>${esc(customer||'—')}</td><td>${esc(soNo||(cur?.contractId||'—'))}</td><td>${esc(eqPeriod(cur))}</td><td>${esc(d.po.map(x=>x.poNo).join(', ')||'—')}</td>
-      <td class="n">${d.cts.length+d.sts.length}</td><td>${soPill(eqStatus(u,d))}</td></tr>`;}).join('')
+      <td class="n">${d.cts.length+d.sts.length}</td><td>${soPill(eqStatus(u,d))}</td></tr>`;};
+  const body=(lsActiveGroups(f,spec).length?lsTree('equip',spec,rows).map(x=>x.head!==undefined?lsHeadRow('equip',x,10):line(x.record)).join(''):rows.map(line).join(''))
     ||`<tr><td colspan="10" class="muted">${esc(eqT('No machines in the fleet yet.','لا توجد معدات في الأسطول بعد.'))}</td></tr>`;
   return `<div class="od-head"><h2>${esc(eqT('Equipment register','سجل المعدات'))}</h2>
-    <label class="od-search">🔍<input type="search" value="${esc(eqUi.q)}" placeholder="${esc(eqT('Search machine, plate, category or owner','ابحث بالمعدة أو اللوحة أو الفئة أو المالك'))}" oninput="eqUi.q=this.value;soListRefresh()"></label></div>
+    ${lsBar('equip',spec,all,typing=>typing?soListRefresh():render(),eqT('Search machine, plate, category or owner','ابحث بالمعدة أو اللوحة أو الفئة أو المالك'))}</div>
     <p class="muted">${esc(eqT('Each machine has one customer at a time and, if sub-hired, one supplier. Pick the machine on each sales-order rental line.','لكل معدة عميل واحد في الوقت نفسه، ومورد واحد إن كانت مستأجرة. اختر المعدة في كل سطر تأجير بأمر البيع.'))}</p>
     <table class="od-table eq-table"><thead><tr><th>${esc(eqT('Machine','المعدة'))}</th><th>${esc(eqT('Plate','اللوحة'))}</th><th>${esc(eqT('Category','الفئة'))}</th><th>${esc(eqT('Owner','المالك'))}</th><th>${esc(eqT('Customer','العميل'))}</th><th>${esc(eqT('Sales order / contract','أمر البيع / العقد'))}</th><th>${esc(eqT('Rental period','فترة التأجير'))}</th><th>${esc(eqT('Supplier PO','أمر شراء المورد'))}</th><th class="n">${esc(eqT('Timesheets','الساعات'))}</th><th>${esc(eqT('Status','الحالة'))}</th></tr></thead><tbody>${body}</tbody></table>`;
 }

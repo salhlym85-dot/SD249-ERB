@@ -22,7 +22,7 @@ function partyLedgerSummary(kind){
 function partyPick(rows,v){
   const q=v.q.trim().toLowerCase();
   const found=rows.filter(r=>(!q||r.text.includes(q))&&(!v.status||r.status===v.status)&&(!v.city||r.city===v.city)&&
-    (v.terms===''||r.terms===v.terms)&&(!v.vat||r.vat===v.vat)&&(!v.balance||(v.balance==='open')===(Math.abs(Number(r.balance))>0.005)));
+    (v.terms===''||r.terms===v.terms)&&(!v.vat||r.vat===v.vat)&&(!v.balance||(v.balance==='open')===(Math.abs(Number(r.balance))>0.005))&&(!v.allow||v.allow.has(r.id)));
   const byName=(a,b)=>a.name.localeCompare(b.name);
   found.sort(v.sort==='balance'?(a,b)=>Number(b.balance)-Number(a.balance)||byName(a,b):v.sort==='last'?(a,b)=>b.last.localeCompare(a.last)||byName(a,b):byName);
   const pages=Math.max(1,Math.ceil(found.length/v.size));v.page=Math.min(Math.max(1,v.page),pages);
@@ -31,8 +31,9 @@ function partyPick(rows,v){
 const partyPagerText=(v,pick)=>partyL(`${pick.found.length} found · page ${v.page} of ${pick.pages}`,`${pick.found.length} نتيجة · صفحة ${v.page} من ${pick.pages}`);
 function partyApply(section,page){
   const v=partyViewState(section.dataset.party),val=n=>section.querySelector(`[data-pf="${n}"]`)?.value??'';
-  for(const k of ['status','city','terms','vat','balance','sort'])v[k]=val(k);
-  v.q=val('q');v.size=Number(val('size'))||12;v.page=page;
+  v.sort=val('sort')||v.sort;v.size=Number(val('size'))||12;v.page=page;
+  // Under group headings the cards are drawn again.
+  if(v.grouped)return render();
   const nodes=new Map([...section.querySelectorAll('.directory-grid .directory-record')].map(n=>[n.dataset.id,n]));
   const pick=partyPick([...nodes.values()].map(n=>({...n.dataset,text:n.dataset.text})),v),shown=new Set(pick.ids);
   const grid=section.querySelector('.directory-grid');
@@ -61,13 +62,16 @@ function partyDirectory(kind,label,linked){
     city:String(p.city||'').trim(),terms:p.terms==null?'':String(p.terms),vat:p.vatNo?'yes':'no',balance:l.balance,last:l.last,
     text:[p.name,p.nameAr,p.crn,p.unifiedNo,p.vatNo,p.attention,p.phone,p.email,p.city].filter(Boolean).join(' ').toLowerCase()};});
   if(!money&&(v.sort!=='name'||v.balance)){v.sort='name';v.balance='';}
-  const cities=[...new Set(rows.map(r=>r.city).filter(Boolean))].sort(),termList=[...new Set(rows.map(r=>r.terms).filter(x=>x!==''))].sort((a,b)=>a-b);
-  if(v.city&&!cities.includes(v.city))v.city='';if(v.terms&&!termList.includes(v.terms))v.terms='';
-  const pick=partyPick([...rows],v),shown=new Set(pick.ids),order=new Map(pick.found.map((r,i)=>[r.id,i]));
+  // The search bar decides which records are in the list; this page still sorts and pages them.
+  const searchKey='party-'+kind,spec=lsSpec(rows,[['name',isCust?'Customer':'Vendor',isCust?'العميل':'المورد',r=>r.name],['city','City','المدينة',r=>r.city],['terms','Payment terms','شروط السداد',r=>r.terms===''?'':r.terms+' '+partyL('days','يوم')],['status','Status','الحالة',r=>r.status==='active'?partyL('Active','نشط'):partyL('Inactive','غير نشط')],
+    ...(isCust?[['vat','VAT registered','مسجل ضريبياً',r=>r.vat==='yes'?partyL('Yes','نعم'):partyL('No','لا')]]:[]),...(money?[['balance',isCust?'Receivable balance':'Payable balance',isCust?'رصيد المستحق':'رصيد الدائن',r=>fmt(r.balance),'num'],['last','Last transaction','آخر معاملة',r=>r.last,'date']]:[])]
+    .map(([id,en,ar,get,type])=>({id,label:partyL(en,ar),get,...(type?{type}:{}),...(['city','terms','status','vat'].includes(id)?{values:true}:{})})),{text:r=>r.text});
+  const found=rows.filter(r=>lsMatch(lsState(searchKey).f,spec,r)),grouped=lsActiveGroups(lsState(searchKey).f,spec).length>0;
+  v.allow=new Set(found.map(r=>r.id));v.grouped=grouped;
+  const pick=partyPick([...rows],grouped?{...v,size:1e9,page:1}:v),shown=new Set(pick.ids),order=new Map(pick.found.map((r,i)=>[r.id,i]));
   rows.sort((a,b)=>(order.get(a.id)??1e9)-(order.get(b.id)??1e9));
   const options=(current,items)=>items.map(([value,text])=>`<option value="${esc(value)}" ${String(current)===String(value)?'selected':''}>${esc(text)}</option>`).join('');
   const select=(name,text,items,extra='')=>`<label>${esc(text)}<select data-pf="${name}" ${extra} onchange="filterDirectory(this)">${options(v[name],items)}</select></label>`;
-  const all=[['',partyL('All','الكل')]];
   const active=rows.filter(r=>r.status==='active').length,total=r2(rows.reduce((n,r)=>n+r.balance,0));
   const tile=(text,value)=>`<div class="party-tile"><span>${esc(text)}</span><b>${esc(value)}</b></div>`;
   const cell=(text,value,cls='')=>`<span class="${cls}" data-label="${esc(text)}" dir="auto">${esc(value)||'—'}</span>`;
@@ -92,19 +96,14 @@ function partyDirectory(kind,label,linked){
     ${writable&&editId!==undefined?partyForm(kind,editing,`${editing?'Edit':'Add'} ${isCust?'customer':'supplier'}`):''}
     ${directoryTransferBar(isCust?'customers':'suppliers')}
     <div class="directory-filters">
-      <label>${esc(partyL('Search name, CR, VAT, contact','بحث بالاسم أو السجل أو الضريبة'))}<input type="search" data-directory-search data-pf="q" value="${esc(v.q)}" oninput="filterDirectory(this)"></label>
-      ${select('status',partyL('Status','الحالة'),[...all,['active',partyL('Active','نشط')],['inactive',partyL('Inactive','غير نشط')]],'data-directory-status')}
-      ${select('city',partyL('City','المدينة'),[...all,...cities.map(c=>[c,c])])}
-      ${select('terms',partyL('Payment terms','شروط السداد'),[...all,...termList.map(t=>[t,days(t)])])}
-      ${isCust?select('vat',partyL('VAT registered','مسجل ضريبياً'),[...all,['yes',partyL('Yes','نعم')],['no',partyL('No','لا')]]):''}
-      ${money?select('balance',partyL('Balance','الرصيد'),[...all,['open',partyL('Outstanding','قائم')],['zero',partyL('Zero','صفر')]]):''}
+      ${lsBar(searchKey,spec,rows,typing=>typing?soListRefresh():render(),partyL('Search name, CR, VAT, contact','بحث بالاسم أو السجل أو الضريبة'))}
       ${select('sort',partyL('Sort by','ترتيب حسب'),[['name',partyL('Name','الاسم')],...(money?[['balance',partyL('Highest balance','أعلى رصيد')],['last',lastLabel]]:[])])}
       <div class="party-viewswitch">${viewButton('cards',partyL('Cards','بطاقات'))}${viewButton('table',partyL('Table','جدول'))}</div>
     </div>
     <div class="${table?'party-table-wrap':''}">${table?`<div class="party-head ${isCust?'cust':''} ${money?'':'nomoney'}">${columns.map(([t,c])=>`<span class="${c||''}">${esc(t)}</span>`).join('')}</div>`:''}
-    <div class="directory-grid ${table?'party-table':''} ${isCust?'cust':''} ${money?'':'nomoney'}">${rows.map(record).join('')}</div></div>
+    <div class="directory-grid ${table?'party-table':''} ${isCust?'cust':''} ${money?'':'nomoney'}">${grouped?lsTree(searchKey,spec,pick.found.map(x=>rows.find(r=>r.id===x.id))).map(x=>x.head!==undefined?`<div class="ls-cardgroup">${lsHeadRow(searchKey,x,1).replace(/^<tr[^>]*><td[^>]*>|<\/td><\/tr>$/g,'')}</div>`:record(x.record)).join(''):rows.map(record).join('')}</div></div>
     <p class="muted" data-directory-empty ${pick.found.length?'hidden':''}>${esc(partyL(`No ${isCust?'customers':'vendors'} to display.`,'لا توجد سجلات للعرض.'))}</p>
-    <div class="party-pager"><span data-pager-text>${esc(partyPagerText(v,pick))}</span>
+    <div class="party-pager" ${grouped?'hidden':''}><span data-pager-text>${esc(partyPagerText(v,pick))}</span>
       <label>${esc(partyL('Per page','لكل صفحة'))}<select data-pf="size" onchange="filterDirectory(this)">${options(v.size,[[12,'12'],[24,'24'],[48,'48']])}</select></label>
       <button type="button" class="ghost" data-pager ${v.page<=1?'disabled':''} onclick="partyPage(this,-1)">${esc(partyL('Previous','السابق'))}</button>
       <button type="button" class="ghost" data-pager ${v.page>=pick.pages?'disabled':''} onclick="partyPage(this,1)">${esc(partyL('Next','التالي'))}</button></div>

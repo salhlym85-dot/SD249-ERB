@@ -7,6 +7,8 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),asse
 const repo=path.resolve(__dirname,'..'),OUT=process.env.UI_OUTPUT||'';
 process.env.DATA_DIR=fs.mkdtempSync(path.join(os.tmpdir(),'dn-window-'));process.env.NODE_ENV='test';process.env.SECURE_COOKIES='0';
 const {server}=require(repo+'/server/server');const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
+// Status is ticked in the search menu.
+const pickStatus=async(p,k,v)=>{await p.evaluate(([k,v])=>{const f=lsState(k).f;if(v)f.values.status=[v];else delete f.values.status;render();},[k,v]);};
 const password='UI-test-Sumou-2026';
 (async()=>{
  await new Promise(d=>server.listen(0,'127.0.0.1',d));const base='http://127.0.0.1:'+server.address().port;
@@ -48,9 +50,9 @@ const password='UI-test-Sumou-2026';
  await p.evaluate(()=>go('dnote','sales'));
  assert.equal((await p.locator('[data-av-list] thead').innerText()).replace(/\s+/g,' ').trim(),'No. Date Customer Sales order Project Vehicle Quantity Invoice Status');
  assert.equal(await p.locator('[data-av-list] tbody button,[data-av-list] tbody select').count(),0,'no buttons on rows');
- await p.locator('select.av-filter').nth(0).selectOption('Loaded');
+ await pickStatus(p,'dnote','Loaded');
  assert.ok(await p.evaluate(()=>avRows('dnote').length===40&&avRows('dnote').every(r=>g1DnSt(r.rec)==='loaded')));
- await p.locator('select.av-filter').nth(0).selectOption('');
+ await pickStatus(p,'dnote','');
  await p.evaluate(()=>{avState('dnote').page=1;render();});const rowId=await p.locator('tr[data-av]').nth(3).getAttribute('data-av');
  await p.locator('tr[data-av]').nth(3).focus();await p.keyboard.press('Enter');await p.locator('#app .od-title h1').waitFor();
  await p.locator('.od-crumb button',{hasText:'Delivery notes'}).click();await p.waitForTimeout(150);

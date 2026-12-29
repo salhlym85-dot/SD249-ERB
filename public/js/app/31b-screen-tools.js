@@ -32,7 +32,7 @@ if(typeof jeDetail==='function'){
 const ST_SKIP_VIEWS=new Set(['dash','sdash','pdash','hrdash','discuss','calendar','set','imp','mods']);
 const stCellText=td=>(td.innerText||td.textContent||'').replace(/\s+/g,' ').trim();
 function stHeaderRow(t){return t.tHead?.rows[0]||[...t.rows].find(r=>r.cells.length&&[...r.cells].every(c=>c.tagName==='TH'))||null;}
-function stDataRows(t){const h=stHeaderRow(t);return [...t.rows].filter(r=>r!==h&&!r.closest('thead')&&!r.closest('tfoot')&&r.cells.length>1&&!r.querySelector('td[colspan] table'));}
+function stDataRows(t){const h=stHeaderRow(t);return [...t.rows].filter(r=>r!==h&&!r.dataset.lsHead&&!r.closest('thead')&&!r.closest('tfoot')&&r.cells.length>1&&!r.querySelector('td[colspan] table'));}
 function stActionCol(h,i,rows){const head=stCellText(h.cells[i]||{}).toLowerCase();if(/^(actions?|الإجراءات|إجراء)$/.test(head))return true;return rows.length>0&&rows.every(r=>{const c=r.cells[i];return !c||(!stCellText(c)||c.querySelector('button,input,select'))&&!/[0-9a-z\u0600-\u06FF]{3}/i.test([...c.childNodes].filter(n=>n.nodeType===3).map(n=>n.nodeValue).join(''));});}
 function stTableData(t){
   const h=stHeaderRow(t),rows=stDataRows(t).filter(r=>r.style.display!=='none');

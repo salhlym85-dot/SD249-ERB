@@ -68,7 +68,7 @@ const {server}=require('../server/server');
   window.actionKey=b=>[b.getAttribute("form"),b.getAttribute('onclick'),b.getAttribute('aria-label'),b.innerText.trim(),b.title,b.type].join('|');
   window.prepare=(v,newForm)=>{
    document.querySelectorAll('dialog[open]').forEach(d=>d.close());
-   ui.jrnEdit='';ui.newOpen={};ui.wfDirect=false;ui.g1po=null;draft={so:'',po:'',cpo:''};
+   ui.jrnEdit='';ui.newOpen={};if(typeof lsStates!=='undefined')for(const k of Object.keys(lsStates))delete lsStates[k];if(typeof cpw!=='undefined'&&cpw)cpwClear(cpw.kind);ui.wfDirect=false;ui.g1po=null;draft={so:'',po:'',cpo:''};
    // Start each click from the list: no open record, customer statements on the customer side.
    if(typeof soUi!=='undefined')soUi.open='';if(typeof poUi!=='undefined')poUi.open='';if(typeof avState==='function')for(const k of Object.keys(AV))avState(k).open='';
    if(typeof stm!=='undefined')stm={...stm,kind:'cust',letters:false};
