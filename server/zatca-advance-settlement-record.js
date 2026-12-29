@@ -37,6 +37,7 @@ function validate(data){
    const s=recognitions.get(m.sourceId);
    if(!s||seen.has(m.sourceId)||s.customerId!==r.customerId||s.environment!==r.environment||s.taxPoint>=r.date||s.erpRevision>=r.erpRevision||!Number.isSafeInteger(m.netCents)||m.netCents<=0||!Number.isSafeInteger(m.vatCents)||m.vatCents<0||!m.documentId||!m.uuid||!m.invoiceHash||!m.clearedHash)fail('Advance settlement source evidence differs');
    seen.add(m.sourceId);const n=BigInt(m.netCents),v=BigInt(m.vatCents),rate=cents(s.rate),previous=used.get(m.sourceId)||{n:0n,v:0n};
+   if(previous.n>0n)fail('Previously settled receipt cannot be reused for another draft; residual allocation requires separate verified policy');
    if(v!==rounded({n:n*rate,d:10000n},0)||previous.n+n>cents(s.net)||previous.v+v>cents(s.vat)||cents(s.vat)-previous.v-v!==rounded({n:(cents(s.net)-previous.n-n)*rate,d:10000n},0))fail('Advance settlement exceeds recognized source amount');
    used.set(m.sourceId,{n:previous.n+n,v:previous.v+v});net+=n;vat+=v;
   }
@@ -48,6 +49,16 @@ function validate(data){
   if(arr(data.advanceApplications).some(a=>a.kind==='in'&&a.partnerId===r.customerId)||arr(data.advanceRefunds).some(a=>a.kind==='in'&&a.partnerId===r.customerId))fail('Recognized advance requires separate fiscal settlement or refund policy');
  }
  if(arr(data.journal).some(j=>(j.source===SOURCE||String(j.id||'').startsWith('ZADV-SET-'))&&!ids.has(j.id)))fail('Orphan advance settlement journal');
+ // Keep the aggregate liability invariant after every affected draft is
+ // consumed, not just while another active source is being verified.
+ for(const customerId of new Set(all.map(x=>x.customerId))){
+  const gross=arr(data.payments).filter(p=>p.kind==='in'&&p.partnerId===customerId).reduce((n,p)=>n+cents(p.advance??0),0n);
+  const recognizedVat=[...recognitions.values()].filter(x=>x.customerId===customerId).reduce((n,x)=>n+cents(x.vat),0n);
+  const settledNet=all.filter(x=>x.customerId===customerId).reduce((n,x)=>n+cents(x.allocatedNet),0n);
+  const actual=arr(data.journal).flatMap(j=>arr(j.lines)).filter(l=>l.account==='2290'&&(l.partner||l.partnerId)===customerId).reduce((n,l)=>n+cents(l.credit??0)-cents(l.debit??0),0n);
+  const expected=gross-recognizedVat-settledNet;
+  if(expected<0n||actual!==expected)fail('Customer advance balance requires reconciliation');
+ }
  return all;
 }
 function permit(r){if(process.env.NODE_ENV!=='test'||r?.mode!==MODE)fail('Isolated advance settlement permit only');const p=Object.freeze({});permits.set(p,Receipt.hash(r));return p;}

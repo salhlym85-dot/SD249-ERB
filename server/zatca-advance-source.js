@@ -61,11 +61,21 @@ function receiptEvidence(data,id,customerId,supplyDate,today,{allowRecognizedHis
  const accountLiability=arr(data.journal).flatMap(x=>arr(x.lines)).filter(l=>l.account==='2290'&&(l.partner||l.partnerId)===customerId).reduce((n,l)=>n+cents(l.credit??0)-cents(l.debit??0),0n);
  const unallocated=arr(data.payments).filter(x=>x.kind==='in'&&x.partnerId===customerId).reduce((n,x)=>n+cents(x.advance??0),0n);
  const vatRecognized=recognized.reduce((n,x)=>n+cents(x.vat),0n),thisVat=recognized.filter(x=>x.receiptId===id).reduce((n,x)=>n+cents(x.vat),0n);
- // The original gross receipt stays immutable; only the explicitly verified
- // tax point reclassification moves its VAT out of 2290. Never treat the net
- // liability as a second cash receipt or additional unallocated gross amount.
- if(accountLiability!==unallocated-vatRecognized||gross-thisVat>accountLiability)fail('Customer advance balance requires reconciliation');
- return {receipt:r,journal:j,gross};
+ // Original gross receipts stay immutable. Deduct only verified tax-point
+ // VAT and separately verified noncash settlement NET from the customer's
+ // 2290 liability. A prior settlement of this receipt must never be treated
+ // as an unused advance or reassigned to another supply draft.
+ const Settlement=require('./zatca-advance-settlement-record');
+ const settlementRows=Settlement.rows(data),hasSettlement=settlementRows.length||arr(data.journal).some(x=>x.source===Settlement.SOURCE||String(x.id||'').startsWith('ZADV-SET-'));
+ if(hasSettlement&&process.env.NODE_ENV!=='test')fail('Local advance settlement evidence is not production-authorized');
+ const settled=hasSettlement?Settlement.validate(data).filter(x=>x.customerId===customerId):[];
+ const sourceIds=new Set(recognized.filter(x=>x.receiptId===id).map(x=>x.sourceId));
+ const settledNet=settled.reduce((n,x)=>n+cents(x.allocatedNet),0n);
+ const thisSettledNet=settled.flatMap(x=>x.manifest).filter(x=>sourceIds.has(x.sourceId)).reduce((n,x)=>n+BigInt(x.netCents),0n);
+ const remainingLiability=gross-thisVat-thisSettledNet,customerLiability=unallocated-vatRecognized-settledNet;
+ if(customerLiability<0n||remainingLiability<0n||accountLiability!==customerLiability||remainingLiability>accountLiability)fail('Customer advance balance requires reconciliation');
+ if(thisSettledNet>0n)fail('Previously settled receipt cannot be reused for another draft; residual allocation requires separate verified policy');
+ return {receipt:r,journal:j,gross,remainingLiability,customerLiability};
 }
 function prepareSource(erp,input,today=todaySaudi(),options={}){
  scope(input?.classification);
