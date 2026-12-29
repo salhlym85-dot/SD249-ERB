@@ -65,6 +65,12 @@ try{
  await patch({invoiceDrafts:[{id:'D2',status:'review'}]},draft);await patch({invoiceDrafts:[]},draft,403);ok(true,'reviewed draft removal protected');
  const inv2=entry('INV2',100,'INV'),docs=[{id:'INV1',jeId:'INV1',customerId:'C1',total:100},{id:'INV2',jeId:'INV2',customerId:'C1',total:100}];
  await patch({journal:[j,inv,inv2],invoices:docs,invoiceDrafts:[]},poster);ok(true,'a sales user with posting rights issues a reviewed invoice draft');
+ // Job roles (owner, 29 Dec 2026): marketing works in sales and purchasing and sees only its own journal entries.
+ for(const role of ['marketing','hr','accountant'])assert.equal((await api('users','POST',{username:'job-'+role,password,role},admin)).status,200);
+ const mkt=await login('job-marketing'),hrUser=await login('job-hr'),mine=(await api('data','GET',undefined,mkt)).body.data;
+ ok(mine.journal.some(x=>x.restricted&&!x.lines.length)&&mine.journal.some(x=>x.source==='INV'&&x.lines.length)&&!('employees'in mine)&&!('payrolls'in mine),'Worker limits the journal for the marketing job');
+ await patch({leads:[{id:'JL1',name:'Lead'}]},mkt);await patch({employees:[]},mkt,403);await patch({journal:mine.journal.slice(1)},mkt,403);
+ await patch({journal:[...mine.journal,entry('JOBJE')]},mkt,403);await patch({customers:[]},hrUser,403);ok(true,'Worker refuses work outside the job');
  let concurrent=await Promise.all(['A','B'].map(x=>api('data','PATCH',{baseRev:rev,changes:{leads:[{id:x}]},remove:[]},admin)));
  ok(concurrent.map(x=>x.status).sort().join(',')==='200,409','concurrent saves cannot overwrite silently');rev=concurrent.find(x=>x.status===200).body.rev;
  const saved=await api('data','GET',undefined,admin);ok(saved.body.rev===rev&&saved.body.data.leads.length===1,'only winning revision saved');

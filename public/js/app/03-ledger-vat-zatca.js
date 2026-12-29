@@ -15,7 +15,7 @@ function lockFor(source,date,lines){
 }
 function post(date,memo,lines,source='',journal='',keepId=''){
   // Stop before ledger mutation unless the local folder is connected.
-  if(window.ERPCloud?.active){const cloud=window.ERPCloud.state;if(!cloud.user||cloud.locked||cloud.offline||cloud.conflict)throw Error('Cloud connection is not ready. Reconnect or reload before posting.');if(!ERPAccess.canAction(cloud.user,'accounting','post'))throw Error('Posting permission is required for Accounting.');}
+  if(window.ERPCloud?.active){const cloud=window.ERPCloud.state;if(!cloud.user||cloud.locked||cloud.offline||cloud.conflict)throw Error('Cloud connection is not ready. Reconnect or reload before posting.');if(!ERPAccess.canPost(cloud.user,source))throw Error('Posting permission is required for Accounting.');}
   else if(!folderHandle || needsReconnect) throw new Error('LOCAL FOLDER NOT CONNECTED: Connect your Sumou ERP folder in Company & data before posting. No journal entry has been posted.');
   checkEntryDate(date);
   const lk=lockFor(source,date); if(lk) throw new Error(`Period is locked up to ${lk.date} (${lk.name} lock)`);

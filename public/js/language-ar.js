@@ -2703,4 +2703,9 @@ Supplier statements = كشوف حساب الموردين
 Pending Supplier Bills = فواتير موردين معلقة
 Purchase Requisitions = طلبات الشراء
 Goods & Service Receipts = استلام البضائع والخدمات
+Paid by the accountant = يصرفه المحاسب
+Manager = مدير
+Accountant = محاسب
+Marketing = تسويق
+Human resources = موارد بشرية
 `;

@@ -165,7 +165,7 @@ function loanPayrollAvailable(run,employeeId){
   const line=run.lines.find(x=>x.empId===employeeId);
   return Math.max(0,r2((line?.otherDed||0)-payrollLoanSettlements(run.id,employeeId).reduce((total,r)=>total+r.amount,0)));
 }
-const loanCanSettle=()=>erpModuleWrite('hr')&&erpModuleWrite('accounting')&&erpModuleAction('accounting','post')&&erpModuleAction('hr','post');
+const loanCanSettle=()=>erpModuleWrite('hr')&&erpCanPost('PAYROLL')&&erpModuleAction('hr','post');
 function openLoanSettlement(id){
   if(!loanCanSettle())return;
   draft.loanSettlement=id;

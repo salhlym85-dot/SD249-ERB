@@ -47,7 +47,7 @@
     b.className='cl-bar '+(kind||''); b.innerHTML=`<span>${ERPText.text(msg)}</span>`;
     (btns||[]).forEach(([t,fn])=>{ const x=document.createElement('button'); x.textContent=ERPText.text(t); x.onclick=fn; b.appendChild(x); }); }
   function badge(){ css(); let b=document.getElementById('clUser'); if(!b){ b=document.createElement('div'); b.id='clUser'; b.className='cl-user'; (document.getElementById('workspaceTools')||document.body).appendChild(b); }
-    const u=st.user,name=u.name||u.username,initial=Array.from(name||'U')[0].toUpperCase(),role=u.role==='viewer'?'view only':u.role==='custom'?'custom access':u.role;
+    const u=st.user,name=u.name||u.username,initial=Array.from(name||'U')[0].toUpperCase(),role=u.role==='viewer'?'view only':u.role==='custom'?'custom access':({admin:'manager',hr:'human resources'})[u.role]||u.role;
     b.innerHTML=`<button type="button" id="reqOpen" onclick="openRequests()">📋 <span id="reqCount"></span></button><button type="button" class="workspace-account workspace-profile-button" data-account-profile title="${ERPText.markupLabel("My profile & contact details")}"><span class="erp-account-avatar" data-account-avatar><span class="workspace-avatar" aria-hidden="true">${escH(initial)}</span></span><span class="workspace-account-text"><strong title="${escH(name)}">${escH(name)}</strong><small>${escH(ERPText.text(role))}</small></span>${window.ERPProfiles?.icon('user','erp-profile-button-icon')||''}</button> ${u.role==='admin'?'':("<a href=\"admin.html?tab=password\">"+ERPText.markupLabel("My password")+"</a>")} <button type="button" id="clOut">${ERPText.markupLabel("Sign out")}</button>`;
     window.ERPAlerts?.mount(u,b);
     window.ERPProfiles?.bindAccount(u,b);
@@ -239,7 +239,7 @@
         st.rev=r.body.rev;
       }
       S={...blank(),...data};loadedRev=S.rev||0;
-      if(!Access.can(me,'accounting')){S.coa=[];S.journals=[];S.journal=[];}
+      for(const k of ['coa','journals','journal'])if(!Access.keyCan(me,k))S[k]=[];
       // Defaults are for rendering only; never upload unseen data collections.
       hr43Init();ensureInventory({addAccounts:false});
       if(location.search&&new URLSearchParams(location.search).get('workspace')==='settings'){
