@@ -52,8 +52,30 @@ try{
  const corrected=await call('/stage/issue',{sourceId:prep.sourceId,replacesId:firstIssued.id});assert.equal(corrected.icv,7);assert.notEqual(corrected.uuid,firstIssued.uuid);
  assert.equal((await call('/stage/outcome',{documentId:corrected.id,outcome:'UNKNOWN'})).status,'CLEARANCE_UNKNOWN');
  assert.equal((await request('/stage/issue',{sourceId:prep.sourceId,replacesId:corrected.id})).status,409);
- const stage=await call('/stage/verify');assert.equal(stage.icv,7);assert.equal(stage.officialClearanceVerified,false);assert.equal(stage.production,false);assert.equal((await call('/export-stage')).snapshotHash,snapshot.snapshotHash);
+ const reservationId=snapshot.tables.zatca_advance_reservations[0].id;
+ assert.notEqual((await request('/stage/final',{reservationId})).status,200);
+ assert.notEqual((await request('/stage/outcome',{documentId:corrected.id,outcome:'CLEARED',reconcile:true,wrongDocumentId:intervening.id})).status,200);
+ assert.equal((await call('/stage/outcome',{documentId:corrected.id,outcome:'CLEARED',reconcile:true})).officialClearanceVerified,false);
+ assert.notEqual((await request('/stage/final',{reservationId})).status,200);
+ assert.equal((await call('/stage/outcome',{documentId:intervening.id,outcome:'CLEARED'})).status,'CLEARED');
+ const finalAttempts=await Promise.all(Array.from({length:100},()=>request('/stage/final',{reservationId})));assert.equal(finalAttempts.filter(x=>x.status===200).length,1,JSON.stringify(finalAttempts.slice(0,2)));assert.equal(finalAttempts.filter(x=>x.status===409).length,99);
+ const finalIssued=finalAttempts.find(x=>x.status===200).body;assert.equal(finalIssued.icv,8);
+ assert.equal((await call('/stage/final-outcome',{documentId:finalIssued.id,outcome:'REJECTED'})).status,'REJECTED');
+ const finalCorrected=await call('/stage/final',{reservationId,replacesId:finalIssued.id});assert.equal(finalCorrected.icv,9);
+ assert.equal((await call('/stage/final-outcome',{documentId:finalCorrected.id,outcome:'UNKNOWN'})).status,'CLEARANCE_UNKNOWN');
+ assert.equal((await request('/stage/final',{reservationId,replacesId:finalCorrected.id})).status,409);
+ assert.equal((await call('/stage/final-outcome',{documentId:finalCorrected.id,outcome:'CLEARED',reconcile:true})).officialClearanceVerified,false);
+ assert.equal((await call('/stage/prepare-settlement',{documentId:finalCorrected.id})).officialClearanceVerified,false);
+ const crash=await request('/stage/apply-settlement',{documentId:finalCorrected.id,injectRollback:true});assert.equal(crash.status,500);assert.match(crash.body.error,/Injected failure/);
+ const pending=await call('/stage/check-pending-settlement',{documentId:finalCorrected.id});assert.equal(pending.revision,actual.revision);
+ await stop();await start();assert.deepEqual(await call('/stage/check-pending-settlement',{documentId:finalCorrected.id}),pending);
+ const postAttempts=await Promise.all(Array.from({length:100},()=>request('/stage/apply-settlement',{documentId:finalCorrected.id})));assert.equal(postAttempts.filter(x=>x.status===200&&x.body.status==='LOCAL_TEST_SETTLEMENT_POSTED').length,1,JSON.stringify(postAttempts.slice(0,2)));assert.equal(postAttempts.filter(x=>x.status===200&&x.body.status==='LOCAL_TEST_SETTLEMENT_ALREADY_POSTED').length,99);
+ const stage=await call('/stage/verify');assert.equal(stage.icv,9);assert.equal(stage.revision,actual.revision+1);assert.deepEqual(stage.ledger,[230,-50,-157.5,-1000,977.5]);assert.equal(stage.prepaid,'172.50');assert.equal(stage.payable,'977.50');assert.equal(stage.officialClearanceVerified,false);assert.equal(stage.production,false);assert.equal((await call('/export-stage')).snapshotHash,snapshot.snapshotHash);
  await stop();await start();assert.deepEqual(await call('/stage/verify'),stage);assert.equal((await call('/export-stage')).snapshotHash,snapshot.snapshotHash);
- console.log('PASS actual separate workerd SQLite namespace: validated trusted v11 source with rejected/corrected history, exact copy to v12, shared 386 XSD/hash/recognition binding, 100 competing HTTP issuance requests one succeeds, restart retained original source and chain.');
+ const over=await request('/stage/payment',{requestId:'over',amount:'977.51'});assert.notEqual(over.status,200);assert.deepEqual(await call('/stage/verify'),stage);
+ const paid=await Promise.all(Array.from({length:100},()=>request('/stage/payment',{requestId:'exact',amount:'977.50'})));assert.equal(paid.filter(x=>x.status===200&&x.body.status==='PAYMENT_POSTED').length,1);assert.equal(paid.filter(x=>x.status===200&&x.body.status==='PAYMENT_ALREADY_POSTED').length,99);
+ const afterPayment=await call('/stage/verify');assert.deepEqual(afterPayment.ledger,[1207.5,-50,-157.5,-1000,0]);assert.equal(afterPayment.revision,stage.revision+1);assert.equal(afterPayment.hash,stage.hash);
+ await stop();await start();assert.deepEqual(await call('/stage/verify'),afterPayment);assert.equal((await call('/export-stage')).snapshotHash,snapshot.snapshotHash);
+ console.log('PASS actual separate workerd SQLite namespace: validated trusted v11 source with rejected/corrected history, exact copy to v12, shared 386 XSD/hash/recognition binding, 100 competing HTTP issuance requests one succeeds, restart retained original source and chain; exact bound final 388 and 100 atomic settlement retries recover once after rollback; exact cash collection, overpayment denial and restart verified.');
 
 }catch(e){await delay(500);console.error(log.replaceAll(token,'[local-token-redacted]'));throw e;}finally{await stop();rmSync(dir,{recursive:true,force:true});}
