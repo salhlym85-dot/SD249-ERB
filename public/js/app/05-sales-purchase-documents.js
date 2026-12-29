@@ -331,25 +331,25 @@ function poHtml(d,editor,art=null){
   .noprint{margin:0;padding:8px}.noprint button{padding:6px 14px;background:#062E63;color:#fff;border:0;border-radius:4px;cursor:pointer}
   .ed{cursor:text}.ed:focus{outline:1px dashed #f39a1e;background:#fffdf5}
   .lh{width:100%;display:block}
-  .top{display:flex;justify-content:space-between;align-items:flex-start;margin:2px 0 8px}
+  .top{display:flex;justify-content:space-between;align-items:flex-start;margin:2px 0 6px}
   h1{font-size:17px;color:#062E63;margin:0}
   .ref{display:grid;grid-template-columns:auto auto;gap:1px 14px;align-items:baseline;color:#4A5566}.ref b{font-size:13px;color:#062E63}
   .parties{display:grid;grid-template-columns:1fr 1fr;gap:10px}
   .box{border:1px solid #C9D4E3;overflow-wrap:anywhere}.box h3{margin:0;padding:5px 9px;background:#DCE5F1;color:#062E63;font-size:10.5px}
-  .box>div{padding:6px 9px}.nm{font-weight:700;color:#062E63}
-  .intro p{margin:6px 0 0;font-size:10.8px}
+  .box>div{padding:5px 8px}.nm{font-weight:700;color:#062E63}
+  .intro p{margin:4px 0 0;font-size:10.8px}
   table{border-collapse:collapse;width:100%}
   table.tbl{margin-top:6px}
-  table.tbl th{background:#062E63;color:#fff;font-size:11px;padding:6px 8px}
-  table.tbl td{padding:6px 8px;border-bottom:1px solid #C9D4E3;vertical-align:middle;overflow-wrap:anywhere}
+  table.tbl th{background:#062E63;color:#fff;font-size:11px;padding:5px 7px}
+  table.tbl td{padding:5px 7px;border-bottom:1px solid #C9D4E3;vertical-align:middle;overflow-wrap:anywhere}
   thead{display:table-header-group}tr{break-inside:avoid}
   .c{text-align:center}.r{text-align:right;white-space:nowrap}
   table.doc-summary{width:52%;margin:7px 0 0 auto;break-inside:avoid}
-  .doc-summary td{padding:5px 10px;border:1px solid #C9D4E3}.doc-summary td:last-child{text-align:right}
+  .doc-summary td{padding:4px 8px;border:1px solid #C9D4E3}.doc-summary td:last-child{text-align:right}
   .doc-summary tr.grand td{background:#062E63;border-color:#062E63;color:#fff;font-weight:700;font-size:13px}
   .block{border:1px solid #C9D4E3;margin-top:8px}.block h3,.annexh{margin:0;padding:6px 10px;background:#EEF2F8;color:#062E63;font-size:12px}
-  ol.pt{list-style:none;margin:0;padding:6px 10px;counter-reset:t}
-  ol.pt li{counter-increment:t;position:relative;padding-left:30px}
+  ol.pt{list-style:none;margin:0;padding:5px 8px;counter-reset:t}
+  ol.pt li{counter-increment:t;position:relative;padding-left:30px;break-inside:avoid}
   ol.pt li::before{content:counter(t,decimal-leading-zero);position:absolute;left:0;color:#062E63;font-weight:700}
   .cond{border-left:3px solid #F47206;background:#fff8ec;padding:6px 10px;margin-top:8px;break-inside:avoid}
   .witness{margin-top:6px;font-size:10.2px;color:#4A5566}.witness p{margin:0}
@@ -357,12 +357,14 @@ function poHtml(d,editor,art=null){
   table.sign{table-layout:fixed}table.sign th{background:#DCE5F1;color:#062E63;text-align:left;padding:5px 9px;border:1px solid #C9D4E3;font-size:10.5px}
   table.sign td{border:1px solid #C9D4E3;padding:4px 9px;overflow-wrap:anywhere}
   table.sign td.lab{width:38%;background:#EEF2F8;color:#062E63;font-weight:700;font-size:10.8px;vertical-align:top}
-  table.sign td.tall{height:112px}
-  .annexh{margin-bottom:6px}
-  .annex{columns:2;column-gap:20px;font-size:10.8px;text-align:justify}
-  .annex h4{margin:7px 0 2px;color:#062E63;font-size:11px;break-after:avoid;text-align:left}.annex .ap{margin:0 0 3px}.annex .accept{font-weight:700;color:#062E63;margin-top:12px;text-align:left}
+  table.sign td.tall{height:84px}
+  .annexh{margin-bottom:5px;break-after:avoid}
+  .annex{columns:2;column-gap:20px;font-size:10.8px;line-height:1.32;text-align:justify}
+  .annex h4{margin:4px 0 2px;color:#062E63;font-size:11px;break-after:avoid;text-align:left}.annex .ap{margin:0 0 2px}.annex .accept{font-weight:700;color:#062E63;margin-top:8px;text-align:left}
   .note{font-size:9px;color:#657383;margin-top:10px}
-  .annexpage{break-before:page}
+  /* Annexure flows after the signed order; short annexes need no new sheet.
+     Long annexes and large approval art keep their natural page breaks. */
+  .annexpage{margin-top:8px;break-before:auto}
   @media print{.noprint{display:none!important}.ed:focus{outline:none;background:none}}
   </style></head><body>
   ${editor?'':("<div class=\"noprint\"><button onclick=\"window.print()\">"+L("Print / Save as PDF")+"</button></div>")}
