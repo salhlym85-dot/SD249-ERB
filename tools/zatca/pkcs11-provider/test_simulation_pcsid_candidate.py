@@ -1,0 +1,237 @@
+"""Real protected token, journal, anchor, offline Node; authority/host mocked only."""
+import base64
+import datetime as dt
+import hashlib
+import json
+import os
+import pathlib
+import secrets
+import tempfile
+import uuid
+import sqlite3,shutil,subprocess,sys
+from contextlib import ExitStack
+from unittest.mock import patch
+import pkcs11
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes,serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+from provider import ProtectedKeys,Scope
+from simulation_csid_evidence import Evidence
+from simulation_dispatch_anchor import DispatchAnchor
+from simulation_compliance_probe import Observation
+from simulation_standard_operator import _candidate
+from simulation_pcsid_operator import _candidate as pc_candidate
+from simulation_pcsid_journal import PcsidJournal,PATH as PC_PATH,X509_TOKEN,MATCH,classify,_slot as pc_slot
+from simulation_post_compliance_recovery import verify_post_compliance_recovery
+from simulation_standard_journal import PATH,TYPES,_slot
+from simulation_standard_runtime import Runtime,_json
+from simulation_operator_cli import OperatorError
+from test_provider import setup_token,MODULE
+
+SHA=lambda b:hashlib.sha256(b).hexdigest()
+def refused(fn):
+    try:fn()
+    except (OperatorError,sqlite3.IntegrityError):return
+    raise AssertionError('expected hold')
+
+def main():
+    runtime=Runtime(pathlib.Path(os.environ['SUMOU_STANDARD_TEST_RUNTIME']),os.environ['SUMOU_STANDARD_TEST_MANIFEST_SHA'],
+        pathlib.Path(os.environ['SUMOU_STANDARD_TEST_NODE']),os.environ['SUMOU_STANDARD_TEST_NODE_SHA'],
+        os.environ['SUMOU_STANDARD_TEST_NODE_VERSION'],isolated_test=True)
+    # Cloud fixture cannot provide root ownership, native WSL or distinct
+    # devices. Reverify actual bundle under fixture owner; never bypass
+    # actual operator implementation with any runtime option.
+    actual_verify=runtime._verify
+    uid=runtime.owner
+    def verify_test_owner():
+        runtime.owner=uid
+        try:actual_verify()
+        finally:runtime.owner=0
+    runtime.owner=0
+    with tempfile.TemporaryDirectory(prefix='sumou-native-series-fixture-') as tmp:
+        root=pathlib.Path(tmp)
+        for n in ('tokens','locks'):(root/n).mkdir(mode=0o700)
+        conf=root/'softhsm.conf'
+        conf.write_text(f'directories.tokendir = {root/"tokens"}\nobjectstore.backend = file\nlog.level = ERROR\nslots.removable = false\n')
+        os.environ['SOFTHSM2_CONF']=str(conf);pin=secrets.token_hex(12)
+        setup_token('SYNTHETIC-NATIVE-SERIES',pin,secrets.token_hex(12))
+        token=pkcs11.lib(str(MODULE)).get_token(token_label='SYNTHETIC-NATIVE-SERIES')
+        provider=ProtectedKeys(MODULE,token.serial,'simulation',root/'locks',lambda:pin)
+        for scenario in ('matched','mismatch','pc-unknown','pc-partial','warning'):
+            state=root/(scenario+'-state');state.mkdir(mode=0o700)
+            anc=root/(scenario+'-anchor');anc.mkdir(mode=0o700)
+            scope=Scope('simulation','synthetic-native-series-'+scenario)
+            request=str(uuid.uuid4())
+            profile={'commonName':scope.egs,'manufacturer':'Synthetic','model':'Model','serial':scenario,
+                'organizationIdentifier':'300000000000003','organizationalUnit':'Synthetic unit','organizationName':'Synthetic organization',
+                'country':'SA','functionality':'1000','location':'Imaginary place','industry':'Synthetic activity'}
+            anchor=DispatchAnchor.provision(anc,state,isolated_test=True)
+            evidence=Evidence(state,anchor=anchor);args=(provider,scope,request,profile)
+            evidence.prepare(*args)
+            der=(state/(request+'.csr.der')).read_bytes();req=x509.load_der_x509_csr(der)
+            handle='p11:'+provider._id(scope,request).hex();spki=provider.public(scope,handle)
+            now=dt.datetime.now(dt.timezone.utc)
+            issuer=ec.generate_private_key(ec.SECP256K1())
+            issuer_name=x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME,'Synthetic issuer')])
+            b=x509.CertificateBuilder().subject_name(req.subject).issuer_name(issuer_name).public_key(req.public_key()).serial_number(x509.random_serial_number()).not_valid_before(now-dt.timedelta(days=1)).not_valid_after(now+dt.timedelta(days=1))
+            for ext in req.extensions:
+                if ext.oid==x509.ExtensionOID.SUBJECT_ALTERNATIVE_NAME:b=b.add_extension(ext.value,ext.critical)
+            b=b.add_extension(x509.BasicConstraints(ca=False,path_length=None),critical=True)
+            cert=b.sign(issuer,hashes.SHA256()).public_bytes(serialization.Encoding.DER)
+            token_text=base64.b64encode(base64.b64encode(cert)).decode();secret='SYNTHETIC_CSID_SECRET'
+            raw=json.dumps({'requestID':7788991122,'dispositionMessage':'ISSUED','binarySecurityToken':token_text,'secret':secret,'errors':None}).encode()
+            result=evidence.fixture_issue(*args,isolated_test=True,confirm=lambda:'SIMULATION ONLY',otp_source=lambda:'012345',sender=lambda *_:Observation(200,True,raw))
+            assert result['classification']=='LOCAL_CERTIFICATE_CANDIDATE_KEY_MATCHED_HOLD'
+            with evidence._tx() as db:
+                db.execute('CREATE TABLE initial_recovery_proof(request_id TEXT PRIMARY KEY,csr_sha TEXT,spki_sha TEXT,backup_sha TEXT,verified_at TEXT)')
+                db.execute('INSERT INTO initial_recovery_proof VALUES(?,?,?,?,?)',(request,SHA(der),SHA(spki),'a'*64,'synthetic'))
+            anchor.independent_filesystem=True;anchor.isolated_test=False
+            initial={'responseSha256':SHA(raw),'certificateSha256':SHA(cert),'requestIdSha256':SHA(b'7788991122'),
+                'spkiSha256':SHA(spki),'csrSha256':SHA(der),'anchorSha256':anchor.identity}
+            proof={'status':'LOCAL_POST_CSID_ENCRYPTED_COPY_VERIFIED','encryptedImageSha256':'b'*64,
+                'rawSha256':initial['responseSha256'],'certificateSha256':initial['certificateSha256'],
+                'requestIdSha256':initial['requestIdSha256'],'spkiSha256':initial['spkiSha256']}
+            seller={'name':profile['organizationName'],'vatNo':profile['organizationIdentifier'],
+                    'idScheme':'700','idNumber':'7000000001','street':'Imaginary Street','building':'1234','additional':'1234',
+                    'district':'Imaginary District','city':'Riyadh','postal':'12345','region':'Riyadh','country':'SA'}
+            calls=[];confirmations=[]
+            def exchange(wire,_):
+                assert wire.path==PATH and wire.headers['Authorization']=='Basic '+base64.b64encode((token_text+':'+secret).encode()).decode()
+                wire_body=json.loads(wire.body);assert set(wire_body)=={'invoice','invoiceHash','uuid'}
+                calls.append(wire_body['uuid'])
+                if scenario=='unknown':return Observation(None,False,None)
+                warning=scenario=='warning' and len(calls)==2
+                response={'validationResults':{'status':'WARNING' if warning else 'PASS','infoMessages':[],
+                  'warningMessages':[{'status':'WARNING','type':'WARNING','code':'BR-KSA-TEST','message':'Synthetic warning','category':'test'}] if warning else [],'errorMessages':[]},
+                  'clearanceStatus':'CLEARED','reportingStatus':None,'qrSellertStatus':None,'qrBuyertStatus':None}
+                return Observation(202 if warning else 200,True,json.dumps(response).encode())
+            def run(expected='b'*64):
+                return _candidate(None,None,anc,None,initial,runtime,seller,SHA(_json(seller)),expected_post_backup_sha=expected)
+            with ExitStack() as stack:
+                for name,value in [
+                    ('_windows_security',None),('_system_tls_preflight',None),('_no_core_and_lock_memory',None),
+                    ('_host',(provider,scope,request,profile,state)),('DispatchAnchor',anchor),
+                    ('verify_post_csid_recovery',proof),('verify_recovery_image',(None,None,None,{'encryptedImageSha256':'b'*64}))]:
+                    stack.enter_context(patch('simulation_standard_operator.'+name,return_value=value))
+                stack.enter_context(patch.object(runtime,'_verify',side_effect=verify_test_owner))
+                stack.enter_context(patch('simulation_standard_operator._operator_confirmation',side_effect=lambda:confirmations.append(1)))
+                stack.enter_context(patch('simulation_standard_operator._exchange',side_effect=exchange))
+                refused(lambda:run('c'*64));assert not calls and not confirmations
+                if scenario=='partial-slot':
+                    # Simulate a crash exactly after writing the stable slot,
+                    # before UUID anchor. A missing suite/new UUID must not
+                    # make this EGS slot dispatchable again.
+                    marker=anchor.marker(str(uuid.uuid4()),egs_sha=_slot(scope,'388'),csr_sha='1'*64,spki_sha='2'*64,
+                        module_sha='3'*64,token_sha='4'*64,profile_sha='5'*64)
+                    import simulation_dispatch_anchor as mod
+                    actual_write=mod._write_new
+                    def crash_after_first(fd,n,data):
+                        actual_write(fd,n,data);raise OSError('synthetic crash')
+                    try:
+                        with patch.object(mod,'_write_new',side_effect=crash_after_first):anchor.claim_slot_first(marker)
+                    except OSError:pass
+                    else:raise AssertionError('expected simulated partial')
+                    assert anchor.slot_exists(_slot(scope,'388')) and anchor.inspect(marker)=='PARTIAL_OR_MISMATCH'
+                    refused(run);assert not calls and not confirmations
+                    continue
+                report=run()
+                expected_n=2 if scenario=='warning' else 3
+                assert len(calls)==len(report['checks'])==expected_n and confirmations==[1]
+                assert [r['documentType'] for r in report['checks']]==list(TYPES[:expected_n])
+                assert report['classification']==('SIMULATION_STANDARD_CHECKS_ALL_PASS_CANDIDATE' if scenario!='warning' else 'SIMULATION_STANDARD_CHECKS_HELD')
+                assert not report['productionEnabled'] and not report['officialStandardComplianceVerified']
+                safe=json.dumps(report);assert token_text not in safe and secret not in safe and profile['organizationName'] not in safe
+                replay=run();assert replay==report and len(calls)==expected_n and confirmations==[1]
+            checks={r['documentType']:r['responseSha256'] for r in report['checks']}
+            pcs=PcsidJournal(state,anchor=anchor)
+            def verify(v):
+                with patch.object(runtime,'_verify',side_effect=verify_test_owner):return runtime.verify(v,seller,profile,SHA(_json(seller)))
+            if scenario=='warning':
+                checks['381']='d'*64
+                refused(lambda:pcs.completed_evidence(*args,checks,verify));continue
+            assert len(set(checks.values()))==1,'identical response hashes allowed for distinct slots'
+            completed=pcs.completed_evidence(*args,checks,verify)
+            def new_cert(*,public=None,subject=None,san=True,expired=False,self_issued=False,ca=False):
+                subject=subject or req.subject
+                b=x509.CertificateBuilder().subject_name(subject).issuer_name(subject if self_issued else issuer_name).public_key(public or req.public_key()).serial_number(x509.random_serial_number()).not_valid_before(now-dt.timedelta(days=5)).not_valid_after(now-dt.timedelta(days=1) if expired else now+dt.timedelta(days=1))
+                for ext in req.extensions:
+                    if san and ext.oid==x509.ExtensionOID.SUBJECT_ALTERNATIVE_NAME:b=b.add_extension(ext.value,ext.critical)
+                return b.add_extension(x509.BasicConstraints(ca=ca,path_length=None),critical=True).sign(issuer,hashes.SHA256()).public_bytes(serialization.Encoding.DER)
+            issued=new_cert();wrong=new_cert(public=ec.generate_private_key(ec.SECP256K1()).public_key())
+            def envelope(c,**extra):
+                return Observation(200,True,json.dumps({'requestID':7788991133,'dispositionMessage':'ISSUED','binarySecurityToken':base64.b64encode(base64.b64encode(c)).decode(),'secret':'SYNTHETIC_PCSID_SECRET','errors':None,'tokenType':X509_TOKEN,**extra}).encode())
+            if scenario=='matched':
+                assert classify(envelope(issued),der,spki,SHA(cert))['classification']==MATCH
+                for bad,expected_class in [(wrong,'PCSID_PUBLIC_KEY_MISMATCH_HOLD'),
+                    (new_cert(public=ec.generate_private_key(ec.SECP256R1()).public_key()),'PCSID_PUBLIC_KEY_MISMATCH_HOLD'),
+                    (cert,'PCSID_CCSID_CERTIFICATE_REUSE_HOLD'),(new_cert(san=False),'PCSID_CERTIFICATE_PROFILE_MISMATCH_HOLD'),
+                    (new_cert(subject=x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME,'Different')])),'PCSID_CERTIFICATE_PROFILE_MISMATCH_HOLD'),
+                    (new_cert(expired=True),'PCSID_CERTIFICATE_NOT_CURRENT_HOLD'),(new_cert(self_issued=True),'PCSID_ISSUER_PROFILE_UNVERIFIED_HOLD'),
+                    (new_cert(ca=True),'PCSID_CERTIFICATE_PROFILE_MISMATCH_HOLD')]:
+                    result=classify(envelope(bad),der,spki,SHA(cert));assert result['classification']==expected_class and not result['usableCredential']
+                assert classify(envelope(issued,tokenType='wrong'),der,spki,SHA(cert))['classification']=='PCSID_RESPONSE_SCHEMA_UNVERIFIED_HOLD'
+                assert classify(Observation(200,True,b'{"requestID":1,"requestID":2}'),der,spki,SHA(cert))['classification']=='PCSID_RESPONSE_SCHEMA_UNVERIFIED_HOLD'
+                print('PASS #86 mismatched-key and wrong curve/identity/SAN/date/issuer/CA/same certificate/envelope holds')
+                host=root/'host.json';operator=root/'operator.json';pinfile=root/'pin';pinfile.write_text(pin);pinfile.chmod(0o600);conf.chmod(0o600)
+                host.write_text(json.dumps({'hostRoot':str(root),'stateDirectory':str(state),'tokenDirectory':str(root/'tokens'),'lockDirectory':str(root/'locks'),'pinFile':str(pinfile),'module':str(MODULE),'moduleSha256':SHA(MODULE.read_bytes()),'tokenSerialHex':token.serial.hex()}));host.chmod(0o600)
+                operator.write_text(json.dumps({'softhsmConfig':str(conf)}));operator.chmod(0o600)
+                with tempfile.TemporaryDirectory(prefix='sumou-post-compliance-recovery-fixture-') as temp:
+                    backup=pathlib.Path(temp)
+                    for f in (host,operator,pinfile,conf):shutil.copy2(f,backup/f.name)
+                    shutil.copytree(state,backup/state.name);shutil.copytree(root/'tokens',backup/'tokens');(backup/'locks').mkdir(mode=0o700)
+                    for tree in (root/'tokens',backup/'tokens'):
+                        for f in tree.rglob('*'):f.chmod(0o700 if f.is_dir() else 0o600)
+                    img=backup/'synthetic-ciphertext.img';img.write_bytes(b'SYNTHETIC POST COMPLIANCE CIPHERTEXT');digest=SHA(img.read_bytes());receipt={'encryptedImageSha256':digest}
+                    actual_subprocess=subprocess.run
+                    def child(cmd,**kwargs):
+                        assert cmd[2]=='verify-copy'
+                        code="import sys;from pathlib import Path;from unittest.mock import patch;from simulation_operator_recovery import _verify_child;p=patch('simulation_operator_recovery._no_core_and_lock_memory');p.start();_verify_child(Path(sys.argv[1]))"
+                        return actual_subprocess([sys.executable,'-c',code,cmd[3]],cwd=pathlib.Path(__file__).resolve().parent,**kwargs)
+                    with ExitStack() as ss:
+                        for module in ('simulation_post_csid_recovery','simulation_post_compliance_recovery'):
+                            ss.enter_context(patch(module+'._luks2'))
+                            ss.enter_context(patch(module+'.verify_recovery_image',return_value=(root,backup,img,receipt)))
+                        ss.enter_context(patch('simulation_post_csid_recovery.subprocess.run',side_effect=child))
+                        def recover():return verify_post_compliance_recovery(host,operator,backup,scope,request,completed,'b'*64,digest)
+                        assert recover()['status']=='LOCAL_POST_COMPLIANCE_ENCRYPTED_COPY_VERIFIED'
+                        q=backup/state.name/(request+'.std-383.response.quarantine');saved=q.read_bytes();q.write_bytes(saved+b' ');refused(recover);q.write_bytes(saved)
+                    print('PASS new post-compliance backup, actual independent protected cloned token, 3 exact raw/DB/suite matches and tampered backup denial; LUKS/memlock fixture only')
+            recovery={'status':'LOCAL_POST_COMPLIANCE_ENCRYPTED_COPY_VERIFIED','encryptedImageSha256':'c'*64,'suiteSha256':completed['suiteSha256'],'checks':completed['checks'],'completionSha256':completed['completionSha256'],'productionEnabled':False}
+            pc_calls=[];pc_confirms=[]
+            def pc_exchange(wire,_):
+                assert wire.path==PC_PATH and wire.headers['Authorization']=='Basic '+base64.b64encode((token_text+':'+secret).encode()).decode()
+                assert 'OTP' not in wire.headers and 'Clearance-Status' not in wire.headers
+                assert json.loads(wire.body)=={'compliance_request_id':'7788991122'}
+                pc_calls.append(1)
+                if scenario=='pc-unknown':return Observation(None,False,None)
+                return envelope(wrong if scenario=='mismatch' else issued)
+            def pc_run(*,expected=checks,backup='c'*64):
+                return pc_candidate(None,None,anc,None,initial,runtime,seller,SHA(_json(seller)),expected_checks=expected,expected_post_csid_backup_sha='b'*64,expected_post_compliance_backup_sha=backup)
+            with ExitStack() as stack:
+                for key,value in [('_windows_security',None),('_system_tls_preflight',None),('_no_core_and_lock_memory',None),('_host',(provider,scope,request,profile,state)),('DispatchAnchor',anchor),('verify_post_compliance_recovery',recovery),('verify_recovery_image',(None,None,None,{'encryptedImageSha256':'c'*64}))]:
+                    stack.enter_context(patch('simulation_pcsid_operator.'+key,return_value=value))
+                stack.enter_context(patch.object(runtime,'_verify',side_effect=verify_test_owner))
+                stack.enter_context(patch('simulation_pcsid_operator._operator_confirmation',side_effect=lambda:pc_confirms.append(1)))
+                stack.enter_context(patch('simulation_pcsid_operator._exchange',side_effect=pc_exchange))
+                refused(lambda:pc_run(expected={**checks,'383':'f'*64}));refused(lambda:pc_run(backup='d'*64));assert not pc_calls and not pc_confirms
+                if scenario=='pc-partial':
+                    marker=anchor.marker(str(uuid.uuid4()),egs_sha=pc_slot(scope),csr_sha='1'*64,spki_sha='2'*64,module_sha='3'*64,token_sha='4'*64,profile_sha='5'*64)
+                    import simulation_dispatch_anchor as mod
+                    actual_write=mod._write_new
+                    def cut(fd,n,data):actual_write(fd,n,data);raise OSError('synthetic crash')
+                    try:
+                        with patch.object(mod,'_write_new',side_effect=cut):anchor.claim_slot_first(marker)
+                    except OSError:pass
+                    else:raise AssertionError('expected partial')
+                    assert anchor.slot_exists(pc_slot(scope));refused(pc_run);assert not pc_calls and not pc_confirms;continue
+                result=pc_run();assert pc_calls==[1] and pc_confirms==[1]
+                assert result['classification']=={'matched':MATCH,'mismatch':'PCSID_PUBLIC_KEY_MISMATCH_HOLD','pc-unknown':'PCSID_OUTCOME_UNKNOWN_HOLD'}[scenario]
+                assert not result['usableCredential'] and not result['independentIssuerTrustVerified'] and not result['productionEnabled']
+                safe=json.dumps(result);assert token_text not in safe and secret not in safe and 'SYNTHETIC_PCSID_SECRET' not in safe
+                assert pc_run()==result and pc_calls==[1] and pc_confirms==[1]
+                with sqlite3.connect(pcs.path) as db:
+                    for table in ('pcsid_intent','pcsid_dispatch','pcsid_observation'):
+                        for stmt in (f'UPDATE {table} SET request_id=request_id',f'DELETE FROM {table}',f'INSERT OR REPLACE INTO {table} SELECT * FROM {table}'):
+                            refused(lambda:db.execute(stmt));db.rollback()
+        print('PASS PCSID exact three-check candidate, identical response hashes with distinct commitments, real protected key, immutable anchor/journal, real Node, fixed request, match/mismatch/unknown/replay/warning/partial/missing proof/wrong backup holds; no authority calls')
+if __name__=='__main__':main()
