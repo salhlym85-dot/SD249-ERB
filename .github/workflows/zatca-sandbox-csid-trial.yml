@@ -3,7 +3,7 @@ name: One isolated standard Sandbox compliance invoice
 # PR, schedule, or a subsequent push. A re-run is denied. Synthetic invoice only.
 on:
   push:
-    branches: [dot/zatca-sandbox-standard-invoice-20261229]
+    branches: [dot/zatca-sandbox-standard-invoice-20261229-guard-fixed]
 permissions:
   contents: read
 jobs:

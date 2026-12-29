@@ -67,7 +67,7 @@ def main():
     if sys.argv[1:] and not live:
         raise RuntimeError('Invalid sandbox trial option')
     if live and (os.environ.get('GITHUB_ACTIONS')!='true' or
-        os.environ.get('GITHUB_REF')!='refs/heads/dot/zatca-sandbox-standard-invoice-20261229' or
+        os.environ.get('GITHUB_REF')!='refs/heads/dot/zatca-sandbox-standard-invoice-20261229-guard-fixed' or
         os.environ.get('GITHUB_RUN_ATTEMPT')!='1' or
         os.environ.get('SUMOU_SANDBOX_SINGLE_TRIAL')!='DOCUMENTED_SYNTHETIC_ONLY'):
         raise RuntimeError('Sandbox submission guard denied')

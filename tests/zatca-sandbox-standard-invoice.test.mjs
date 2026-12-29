@@ -7,5 +7,7 @@ assert.ok(c.xml.includes(Buffer.from('300000000000003')));assert.doesNotMatch(c.
 const secret='MY-PRIVATE-TEST-TEXT';
 const obs=observeResponse(200,{validationResults:{status:'PASS',infoMessages:[{code:'BR-KSA-01',message:secret}],warningMessages:[],errorMessages:[]},reportingStatus:null,clearanceStatus:'CLEARED',[secret]:secret});
 assert.equal(obs.officialStandardComplianceVerified,false);assert.equal(obs.actualClearanceVerified,false);assert.equal(obs.validationStatus,'PASS');assert.deepEqual(obs.info.codes,['BR-KSA-01']);assert.equal(obs.unknownTopFieldCount,1);assert.doesNotMatch(JSON.stringify(obs),/MY-PRIVATE-TEST-TEXT/);
-await assert.rejects(()=>runOneStandardCompliance({},'synthetic-standard-invoice-compliance'),/gate denied/);
+const previous=process.env.GITHUB_ACTIONS;
+try{process.env.GITHUB_ACTIONS='false';await assert.rejects(()=>runOneStandardCompliance({},'synthetic-standard-invoice-compliance'),/gate denied/);}
+finally{if(previous===undefined)delete process.env.GITHUB_ACTIONS;else process.env.GITHUB_ACTIONS=previous;}
 console.log('PASS actual XSD/strict generated unsigned 388, Saudi time, exact totals/hash, bounded non-secret schema observation and no network from local tests');

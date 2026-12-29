@@ -60,7 +60,7 @@ function sendComplianceOnce(req){
  });
 }
 export async function runOneStandardCompliance(issued,egsId){
- if(process.env.GITHUB_ACTIONS!=='true'||process.env.GITHUB_REF!=='refs/heads/dot/zatca-sandbox-standard-invoice-20261229'||process.env.GITHUB_RUN_ATTEMPT!=='1'||process.env.SUMOU_SANDBOX_SINGLE_TRIAL!=='DOCUMENTED_SYNTHETIC_ONLY'||egsId!=='synthetic-standard-invoice-compliance')throw Error('Standard compliance observation gate denied');
+ if(process.env.GITHUB_ACTIONS!=='true'||process.env.GITHUB_REF!=='refs/heads/dot/zatca-sandbox-standard-invoice-20261229-guard-fixed'||process.env.GITHUB_RUN_ATTEMPT!=='1'||process.env.SUMOU_SANDBOX_SINGLE_TRIAL!=='DOCUMENTED_SYNTHETIC_ONLY'||egsId!=='synthetic-standard-invoice-compliance')throw Error('Standard compliance observation gate denied');
  const {uuid,invoiceHash,xml,net,vat,total}=createStandardCandidate({schemaDir:process.env.ZATCA_UBL_XSD_DIR});
  const credential={testOnly:true,environment:'sandbox',egsId,kind:'COMPLIANCE',requestID:issued.requestID,binarySecurityToken:issued.binarySecurityToken,secret:issued.secret};
  const req=contract.prepare('complianceInvoice','sandbox',{testOnly:true,egsId,credential,uuid,invoiceHash,xml});
