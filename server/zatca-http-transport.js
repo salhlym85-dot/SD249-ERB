@@ -42,7 +42,10 @@ function sandboxCertificateResponse(operation,status,body,input){
  }
  const recheck=operation==='renewCsid'&&status===428;
  const value=recheck?body?.value:body;
- const allowed=['requestID','dispositionMessage','binarySecurityToken','secret',...(operation==='renewCsid'?['tokenType']:[]),...(recheck?['errors']:[])];
+ // Actual Developer Sandbox CSID HTTP 200 (29 Dec 2026) contains errors:null.
+ // Accept only that observed optional null field for compliance issuance; no
+ // new interpretation for renewals or production CSID.
+ const allowed=['requestID','dispositionMessage','binarySecurityToken','secret',...(operation==='renewCsid'?['tokenType']:[]),...((recheck||operation==='complianceCsid')?['errors']:[])];
  if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).some(k=>!allowed.includes(k)))return fail('UNVERIFIED_PROVISIONING_RESPONSE');
  if(recheck&&(Object.keys(body||{}).length!==1||value?.dispositionMessage!=='NOT_COMPLIANT'||value.tokenType!==null||value.errors!==null))return fail('UNVERIFIED_RENEWAL_RECHECK');
  if(!recheck&&(status!==200||value?.dispositionMessage!=='ISSUED'||Object.hasOwn(value,'errors')&&value.errors!==null||operation==='renewCsid'&&value.tokenType!==RENEWAL_X509))return fail('UNVERIFIED_PROVISIONING_RESPONSE');
