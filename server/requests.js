@@ -3,6 +3,9 @@ const {Buffer}=require('node:buffer');
 const fail=(code,message)=>{throw Object.assign(Error(message),{code})};
 const clean=(v,max=500)=>typeof v==='string'?v.trim().slice(0,max):'';
 const key=v=>v.toLowerCase();
+const norm2=v=>String(v||'').trim().toLowerCase();
+// Vouchers that pay money out without a bill follow the same approval rule as supplier payments.
+const voucherPayouts=d=>(d.journal||[]).filter(j=>j.source==='PAY'&&j.voucher).map(j=>({id:j.id,jeId:j.id,date:j.date,account:j.voucher.cash,requestNo:j.voucher.requestNo}));
 function paymentEvidence(data,payload,event,voucher){
  const payment=payload.payment;
  const eq=(a,b)=>Math.round(a*100)===Math.round(b*100);
@@ -14,6 +17,11 @@ function paymentEvidence(data,payload,event,voucher){
  if(je?.source!=='PAY'||je.date!==event.date||je.reversedBy||!eq(rows.reduce((n,l)=>n+(l.credit||0),0),payload.amount)||
  !rows.some(l=>l.account===event.account&&eq(l.credit,payload.amount)))fail(409,'No matching posted payment voucher');
  const p=data.payments?.find(p=>p.jeId===voucher&&p.kind==='out');
+ const v=je.voucher;
+ if(v){
+  if(norm2(v.party)!==norm2(payment.payee)||v.cash!==event.account||!eq(v.amount,payload.amount)||payment.bill)fail(409,'Check the voucher name, account and amount');
+  return voucher;
+ }
  const x=data.employeeExpenses?.find(x=>x.paymentJeId===voucher&&x.paid&&x.status==='posted');
  const norm=v=>String(v||'').trim().toLowerCase();
  if(p){
@@ -30,7 +38,7 @@ function protectVouchers(db,before,next){
  if(!before||!db.one("SELECT name FROM sqlite_master WHERE type='table' AND name='req_config'"))return;
  db.exec('CREATE TABLE IF NOT EXISTS req_settlements (voucher TEXT PRIMARY KEY, request_id INTEGER UNIQUE)');
  if(db.one("SELECT value FROM req_config WHERE name='checker'")?.value){
-  const payouts=d=>[...(d.payments||[]).filter(p=>p.kind==='out'),...(d.employeeExpenses||[]).filter(x=>x.paid&&x.paymentJeId).map(x=>({id:x.id,jeId:x.paymentJeId,date:x.paidDate,account:x.paymentAccount,requestNo:x.requestNo}))];
+  const payouts=d=>[...(d.payments||[]).filter(p=>p.kind==='out'),...(d.employeeExpenses||[]).filter(x=>x.paid&&x.paymentJeId).map(x=>({id:x.id,jeId:x.paymentJeId,date:x.paidDate,account:x.paymentAccount,requestNo:x.requestNo})),...voucherPayouts(d)];
   const existing=new Map(payouts(before).map(p=>[p.jeId,p]));
   const seen=new Set();
   for(const p of payouts(next)){
@@ -52,7 +60,7 @@ function protectVouchers(db,before,next){
  if(!keys.size)return;
  function snapshot(d){
   const values=new Map();
-  for(const j of d.journal||[])if(keys.has(j.id))values.set(j.id,[j]);
+  for(const j of d.journal||[])if(keys.has(j.id)){const {reversedBy,...kept}=j;values.set(j.id,[j.voucher?kept:j]);}
   for(const p of d.payments||[])if(keys.has(p.jeId))values.get(p.jeId)?.push([p.id,p.no,p.amount,p.account,p.partnerId,p.date,p.kind,p.allocations]);
   for(const x of d.employeeExpenses||[])if(keys.has(x.paymentJeId))values.get(x.paymentJeId)?.push([x.id,x.paid,x.paidDate,x.paymentAccount,x.empId,x.amount,x.vat]);
   return values;

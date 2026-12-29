@@ -9,6 +9,7 @@
    Every action asks for confirmation and keeps an audit record; period locks apply as before. */
 const jeT=(en,ar)=>ERPText.language==='ar'?ar:en;
 function jeKind(e){
+  if(e.voucher||e.voucherReversal)return {kind:'voucher'};
   if(e.status==='draft')return {kind:'draft'};
   if(typeof issuedTaxJournal==='function'&&issuedTaxJournal(e.id))return {kind:'tax'};
   const bill=(S.bills||[]).find(b=>b.jeId===e.id);if(bill)return {kind:'bill',bill};
@@ -22,6 +23,7 @@ function jeKind(e){
   return {kind:'other'};
 }
 const JE_HOW={
+  voucher:['This is a posted voucher. Reverse it from Accounting → Transactions → Payments & Receipts.','هذا سند مرحّل. اعكسه من المحاسبة ← المعاملات ← المدفوعات والمقبوضات.'],
   tax:['Issued tax invoices and credit notes are permanent. Correct an invoice with a credit note.','الفواتير الضريبية والإشعارات الدائنة المصدرة ثابتة. صحّح الفاتورة بإشعار دائن.'],
   stock:['This entry belongs to a stock document. Correct it with a stock counter-document.','هذا القيد تابع لمستند مخزون. صحّحه بمستند مخزون معاكس.'],
   asset:['This entry belongs to the fixed asset register. Change it from the asset.','هذا القيد تابع لسجل الأصول الثابتة. عدّله من الأصل.'],

@@ -2,7 +2,7 @@
 (function(root,factory){ if(typeof module==='object'&&module.exports) module.exports=factory(); else root.ERPAccess=factory(); })(typeof globalThis!=='undefined'?globalThis:this,function(){
 'use strict';
 const modules={
- accounting:{label:'Accounting & ledger',ar:'المحاسبة والقيود',keys:'coa journals journal jeDrafts jeDraft recurringJournals periodCloses accountReviews lineTags costCenters projects budgets retiredAccounts bankRecons partyRecons partyTxRecons balConfirmations balConfSettings cashForecastAssumptions assets payments paymentDrafts advanceApplications advanceRefunds taxable vat fyStart fyEnd'},
+ accounting:{label:'Accounting & ledger',ar:'المحاسبة والقيود',keys:'coa journals journal jeDrafts jeDraft recurringJournals periodCloses accountReviews lineTags costCenters projects budgets retiredAccounts bankRecons partyRecons partyTxRecons balConfirmations balConfSettings cashForecastAssumptions assets payments paymentDrafts payAttachments advanceApplications advanceRefunds taxable vat fyStart fyEnd'},
  sales:{label:'Sales & CRM',ar:'المبيعات والعملاء',keys:'customers leads salesActivities activityAttachments quotations customerPos salesOrders customerTimesheets invoices invoiceDrafts directInvoiceDrafts creditNotes deliveryNotes custPrices g1Drivers g1Vehicles invAttachments soAttachments icv lastHash'},
  purchase:{label:'Purchasing & suppliers',ar:'المشتريات والموردون',keys:'suppliers purchaseOrders rfqs poReceipts bills billDrafts billAttachments poAttachments stsAttachments supplierTimesheets purchaseRequests payRequests'},
  inventory:{label:'Inventory & products',ar:'المخزون والمنتجات',keys:'items warehouses invSettings stockMoves stockLots stockSerials stockDocs stockSeq'},
@@ -355,7 +355,8 @@ function authorizeActions(before,after,user,changed){
     require(m,'post',k);
     if(previousPosted&&k==='journal'){require(m,'cancel',k);}
     else if(previousPosted&&['invoices','bills','creditNotes','payments','stockDocs','stockMoves','payrolls'].includes(k)){
-     const core=r=>Object.fromEntries(Object.entries(r).filter(([f])=>!linkFields.has(f)));
+     // A note or the advance tax invoice number on a payment is not a correction of the payment.
+     const core=r=>Object.fromEntries(Object.entries(r).filter(([f])=>!linkFields.has(f)&&!(k==='payments'&&['notes','advanceInvoiceNo'].includes(f))));
      if(!equal(core(p),core(q)))require(m,'cancel',k);
     }
     if(k==='journal'&&sourceModule[q.source])require(sourceModule[q.source],'post',k);
@@ -365,6 +366,14 @@ function authorizeActions(before,after,user,changed){
  }
 }
 
+// A posted payment or receipt voucher is permanent: it is corrected by a reversing entry, never removed or rewritten.
+function keptVouchers(before,after){
+ if(!Array.isArray(after)||!after.length)return;
+ const next=new Map(after.map(j=>[j.id,j]));
+ const core=j=>{const {reversedBy,...rest}=j;return rest;};
+ for(const j of before||[])if(j?.voucher){const q=next.get(j.id);
+  if(!q||!equal(core(j),core(q))||j.reversedBy&&j.reversedBy!==q.reversedBy)throw Error('A posted voucher cannot be changed or removed. Reverse it instead: '+j.id);}
+}
 function apply(data,user,patch){
  if(!obj(patch)||!obj(patch.changes)||!Array.isArray(patch.remove)||!patch.remove.every(k=>typeof k==='string'))throw Error('Invalid change set');
  user=workspaceUser(user,data);
@@ -413,6 +422,7 @@ function apply(data,user,patch){
   const old=new Map(employeeList(data).map(e=>[e.id,e]));
   for(const e of employeeList(next))if(e.managerId&&e.managerId!==old.get(e.id)?.managerId){const bad=managerError(next.employees,e.id,e.managerId);if(bad)throw Error(bad);}
  }
+ if(changed.includes('journal'))keptVouchers(data.journal,next.journal);
  authorizeActions(data,next,user,changed);
  return {next,changed};
 }
