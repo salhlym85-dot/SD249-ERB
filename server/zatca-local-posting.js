@@ -48,6 +48,17 @@ function prepare(store,environment,id,erp,actor,authorization){
   const drafts=kind==='so'?erp.data.invoiceDrafts:erp.data.directInvoiceDrafts;
   const draft=drafts.find(x=>x.id===d.business_id),prepared=preflight(erp.data,kind,d.business_id,erp.meta.rev),source=prepared.snapshot;
   if(!draft||!source||['buyer','seller','financial','flags','supplyDate','supplyEndDate'].some(k=>Receipt.hash({v:immutable[k]})!==Receipt.hash({v:source[k]})))fail('Fiscal snapshot differs from saved ERP source');
+  const payload=buildOriginalPayload({d,erp,p,prepared,draft,reservation,immutable,kind}),planHash=Receipt.hash(payload),invoiceId=payload.invoice.id,journalId=payload.journal.id;
+  store.db.exec('INSERT INTO zatca_posting_intents VALUES(?,?,?,?,?,?,?,?)',id,mode,planHash,erp.meta.rev,invoiceId,journalId,JSON.stringify(payload),at());
+  store.audit(environment,d.egs_id,id,'local_test_posting_intent',actor,{planHash});
+  return {documentId:id,planHash,mode,officialClearanceVerified:false};
+ });
+}
+// Shared exact linked fulfillment/accounting payload construction. The
+// caller retains its own durable fiscal intent, authorization and snapshot
+// verification; this function cannot commit or reserve anything.
+function buildOriginalPayload({d,erp,p,prepared,draft,reservation,immutable,kind}){
+ const source=prepared.snapshot;
   const invoiceId='TEST-'+d.uuid.replace(/-/g,'').slice(0,24),journalId='JE-'+d.uuid.replace(/-/g,'').slice(0,24),cogsId='COGS-'+d.uuid.replace(/-/g,'').slice(0,24);
   const order=kind==='so'?erp.data.salesOrders.find(o=>o.id===prepared.source.orderId):null;
   let extras=0;
@@ -74,11 +85,8 @@ function prepare(store,environment,id,erp,actor,authorization){
   reconcileCandidate(p,invoice,journal,erp.data);
   const expectedStock={...erp.data,stockMoves:[...(erp.data.stockMoves||[]),...moves],stockSerials:(erp.data.stockSerials||[]).map(s=>{const u=serialUpdates.find(x=>x.id===s.id);return u?{...s,status:'out',moveOutId:u.moveOutId}:s;})};
   const stockEvidenceHash=Receipt.stockEvidence(expectedStock,invoice);
-  const payload={plan:p,invoice,journal,cogs,moves,serialUpdates,stockSeq:seq,stockEvidenceHash,invoiceHashScope:Receipt.REFUND_SCOPE,orderClaims:reservation?.orderClaims||[],issuedLines,kind,orderId:order?.id||null,draftId:d.business_id},planHash=Receipt.hash(payload);
-  store.db.exec('INSERT INTO zatca_posting_intents VALUES(?,?,?,?,?,?,?,?)',id,mode,planHash,erp.meta.rev,invoiceId,journalId,JSON.stringify(payload),at());
-  store.audit(environment,d.egs_id,id,'local_test_posting_intent',actor,{planHash});
-  return {documentId:id,planHash,mode,officialClearanceVerified:false};
- });
+  const payload={plan:p,invoice,journal,cogs,moves,serialUpdates,stockSeq:seq,stockEvidenceHash,invoiceHashScope:Receipt.REFUND_SCOPE,orderClaims:reservation?.orderClaims||[],issuedLines,kind,orderId:order?.id||null,draftId:d.business_id};
+ return payload;
 }
 function prepareNoteInside(store,d,erp,actor){
  const r=store.db.one('SELECT * FROM zatca_note_reservations WHERE document_id=?',d.id);
@@ -113,6 +121,19 @@ function finalizeInside(store,d,intent,receipt,actor){
  store.db.exec("UPDATE zatca_document_state SET accounting_state='POSTED',updated_at=? WHERE document_id=?",at(),d.id);
  store.audit(d.environment,d.egs_id,d.id,'local_test_posting_receipt',actor,{erpRevision:receipt.erpRevision,planHash:receipt.planHash});
 }
+// Shared apply operation: no database commit or fiscal state transition.
+function applyOriginalPayload(next,payload){
+ if(payload.kind==='note')next[Receipt.NOTE_KEY]=[...Receipt.noteRows(next),payload.invoice];else next.invoices.push(payload.invoice);next.journal.push(payload.journal);
+ if(payload.cogs)next.journal.push(payload.cogs);
+ if(payload.moves?.length){next.stockMoves.push(...payload.moves);next.stockSeq=payload.stockSeq;}
+ for(const update of payload.serialUpdates||[]){const serial=next.stockSerials.find(s=>s.id===update.id);if(!serial||serial.status!=='in')fail('Reserved serial changed; reconciliation required');serial.status='out';serial.moveOutId=update.moveOutId;}
+ if(payload.kind==='so'){
+  const order=next.salesOrders.find(o=>o.id===payload.orderId);if(!order)fail('Reserved sales order missing');
+  const addQuantity=(a,b)=>Number(rounded(decimal(a??0,'order quantity',4),4)+rounded(decimal(b,'order quantity',4),4))/10000;
+  for(const claim of payload.orderClaims){const l=order.lines.find(x=>x.id===claim.lineId);if(!l)fail('Reserved order line missing');l.invoicedQty=addQuantity(l.invoicedQty,claim.quantity);if(payload.issuedLines[l.id])l.invoiceIssued=addQuantity(l.invoiceIssued,payload.issuedLines[l.id]);}
+  next.invoiceDrafts=next.invoiceDrafts.filter(x=>x.id!==payload.draftId);
+ }else if(payload.kind!=='note')next.directInvoiceDrafts=next.directInvoiceDrafts.filter(x=>x.id!==payload.draftId);
+}
 function apply(store,environment,id,actor,authorization,erp){
  requireTest(authorization);
  const d=doc(store,environment,id),intent=readIntent(store,id);if(!intent)fail('Durable posting intent required');
@@ -132,16 +153,7 @@ function apply(store,environment,id,actor,authorization,erp){
  if(current.meta.rev!==intent.expected_rev)fail('ERP revision changed; review the durable intent before posting');
  if(payload.kind!=='note')reconcileCandidate(payload.plan,payload.invoice,payload.journal,current.data);
  const next=structuredClone(current.data);
- if(payload.kind==='note')next[Receipt.NOTE_KEY]=[...Receipt.noteRows(next),payload.invoice];else next.invoices.push(payload.invoice);next.journal.push(payload.journal);
- if(payload.cogs)next.journal.push(payload.cogs);
- if(payload.moves?.length){next.stockMoves.push(...payload.moves);next.stockSeq=payload.stockSeq;}
- for(const update of payload.serialUpdates||[]){const serial=next.stockSerials.find(s=>s.id===update.id);if(!serial||serial.status!=='in')fail('Reserved serial changed; reconciliation required');serial.status='out';serial.moveOutId=update.moveOutId;}
- if(payload.kind==='so'){
-  const order=next.salesOrders.find(o=>o.id===payload.orderId);if(!order)fail('Reserved sales order missing');
-  const addQuantity=(a,b)=>Number(rounded(decimal(a??0,'order quantity',4),4)+rounded(decimal(b,'order quantity',4),4))/10000;
-  for(const claim of payload.orderClaims){const l=order.lines.find(x=>x.id===claim.lineId);if(!l)fail('Reserved order line missing');l.invoicedQty=addQuantity(l.invoicedQty,claim.quantity);if(payload.issuedLines[l.id])l.invoiceIssued=addQuantity(l.invoiceIssued,payload.issuedLines[l.id]);}
-  next.invoiceDrafts=next.invoiceDrafts.filter(x=>x.id!==payload.draftId);
- }else if(payload.kind!=='note')next.directInvoiceDrafts=next.directInvoiceDrafts.filter(x=>x.id!==payload.draftId);
+ applyOriginalPayload(next,payload);
  next[Receipt.KEY]=[...Receipt.rows(next),receipt];
  const permit=Receipt.localPermit(receipt);
  if(erp.atomic){
@@ -167,4 +179,4 @@ function applyWorker(store,environment,id,actor,authorization,erpStore,user){
  requireTest(authorization);if(store.db!==erpStore)fail('Worker posting requires a shared SQLite transaction');
  return apply(store,environment,id,actor,authorization,{atomic:true,read:()=>erpStore.current(),commit:(data,current,permit,finish)=>erpStore.commit(data,current,user,'Local fiscal posting exercise',{fiscalReceiptPermit:permit,localFiscalFinalize:revision=>{finish(revision);if(authorization.failInsideWorkerCommit===true)throw Error('Injected crash inside Worker transaction');}})});
 }
-module.exports={prepare,applyNode,applyWorker};
+module.exports={prepare,applyNode,applyWorker,buildOriginalPayload,applyOriginalPayload,receiptFor};
