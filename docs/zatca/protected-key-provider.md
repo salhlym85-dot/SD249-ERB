@@ -82,3 +82,6 @@ Corrected tested source SHA-256:
 - race_probe.py: `9a423f8272e02b2039860b6f50490d12b95e9a2b34725c1115d5b6a20b623080`
 
 Independent repeat on the identical corrected provider source also passed all 30 fresh full runs (720 additional child operations), the existing CSR tests, the actual token-to-Node bridge and the three focused API/HTTP/CSR test files. In total the two corrected stress series recorded 60/60 full runs and 1,440 child operations. These are finite local stress results supporting the lock correction, not a guarantee for all hardware, host failures, or a production-certified provider.
+
+### Authenticated local provider interface
+The subsequent [local mTLS bridge and reference Worker binding client](protected-provider-bridge.md) have been implemented and tested on real local mutual TLS and actual synthetic SoftHSM tokens. They expose only a preapproved scoped generic CSR proof, never an arbitrary signing endpoint. Public proof receipt/replay and absence of a completed token key fail closed. The standalone listener is disabled by default and loopback-only; actual trusted origin, Worker certificate binding, certificate lifecycle, provider operation and authorized ZATCA profile/acceptance remain unverified.
