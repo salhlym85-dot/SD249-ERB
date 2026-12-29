@@ -513,7 +513,7 @@ function quotationMaterialColumns(d){
   const col=(key,title,w,align,value)=>({key,title,w,align,value});
   const cols=[col('sl','Sl no.',7,'center',(l,i)=>i+1),col('product','Product',0,'left'),
     ...(has('brand')?[col('brand','Brand',10,'center',l=>l.brand||'')]:[]),
-    col('qty','Quantity',lead?8:10,'center',l=>l.qty),col('uom','UOM',lead?8:12,'center',l=>commercialUnitLabel(l.unit)),
+    col('qty','Quantity',10,'center',l=>l.qty),col('uom','UOM',12,'center',l=>commercialUnitLabel(l.unit)),
     ...(lead?[col('lead','Lead time',11,'center',l=>l.leadTime||'')]:[]),
     col('price','Price',12,'right',l=>l.price),col('total','Total price',14,'right',l=>r2(Number(l.qty)*Number(l.price)))];
   cols[1].w=100-cols.reduce((n,c)=>n+c.w,0);
