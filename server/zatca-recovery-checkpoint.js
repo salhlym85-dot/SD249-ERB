@@ -37,7 +37,7 @@ function inspectSubmitted(d,xml,canonicalHash){
  const ref=name=>{const r=nodes(root,NS.cac,'AdditionalDocumentReference').filter(x=>val(x,'ID')===name);if(r.length!==1)fail('Invalid submitted fiscal reference');return r[0];};
  if(val(root,'ID')!==d.business_number||val(root,'UUID')!==d.uuid||val(root,'InvoiceTypeCode')!==d.document_type||val(root,'IssueDate')!==d.issue_date||val(root,'IssueTime')!==d.issue_time||val(ref('ICV'),'UUID')!==String(d.icv)||val(one(ref('PIH'),NS.cac,'Attachment'),'EmbeddedDocumentBinaryObject')!==d.pih)fail('Submitted document identity, counter or previous hash differs');
  const snapshot=JSON.parse(d.snapshot_json),calc=calculate(snapshot.financial),money=one(root,NS.cac,'LegalMonetaryTotal'),vat=nodes(root,NS.cac,'TaxTotal').filter(x=>nodes(x,NS.cac,'TaxSubtotal').length);
- if(Receipt.hash(calc)!==Receipt.hash(snapshot.calculation)||val(money,'TaxExclusiveAmount')!==calc.net||val(money,'TaxInclusiveAmount')!==calc.total||vat.length!==1||val(vat[0],'TaxAmount')!==calc.vat)fail('Submitted XML and immutable fiscal calculation differ');
+ if(Receipt.hash(calc)!==Receipt.hash(snapshot.calculation)||val(money,'TaxExclusiveAmount')!==calc.net||val(money,'TaxInclusiveAmount')!==calc.total||val(money,'PrepaidAmount')!==calc.prepaid||val(money,'PayableAmount')!==calc.payable||vat.length!==1||val(vat[0],'TaxAmount')!==calc.vat)fail('Submitted XML and immutable fiscal calculation differ');
 }
 function verifyReserve(row,d,field){
  if(!d||sha(row.plan_json)!==row.plan_hash)fail('Immutable reservation digest differs');

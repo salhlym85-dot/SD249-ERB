@@ -130,5 +130,13 @@ function verify(store,erp){
  for(const r of db.rows('SELECT * FROM zatca_advance_reservations ORDER BY id')){const p=readReservation(db,r);if(p.sourceRevision>erp.meta.rev)fail('Unissued advance reservation belongs to a future ERP revision');if(!db.one('SELECT reservation_id FROM zatca_advance_reservation_cancellations WHERE reservation_id=?',r.id)){const active=activeForDraft(db,r.environment,r.draft_id);if(active.length!==1||active[0].id!==r.id||bodyHash(calculatePlan(db,r.environment,erp,r.draft_id,p.allocations,r.id,p.sourceRevision))!==r.plan_hash)fail('Reserved advance or supply evidence changed');}}
  if(db.one('SELECT a.reservation_id FROM zatca_advance_allocations a LEFT JOIN zatca_advance_reservations r ON r.id=a.reservation_id LEFT JOIN zatca_advance_sources s ON s.id=a.source_id WHERE r.id IS NULL OR s.id IS NULL LIMIT 1')||db.one('SELECT c.reservation_id FROM zatca_advance_reservation_cancellations c LEFT JOIN zatca_advance_reservations r ON r.id=c.reservation_id WHERE r.id IS NULL LIMIT 1')||db.one('SELECT c.source_id FROM zatca_advance_source_cancellations c LEFT JOIN zatca_advance_sources s ON s.id=c.source_id WHERE s.id IS NULL LIMIT 1'))fail('Orphan unissued advance evidence');
 }
+// Re-read one saved plan and every source/amount under the caller's transaction.
+function readVerifiedReservation(store,env,id,erp){
+ const db=store.db,r=db.one('SELECT * FROM zatca_advance_reservations WHERE id=? AND company_id=? AND environment=?',id,COMPANY,env);
+ if(!r||db.one('SELECT reservation_id FROM zatca_advance_reservation_cancellations WHERE reservation_id=?',id))fail('Active saved advance reservation required');
+ const p=readReservation(db,r),active=activeForDraft(db,env,r.draft_id);
+ if(erp.meta.rev<p.sourceRevision||active.length!==1||active[0].id!==id||bodyHash(calculatePlan(db,env,erp,r.draft_id,p.allocations,id,p.sourceRevision))!==r.plan_hash)fail('Reserved advance or supply evidence changed');
+ return {row:r,plan:p};
+}
 function guard(store,data,nextRevision,recognitionPermit=null){if(!store.hasAdvancePlans())return;try{const erp={data,meta:{rev:nextRevision}};verify(store,erp);require('./zatca-local-advance-recognition').verify(store,erp,{forWrite:true,permit:recognitionPermit});}catch(e){fail('Unissued advance evidence must be cancelled or reconciled before changing ERP records: '+e.message,422);}}
-module.exports={readSource,registerNode,reserveNode,registerWorker,reserveWorker,cancelReservation,cancelSource,verify,guard,allocationCheck};
+module.exports={readSource,readVerifiedReservation,registerNode,reserveNode,registerWorker,reserveWorker,cancelReservation,cancelSource,verify,guard,allocationCheck};

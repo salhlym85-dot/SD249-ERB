@@ -7,7 +7,7 @@
 const {randomUUID,createHash}=require('node:crypto');
 const {Buffer}=require('node:buffer');
 const {COMPANY}=require('./zatca-store');
-const {inspect}=require('./zatca-returned-artifact');
+const {inspect,inspectIsolatedAdvance}=require('./zatca-returned-artifact');
 const {parseValidation}=require('./zatca-api-contract');
 const fail=(message,code=409)=>{throw Object.assign(Error(message),{code});};
 const at=()=>new Date().toISOString();
@@ -75,7 +75,7 @@ class LocalFiscalLifecycle{
   }
   if(outcome==='CLEARED'){
    if(result.mockAuthorityConfirmed!==true||!code||httpStatus!==null&&![200,202].includes(httpStatus))fail('Synthetic authority result missing');
-   const associated=inspect(result.clearedXml,d,this.canonicalHash);
+   const associated=d.document_type==='386'?inspectIsolatedAdvance(result.clearedXml,d,this.canonicalHash):inspect(result.clearedXml,d,this.canonicalHash);
    // The test-only adapter can prove structural association, not official signature trust.
    return {status:'CLEARED',job:'DONE',attempt:'CLEARED',summary,associated};
   }
