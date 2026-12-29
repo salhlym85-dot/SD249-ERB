@@ -3,7 +3,7 @@ name: One isolated ZATCA Sandbox CSID trial
 # PR, schedule, or a subsequent push. A re-run is denied. No invoice data.
 on:
   push:
-    branches: [dot/zatca-sandbox-csid-trial-20261229]
+    branches: [dot/zatca-sandbox-csid-trial-20261229-runtime-fixed]
 permissions:
   contents: read
 jobs:
@@ -20,14 +20,17 @@ jobs:
           node-version: 22
       - name: Install locked Node verification dependencies
         run: npm ci --no-audit --no-fund
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
       - name: Install official distribution SoftHSM and isolated Python dependencies
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends softhsm2 python3-venv python3-pexpect
+          sudo apt-get install -y --no-install-recommends softhsm2
           dpkg-query -W softhsm2 libsofthsm2
-          /usr/bin/python3 --version
-          /usr/bin/python3 -m venv --system-site-packages "$RUNNER_TEMP/sumou-sandbox-venv"
-          "$RUNNER_TEMP/sumou-sandbox-venv/bin/python" -m pip install --require-hashes --only-binary=:all: -r tools/zatca/pkcs11-provider/requirements.lock
+          python --version
+          python -m venv "$RUNNER_TEMP/sumou-sandbox-venv"
+          "$RUNNER_TEMP/sumou-sandbox-venv/bin/python" -m pip install --require-hashes --only-binary=:all: -r tools/zatca/pkcs11-provider/requirements.lock -r tools/zatca/pkcs11-provider/sandbox-runner-test.lock
           module="$(dpkg -L libsofthsm2 | grep '/libsofthsm2\.so$' | head -n 1)"
           test -f "$module"
           echo "SUMOU_TEST_PKCS11_MODULE=$module" >> "$GITHUB_ENV"
