@@ -1,6 +1,6 @@
 # Simulation post-CCSID verification and standard capability fixtures
 
-**Local verification / fixture only. Native candidate hard-disabled pending reviewed local operator activation. No authority dispatch or credential promotion.**
+**Local verification / fixtures and a reviewed local operator entry for the three separately confirmed Simulation checks. No claim of actual live check completion or credential promotion.** See [controlled native series](simulation-standard-native-series.md).
 The actual initial Simulation operator may have persisted an HTTP 200 matching-key
 candidate in its protected vault. This tooling rechecks that exact archive.
 Neither this gate nor our earlier actual Developer Sandbox checks imply
@@ -98,8 +98,9 @@ are immutable. Each fixture request is separate, with independently
 committed document/EGS-slot marker before database dispatch (no SQLite
 transaction across transport). The fixed path and exact Basic-auth
 wire payload can be handed to an explicitly synthetic injected fixture.
-A separate native candidate is permanently gated in the reviewed revision;
-there is no live operator entry point.
+A separate reviewed native local operator entry remains strictly scoped
+to these three checks and requires actual host, backup, exact receipt,
+root-owned runtime and typed operator confirmation.
 Earlier document responses must be successful candidates with exact raw
 response and durable commitment/anchor before later documents. Exact
 bounded responses remain in private quarantine. HTTP 200 PASS and
@@ -137,9 +138,9 @@ only in the HTTP Basic header of that fixed request. It verifies the
 exact reviewed local initial receipt hashes, WSL security, current
 protected profile/anchor, independent post-response backup and a local
 operator confirmation for one standard capability action. Its
-`_activation_gate()` is an unconditional hold; there is no CLI/feature
-flag override. A future reviewed local operator wrapper is required to
-activate the exact vetted procedure. No Production CSID or signing use.
+`_candidate` entry requires explicit actual local operator invocation
+with the exact vetted wrapper, runtime and backup receipt; no CLI/feature
+flag or arbitrary sender. No Production CSID or signing use.
 
 `simulation_standard_runtime.py` validates a root-owned canonical offline
 code bundle and independently trusted manifest SHA with every file hash,

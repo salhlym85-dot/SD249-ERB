@@ -48,6 +48,8 @@ class Runtime:
     def _verify(self):
         root=_safe(self.root,directory=True,owner=self.owner)
         node=_safe(self.node,owner=self.owner)
+        if self.owner==0:
+            for parent in {*root.parents,*node.parents}:_safe(parent,directory=True,owner=0)
         require(type(self.node_sha) is str and _digest(node)==self.node_sha and type(self.node_version) is str
                 and re.fullmatch(r'v(?:22|23|24|25|26)\.[0-9]+\.[0-9]+',self.node_version),'INDEPENDENT_NODE_VERSION_DIGEST_REQUIRED')
         major,minor,_=map(int,self.node_version[1:].split('.'))
