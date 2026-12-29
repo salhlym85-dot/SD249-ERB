@@ -2,13 +2,13 @@
 // Offline API contract tests only. The published FATOORA manual (pp.30–31)
 // identifies the endpoints and Developer Portal manual (Nov 2022, 2.3.10)
 // documents request shapes. A user-supplied rendered Sandbox clearance
-// Swagger (release 2.1.0) provides documentary evidence for clearance only;
-// actual live retrieval, other operations and production remain unverified.
+// Swagger (release 2.1.0) provides documentary evidence for six operations;
+// actual live retrieval, simulation and production remain unverified.
 // Do not enable any network transport on the strength of these examples.
 const {Buffer}=require('node:buffer');
 const {decodeBase64}=require('./zatca-returned-artifact');
 const CsrWire=require('./zatca-csr-wire');
-const SANDBOX_CLEARANCE_ROOT='https://gw-fatoora.zatca.gov.sa/e-invoicing/developer-portal';
+const SANDBOX_ROOT='https://gw-fatoora.zatca.gov.sa/e-invoicing/developer-portal';
 const SANDBOX_DEACTIVATION='Clearance is deactiviated. Please use the /invoices/reporting/single endpoint instead.';
 const ROOT=Object.freeze({
  simulation:'https://gw-fatoora.zatca.gov.sa/e-invoicing/simulation',
@@ -26,13 +26,15 @@ const fail=message=>{throw Object.assign(Error(message),{code:'ZATCA_OFFLINE_CON
 const goodAscii=(s,max)=>typeof s==='string'&&s.length>0&&s.length<=max&&/^[\x21-\x7e]+$/.test(s);
 const uuid4=s=>typeof s==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(s);
 const ops=Object.keys(OPERATIONS);
+const requestId=v=>typeof v==='number'&&Number.isSafeInteger(v)&&v>0;
+const decimalRequestId=v=>typeof v==='string'&&/^[1-9][0-9]{0,15}$/.test(v)&&requestId(Number(v));
 // This old documented hostname is descriptive evidence only. It is not
 // admitted to the transport contract pending current official Sandbox Swagger.
 function describeHistoricalSandboxCompliance(){
  return Object.freeze({method:'POST',url:'https://gw-apic-gov.gazt.gov.sa/e-invoicing/developer-portal/compliance',documentationVersion:'November 2022',historicalExampleOnly:true,liveEnabled:false,currentSwaggerVerified:false});
 }
 function describe(operation,environment){
- if(environment==='sandbox'){if(operation!=='clearance')fail('Sandbox operation documentation not verified');return {method:'POST',url:SANDBOX_CLEARANCE_ROOT+OPERATIONS.clearance.path,liveEnabled:false,currentSwaggerVerified:false,sandboxRenderedSwaggerDocumented:true,sandboxRelease:'2.1.0'};}
+ if(environment==='sandbox'){if(!ops.includes(operation))fail('Sandbox operation documentation not verified');return {method:OPERATIONS[operation].method,url:SANDBOX_ROOT+OPERATIONS[operation].path,liveEnabled:false,currentSwaggerVerified:false,sandboxRenderedSwaggerDocumented:true,sandboxRelease:'2.1.0'};}
  if(!ops.includes(operation)||!Object.hasOwn(ROOT,environment))fail('Unknown or unverified operation/environment');
  const o=OPERATIONS[operation];
  return {method:o.method,url:ROOT[environment]+o.path,liveEnabled:false,currentSwaggerVerified:false};
@@ -43,24 +45,38 @@ function describe(operation,environment){
 function prepare(operation,environment,input={}){
  if(process.env.NODE_ENV!=='test'||input.testOnly!==true||!['simulation','sandbox'].includes(environment))fail('Live and production API contract execution disabled');
  const meta=describe(operation,environment),o=OPERATIONS[operation];
+ if(environment==='sandbox'&&operation!=='clearance'&&!goodAscii(input.egsId,128))fail('Isolated EGS identity required');
  const language=input.language||'en';if(!['en','ar'].includes(language))fail('Unsupported response language');
  const headers={'Accept-Version':'V2','Accept-Language':language,'Content-Type':'application/json',Accept:'application/json'};
- if(o.otp){if(!goodAscii(input.otp,64))fail('Invalid OTP input');headers.OTP=input.otp;}
+ if(o.otp){if(environment==='sandbox'){
+  // Compliance calls document integer OTP; renewal documents string OTP.
+  // HTTP headers are strings. Preserve leading zeros rather than coerced numbers.
+  if(operation==='complianceCsid'&&Number.isSafeInteger(input.otp)&&input.otp>=100000&&input.otp<=999999)headers.OTP=String(input.otp);
+  else if(typeof input.otp==='string'&&/^\d{6}$/.test(input.otp))headers.OTP=input.otp;
+  else fail('Invalid sandbox OTP input');
+ }else{if(!goodAscii(input.otp,64))fail('Invalid OTP input');headers.OTP=input.otp;}}
  if(o.credential){
   const c=input.credential;
   if(!c||c.testOnly!==true||c.environment!==environment||c.kind!==o.credential||!goodAscii(c.binarySecurityToken,12000)||c.binarySecurityToken.includes(':')||!goodAscii(c.secret,2000))fail('Isolated matching credential required');
+  if(environment==='sandbox'&&(operation!=='clearance'||c.egsId!==undefined)&&(c.egsId!==input.egsId||!requestId(c.requestID)))fail('Credential EGS identity must match request');
   headers.Authorization='Basic '+Buffer.from(c.binarySecurityToken+':'+c.secret,'utf8').toString('base64');
  }
  let body;
  if(o.body==='csr'){CsrWire.inspect(input.csr);body={csr:input.csr};}
- else if(o.body==='request'){if(!goodAscii(input.complianceRequestId,128))fail('Invalid compliance request ID');body={compliance_request_id:input.complianceRequestId};}
+ else if(o.body==='request'){if(!goodAscii(input.complianceRequestId,128))fail('Invalid compliance request ID');
+  if(environment==='sandbox'&&(!decimalRequestId(input.complianceRequestId)||!requestId(input.credential.requestID)||String(input.credential.requestID)!==input.complianceRequestId))fail('Compliance request ID must match scoped credential');
+  body={compliance_request_id:input.complianceRequestId};}
  else {
   if(!uuid4(input.uuid)||decodeBase64(input.invoiceHash,32).length!==32)fail('Invalid fiscal identity');
   if(!(input.xml instanceof Uint8Array)||!input.xml.length||input.xml.length>2000000)fail('Exact submitted XML bytes required');
   body={invoiceHash:input.invoiceHash,uuid:input.uuid,invoice:Buffer.from(input.xml).toString('base64')};
  }
  if(o.clearance)headers['Clearance-Status']='1';
- if(operation==='reporting'&&input.explicitClearanceDisabledTestEvidence!==true)fail('Standard reporting fallback requires explicit authority disablement evidence');
+ if(operation==='reporting'){
+  if(input.explicitClearanceDisabledTestEvidence!==true)fail('Standard reporting fallback requires explicit authority disablement evidence');
+  if(environment==='sandbox')headers['Clearance-Status']='0';
+ }
+ if(operation==='renewCsid'&&environment==='sandbox'&&!requestId(input.credential.requestID))fail('Renewal requires scoped prior Production CSID identity');
  const request={...meta,operation,testOnly:true};
  Object.defineProperties(request,{headers:{value:Object.freeze(headers)},body:{value:Object.freeze(body)}});
  return Object.freeze(request);
@@ -99,4 +115,9 @@ function classifyClearance(httpStatus,body,{environment}={}){
   return {...base,classification:'REJECTION_CANDIDATE',validation};
  return unknown('INCONSISTENT_RESPONSE_FIELDS');
 }
-module.exports={describe,describeHistoricalSandboxCompliance,prepare,classifyClearance,parseValidation,SANDBOX_DEACTIVATION};
+function documentedReportingDuplicate(body){
+ if(!body||Object.keys(body).length!==2||!Object.hasOwn(body,'validationResults')||!Object.hasOwn(body,'reportingStatus'))return false;
+ const v=body.validationResults,e=v?.errorMessages;
+ return body.reportingStatus==='NOT_REPORTED'&&v?.status==='ERROR'&&Object.keys(v).length===4&&Array.isArray(v.infoMessages)&&!v.infoMessages.length&&Array.isArray(v.warningMessages)&&!v.warningMessages.length&&Array.isArray(e)&&e.length===1&&e[0]&&Object.keys(e[0]).length===5&&e[0].type==='ERROR'&&e[0].status==='ERROR'&&e[0].code===null&&e[0].category===null&&e[0].message==='Invoice was already Reported successfully earlier.';
+}
+module.exports={documentedReportingDuplicate,describe,describeHistoricalSandboxCompliance,prepare,classifyClearance,parseValidation,SANDBOX_DEACTIVATION,requestId};
