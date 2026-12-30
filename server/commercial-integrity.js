@@ -203,7 +203,10 @@ function transitionCommercial(next,old){
    }
  }
  // Protect the immutable evidence actually used by an uncredited posted invoice.
- for(const i of ls(old,'invoices'))if(!i.creditedBy&&ls(next,'invoices').some(x=>x.id===i.id&&!x.creditedBy))for(const a of arr(i.fulfillment)){
+ // Exact same membership test, once per revision instead of scanning/copying
+ // the entire invoice collection for every previously issued invoice.
+ const stillUncredited=new Set(ls(next,'invoices').filter(x=>!x.creditedBy).map(x=>x.id));
+ for(const i of ls(old,'invoices'))if(!i.creditedBy&&stillUncredited.has(i.id))for(const a of arr(i.fulfillment)){
    const prev=ls(old,a.kind==='dn'?'deliveryNotes':'customerTimesheets').find(x=>x.id===a.id),n=ls(next,a.kind==='dn'?'deliveryNotes':'customerTimesheets').find(x=>x.id===a.id);
    const identity=x=>[x?.soId,x?.customerId,arr(x?.rows).map(r=>[r.soLineId,r.qty,r.day,r.desc,r.unit])];
    if(!n||!same(identity(prev),identity(n))||(a.kind==='dn'?!actual(n):n.status!=='approved'))add('commercial_evidence_locked',a.id,'Invoiced evidence cannot be undone or edited');

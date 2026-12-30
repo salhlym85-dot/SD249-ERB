@@ -49,6 +49,24 @@ class InvoiceFiles{
   if(R.cleanName(file.name)!==file.name||file.name.length>160)return 'The attached file name is not valid.';
   try{this.verified(s,file.name,file.size);}catch{return 'The attached file has not passed the current security checks.';}return '';
  }
+ /* Recheck the stored bytes on recovery, never use the upload-check cache. */
+ evidenceProblem(file){
+  if(!isDigest(file.digest)||!Number.isSafeInteger(file.size)||file.size<1||file.size>R.maximum.fileMB*R.MB)return 'Invalid external attachment reference';
+  const s=this.stored(file.digest);
+  if(!s)return 'External attachment content is missing';
+  if(s.size!==file.size||s.mime!==file.mime||R.types[R.extension(file.name||'')]!==s.mime)return 'External attachment metadata differs';
+  const count=this.db.one('SELECT COUNT(*) AS n FROM file_parts WHERE owner=?',s.digest);
+  const expected=Math.ceil(s.size/R.PART),h=createHash('sha256');
+  if(count?.n!==expected)return 'External attachment parts are missing or duplicated';
+  for(let i=0;i<expected;i++){
+   const row=this.db.one('SELECT value FROM file_parts WHERE owner=? AND idx=?',s.digest,i);
+   if(!row?.value)return 'External attachment part is missing';
+   const b=row.value instanceof ArrayBuffer?Buffer.from(row.value):Buffer.from(row.value.buffer,row.value.byteOffset,row.value.byteLength);
+   if(b.length!==Math.min(R.PART,s.size-i*R.PART))return 'External attachment part length differs';
+   h.update(b);
+  }
+  return h.digest('hex')===s.digest?'':'External attachment digest differs';
+ }
  /* ---- which revisions and archives use which file ---- */
  record(rev,next,old){
   const now=digestsOf(next),was=digestsOf(old);

@@ -241,7 +241,7 @@ function planYear(data,year,{at=new Date().toISOString(),by='',rev=0}={}){
  const liveBefore=bytes(data),liveAfter=bytes(result.live),archiveBytes=bytes(result.archive);
  const kept={},movedRecords=new Set(Object.values(result.archive.collections).flat());
  for(const n of graph.nodes){const d=recordDate(n.k,n.r);if(d&&d<=end&&!movedRecords.has(n.r))kept[n.k]=(kept[n.k]||0)+1;}
- const entry={year,through:end,archivedAt:at,archivedBy:by,summaryJeId:result.summary?.id||null,counts:result.archive.counts,kept,
+ const entry={archiveDigest:require('node:crypto').createHash('sha256').update(JSON.stringify(result.archive),'utf8').digest('hex'),year,through:end,archivedAt:at,archivedBy:by,summaryJeId:result.summary?.id||null,counts:result.archive.counts,kept,
   liveBytesBefore:liveBefore,liveBytesAfter:liveAfter+200,archiveBytes};
  result.live.archivedYears=[...arr(data.archivedYears),entry];
  return {live:result.live,archive:result.archive,entry,movedIds:movedIdSet(result.archive)};
