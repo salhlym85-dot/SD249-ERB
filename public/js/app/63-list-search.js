@@ -42,7 +42,9 @@ const lsPlain=(()=>{let box;const seen=new Map(),MAX=60000;return html=>{
 // columns: [{id,label,get(record),type?}] -> spec with the type of each column worked out from the records.
 function lsSpec(records,columns,{presets=[],text}={}){
   const cache=new Map(),val=(r,c)=>{let m=cache.get(r);if(!m){m={};cache.set(r,m);}return c.id in m?m[c.id]:(m[c.id]=String(c.get(r)??'').trim());};
-  const fields=columns.map(c=>({...c,type:c.type||lsTypeOf(records.map(r=>val(r,c)))}));
+  // Infer the type only when a custom filter or group/menu actually uses it.
+  // Default pagination must not compute every cell in the entire company.
+  const fields=columns.map(c=>{let type=c.type;return {...c,get type(){return type||(type=lsTypeOf(records.map(r=>val(r,c))));}};});
   const by=Object.fromEntries(fields.map(f=>[f.id,f]));
   return {fields,by,presets,value:(r,id)=>by[id]?val(r,by[id]):'',text:r=>((text?text(r)+' ':'')+fields.map(f=>val(r,f)).join(' ')).toLowerCase()};
 }
@@ -77,9 +79,11 @@ function lsTestCustom(value,type,op,want){
   return op==='not'?!a.includes(b):op==='is'?a===b:a.includes(b);
 }
 function lsMatch(f,spec,r){
-  const all=spec.text(r);
-  if(f.q.trim()&&!all.includes(f.q.trim().toLowerCase()))return false;
-  if(f.text.length&&!f.text.some(t=>all.includes(t.toLowerCase())))return false;
+  const q=f.q.trim().toLowerCase();
+  if(q||f.text.length){const all=spec.text(r);
+    if(q&&!all.includes(q))return false;
+    if(f.text.length&&!f.text.some(t=>all.includes(t.toLowerCase())))return false;
+  }
   // Within one field any ticked value will do; different fields must all agree (as Odoo does).
   for(const [id,list] of Object.entries(f.values))if(list.length&&spec.by[id]&&!list.includes(spec.value(r,id)))return false;
   for(const [id,list] of Object.entries(f.periods))if(list.length&&spec.by[id]&&!list.some(p=>lsInPeriod(spec.value(r,id),p)))return false;
@@ -196,7 +200,7 @@ function lsPanelHtml(key,spec,records){
 function lsBar(key,spec,records,refresh,placeholder){
   const s=lsState(key);lsReg[key]={spec,records,refresh,placeholder};
   const f=s.f,quick=lsQuick(spec,records,f),used=f.presets.length+f.custom.length+Object.values(f.values).reduce((n,l)=>n+l.length,0)+Object.values(f.periods).reduce((n,l)=>n+l.length,0)+lsActiveGroups(f,spec).length;
-  const count=x=>records.filter(r=>x.act==='preset'?spec.presets.find(p=>p.id===x.a).test(r):spec.value(r,x.a)===x.v).length;
+  const count=x=>{const p=x.act==='preset'?spec.presets.find(p=>p.id===x.a):null;let n=0;for(const r of records)if(p?p.test(r):spec.value(r,x.a)===x.v)n++;return n;};
   const all=!f.presets.length&&!f.values.status;
   const tabs=quick.length?`<div class="ls-quick" role="group" aria-label="${esc(lsT('Quick filters','تصفية سريعة'))}"><button type="button" class="ls-all${all?' on':''}" data-ls="all" data-ls-key="${esc(key)}">${esc(lsT('All','الكل'))}<span class="ls-num">${records.length}</span></button>${quick.map(x=>`<button type="button" aria-pressed="${x.on}" data-ls="${x.act}" data-ls-key="${esc(key)}" data-a="${esc(x.a)}" data-v="${esc(x.v)}">${esc(x.label)}<span class="ls-num">${count(x)}</span></button>`).join('')}</div>`:'';
   return `<div class="ls" data-ls-bar="${esc(key)}"><div class="ls-row"><div class="od-search ls-box">${lsIcon(LS_SEARCH)}${lsChips(key,spec,f)}<input type="search" data-ls-q data-ls-key="${esc(key)}" value="${esc(f.q)}" placeholder="${esc(placeholder||lsT('Search…','بحث…'))}" aria-label="${esc(placeholder||lsT('Search','بحث'))}" autocomplete="off"></div>${spec.plain?'':`<button type="button" class="ls-toggle" data-ls="menu" data-ls-key="${esc(key)}" aria-haspopup="menu" aria-expanded="${s.menu}">${lsIcon(LS_SLIDERS)}${esc(lsT('Filters','تصفية'))}${used?` <span class="ls-n">${used}</span>`:''}</button>`}</div>${tabs}${s.menu&&!spec.plain?lsPanelHtml(key,spec,records):''}</div>`;

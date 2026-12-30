@@ -43,7 +43,23 @@ try{
  r=await api('years','GET',undefined,admin);assert.equal(r.body.years[0].stored,true);
  r=await api('years/2025','GET',undefined,admin);assert.deepEqual(r.body.collections.invoices.map(x=>x.id),['INV-1']);
  r=await api('years/2025/archive','POST',{baseRev:(await api('data','GET',undefined,admin)).body.rev},admin);assert.equal(r.status,409,'a year is archived once');
+ const same=(await api('data','GET',undefined,admin)).body;
+ const accepted=await api('data','PUT',{baseRev:same.rev,data:same.data},admin);
+ assert.equal(accepted.status,200,JSON.stringify(accepted.body));
+ console.log('PASS matching archive index and evidence allows legitimate full replacement');
  const now=(await api('data','GET',undefined,admin)).body;
+ // Legacy archive metadata had no SHA field. Verify real stored archive bytes,
+ // counts and identity; never accept a different archive in the same year.
+ const verify=(await import('../server/restore-evidence.js')).default;
+ const legacy=structuredClone(now.data);delete legacy.archivedYears[0].archiveDigest;
+ assert.doesNotThrow(()=>verify.verify(legacy,legacy,{readYear:y=>h.engine.store.loadYear(y),files:h.engine.store.files}));
+ const wrong=structuredClone(legacy);wrong.archivedYears[0].archivedAt='2001-01-01';
+ assert.throws(()=>verify.verify(wrong,legacy,{readYear:y=>h.engine.store.loadYear(y),files:h.engine.store.files}),/Restore refused/);
+ console.log('PASS legacy archive without SHA is verified against existing payload and mismatched identity denied');
+ const mismatched=structuredClone(now.data);mismatched.archivedYears[0].archiveDigest='0'.repeat(64);
+ assert.equal((await api('data','PUT',{baseRev:now.rev,data:mismatched},admin)).status,422);
+ assert.deepEqual((await api('data','GET',undefined,admin)).body,now);
+ console.log('PASS mismatched archive digest leaves state unchanged');
  r=await api('years/2025/restore','POST',{baseRev:now.rev},admin);assert.equal(r.status,200,JSON.stringify(r.body));
  const back=(await api('data','GET',undefined,admin)).body.data;
  assert.deepEqual(balances(back),balances(before.data));
@@ -51,4 +67,13 @@ try{
  assert.ok(!back.journal.some(e=>e.id==='ARCH-2025')&&!back.archivedYears);
  assert.equal((await api('years/2025','GET',undefined,admin)).status,404,'restored year is no longer archived');
  console.log('PASS free engine reads and restores the archive');
+ const final=(await api('data','GET',undefined,admin)).body;
+ for(const [route,method,body] of [
+  ['restore','POST',{baseRev:final.rev,file:'rev-00000002.json.gz'}],
+  ['data','PUT',{baseRev:final.rev,data:after}]
+ ]){
+  const denied=await api(route,method,body,admin);assert.equal(denied.status,422,JSON.stringify(denied.body));
+  assert.deepEqual((await api('data','GET',undefined,admin)).body,final,'failed restore leaves revision and company data unchanged');
+ }
+ console.log('PASS missing historical archive cannot replace live records');
 }finally{h.close?.();fs.rmSync(tmp,{recursive:true,force:true});}

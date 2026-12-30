@@ -144,6 +144,17 @@ try{
  const FS=h.engine.store.files,has=d=>!!FS.stored(d),later=Date.now()+2*86400000,revs=()=>h.engine.store.rows('SELECT rev FROM snapshots').map(r=>r.rev);
  h.storage.db.exec('UPDATE file_store SET created=0');const pic=sha(img);assert.ok(has(pic));const s4=await start(big(2*R.MB,9),'left.png');await api('files/upload/'+s4.id+'/0','PUT',big(2*R.MB,9).subarray(0,R.MB),sales);
  FS.sweep(revs(),later);assert.ok(!has(pic),'checked but never attached');assert.ok(has(full.digest),'kept while an earlier revision uses it');assert.equal(q('SELECT COUNT(*) AS n FROM file_uploads').n,0);assert.equal(q("SELECT COUNT(*) AS n FROM file_parts WHERE owner='"+s4.id+"'").n,0);
+ const beforeRestore=await data(admin);
+ const damaged=Buffer.from(pdf);damaged[0]^=1;
+ db.prepare('UPDATE file_parts SET value=? WHERE owner=? AND idx=0').run(damaged,a1.digest);
+ const restoreFile='rev-'+String(revWith).padStart(8,'0')+'.json.gz';
+ await api('restore','POST',{baseRev:beforeRestore.rev,file:restoreFile},admin,422);
+ assert.deepEqual(await data(admin),beforeRestore);
+ db.prepare('UPDATE file_parts SET value=? WHERE owner=? AND idx=0').run(pdf,a1.digest);
+ const missing=structuredClone(beforeRestore.data);missing.invAttachments[0].digest='0'.repeat(64);
+ await api('data','PUT',{baseRev:beforeRestore.rev,data:missing},admin,422);
+ assert.deepEqual(await data(admin),beforeRestore);
+ pass('restore refuses missing or corrupted external file evidence and preserves the revision');
  await api('restore','POST',{baseRev:(await data(admin)).rev,file:'rev-'+String(revWith).padStart(8,'0')+'.json.gz'},admin);assert.equal((await req('files/item/'+a2.id,'GET',undefined,sales)).status,200,'an earlier revision brings its files back');
  await save([a1]);FS.sweep([(await data(admin)).rev],later);assert.ok(!has(full.digest),'removed once no kept revision uses it');assert.ok(has(ok.digest));
  FS.year(2026,{collections:{invAttachments:[a1]}});FS.sweep([],later);await save([]);FS.sweep([(await data(admin)).rev],later);assert.ok(has(ok.digest),'an archived year keeps its files');FS.year(2026,null);await save([a1]);

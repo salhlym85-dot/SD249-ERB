@@ -31,7 +31,7 @@ const jobs={
 // An Employee login is self-service only: no company section at all. Both servers refuse every other route.
 const isEmployee=u=>u?.role==='employee';
 function employeeRoute(method,route){
- return method==='GET'&&(['status','me','self/profile','self/attendance','self/documents'].includes(route)||/^self\/documents\/[A-Za-z0-9_.-]{1,200}$/.test(route))||method==='POST'&&['login','logout','password'].includes(route);
+ return method==='GET'&&(['status','me','bootstrap','self/profile','self/attendance','self/documents'].includes(route)||/^self\/documents\/[A-Za-z0-9_.-]{1,200}$/.test(route))||method==='POST'&&['login','logout','password'].includes(route);
 }
 const employeeList=data=>Array.isArray(data?.employees)?data.employees.filter(e=>e&&typeof e==='object'):[];
 const employeeChoices=data=>employeeList(data).map(e=>({id:e.id,no:e.no||'',name:e.name||'',active:e.status==='active'}));

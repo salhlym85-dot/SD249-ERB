@@ -55,6 +55,8 @@ function revoke(username,except){for(const [id,s] of sessions)if(s.username===us
 const hashPw=Passwords.hashPassword,checkPw=Passwords.verifyPassword;
 const Integrity=require('./integrity');
 const YearArchive=require('./year-archive');
+const RestoreEvidence=require('./restore-evidence');
+function readRestoreYear(y){const p=path.join(DATA,'years',y+'.json.gz');return fs.existsSync(p)?JSON.parse(zlib.gunzipSync(fs.readFileSync(p)).toString('utf8')):null;}
 const {FiscalStore}=require('./zatca-store');
 const ZatcaPreflight=require('./zatca-erp-preflight');
 const ZatcaPreflightXml=require('./zatca-preflight-xml');
@@ -257,7 +259,15 @@ async function api(req,res,route){
     try{return send(res,409,zatcaFiscalStore().customerArtifact(fiscalArtifact[1],fiscalArtifact[2],fiscalArtifact[3]));}catch(e){if([400,404,409,422].includes(e.code))return send(res,e.code,{error:e.message});throw e;}
   }
   if(route==='zatca/status'&&method==='GET'){if(!need('admin'))return;await writing;const fresh=sessionUser(req);if(!fresh)return send(res,401,{error:'Session expired'});if(fresh.u.role!=='admin')return send(res,403,{error:'Administrator only'});return send(res,200,zatcaFiscalStore().diagnostics());}
-  if(route==='status'&&method==='GET') return send(res,200,{cloud:true,needsSetup:users.length===0,version:2,setupTokenRequired:PROD});
+  const startupStatus=()=>({cloud:true,needsSetup:users.length===0,version:2,setupTokenRequired:PROD});
+  if(route==='status'&&method==='GET') return send(res,200,startupStatus());
+  if(route==='bootstrap'&&method==='GET'){
+    if(!me)return send(res,401,{...startupStatus(),error:'Please sign in'});
+    await writing;const fresh=sessionUser(req);
+    if(!fresh)return send(res,401,{...startupStatus(),error:'Session expired'});
+    const data=committed.data,user=Access.workspaceUser(fresh.u,data);
+    return send(res,200,{...startupStatus(),user:pub(user),...(user.role==='employee'?{}:{rev:data?meta.rev:0,data:Access.project(data,user),savedBy:meta.savedBy,savedAt:meta.savedAt})});
+  }
 
   if(route==='setup'&&method==='POST'){
     if(users.length) return send(res,409,{error:'The administrator already exists. Please sign in.'});
@@ -359,6 +369,7 @@ async function api(req,res,route){
     writing=writing.then(async()=>{                                   // one save at a time
       if(!sessionUser(req)||me.role!=='admin'){out=[403,{error:'Administrator access required'}];return;}
       if(Number(b.baseRev)!==meta.rev){ out=[409,{error:'Newer data exists on the server',rev:meta.rev,savedBy:meta.savedBy,savedAt:meta.savedAt}]; return; }
+      RestoreEvidence.verify(b.data,committed.data,{readYear:readRestoreYear,files:invoiceFiles()});
       const m=await storeData(b.data,me,b.note,true); security('company_data_replaced',me.username,'company','revision '+m.rev); out=[200,{rev:m.rev,savedAt:m.savedAt}];
     }).catch(e=>{ out=e.code===422?[422,{error:e.message,issues:e.issues}]:[500,{error:'Could not save: '+e.message}]; });
     await writing; return send(res,out[0],out[1]); }
@@ -409,6 +420,7 @@ async function api(req,res,route){
           catch(e){try{fs.unlinkSync(yearFile(year))}catch{}throw e;}
         }else{
           const archive=readYear(year);if(!archive){out=[404,{error:'The archive file for this year is missing'}];return;}
+          RestoreEvidence.verify(committed.data,committed.data,{readYear:y=>y===year?archive:readYear(y),files:invoiceFiles()});
           const {live,movedIds}=YearArchive.restoreYear(committed.data,archive);
           const m=await storeData(live,me,'Restored archived year '+year,false,{locks:false,guardUser:null,archived:movedIds});
           try{fs.renameSync(yearFile(year),path.join(yearDir,year+'.restored-'+Date.now()+'.json.gz'))}catch(e){console.error('year archive rename',e.message)}
@@ -486,7 +498,7 @@ async function api(req,res,route){
     const name=String(b.file||''); if(!/^(rev-\d{8}|\d{4}-\d{2}-\d{2})\.json\.gz$/.test(name)) return send(res,400,{error:'Choose a history file'});
     const p=path.join(name.startsWith('rev-')?F.hist:F.daily,name); if(!fs.existsSync(p)) return send(res,404,{error:'Not found'});
     const data=JSON.parse(zlib.gunzipSync(fs.readFileSync(p)).toString('utf8')); if(!validData(data)) return send(res,400,{error:'That file is not valid ERP data'});
-    let m,denied=false,restoreError;writing=writing.then(async()=>{if(!sessionUser(req)||me.role!=='admin'){denied=true;return;}m=await storeData(data,me,'restored from '+name,true);}).catch(e=>{restoreError=e;if(e.code!==422)console.error(e);});await writing;if(denied)return send(res,403,{error:'Administrator access required'});if(restoreError?.code===422)return send(res,422,{error:restoreError.message,issues:restoreError.issues});if(!m)return send(res,500,{error:'Restore failed'});security('restore',me.username,name);
+    let m,denied=false,restoreError;writing=writing.then(async()=>{if(!sessionUser(req)||me.role!=='admin'){denied=true;return;}RestoreEvidence.verify(data,committed.data,{readYear:readRestoreYear,files:invoiceFiles()});m=await storeData(data,me,'restored from '+name,true);}).catch(e=>{restoreError=e;if(e.code!==422)console.error(e);});await writing;if(denied)return send(res,403,{error:'Administrator access required'});if(restoreError?.code===422)return send(res,422,{error:restoreError.message,issues:restoreError.issues});if(!m)return send(res,500,{error:'Restore failed'});security('restore',me.username,name);
     return send(res,200,{rev:m.rev,restoredFrom:name}); }
   return send(res,404,{error:'Unknown API route'});
 }

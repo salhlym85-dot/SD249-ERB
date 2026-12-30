@@ -216,18 +216,27 @@
   }
   /* ---------- start ---------- */
   async function start(localBoot){
-    let s;
+    let s,ready=false,signedOut=false;
     if(location.protocol==='file:')return localBoot();
-    try{s=await call('status');}catch(e){modal(("<h2>"+ERPText.markupLabel("Server unavailable")+"</h2><p>"+ERPText.markupLabel("Connect to the ERP server to sign in.")+"</p><button onclick=\"location.reload()\">"+ERPText.markupLabel("Retry")+"</button>"));return;}
+    try{
+      // Compatible with older servers/expired sessions. Only use the authenticated
+      // result when the server confirms the company projection and user together.
+      const boot=await call('bootstrap').catch(()=>null);
+      ready=!!(boot?.ok&&boot.body.cloud&&boot.body.user&&(boot.body.user.role==='employee'||Object.hasOwn(boot.body,'data')));
+      // A current server includes only the already-public status fields with a
+      // 401. This avoids another status/me request on a confirmed signed-out start.
+      signedOut=!!(boot?.status===401&&boot.body.cloud&&typeof boot.body.needsSetup==='boolean'&&!boot.body.user&&!Object.hasOwn(boot.body,'data'));
+      s=ready?boot:signedOut?{...boot,ok:true}:await call('status');
+    }catch(e){modal(("<h2>"+ERPText.markupLabel("Server unavailable")+"</h2><p>"+ERPText.markupLabel("Connect to the ERP server to sign in.")+"</p><button onclick=\"location.reload()\">"+ERPText.markupLabel("Retry")+"</button>"));return;}
     if(!s.ok||!s.body.cloud){modal(("<h2>"+ERPText.markupLabel("ERP server required")+"</h2><p>"+ERPText.markupLabel("Run the Node.js server. Static hosting does not provide secure access.")+"</p>"));return;}            // no ERP server: offline edition
     st.freeHosting=s.body.freeHosting===true;st.pollAfterMs=st.freeHosting?Math.max(30000,Math.min(120000,Number(s.body.pollAfterMs)||45000)):10000;
     window.ERPCloud.active=true;
     try{
-      let me=s.body.needsSetup?await askSetup(s.body.setupTokenRequired):(await call('me')).body.user;
+      let me=ready?s.body.user:s.body.needsSetup?await askSetup(s.body.setupTokenRequired):signedOut?null:(await call('me')).body.user;
       if(!me) me=await askLogin();
       if(me.role==='employee'){st.user=me;await window.ERPSelf.show(me,call);return;}
       st.user=me; st.readOnly=!Object.keys(Access.modules).some(m=>Access.can(me,m,'write'));
-      let d=await call('data');
+      let d=ready?s:await call('data');
       if(d.status===401){st.user=me=await askLogin();if(me.role==='employee'){await window.ERPSelf.show(me,call);return;}st.readOnly=!Object.keys(Access.modules).some(m=>Access.can(me,m,'write'));d=await call('data');}
       if(!d.ok)throw Error(d.body.error||'Data unavailable');
       let data=d.body.data; st.rev=d.body.rev||0;

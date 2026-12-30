@@ -14,6 +14,7 @@ import purchaseApproval from '../server/purchase-approval.js';
 import attachments from '../server/document-attachments.js';
 import Files from '../server/invoice-files.js';
 import YearArchive from '../server/year-archive.js';
+import RestoreEvidence from '../server/restore-evidence.js';
 import AccountingReset from '../server/accounting-reset.js';
 import ZatcaStore from '../server/zatca-store.js';
 import ZatcaAdvanceReservation from '../server/zatca-advance-reservation.js';
@@ -382,7 +383,15 @@ export class ErpEngine{
     try{return response(409,S.zatca.customerArtifact(fiscalArtifact[1],fiscalArtifact[2],fiscalArtifact[3]));}catch(e){if([400,404,409,422].includes(e.code))return fail(e.code,e.message);throw e;}
    }
    if(route==='zatca/status'&&method==='GET'){const x=need('admin');if(x)return x;if(recheck().role!=='admin')return fail(403,'Administrator only');return response(200,S.zatca.diagnostics());}
-   if(route==='status'&&method==='GET')return response(200,{cloud:true,version:2,needsSetup:S.countUsers()===0,setupTokenRequired:true,freeHosting:true,authKdf:'scrypt-32768-8-3',pollAfterMs:45000,maxDataBytes:LIMITS.dataBytes});
+   const startupStatus=()=>({cloud:true,version:2,needsSetup:S.countUsers()===0,setupTokenRequired:true,freeHosting:true,authKdf:'scrypt-32768-8-3',pollAfterMs:45000,maxDataBytes:LIMITS.dataBytes});
+   if(route==='status'&&method==='GET')return response(200,startupStatus());
+   // A single actor-serialized snapshot supplies both permissions and data. Never send
+   // company data to the employee portal or to an unauthenticated browser.
+   if(route==='bootstrap'&&method==='GET'){
+    if(!me)return response(401,{...startupStatus(),error:'Please sign in'});
+    const old=S.current(),user=Access.workspaceUser(recheck(),old.data);
+    return response(200,{...startupStatus(),user:publicUser(user),...(user.role==='employee'?{}:{rev:old.meta.rev,data:Access.project(old.data,user),savedBy:old.meta.savedBy,savedAt:old.meta.savedAt})});
+   }
    if(route==='setup'&&method==='POST'){
     phase='setup.check-existing';
     if(S.countUsers())return fail(409,'Administrator already exists. Please sign in.');
@@ -520,7 +529,7 @@ export class ErpEngine{
     if(method==='PUT'&&me.role!=='admin')return fail(403,'Administrator only');
     const old=S.current();
     if(!Number.isSafeInteger(b.baseRev)||b.baseRev!==old.meta.rev)return fail(409,'Newer data exists on the server',old.meta);
-    if(method==='PUT'){const m=S.commit(b.data,old,me,b.note,{strict:true,event:'company_data_replaced'});return response(200,{rev:m.rev,savedAt:m.savedAt})}
+    if(method==='PUT'){RestoreEvidence.verify(b.data,old.data,{readYear:y=>S.loadYear(y),files:S.files});const m=S.commit(b.data,old,me,b.note,{strict:true,event:'company_data_replaced'});return response(200,{rev:m.rev,savedAt:m.savedAt})}
     if(!old.data)return fail(409,'Company must be initialized by an administrator');
     let patch;try{patch=Access.expandRows(b.rows?Access.project(old.data,me):null,b,text=>createHash('sha256').update(text).digest('hex'))}catch(e){return e.rowsBase?response(409,{error:e.message,code:'rows_base'}):fail(400,e.message)}
     let result;try{result=Access.apply(old.data,me,patch)}catch(e){S.audit('write_denied',me.username,'company',e.message);return fail(403,e.message)}
@@ -553,6 +562,7 @@ export class ErpEngine{
       return response(200,{rev:m.rev,entry:plan.entry});
      }
      const archive=S.loadYear(year);if(!archive)return fail(404,'The archive for this year is missing');
+     RestoreEvidence.verify(old.data,old.data,{readYear:y=>y===year?archive:S.loadYear(y),files:S.files});
      const {live,movedIds}=YearArchive.restoreYear(old.data,archive);
      const m=S.commit(live,old,me,'Restored archived year '+year,{event:'year_restored',locks:false,guardUser:null,archived:movedIds});
      S.deleteYear(year);
@@ -616,6 +626,7 @@ export class ErpEngine{
     const x=need('admin');if(x)return x;const b=await input();me=recheck();if(me.role!=='admin')return fail(403,'Administrator only');
     const old=S.current();if(!Number.isSafeInteger(b.baseRev)||b.baseRev!==old.meta.rev)return fail(409,'Newer data exists. Refresh the backup list before restoring.',old.meta);
     const name=String(b.file||''),data=S.backup(name);if(!data)return fail(404,'Backup not found');
+    RestoreEvidence.verify(data,old.data,{readYear:y=>S.loadYear(y),files:S.files});
     const m=S.commit(data,old,me,'restored from '+name,{strict:true,event:'restore'});return response(200,{rev:m.rev,restoredFrom:name});
    }
    return fail(404,'Unknown API route');

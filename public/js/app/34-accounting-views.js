@@ -13,6 +13,33 @@ const avMoney=n=>fmt(n)+' '+avT('SAR','ر.س');
 const avUser=()=>window.ERPCloud?.state?.user?.name||window.ERPCloud?.state?.user?.username||'';
 const avJe=id=>(S.journal||[]).find(j=>j.id===id)||(S.jeDrafts||[]).find(j=>j.id===id);
 const avPartner=(kind,id)=>(kind==='in'?S.customers:S.suppliers).find(x=>x.id===id)||{};
+// A read-only rendering scope: today's live S is authoritative. Never keep calculated
+// balances or partner indexes across renders, a save, reload, permissions change or logout.
+let avRead=null;
+function avReadScope(fn){
+  if(avRead)return fn();
+  avRead={balances:new Map(),indexes:new Map()};
+  try{return fn();}finally{avRead=null;}
+}
+function avLookup(key,id){
+  const records=S[key]||[];
+  if(!avRead)return records.find(x=>x.id===id);
+  let index=avRead.indexes.get(key);
+  if(!index){index=new Map();for(const row of records)if(!index.has(row.id))index.set(row.id,row);avRead.indexes.set(key,index);}
+  return index.get(id);
+}
+function avInvoiceBalance(inv){
+  if(!avRead)return invCalc(inv);
+  const cache=avRead.balances;
+  if(!cache.has(inv))cache.set(inv,invCalc(inv));
+  return cache.get(inv);
+}
+const avCustomerName=r=>avLookup('customers',r.rec.customerId||avLookup('salesOrders',r.rec.soId)?.customerId)?.name||'';
+function avJournalPartner(e){
+  const l=e.lines.find(x=>x.partner);
+  return l?(avLookup('customers',l.partner)||avLookup('suppliers',l.partner))?.name||'':'';
+}
+
 const avPill=(st)=>!st[0]?'':`<span class="so-pill so-${st[2]}">● ${esc(avT(st[0],st[1]))}</span>`;
 const AV_OVERDUE=['Overdue','متأخرة','bad'],AV_PAID=['Paid','مدفوعة','ok'],AV_PART=['Partly paid','مدفوعة جزئياً','warn'],AV_POSTED=['Posted','مرحّلة','grey'],AV_DRAFT=['Draft','مسودة','grey'],AV_REVIEW=['Waiting approval','بانتظار الاعتماد','warn'];
 
@@ -26,8 +53,9 @@ function avFiltered(k,cfg){
   return {all,spec,rows:all.filter(r=>(!cfg.filterFn||cfg.filterFn(r,s))&&lsMatch(f,spec,r))};
 }
 // Record views (contracts, customers, fleet …) pass their own short list with no columns: nothing to search there.
-function avRows(k,cfg=AV[k]){return cfg.cols?avFiltered(k,cfg).rows:cfg.rows();}
-function avList(k,cfg,top=''){
+function avRows(k,cfg=AV[k]){return avReadScope(()=>cfg.cols?avFiltered(k,cfg).rows:cfg.rows());}
+function avList(k,cfg,top=''){return avReadScope(()=>avListHtml(k,cfg,top));}
+function avListHtml(k,cfg,top=''){
   const s=avState(k);
   const {all,spec,rows}=avFiltered(k,cfg),grouped=lsActiveGroups(lsState(k).f,spec).length>0;
   // Filtering starts again at the first page.
@@ -240,20 +268,20 @@ const avInvLines=r=>(r.lines||[]).map(l=>({...l,net:avNum(l.net??avNum(l.qty)*av
 function avInvStatus(r){
   if(r.kind==='draft')return r.rec.status==='review'?AV_REVIEW:AV_DRAFT;
   const i=r.rec;if(i.creditedBy)return ['Credited','مُشعَر دائن','blue'];
-  const c=invCalc(i);if(c.status==='credited')return ['Credited','مُشعَر دائن','blue'];if(c.status==='credit')return ['Customer credit','رصيد دائن للعميل','blue'];if(c.out<=0.005)return AV_PAID;if(c.outTrade>0.005&&i.due<today())return AV_OVERDUE;return c.status==='partial'?AV_PART:AV_POSTED;
+  const c=avInvoiceBalance(i);if(c.status==='credited')return ['Credited','مُشعَر دائن','blue'];if(c.status==='credit')return ['Customer credit','رصيد دائن للعميل','blue'];if(c.out<=0.005)return AV_PAID;if(c.outTrade>0.005&&i.due<today())return AV_OVERDUE;return c.status==='partial'?AV_PART:AV_POSTED;
 }
 function avInvRows(){
   const drafts=[...(typeof invDrafts==='function'?invDrafts():[]).map(d=>({id:'d:'+d.id,kind:'draft',type:'so',rec:d})),...(typeof directInvDrafts==='function'?directInvDrafts():[]).map(d=>({id:'dd:'+d.id,kind:'draft',type:'direct',rec:d}))];
   return [...drafts.reverse(),...(S.invoices||[]).slice().reverse().map(i=>({id:i.id,kind:'inv',rec:i}))];
 }
-function avDraftTotal(r){try{const so=r.type==='so'?S.salesOrders.find(s=>s.id===r.rec.soId):null;const lines=so?so.lines.map(l=>({...l,qty:avNum(r.rec.qtys?.[l.id])})).filter(l=>l.qty>0):(r.rec.lines||[]);return calcLines(lines).total;}catch{return 0;}}
+function avDraftTotal(r){try{const so=r.type==='so'?avLookup('salesOrders',r.rec.soId):null;const lines=so?so.lines.map(l=>({...l,qty:avNum(r.rec.qtys?.[l.id])})).filter(l=>l.qty>0):(r.rec.lines||[]);return calcLines(lines).total;}catch{return 0;}}
 const avDraftFirst=(status)=>[{id:'draft',group:'state',en:'Draft',ar:'مسودة',test:r=>r.kind==='draft'&&status(r)!==AV_REVIEW},{id:'review',group:'state',en:'Waiting approval',ar:'بانتظار الاعتماد',test:r=>status(r)===AV_REVIEW},{id:'posted',group:'state',en:'Posted',ar:'مرحّلة',test:r=>r.kind!=='draft'}];
 const avDue=(out,status)=>[{id:'topay',group:'pay',en:'To pay',ar:'للسداد',test:r=>r.kind!=='draft'&&out(r)>0.005},{id:'partly',group:'pay',en:'Partly paid',ar:'مدفوعة جزئياً',test:r=>status(r)===AV_PART},{id:'paid',group:'pay',en:'Paid',ar:'مدفوعة',test:r=>status(r)===AV_PAID},{id:'overdue',group:'pay',en:'Overdue',ar:'متأخرة',test:r=>status(r)===AV_OVERDUE}];
-const avInvCfg={presets:[...avDraftFirst(avInvStatus),...avDue(r=>r.rec.creditedBy?0:invCalc(r.rec).out,avInvStatus),{id:'credited',group:'pay',en:'Credited',ar:'ملغاة بإشعار دائن',test:r=>r.kind!=='draft'&&invCalc(r.rec).status==='credited'}],
-  more:[{id:'so',en:'Sales order',ar:'أمر البيع',get:r=>r.rec.soNo||S.salesOrders.find(s=>s.id===r.rec.soId)?.no||''},{id:'sp',en:'Salesperson',ar:'المندوب',get:r=>{const so=S.salesOrders.find(s=>s.id===r.rec.soId);return so&&typeof soPerson==='function'?soPerson(so)||'':'';}}],title:['Customer Invoices','فواتير العملاء'],empty:['No invoices yet','لا توجد فواتير بعد'],rows:avInvRows,status:avInvStatus,
-  text:r=>[r.rec.no,custName(r.rec.customerId||S.salesOrders.find(s=>s.id===r.rec.soId)?.customerId),r.rec.soNo].join(' '),
+const avInvCfg={presets:[...avDraftFirst(avInvStatus),...avDue(r=>r.rec.creditedBy?0:avInvoiceBalance(r.rec).out,avInvStatus),{id:'credited',group:'pay',en:'Credited',ar:'ملغاة بإشعار دائن',test:r=>r.kind!=='draft'&&avInvoiceBalance(r.rec).status==='credited'}],
+  more:[{id:'so',en:'Sales order',ar:'أمر البيع',get:r=>r.rec.soNo||avLookup('salesOrders',r.rec.soId)?.no||''},{id:'sp',en:'Salesperson',ar:'المندوب',get:r=>{const so=avLookup('salesOrders',r.rec.soId);return so&&typeof soPerson==='function'?soPerson(so)||'':'';}}],title:['Customer Invoices','فواتير العملاء'],empty:['No invoices yet','لا توجد فواتير بعد'],rows:avInvRows,status:avInvStatus,
+  text:r=>[r.rec.no,avCustomerName(r),r.rec.soNo].join(' '),
   newBtn:()=>erpModuleWrite('sales')||erpModuleWrite('accounting')?`<button type="button" class="${showing('inv')?'ghost':'pri'}" onclick="toggleNew('inv')">${esc(showing('inv')?avT('Close','إغلاق'):avT('New','جديد'))}</button>`:'',
-  cols:[['Number','الرقم',r=>`<b>${esc(r.kind==='draft'?avT('Draft','مسودة'):r.rec.no)}</b>${r.kind==='draft'?` <small class="muted">${esc(r.rec.no||'')}</small>`:''}`],['Customer','العميل',r=>esc(custName(r.rec.customerId||S.salesOrders.find(s=>s.id===r.rec.soId)?.customerId))],['Invoice Date','تاريخ الفاتورة',r=>esc(r.rec.date||'')],['Due Date','تاريخ الاستحقاق',r=>esc(r.rec.due||'—')],['Total','الإجمالي',r=>avMoney(r.kind==='draft'?avDraftTotal(r):r.rec.total),'n'],['Amount Due','المبلغ المستحق',r=>r.kind==='draft'?'—':avMoney(invCalc(r.rec).out),'n']]};
+  cols:[['Number','الرقم',r=>`<b>${esc(r.kind==='draft'?avT('Draft','مسودة'):r.rec.no)}</b>${r.kind==='draft'?` <small class="muted">${esc(r.rec.no||'')}</small>`:''}`],['Customer','العميل',r=>esc(avCustomerName(r))],['Invoice Date','تاريخ الفاتورة',r=>esc(r.rec.date||'')],['Due Date','تاريخ الاستحقاق',r=>esc(r.rec.due||'—')],['Total','الإجمالي',r=>avMoney(r.kind==='draft'?avDraftTotal(r):r.rec.total),'n'],['Amount Due','المبلغ المستحق',r=>r.kind==='draft'?'—':avMoney(avInvoiceBalance(r.rec).out),'n']]};
 function avInvoiceOpen(r){
   const k='inv',cfg=avInvCfg;
   if(r.kind==='draft'){
@@ -407,9 +435,9 @@ function avBillOpen(r){
 /* ---- Journal entries (sections 19 and 21.5) ---- */
 const avJeCfg={more:[{id:'rev',en:'Reversal',ar:'العكس',get:r=>r.rec.reversedBy?avT('Reversed','معكوس'):r.rec.reversalOf?avT('Reversing entry','قيد عكسي'):''}],title:['Journal entries','قيود اليومية'],empty:['No journal entries','لا توجد قيود'],
   rows:()=>(typeof jeRows==='function'?jeRows():[...(S.jeDrafts||[]),...(S.journal||[])]).map(e=>({id:e.id,rec:e})),
-  status:r=>r.rec.status==='draft'?AV_DRAFT:AV_POSTED,text:r=>[r.rec.id,r.rec.memo,typeof jePartnerName==='function'?jePartnerName(r.rec):'',typeof jrnName==='function'?jrnName(jrnOf(r.rec)):''].join(' '),
+  status:r=>r.rec.status==='draft'?AV_DRAFT:AV_POSTED,text:r=>[r.rec.id,r.rec.memo,avJournalPartner(r.rec),typeof jrnName==='function'?jrnName(jrnOf(r.rec)):''].join(' '),
   newBtn:()=>erpModuleWrite('accounting')?`<button type="button" onclick="newJournalEntry('')">${esc(avT('New entry','قيد جديد'))}</button>`:'',
-  cols:[['Date','التاريخ',r=>esc(r.rec.date||'')],['Number','الرقم',r=>`<b>${esc(r.rec.id)}</b>`],['Partner','الطرف',r=>esc(typeof jePartnerName==='function'?jePartnerName(r.rec):'')],['Reference','المرجع',r=>esc(r.rec.memo||'')],['Journal','الدفتر',r=>esc(typeof jrnName==='function'?jrnName(jrnOf(r.rec)):'')],['Total','الإجمالي',r=>fmt(r.rec.lines.reduce((s,l)=>s+avNum(l.debit),0)),'n']]};
+  cols:[['Date','التاريخ',r=>esc(r.rec.date||'')],['Number','الرقم',r=>`<b>${esc(r.rec.id)}</b>`],['Partner','الطرف',r=>esc(avJournalPartner(r.rec))],['Reference','المرجع',r=>esc(r.rec.memo||'')],['Journal','الدفتر',r=>esc(typeof jrnName==='function'?jrnName(jrnOf(r.rec)):'')],['Total','الإجمالي',r=>fmt(r.rec.lines.reduce((s,l)=>s+avNum(l.debit),0)),'n']]};
 const AV_SOURCE={INV:['inv',()=>S.invoices],CN:['cnl',()=>S.creditNotes],BILL:['bill',()=>S.bills],RCPT:['payin',()=>S.payments],PAY:['payout',()=>S.payments]};
 function avJeOpen(r){
   const e=r.rec,draftJe=e.status==='draft',manual=e.source==='JE',src=AV_SOURCE[e.source],doc=src&&src[1]().find(d=>d.jeId===e.id),acct=erpModuleWrite('accounting');
