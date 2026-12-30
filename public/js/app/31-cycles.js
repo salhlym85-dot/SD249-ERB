@@ -115,7 +115,7 @@ function vSalesFlow(){
  const orders=cyArr('salesOrders').filter(cyLive).slice().sort((a,b)=>String(b.date).localeCompare(String(a.date))||String(b.no).localeCompare(String(a.no)));
  const rows=orders.map(so=>{
   const invs=cyArr('invoices').filter(i=>i.soId===so.id&&!i.creditedBy);
-  const invoiced=invs.reduce((n,i)=>n+cyN(i.total),0),outstanding=invs.reduce((n,i)=>n+cyInvOut(i),0),collected=invoiced-outstanding;
+  const invoiced=invs.reduce((n,i)=>n+cyN(i.total)-CreditNotePolicy.totals(S,i).total,0),outstanding=invs.reduce((n,i)=>n+cyInvOut(i),0),collected=invoiced-outstanding;
   const dns=cyArr('deliveryNotes').filter(d=>d.soId===so.id&&cySafe(()=>g1DnSt(d),'')!=='cancelled'),ts=cyArr('customerTimesheets').filter(t=>t.soId===so.id&&cyLive(t));
   const service=so.kind==='service';
   let next,state='open';

@@ -16,6 +16,7 @@
    - restoreYear() puts the archive back exactly, without the summary entry. */
 const Integrity=require('./integrity.js');
 const Access=require('../public/js/access-policy.js');
+const CreditNotes=require('../public/js/credit-note-policy');
 
 const FORMAT='sumou-year-archive';
 const MOVABLE=['journal','invoices','creditNotes','bills','payments','advanceApplications','advanceRefunds','invAttachments','billAttachments','payAttachments',
@@ -62,8 +63,8 @@ function isOpen(k,r,data,end){
  switch(k){
   case 'invoices':{
    if(r.creditedBy)return r2(num(r.paidTrade)+num(r.paidRet)-num(r.refunded))>0.005;
-   const out=r2((num(r.total)-num(r.ret)-num(r.paidTrade))+(num(r.ret)-num(r.paidRet)));
-   return out>0.005;
+   const out=r2((num(r.total)-num(r.ret)-num(r.paidTrade))+(num(r.ret)-num(r.paidRet))-CreditNotes.totals(data,r).total+CreditNotes.refunds(r).total);
+   return Math.abs(out)>0.005;
   }
   // A bill whose goods are not all invoiced yet still holds the material cost the next invoice needs.
   case 'bills':return r2(num(r.total)-num(r.paid))>0.005||holdsCost(r,data);

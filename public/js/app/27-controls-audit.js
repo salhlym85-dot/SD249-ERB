@@ -57,7 +57,7 @@ function partnerNet(pid,codes){
   return r2(n);
 }
 // credit notes on paid invoices leave the receipts owed back to the customer
-function creditRefundable(inv){ if(inv?.localFiscalTestOnly&&Array.isArray(inv.fiscalRefunds)&&FiscalNoteReport.forInvoice(S,inv).length)return r2(Math.max(0,-invCalc(inv).out));return inv&&inv.creditedBy ? r2((inv.paidTrade+inv.paidRet)-(inv.refunded||0)) : 0; }
+function creditRefundable(inv){ if(inv?.localFiscalTestOnly&&Array.isArray(inv.fiscalRefunds)&&FiscalNoteReport.forInvoice(S,inv).length)return r2(Math.max(0,-invCalc(inv).out));if(inv&&CreditNotePolicy.notes(S,inv).length)return r2(Math.max(0,-invCalc(inv).out));return inv&&inv.creditedBy ? r2((inv.paidTrade+inv.paidRet)-(inv.refunded||0)) : 0; }
 function refundCredit(invId,{amount,date,account}){
   const inv=S.invoices.find(i=>i.id===invId); if(!inv) throw new Error('Invoice not found');
   if(inv.localFiscalTestOnly){
@@ -71,6 +71,17 @@ function refundCredit(invId,{amount,date,account}){
     const j=post(date,`Fiscal credit refund – ${inv.no}`,lines,'REF',bank.code);
     inv.fiscalRefundedTrade=r2(inv.fiscalRefundedTrade+trade);inv.fiscalRefundedRet=r2(inv.fiscalRefundedRet+retention);
     inv.fiscalRefunds.push({date,amount:amt,trade,retention,account,journal:bank.code,jeId:j.id});return inv;
+  }
+  if(CreditNotePolicy.notes(S,inv).length){
+    if(CreditNotePolicy.notes(S,inv).some(n=>n.date>date))throw Error('Refund date cannot precede the credit note');
+    const amt=r2(Number(amount)),max=creditRefundable(inv),c=invCalc(inv),bank=bankJournals().find(j=>j.account===String(account));
+    if(!(amt>0)||amt>max+.005)throw Error('Refund exceeds the verified customer credit');
+    if(!bank)throw Error('Choose a bank or cash journal');
+    const trade=r2(Math.min(amt,Math.max(0,-c.outTrade))),retention=r2(amt-trade);
+    if(retention>Math.max(0,-c.outRet)+.005)throw Error('Refund exceeds the retention credit');
+    const lines=[...(trade>0?[{account:'1200',debit:trade,partner:inv.customerId}]:[]),...(retention>0?[{account:'1210',debit:retention,partner:inv.customerId}]:[]),{account,credit:amt}];
+    const j=post(date,`Credit refund – ${inv.no}`,lines,'REF',bank.code);
+    inv.refunded=r2((inv.refunded||0)+amt);inv.refunds=[...(inv.refunds||[]),{mode:CreditNotePolicy.mode,date,amount:amt,trade,retention,account:String(account),jeId:j.id}];return inv;
   }
   if(!inv.creditedBy) throw new Error('Only a credited invoice can be refunded');
   const amt=r2(Number(amount)); if(!(amt>0)) throw new Error('Enter a positive refund amount');
@@ -162,7 +173,7 @@ function auditBooks(){
     if(Math.abs(exp-led)>0.005) supBad.push(`${s.name} (ledger ${fmt(-led)}, bills ${fmt(-exp)})`);
   });
   add('Supplier ledgers agree with bills and payments', !supBad.length, supBad.slice(0,5).join('; '));
-  const outV=r2(S.invoices.filter(i=>!i.creditedBy).reduce((s,i)=>s+i.vat+FiscalNoteReport.delta(S,i).vat,0)), inV=r2(S.bills.reduce((s,b)=>s+b.vat,0));
+  const outV=r2(S.invoices.filter(i=>!i.creditedBy).reduce((s,i)=>s+i.vat+FiscalNoteReport.delta(S,i).vat-CreditNotePolicy.totals(S,i).vat,0)), inV=r2(S.bills.reduce((s,b)=>s+b.vat,0));
   const total=kind=>r2(vatLedgerCodes(kind).reduce((v,c)=>v+balOf(m,c),0)),ledOut=total('output'),ledIn=total('input');
   add('VAT return reconciles to the VAT ledger (configured accounts)',
       Math.abs(outV-ledOut)<0.005&&Math.abs(inV-ledIn)<0.005, `output ${fmt(outV)} / ledger ${fmt(ledOut)}; input ${fmt(inV)} / ledger ${fmt(ledIn)}`);

@@ -194,7 +194,7 @@ function salesStats(){
     winRate:won.length+lost.length?Math.round(100*won.length/(won.length+lost.length)):null,
     orders:r2(S.salesOrders.filter(wfNotCancelled).reduce((a,s)=>a+(Number(s.total)||0),0)),orderN:S.salesOrders.filter(wfNotCancelled).length,
     toBill:r2(S.salesOrders.reduce((a,s)=>a+soToBill(s),0)),toBillN:S.salesOrders.filter(s=>s.lines.some(l=>wfReadySales(s,l)>0)).length,
-    collected:r2(invs.reduce((a,i)=>a+(Number(i.paidTrade)||0),0)),outstanding:r2(invs.reduce((a,i)=>a+invCalc(i).outTrade,0)),
+    collected:r2(invs.reduce((a,i)=>a+(Number(i.paidTrade)||0)-CreditNotePolicy.refunds(i).trade,0)),outstanding:r2(invs.reduce((a,i)=>a+invCalc(i).outTrade,0)),
     dnN:(S.deliveryNotes||[]).length,dnDone:(S.deliveryNotes||[]).filter(d=>['delivered','pod'].includes(d.status)).length,
     quotes:S.quotations.length};
 }

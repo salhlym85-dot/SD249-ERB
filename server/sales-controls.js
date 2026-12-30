@@ -1,6 +1,7 @@
 'use strict';
 
 const {canAction}=require('../public/js/access-policy.js');
+const CreditNotes=require('../public/js/credit-note-policy');
 const {extraCharge}=require('./commercial-integrity.js');
 const rows=(data,key)=>Array.isArray(data?.[key])?data[key].filter(Boolean):[];
 const byId=(data,key)=>new Map(rows(data,key).map(row=>[row.id,row]));
@@ -18,7 +19,7 @@ const sumLines=(lines,tax)=>money(lines.reduce((sum,line)=>{
  const net=money(num(line.qty)*num(line.price));
  return sum+net+(line.cat==='S'?money(net*tax):0);
 },0));
-const exposureFor=inv=>inv.creditedBy?0:Math.max(0,money(num(inv.total)-num(inv.paidTrade)-num(inv.paidRet)));
+const exposureFor=(data,inv)=>inv.creditedBy?0:Math.max(0,money(num(inv.total)-num(inv.paidTrade)-num(inv.paidRet)-CreditNotes.totals(data,inv).total+CreditNotes.refunds(inv).total));
 const lineTerms=line=>[line.id,line.itemId,line.qty,line.unit,line.price,line.cat,line.disc,line.listPrice];
 const commercialTerms=row=>JSON.stringify([row.customerId,row.total,rows(row,'lines').map(lineTerms)]);
 const deliveryTerms=row=>JSON.stringify([row.customerId,row.soId,rows(row,'rows').map(line=>[line.soLineId,line.qty])]);
@@ -72,7 +73,7 @@ function assessSalesChanges(next,old,user,today=new Date().toLocaleDateString('e
  }
  const salesOrders=byId(next,'salesOrders');
  for(const inv of rows(old,'invoices')){
-  const open=exposureFor(inv);
+  const open=exposureFor(old,inv);
   if(!open)continue;
   exposures.set(inv.customerId,money((exposures.get(inv.customerId)||0)+open));
   if(inv.due&&inv.due<today)overdue.add(inv.customerId);

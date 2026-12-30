@@ -1,11 +1,11 @@
 /* ---------- sales invoices (B2B standard / B2C simplified) ---------- */
 function invCalc(inv){
   if(inv.creditedBy) return {outTrade:0,outRet:0,out:0,status:'credited'};
-  const adjustment=FiscalNoteReport.delta(S,inv),refunded=FiscalNoteReport.refundDelta(inv),trade=r2(inv.total-inv.ret+adjustment.trade);
+  const adjustment=FiscalNoteReport.delta(S,inv),refunded=FiscalNoteReport.refundDelta(inv),ordinary=CreditNotePolicy.totals(S,inv),ordinaryRefund=CreditNotePolicy.refunds(inv),trade=r2(inv.total-(inv.ret||0)+adjustment.trade-ordinary.trade);
   const appliedAdvance=FiscalNoteReport.advanceApplied(S,inv);
-  const outTrade=r2(trade-inv.paidTrade-appliedAdvance+refunded.trade), outRet=r2(inv.ret+adjustment.retention-inv.paidRet+refunded.retention);
+  const outTrade=r2(trade-(inv.paidTrade||0)-appliedAdvance+refunded.trade+ordinaryRefund.trade), outRet=r2((inv.ret||0)+adjustment.retention-(inv.paidRet||0)+refunded.retention-ordinary.ret+ordinaryRefund.retention);
   const out=r2(outTrade+outRet);
-  return {outTrade,outRet,out,status:out<-.005&&adjustment.total!==0?'credit':out<=0.005?'paid':(inv.paidTrade+inv.paidRet+appliedAdvance>0?'partial':'open')};
+  return {outTrade,outRet,out,status:out<-.005&&(adjustment.total!==0||ordinary.total>0)?'credit':ordinary.total>0&&ordinary.total===inv.total?'credited':out<=0.005?'paid':(inv.paidTrade+inv.paidRet+appliedAdvance>0?'partial':'open')};
 }
 // direct posting: the typed lines become an in-memory order, so the same checks and posting run
 function directSO(customerId,lines){
@@ -176,6 +176,8 @@ function createCreditNote(invId,reason,opts={}){
   const inv=S.invoices.find(i=>i.id===invId); if(!inv) throw new Error('Invoice not found');
   if(inv.localFiscalTestOnly||FiscalNoteReport.forInvoice(S,inv).length)throw new Error('Fiscal invoices require the controlled correction workflow.');
   if(inv.creditedBy) throw new Error(`${inv.no} is already credited by ${inv.creditedBy}`);
+  if(opts.rows){return createFinancialCreditNote(inv,reason,opts);}
+  if(CreditNotePolicy.matching(S,inv).length)throw Error('This invoice has a financial correction; use the credit note window for the remaining amount.');
   // a paid invoice can be credited: its receipts become a customer credit, which is refunded with refundCredit()
   const why=String(reason||'').trim(); if(!why) throw new Error('A reason is required for a credit note');
   const day=opts.date||today();
@@ -193,6 +195,25 @@ function createCreditNote(invId,reason,opts={}){
   applyCreditStock(inv,day,irn);
   inv.creditedBy=irn;
   S.creditNotes.push({...doc,id:irn,no:irn,date:day,customerId:inv.customerId,jeId:cnJe.id,cogsJeId:cnCogsJe?.id||null});
+}
+
+// Ordinary financial corrections do not cancel the invoice, reopen delivered
+// quantities or assume goods came back. Physical returns are separate.
+function createFinancialCreditNote(inv,reason,opts){
+  const why=String(reason||'').trim(),note=String(opts.note||'').trim(),day=opts.date||today();
+  if(!why||why.length>200||note.length>500)throw Error('Enter a credit reason (up to 200 characters)');
+  const p=CreditNotePolicy.plan(S,inv,{date:day,rows:opts.rows});
+  const linked=S.journal.find(j=>j.id===inv.jeId);
+  if(!linked||linked.source!=='INV')throw Error('Original invoice journal is unavailable');
+  const irn=nextNo('CN',day);
+  const je=post(day,`Credit note against ${inv.no}`,CreditNotePolicy.journal(inv,p),'CN','',docJournalId(day,irn));
+  const doc=finalizeDoc({kind:'CN',subtype:inv.subtype,irn,origIrn:inv.no,originalInvoiceId:inv.id,
+    correctionMode:CreditNotePolicy.mode,reason:why,uuid:newUuid(),icv:S.icv+1,pih:S.lastHash,issueDate:day,issueTime:nowTime(),
+    seller:inv.seller,buyer:inv.buyer,lines:p.rows,net:p.net,vat:p.vat,total:p.total,byCat:p.byCat,ret:p.ret,retPct:p.retPct,...(note?{note}:{})});
+  S.icv=doc.icv;S.lastHash=doc.hash;
+  const saved={...doc,id:irn,no:irn,date:day,customerId:inv.customerId,jeId:je.id,cogsJeId:null};
+  S.creditNotes.push(saved);
+  return saved;
 }
 
 /* ---------- supplier bills (input VAT only with valid supplier VAT) ---------- */

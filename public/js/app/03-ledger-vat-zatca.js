@@ -36,7 +36,7 @@ function post(date,memo,lines,source='',journal='',keepId=''){
   S.journal.push(je); auditLog('post',je.id,`${source||'entry'} ${date} ${fmt(dr)}`); return je;
 }
 function issuedTaxJournal(id){
-  return [...(S.invoices||[]),...(S.creditNotes||[]),...FiscalNoteReport.rows(S)].some(doc=>doc.jeId===id||doc.cogsJeId===id||doc.localFiscalTestOnly&&[...(doc.payments||[]),...(doc.fiscalRefunds||[])].some(p=>p.jeId===id||p.paymentNo===id));
+  return [...(S.invoices||[]),...(S.creditNotes||[]),...FiscalNoteReport.rows(S)].some(doc=>doc.jeId===id||doc.cogsJeId===id||doc.localFiscalTestOnly&&[...(doc.payments||[]),...(doc.fiscalRefunds||[])].some(p=>p.jeId===id||p.paymentNo===id)||(doc.refunds||[]).some(r=>r.mode===CreditNotePolicy.mode&&r.jeId===id));
 }
 function sums(from,to){
   const m={};
@@ -132,7 +132,7 @@ function buildXml(doc,qr){
     const v=doc.byCat[c], first=doc.lines.find(l=>l.cat===c), reason=String(first?.reason||'').trim();
     const code=(reason.match(/^VATEX-[A-Z0-9-]+/)||[''])[0], text=reason.slice(code.length).trim();
     x+=`<cac:TaxSubtotal><cbc:TaxableAmount currencyID="SAR">${amt(v.taxable)}</cbc:TaxableAmount><cbc:TaxAmount currencyID="SAR">${amt(v.vat)}</cbc:TaxAmount>`
-      +`<cac:TaxCategory><cbc:ID>${c}</cbc:ID><cbc:Percent>${(CATRATE[c]*100).toFixed(2)}</cbc:Percent>`
+      +`<cac:TaxCategory><cbc:ID>${c}</cbc:ID><cbc:Percent>${(first?.taxPercent??CATRATE[c]*100).toFixed(2)}</cbc:Percent>`
       +(c!=='S'?`<cbc:TaxExemptionReasonCode>${esc(code)}</cbc:TaxExemptionReasonCode><cbc:TaxExemptionReason>${esc(text)}</cbc:TaxExemptionReason>`:'')
       +`<cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme></cac:TaxCategory></cac:TaxSubtotal>`;
   });
@@ -146,7 +146,7 @@ function buildXml(doc,qr){
     const unit=doc.xmlUnitVersion>=1?invoiceXmlUnit(l.unit):'EA';
     x+=`<cac:${lt}><cbc:ID>${i+1}</cbc:ID><cbc:${qt} unitCode="${unit}">${l.qty}</cbc:${qt}><cbc:LineExtensionAmount currencyID="SAR">${amt(l.net)}</cbc:LineExtensionAmount>`
       +`<cac:TaxTotal><cbc:TaxAmount currencyID="SAR">${amt(l.vat)}</cbc:TaxAmount><cbc:RoundingAmount currencyID="SAR">${amt(l.net+l.vat)}</cbc:RoundingAmount></cac:TaxTotal>`
-      +`<cac:Item><cbc:Name>${esc(l.descAr||l.desc)}</cbc:Name><cac:ClassifiedTaxCategory><cbc:ID>${l.cat}</cbc:ID><cbc:Percent>${(CATRATE[l.cat]*100).toFixed(2)}</cbc:Percent><cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme></cac:ClassifiedTaxCategory></cac:Item>`
+      +`<cac:Item><cbc:Name>${esc(l.descAr||l.desc)}</cbc:Name><cac:ClassifiedTaxCategory><cbc:ID>${l.cat}</cbc:ID><cbc:Percent>${(l.taxPercent??CATRATE[l.cat]*100).toFixed(2)}</cbc:Percent><cac:TaxScheme><cbc:ID>VAT</cbc:ID></cac:TaxScheme></cac:ClassifiedTaxCategory></cac:Item>`
       +`<cac:Price><cbc:PriceAmount currencyID="SAR">${amtP(l.price)}</cbc:PriceAmount></cac:Price></cac:${lt}>`;
   });
   return x+`</${root}>`;

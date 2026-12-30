@@ -48,7 +48,7 @@ let jePre='', jeFilter='';
 function blank(){
   return {jeDrafts:[],company:{nameEn:'Sumou Al Awael Company Ltd',nameAr:'شركة سمو الاوائل للمقاولات العامة',crn:'',vatNo:'',street:'',city:'',postal:'',phone:''},
           fyStart:`${new Date().getFullYear()}-01-01`,coa:DEFAULT_COA.map(a=>({...a})),
-          journal:[],journals:DEFAULT_JOURNALS.map(j=>({...j})),customers:[],suppliers:[],items:[],fleet:[],contracts:[],logs:[],settings:{shiftHours:10,lockDate:''},invoices:[],creditNotes:[],bills:[],assets:[],
+          journal:[],journals:DEFAULT_JOURNALS.map(j=>({...j})),customers:[],suppliers:[],items:[],fleet:[],contracts:[],logs:[],settings:{shiftHours:10,lockDate:''},invoices:[],creditNotes:[],creditNoteDrafts:[],bills:[],assets:[],
           quotations:[],customerPos:[],salesOrders:[],customerTimesheets:[],purchaseOrders:[],employees:[],leaves:[],payrolls:[],attendance:[],employeeLoans:[],employeeExpenses:[],eosSettlements:[],gosiRules:[],
           seq:{},icv:0,lastHash:INITIAL_PIH,bankRecons:[],partyRecons:[],costCenters:[],projects:[],budgets:[],recurringJournals:[],periodCloses:[],accountReviews:[],lineTags:{},calendarEvents:[]};
 }
