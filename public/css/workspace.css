@@ -552,3 +552,8 @@
 }
 .erp-workspace #app .stl-all{border-top:1px solid var(--line,#e3e6ef);border-radius:0 0 8px 8px;margin-top:4px}
 .erp-workspace #app .stl-body>.stl-head:not(:first-child){margin-top:10px}
+
+/* A delete button sits apart at the end of the actions (31 Dec 2026). */
+.erp-workspace #app .od-btns .av-danger{margin-inline-start:auto;color:#b42318;border-color:#f3c7c2}
+.erp-workspace #app .od-btns .av-danger:hover{background:#fef3f2}
+.erp-workspace #app .stl-users{width:100%;min-height:78vh;border:1px solid var(--line,#e3e6ef);border-radius:12px;background:#fff}

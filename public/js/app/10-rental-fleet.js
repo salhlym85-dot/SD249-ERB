@@ -380,7 +380,7 @@ function vFleet(){
     <select data-fleet-cat onchange="fleetFilter('cat',this.value)"><option value="">${esc(t('All types','كل الأنواع'))}</option>${cats.map(c=>`<option value="${esc(c)}" ${fv.cat===c?'selected':''}>${esc(ERPText.text(c))}</option>`).join('')}</select>
     <span class="muted" data-fleet-range>${list.length?`${fv.page*FLEET_PAGE+1}–${Math.min(list.length,(fv.page+1)*FLEET_PAGE)} ${esc(t('of','من'))} ${list.length}`:'0'}</span>
     <button type="button" class="ghost" ${fv.page?'':'disabled'} onclick="fleetFilter('page',${fv.page-1})" aria-label="${esc(t('Previous','السابق'))}">‹</button><button type="button" class="ghost" ${fv.page<pages-1?'':'disabled'} onclick="fleetFilter('page',${fv.page+1})" aria-label="${esc(t('Next','التالي'))}">›</button></div></div>`;
-  return `<h2>${ERPText.markupLabel("Fleet &amp; rate cards")}</h2>${rentalActions()}${directoryTransferBar('fleet')}
+  return `<h2>${ERPText.markupLabel("Fleet &amp; rate cards")}</h2>${rentalActions()}${typeof directoryIsAllowed==='function'&&directoryIsAllowed('fleet','write')?`<div class="directory-transfer-bar" data-transfer-directory="fleet"><button type="button" class="ghost" onclick="openDirectoryImport('fleet')">${directoryText('Import from file')}</button></div>`:''}
   ${writable?`<div class="card"><h3>${ERPText.text(edit?"Edit equipment unit":"Add equipment unit")}</h3>
     <form id="fleetUnitForm" onsubmit="return saveUnit(event)"><input type="hidden" name="unitId" value="${val("id")}"><div class="grid">
       <label>${ERPText.markupLabel("Unit code")}<input name="code" required placeholder="CR-150-01" value="${val("code")}"></label>
@@ -594,6 +594,9 @@ function openContractBilling(id){
  billUndo=[];billSel={...emptyRentalBill(),cid:id};go('hbill','rental');
 }
 function rentalActions(){
+ // The rental screens are reached from the menu; the extra links above each list (and the obsolete customer PO link)
+ // were removed (owner, 31 Dec 2026).
+ return '';
  const t=rentalText;
  return '<div class="actions rentalActions">'+[['fleet','Fleet','المعدات'],['contracts','Rental contracts','عقود التأجير'],['logs','Equipment timesheets','سجلات التشغيل'],['cpo','Customer POs','أوامر العميل'],['hbill','Hourly billing','الفوترة بالساعة']].filter(([key])=>canView(key)&&key!==view&&(!['contracts','fleet','hbill'].includes(view)||['logs','cpo'].includes(key))).map(([key,en,ar])=>`<button type="button" class="ghost" onclick="go('${key}')">${t(en,ar)}</button>`).join('')+'</div>';
 }

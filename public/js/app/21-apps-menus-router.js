@@ -53,6 +53,8 @@ function appOfView(v,preferred=ui.app){
 }
 function openSecuritySettings(){
  if(!window.ERPCloud?.active||ERPCloud.state.user?.role!=='admin'||appOfView(view)!=='settings')return toast('Access denied: contact your administrator.',true);
+ // The users page opens inside Settings, with the system around it (owner, 31 Dec 2026).
+ if(typeof stlShowUsers==='function')return stlShowUsers();
  if((ERPCloud.state.pending||ERPCloud.state.sending)&&!confirm(ERPText.text("Changes are still being saved. Leave this screen?")))return;
  location.href='admin.html';
 }
