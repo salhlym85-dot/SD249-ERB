@@ -741,19 +741,21 @@
   .erp-workspace #app .od-head:not(.od-crumb) > button {max-width:56%;white-space:normal}
   .erp-workspace #app .db-cards,
   .erp-workspace #app .kpis,
-  .erp-workspace #app .hrd-kpis {grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  .erp-workspace #app .hrd-kpis,
+  .erp-workspace #app .party-tiles {grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
   .erp-workspace #app .db-cards > *,
   .erp-workspace #app .kpis > *,
-  .erp-workspace #app .hrd-kpis > * {min-width:0;padding:10px;margin-bottom:0;overflow-wrap:anywhere}
+  .erp-workspace #app .hrd-kpis > *,
+  .erp-workspace #app .party-tiles > * {min-width:0;padding:10px;margin-bottom:0;overflow-wrap:anywhere}
   .erp-workspace #app .kpis .kpi b,.erp-workspace #app .db-cards b {font-size:clamp(15px,4.5vw,20px);overflow-wrap:anywhere}
-  .erp-workspace #app :is(.ts-sum.ex-flow,.log-sum.ex-flow,.rc-kpis.ex-flow,.ex-flow:has(>i)) {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;align-items:stretch;padding:8px}
-  .erp-workspace #app :is(.ts-sum.ex-flow,.log-sum.ex-flow,.rc-kpis.ex-flow,.ex-flow:has(>i)) > :is(div,span) {min-width:0;border:1px solid var(--line);border-radius:8px;background:#f8fafc;padding:7px;overflow-wrap:anywhere}
-  .erp-workspace #app :is(.ts-sum.ex-flow,.log-sum.ex-flow,.rc-kpis.ex-flow,.ex-flow:has(>i)) b {font-size:clamp(16px,4.5vw,20px);overflow-wrap:anywhere}
+  .erp-workspace #app :is(.ts-sum.ex-flow,.log-sum.ex-flow,.rc-kpis.ex-flow,.ent-sum.ex-flow,.ex-flow:has(>i)) {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;align-items:stretch;padding:8px}
+  .erp-workspace #app :is(.ts-sum.ex-flow,.log-sum.ex-flow,.rc-kpis.ex-flow,.ent-sum.ex-flow,.ex-flow:has(>i)) > :is(div,span) {min-width:0;border:1px solid var(--line);border-radius:8px;background:#f8fafc;padding:7px;overflow-wrap:anywhere}
+  .erp-workspace #app :is(.ts-sum.ex-flow,.log-sum.ex-flow,.rc-kpis.ex-flow,.ent-sum.ex-flow,.ex-flow:has(>i)) b {font-size:clamp(16px,4.5vw,20px);overflow-wrap:anywhere}
   .erp-workspace #app form.g1-controls {grid-template-columns:minmax(0,1fr)}
   .erp-workspace #app .g1-control-group {padding:11px}
 }
 @media screen and (max-width:310px) {
-  .erp-workspace #app :is(.db-cards,.kpis,.hrd-kpis,.ts-sum.ex-flow,.log-sum.ex-flow,.rc-kpis.ex-flow) {grid-template-columns:1fr}
+  .erp-workspace #app :is(.db-cards,.kpis,.hrd-kpis,.party-tiles,.ts-sum.ex-flow,.log-sum.ex-flow,.rc-kpis.ex-flow,.ent-sum.ex-flow) {grid-template-columns:1fr}
 }
 @media screen and (max-width:760px) {
   /* Wide tabular empty states must be readable at the initial scroll edge. */

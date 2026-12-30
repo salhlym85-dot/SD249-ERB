@@ -62,7 +62,7 @@ const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
     await capture(lang+'-'+width+'-controls');
     if(width===360){
      // The primary utility stays reachable and the selected module is shown.
-     for(const v of ['sdash','pdash','hrdash','sflow','logs','set','invrep','fleet']){
+     for(const v of ['sdash','pdash','hrdash','sflow','logs','set','invrep','fleet','contracts','parties']){
       const t=Date.now();await route(v);timings.push(Date.now()-t);
       const nav=await page.evaluate(()=>{
        const rail=document.getElementById('rail'),active=rail.querySelector('button.on'),apps=rail.querySelector('button.gridbtn'),menu=document.querySelector('#nav .menu'),current=menu?.querySelector('.on');
@@ -71,7 +71,7 @@ const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
        return {active:!a||a.left>=r.left-2&&a.right<=r.right+2,apps:b.left>=r.left-2&&b.right<=r.right+2,uncovered:!a||active===apps||a.right<=b.left+2||a.left>=b.right-2,launcherOpaque:!getComputedStyle(apps).backgroundColor.startsWith('rgba'),submenu:!c||c.left>=m.left-2&&c.right<=m.right+2,overflow:document.documentElement.scrollWidth>innerWidth+2};
       });
       assert.deepEqual(nav,{active:true,apps:true,uncovered:true,launcherOpaque:true,submenu:true,overflow:false},v+' visible navigation '+lang);
-      const grid=page.locator('#app .db-cards,#app .kpis,#app .hrd-kpis,#app .log-sum.ex-flow').first();
+      const grid=page.locator('#app .db-cards,#app .kpis,#app .hrd-kpis,#app .log-sum.ex-flow,#app .party-tiles,#app .ent-sum.ex-flow').first();
       if(await grid.count())assert.equal((await grid.evaluate(e=>getComputedStyle(e).gridTemplateColumns)).split(' ').length,2,v+' compact KPI grid');
       await capture(lang+'-'+width+'-'+v);
      }

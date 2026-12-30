@@ -2737,4 +2737,8 @@ Attachment limits = حدود المرفقات
 15-digit VAT number (starts and ends with 3) = الرقم الضريبي (15 رقمًا يبدأ وينتهي بالرقم 3)
 street and city = الشارع والمدينة
 No receipts or payments yet. Record them under Customer payments / Vendor payments. = لا توجد سندات قبض أو صرف. سجّلها عبر مدفوعات العملاء أو الموردين.
+No stock items yet. Set an item type to Material supply under Products, then receive stock. = لا توجد أصناف مخزنية بعد. حدد نوع الصنف كتوريد مواد ضمن المنتجات، ثم استلم المخزون.
+Sales follow-ups = متابعات المبيعات
+No active employees. = لا يوجد موظفون نشطون.
+Generate all = إصدار الكل
 `;
