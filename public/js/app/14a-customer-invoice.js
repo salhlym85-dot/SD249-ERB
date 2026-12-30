@@ -368,11 +368,11 @@ html,body{margin:0;padding:0;background:white;direction:ltr}
     const party=(en,arabic,name,nameAr,facts)=>'<section class="inv-party"><header><span>'+en+'</span>'+ar(arabic)+'</header><div>'+
       '<b>'+esc(name)+'</b>'+(nameAr?'<b lang="ar">'+esc(nameAr)+'</b>':'')+facts.filter(f=>f[1]).map(f=>'<p><span>'+f[0]+' '+esc(f[1])+'</span>'+ar(f[2])+'</p>').join('')+'</div></section>';
     const lines=d.lines.map((l,i)=>'<tr><td class="l">'+(i+1)+'</td><th class="l" scope="row">'+esc(l.desc)+(l.descAr?'<br>'+ar(esc(l.descAr)):'')+'</th><td>'+esc(l.unit)+
-      '</td><td>'+num(l.qty)+'</td><td>'+num(l.price)+'</td><td>'+num(l.net)+'</td><td>'+num(l.vat)+'<br><small>'+(CATRATE[l.cat]*100).toFixed(0)+'%</small></td><td>'+num(Number(l.net)+Number(l.vat))+'</td></tr>').join('');
+      '</td><td>'+num(l.qty)+'</td><td>'+num(l.price)+'</td><td>'+num(l.net)+'</td><td>'+num(l.vat)+'<br><small>'+(l.taxPercent??CATRATE[l.cat]*100).toFixed(0)+'%</small></td><td>'+num(Number(l.net)+Number(l.vat))+'</td></tr>').join('');
     const head=[['#','',5,'l'],['Description','الوصف',27,'l'],['Unit','الوحدة',8],['Qty','الكمية',9],['Unit price','سعر الوحدة',12],['Amount excl. VAT','قبل الضريبة',13],['VAT','الضريبة',12],['Total incl. VAT','شامل الضريبة',14]]
       .map(h=>'<th'+(h[3]?' class="l"':'')+' style="width:'+h[2]+'%">'+h[0]+(h[1]?'<br>'+ar(h[1]):'')+'</th>').join('');
     const total=(en,arabic,v)=>'<div><span>'+en+'</span>'+ar(arabic)+'<span>'+SAR+' '+num(v)+'</span></div>';
-    const rates=unique(d.lines.map(l=>(CATRATE[l.cat]*100).toFixed(0)));
+    const rates=unique(d.lines.map(l=>(l.taxPercent??CATRATE[l.cat]*100).toFixed(0)));
     const body='<div class="inv-title"><h1>'+(debit?'DRAFT DEBIT NOTE':d.draft?'DRAFT CREDIT NOTE':'CREDIT NOTE')+'</h1><div class="no">'+esc(d.irn)+'</div><div class="ar" lang="ar">'+(debit?'مسودة إشعار مدين':d.draft?'مسودة إشعار دائن':'إشعار دائن')+'</div></div>'+
       (debit?'<div class="inv-notice"><span>DRAFT – NOT CLEARED – NOT A TAX INVOICE</span>'+ar('مسودة – غير معتمدة – ليست فاتورة ضريبية')+'</div>':d.draft?'<div class="inv-notice"><span>Draft, not issued.</span>'+ar('مسودة، لم تصدر بعد.')+'</div>':'')+
       '<div class="inv-parties">'+party('Customer','العميل',buyer.name,buyer.nameAr,[['VAT no.',buyer.vat,'الرقم الضريبي'],['City',buyer.city,'المدينة']])+

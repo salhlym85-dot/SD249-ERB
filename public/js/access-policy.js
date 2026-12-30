@@ -3,7 +3,7 @@
 'use strict';
 const modules={
  accounting:{label:'Accounting & ledger',ar:'المحاسبة والقيود',keys:'coa journals journal jeDrafts jeDraft recurringJournals periodCloses accountReviews lineTags costCenters projects budgets retiredAccounts bankRecons partyRecons partyTxRecons balConfirmations balConfSettings cashForecastAssumptions assets payments paymentDrafts payAttachments advanceApplications advanceRefunds taxable vat fyStart fyEnd'},
- sales:{label:'Sales & CRM',ar:'المبيعات والعملاء',keys:'customers leads salesActivities activityAttachments quotations customerPos salesOrders customerTimesheets invoices invoiceDrafts directInvoiceDrafts creditNotes deliveryNotes custPrices g1Drivers g1Vehicles invAttachments soAttachments icv lastHash'},
+ sales:{label:'Sales & CRM',ar:'المبيعات والعملاء',keys:'customers leads salesActivities activityAttachments quotations customerPos salesOrders customerTimesheets invoices invoiceDrafts directInvoiceDrafts creditNoteDrafts creditNotes deliveryNotes custPrices g1Drivers g1Vehicles invAttachments soAttachments icv lastHash'},
  purchase:{label:'Purchasing & suppliers',ar:'المشتريات والموردون',keys:'suppliers purchaseOrders rfqs poReceipts bills billDrafts billAttachments poAttachments stsAttachments supplierTimesheets purchaseRequests payRequests'},
  inventory:{label:'Inventory & products',ar:'المخزون والمنتجات',keys:'items warehouses invSettings stockMoves stockLots stockSerials stockDocs stockSeq'},
  rental:{label:'Equipment rental',ar:'تأجير المعدات',keys:'fleet contracts logs'},
@@ -470,11 +470,13 @@ const routes={
 };
 const routeMap=Object.fromEntries(Object.entries(routes).flatMap(([m,vs])=>vs.split(' ').map(v=>[v,m])));
 function viewAllowed(u,v){if(isEmployee(u))return false;if(v==='apflow')return Object.keys(modules).some(m=>m!=='settings'&&m!=='calendar'&&can(u,m));if(v==='xflow'||v==='hrexp')return can(u,'hr')||can(u,'accounting');if(v==='discuss')return !!u&&!u.disabled&&workspaceEnabled(u,'discuss');if(v==='balconf'||v==='soprofit')return ['accounting','sales','purchase'].every(m=>can(u,m));if(v==='parties')return can(u,'sales')||can(u,'purchase');if(v==='imp')return u?.role==='admin';return own(routeMap,v)&&can(u,routeMap[v]);}
+// Profit detail includes HR-linked costs and customer-level totals; retain the existing commercial report without these details.
+function profitSensitiveAllowed(u){return !!u&&!u.disabled&&viewAllowed(u,'soprofit')&&can(u,'hr');}
 function viewWritable(u,v){if(v==='apflow'||v==='xflow')return viewAllowed(u,v);if(v==='hrexp')return can(u,'hr','write')||can(u,'accounting','write');if(v==='discuss')return viewAllowed(u,v);if(v==='balconf'||v==='soprofit')return viewAllowed(u,v)&&can(u,v==='balconf'?'accounting':'sales','write');if(v==='parties')return can(u,'sales','write')||can(u,'purchase','write');if(v==='imp')return u?.role==='admin';return own(routeMap,v)&&can(u,routeMap[v],'write');}
 function purchaseDocumentApproved(kind,record){
  // Older purchase orders were saved without a status and are treated as approved in the purchase list.
  if(kind==='po')return !!record&&(record.status==null||record.status===''||record.status==='approved');
  return kind==='prf'&&['approved','rfq','ordered'].includes(record?.status);
 }
-return {jobs,jobOf,jobSetting,limitedJournal,canPost,expandRows,applyRows,rowKey,rowIndex,employeeRoute,employeeChoices,linkError,selfProfile,selfAttendance,selfDocuments,selfDocument,managerError,projectEvents,closeTransitions,canActOnClose,validTransactionNumber,workspaceSwitches,validDisabledWorkspaces,disabledWorkspaces,workspaceEnabled,workspaceUser,discussionRouteEnabled,purchaseDocumentApproved,rentalDatesOverlap,referencedPartyIds,modules,levels,roles,permissions,validPermissions,actions,actionPermissions,validActionPermissions,canAction,canSign,authorizeActions,can,all,keyCan,seqModule,project,delta,apply,viewAllowed,viewWritable,routeMap};
+return {jobs,jobOf,jobSetting,limitedJournal,canPost,expandRows,applyRows,rowKey,rowIndex,employeeRoute,employeeChoices,linkError,selfProfile,selfAttendance,selfDocuments,selfDocument,managerError,projectEvents,closeTransitions,canActOnClose,validTransactionNumber,workspaceSwitches,validDisabledWorkspaces,disabledWorkspaces,workspaceEnabled,workspaceUser,discussionRouteEnabled,purchaseDocumentApproved,rentalDatesOverlap,referencedPartyIds,modules,levels,roles,permissions,validPermissions,actions,actionPermissions,validActionPermissions,canAction,canSign,authorizeActions,can,all,keyCan,seqModule,project,delta,apply,viewAllowed,profitSensitiveAllowed,viewWritable,routeMap};
 });

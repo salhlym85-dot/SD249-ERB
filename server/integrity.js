@@ -1,5 +1,6 @@
 'use strict';
 const Commercial=require('./commercial-integrity.js');
+const CreditNotes=require('./credit-notes.js');
 const FiscalPostingReceipt=require('./zatca-posting-receipt');
 const {assessSalesChanges}=require('./sales-controls.js');
 const {attachmentIssues}=require('./document-attachments.js');
@@ -136,7 +137,7 @@ function inspect(d){
    if(ids.has(r.id))add('duplicate_document',ref,'Duplicate document ID');ids.add(r.id);
    if((k==='invoices'||k==='creditNotes')&&!customers.has(r.customerId))add('missing_customer',ref,'Unknown customer');
    if(k==='bills'&&!suppliers.has(r.supplierId))add('missing_supplier',ref,'Unknown supplier');
-   if(k==='creditNotes'&&!list(d,'invoices').some(x=>x?.no===r.origIrn&&x.creditedBy===r.id))add('missing_original_invoice',ref,'Missing original invoice / reciprocal credit link');
+   if(k==='creditNotes'&&!list(d,'invoices').some(x=>x?.no===r.origIrn&&(CreditNotes.financial(r)?x.id===r.originalInvoiceId&&x.customerId===r.customerId&&!x.creditedBy:x.creditedBy===r.id)))add('missing_original_invoice',ref,'Missing original invoice / reciprocal credit link');
    if(k==='payments'){
     const incoming=r.kind==='in',outgoing=r.kind==='out',amount=cents(r.amount);
     if(!incoming&&!outgoing||!(incoming?customers:suppliers).has(r.partnerId))add('missing_payment_partner',ref,'Invalid payment kind or partner');
@@ -219,7 +220,7 @@ function inspect(d){
    assigned.push(c);bookings.set(u.unitId,assigned);
   }
  }
- return issues.concat(Commercial.inspectCommercial(d));
+ return issues.concat(Commercial.inspectCommercial(d),CreditNotes.inspect(d));
 }
 /* Checks on records added or changed by a save (historical data is left as it is). */
 const live=r=>r&&typeof r==='object'&&!['void','voided','cancelled','canceled','reversed'].includes(String(r.status||'').toLowerCase());
@@ -452,7 +453,7 @@ function guard(next,old,{strict=false,locks=true,accountingReset=false,user,onSa
  const prior=new Map();
  if(old&&!strict)for(const x of inspect(old)){const k=JSON.stringify(x);prior.set(k,(prior.get(k)||0)+1)}
  const bad=after.filter(x=>{const k=JSON.stringify(x),n=prior.get(k)||0;if(n){prior.set(k,n-1);return false}return true});
- bad.push(...Commercial.transitionCommercial(next,old),...fleetAvailabilityChanges(next,old),...issuedDocumentChanges(next,old,strict,archived,accountingReset));
+ bad.push(...Commercial.transitionCommercial(next,old),...fleetAvailabilityChanges(next,old),...issuedDocumentChanges(next,old,strict,archived,accountingReset),...CreditNotes.transition(next,old,{strict,archived,accountingReset,user}));
  if(old&&!strict){
   for(const key of ['deliveryNotes','poReceipts']){
    if(old[key]===next[key])continue;

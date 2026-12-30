@@ -223,7 +223,7 @@ function soMarginTab(s,rel){
     const m=r2(sale-cost);
     return `<tr><td>${esc(l.desc||'')}</td><td class="n">${fmt(sale)}</td><td class="n">${cost?fmt(cost):`<span class="muted">${esc(soT('Pending vendor cost','بانتظار تكلفة المورد'))}</span>`}</td><td class="n">${fmt(m)}</td><td class="n">${sale?(m/sale*100).toFixed(1):'0.0'}%</td></tr>`;
   }).join('');
-  const invoicedNet=r2(rel.invoices.reduce((a,i)=>a+soNum(i.net??(i.total-(i.vat||0))),0)),billedNet=r2(rel.bills.reduce((a,b)=>a+(b.lines||[]).reduce((n,l)=>n+soNum(l.net),0),0));
+  const invoicedNet=r2(rel.invoices.reduce((a,i)=>a+soNum(i.net??(i.total-(i.vat||0)))-CreditNotePolicy.totals(S,i).net,0)),billedNet=r2(rel.bills.reduce((a,b)=>a+(b.lines||[]).reduce((n,l)=>n+soNum(l.net),0),0));
   return `<table class="od-table"><thead><tr><th>${esc(soT('Line','السطر'))}</th><th class="n">${esc(soT('Sales (net)','المبيعات (صافي)'))}</th><th class="n">${esc(soT('Vendor cost (net)','تكلفة المورد (صافي)'))}</th><th class="n">${esc(soT('Margin','الهامش'))}</th><th class="n">%</th></tr></thead><tbody>${rows}</tbody></table>
   <div class="so-billbox"><div><small>${esc(soT('Margin billed to date (invoiced − vendor bills, before VAT)','الهامش المفوتر حتى تاريخه (الفواتير − فواتير الموردين، قبل الضريبة)'))}</small><b>${fmt(r2(invoicedNet-billedNet))} ${soT('SAR','ر.س')}</b></div></div>`;
 }

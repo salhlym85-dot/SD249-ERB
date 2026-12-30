@@ -60,7 +60,8 @@ function timesheetEvent(a,b){
 }
 
 /* ---- customer invoices, with their receipts and credit notes ---- */
-const due=i=>i?.creditedBy?0:r2(num(i?.total)-num(i?.paidTrade)-num(i?.paidRet));
+const CreditNotes=require('../public/js/credit-note-policy');
+const due=(i,d)=>i?.creditedBy?0:r2(num(i?.total)-num(i?.paidTrade)-num(i?.paidRet)-(i?CreditNotes.totals(d,i).total:0)+(i?CreditNotes.refunds(i).total:0));
 const allocations=p=>[...arr(p?.allocations),...arr(p?.links)];
 function invoiceEvents(old,next,emit){
  const ia=new Map(arr(old.invoices).map(i=>[i.id,i])),ib=new Map(arr(next.invoices).map(i=>[i.id,i]));
@@ -95,7 +96,7 @@ function invoiceEvents(old,next,emit){
   }
   const pays=links.filter(x=>x.type==='payment'),revs=links.filter(x=>x.type==='payment_reversed'),cns=links.filter(x=>x.type==='credit_note'),files=links.filter(x=>/^file_/.test(x.type));
   for(const f of files)changes.push(f.type==='file_added'?{f:'file_added',to:f.name,slot:f.slot}:{f:'file_removed',from:f.name,slot:f.slot});
-  if(pays.length||revs.length){facts.act=facts.act||(revs.length?'payment_reversed':due(b)<=0.005?'paid':'payment');facts.before=due(a);facts.after=due(b);facts.payments=[...pays,...revs].map(x=>({...x,amount:r2(x.amount)}));}
+  if(pays.length||revs.length){facts.act=facts.act||(revs.length?'payment_reversed':due(b,next)<=0.005?'paid':'payment');facts.before=due(a,old);facts.after=due(b,next);facts.payments=[...pays,...revs].map(x=>({...x,amount:r2(x.amount)}));}
   if(cns.length){facts.act=facts.act||'credit_note';facts.creditNotes=cns;}
   if(files.length&&!facts.act&&changes.length===files.length)facts.act='files';
   if(!facts.act)facts.act=changes.length?'edited':'updated';

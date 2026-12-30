@@ -127,7 +127,7 @@ html,body{margin:0;padding:0;background:#fff}
     c.adjust = cents(d.adjustments);
     if (c.adjust) { bal += c.adjust; c.rows.push({ date: '', label: labelsOf(d).adjustment, details: 'Ledger entries not linked to ' + (d.kind === 'sup' ? 'a bill' : 'an invoice'), plus: Math.max(c.adjust, 0), minus: Math.max(-c.adjust, 0), run: c.adjust, sum: [c.billed + Math.max(c.adjust, 0), c.paid, bal] }); }
     const fiscalCredit=cents(d.fiscalCreditExposure);
-    if(fiscalCredit<0){bal+=fiscalCredit;c.adjust+=fiscalCredit;c.rows.push({date:'',label:'Fiscal credit balance',details:'Credit notes exceed the remaining invoice balance',plus:0,minus:-fiscalCredit,run:fiscalCredit,sum:[c.billed,c.paid,bal]});}
+    if(fiscalCredit<0){bal+=fiscalCredit;c.adjust+=fiscalCredit;c.rows.push({date:'',label:'Customer credit balance',details:'Credit notes exceed the remaining invoice balance',plus:0,minus:-fiscalCredit,run:fiscalCredit,sum:[c.billed,c.paid,bal]});}
     c.balance = cents(d.ledgerBalance);
     c.free = bal - c.balance;
     if (c.free < 0) { throw new Error('Outstanding ' + (d.kind === 'sup' ? 'bills ' : 'invoices ') + money(bal) + ' are lower than the ledger ' + money(c.balance) + '. A document is missing.'); }
@@ -268,7 +268,7 @@ const soaParties=kind=>(kind==='sup'?S.suppliers:S.customers)||[];
 function partyJournalIndex(kind){
   const cust=kind==='cust',dir=cust?'in':'out',accounts=new Set(cust?['1200','1210','2290']:[...payableCodes(),'1450']);
   const known=new Map(),add=(pid,...v)=>{let set=known.get(pid);if(!set)known.set(pid,set=new Set());v.forEach(x=>x&&set.add(String(x)));};
-  ((cust?S.invoices:S.bills)||[]).forEach(i=>{const pid=cust?i.customerId:i.supplierId;add(pid,i.jeId,i.id);(i.payments||[]).forEach(p=>add(pid,p.jeId,p.paymentNo));if(cust)(i.fiscalRefunds||[]).forEach(r=>add(pid,r.jeId));});
+  ((cust?S.invoices:S.bills)||[]).forEach(i=>{const pid=cust?i.customerId:i.supplierId;add(pid,i.jeId,i.id);(i.payments||[]).forEach(p=>add(pid,p.jeId,p.paymentNo));if(cust){(i.fiscalRefunds||[]).forEach(r=>add(pid,r.jeId));(i.refunds||[]).filter(r=>r.mode===CreditNotePolicy.mode).forEach(r=>add(pid,r.jeId));}});
   if(cust)(S.creditNotes||[]).forEach(n=>add(n.customerId,n.jeId));
   (S.payments||[]).forEach(p=>p.kind===dir&&add(p.partnerId,p.jeId,p.id));
   [...(S.advanceApplications||[]),...(S.advanceRefunds||[])].forEach(a=>a.kind===dir&&add(a.partnerId,a.jeId));
@@ -329,8 +329,8 @@ function soaLandscapeData(kind,partyId,mode,from,to,ageing=false,ledgerBalance=f
       return {date:e.date,type,adds:e.amount>0,reference:/advance$/.test(e.type)?'':e.ref,dueDate:type==='invoice'?due[e.ref]:'',amount:Math.abs(e.amount),
         details:type==='adjustment'||type==='debit'?[e.ref,e.desc].filter(Boolean).join(' - '):''};}),
     adjustments:net(events.filter(e=>e.type==='Journal entry'&&e.date<=to&&!e.advanceTaxPoint&&!e.advanceSettlement)),
-    fiscalCreditExposure:cust?r2(docs.filter(i=>FiscalNoteReport.forInvoice(S,i,to).length).reduce((n,i)=>n+Math.min(0,documentOutstandingAt(kind,i,to)),0)):0,
-    openInvoices:docs.filter(i=>documentOutstandingAt(kind,i,to)>0.005).map(i=>{const adjusted=r2(i.total+(cust?FiscalNoteReport.delta(S,i,to).total:0));return {date:i.date,reference:number(i),dueDate:i.due||i.date,amount:adjusted,paid:r2(adjusted-documentOutstandingAt(kind,i,to))};})};
+    fiscalCreditExposure:cust?r2(docs.filter(i=>(FiscalNoteReport.forInvoice(S,i,to).length||CreditNotePolicy.notes(S,i,to).length)).reduce((n,i)=>n+Math.min(0,documentOutstandingAt(kind,i,to)),0)):0,
+    openInvoices:docs.filter(i=>documentOutstandingAt(kind,i,to)>0.005).map(i=>{const adjusted=r2(i.total+(cust?FiscalNoteReport.delta(S,i,to).total-CreditNotePolicy.totals(S,i,to).total:0));return {date:i.date,reference:number(i),dueDate:i.due||i.date,amount:adjusted,paid:r2(adjusted-documentOutstandingAt(kind,i,to))};})};
 }
 
 /* ---------- 3. the report screen: Accounting › Reports › Statement of accounts ---------- */

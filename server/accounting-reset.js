@@ -10,7 +10,7 @@
    integrity check passes; the previous revision stays in the backups. */
 const arr=x=>Array.isArray(x)?x:[];
 const clone=x=>JSON.parse(JSON.stringify(x));
-const CLEARED=['journal','jeDrafts','invoices','invoiceDrafts','directInvoiceDrafts','creditNotes','invAttachments','bills','billDrafts',
+const CLEARED=['journal','jeDrafts','invoices','invoiceDrafts','directInvoiceDrafts','creditNoteDrafts','creditNotes','invAttachments','bills','billDrafts',
  'billAttachments','payments','paymentDrafts','payAttachments','advanceApplications','advanceRefunds','stockMoves','stockLots','stockSerials','stockDocs',
  'bankRecons','partyRecons','partyTxRecons','balConfirmations','periodCloses','accountReviews','assets',
  // Local e-invoicing receipts of the removed documents (the server store must be empty for a reset).

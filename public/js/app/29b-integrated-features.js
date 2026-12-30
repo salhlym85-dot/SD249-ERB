@@ -90,6 +90,14 @@ const deny=()=>toast('Not permitted. Contact your administrator.',true);
       }
       r.rev+=rev; r.cogs+=cogs; r.invs.push({no:inv.no,date:inv.date,rev:pr2(rev),cogs:pr2(cogs),credited:inv.creditedBy||''});
     });
+    // Ordinary financial credits use the correction date and do not return goods.
+    for(const n of (S.creditNotes||[]).filter(n=>n.correctionMode===CreditNotePolicy.mode&&inR(n.date))){
+      const inv=(S.invoices||[]).find(i=>i.id===n.originalInvoiceId);if(!inv)continue;
+      let so=inv.soId&&orders.find(o=>o.id===inv.soId);
+      if(!so)so=direct[inv.id]||(direct[inv.id]={id:'inv:'+inv.id,no:inv.no,date:inv.date,customerId:inv.customerId,cpoNo:'Direct invoice',projectId:inv.projectId||'',direct:true,lines:[]});
+      const r=row(so),rev=-Number(n.net);r.rev+=rev;if(n.jeId)used.add(n.jeId);
+      r.invs.push({no:n.no,date:n.date,rev:pr2(rev),cogs:0,credited:'Credit note'});
+    }
     // Record an independent signed revenue adjustment in the period of the
     // note, even when the original invoice predates the selected period.
     for(const n of FiscalNoteReport.rows(S)){if(!inR(n.date))continue;

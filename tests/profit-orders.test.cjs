@@ -36,6 +36,8 @@ const PNG=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42
   assert.equal((await p.request.fetch('/api/data',{method:'PUT',data:{baseRev:0,data:seed},headers:{'X-ERP':'1'}})).status(),200);
   assert.ok((await p.request.fetch('/api/users',{method:'POST',data:{username:'mona',name:'Mona Sales',role:'admin',password},headers:{'X-ERP':'1'}})).ok());
   assert.ok((await p.request.fetch('/api/users',{method:'POST',data:{username:'reader',name:'Reader',role:'viewer',password},headers:{'X-ERP':'1'}})).ok());
+  assert.ok((await p.request.fetch('/api/users',{method:'POST',data:{username:'finance-no-hr',name:'Finance non HR',role:'custom',permissions:{accounting:'read',sales:'read',purchase:'read',inventory:'read',hr:'none'},password},headers:{'X-ERP':'1'}})).ok());
+  assert.ok((await p.request.fetch('/api/users',{method:'POST',data:{username:'hr-only',name:'HR only',role:'hr',password},headers:{'X-ERP':'1'}})).ok());
   await p.goto('/');await p.waitForFunction(()=>window.ERPCloud?.state?.lastLocal&&typeof VIEWS!=='undefined');
   // Stock at 720, then the order with a rental line and a material line.
   const ids=await p.evaluate(()=>{const d0=today();
@@ -102,7 +104,7 @@ const PNG=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42
   await p.evaluate(()=>go('soprofit','sales'));
   const row=()=>p.evaluate(()=>[...document.querySelectorAll('#app [data-pf-row]')].map(r=>[...r.cells].map(c=>c.textContent.replace(/\s+/g,' ').trim())));
   assert.deepEqual(await kpis(p),{inv:'103,500.00',cost:'74,100.00',profit:'29,400.00',margin:'28.4%'});
-  assert.deepEqual((await row())[0].slice(1),['Ras Tanura','Al-Robaya Company','Mona Sales','103,500.00','55,250.00','18,000.00','850.00','74,100.00','29,400.00','28.4%']);
+  assert.deepEqual((await row())[0].slice(1),['Ras Tanura','Al-Robaya Company','Mona Sales','103,500.00','55,250.00','18,000.00','850.00','0.00','74,100.00','29,400.00','28.4%']);
   const split=await p.evaluate(()=>Object.fromEntries([...document.querySelectorAll('#app [data-pf-split-row]')].map(r=>[r.dataset.pfSplitRow,[...r.cells].slice(1).map(c=>c.textContent.trim())])));
   assert.deepEqual(split,{rental:['78,500.00','56,100.00','22,400.00','28.5%'],material:['25,000.00','18,000.00','7,000.00','28.0%'],total:['103,500.00','74,100.00','29,400.00','28.4%']},'rental + material = both');
   if(OUT)await p.screenshot({path:path.join(OUT,'profit-both.png'),fullPage:true});
@@ -142,13 +144,85 @@ const PNG=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42
   await p.evaluate(()=>render());
   const after=await kpis(p);assert.equal(after.inv,'0.00');assert.equal(after.cost,'56,100.00','bill and expense stay, the stock cost is returned');
 
+  /* ---- customer totals, journal-backed manpower, no invented attribution ---- */
+  const cost=await p.evaluate(({so})=>{
+    const date=today(),projectId=S.salesOrders.find(o=>o.id===so).projectId;
+    // Use actual payroll posting; payment afterwards debits the liability, not the wage expense.
+    const pr=createPayroll({period:date.slice(0,7),date});payPayroll(pr.id,{kind:'net',amount:100,date,account:payrollPaymentAccounts()[0].account});
+    const allowance=cvPost({kind:'allowance',date,amount:120,empId:'e1',allowance:'Food',month:date.slice(0,7),cash:bankJournals().find(j=>j.type==='bank').account,ref:'TEST-ALLOW-1',reason:'Isolated employee allowance',counter:'5090',confirmShort:true});
+    const payrollJournal=S.journal.find(j=>j.id===pr.jeId),wages=payrollJournal.lines.findIndex(l=>l.account==='5020'),employer=payrollJournal.lines.find(l=>l.account==='5025').debit;
+    for(let i=0;i<2;i++)createInvoice({direct:true,customerId:'c1',date,lines:[{itemId:'r1',desc:'Direct hire '+i,account:'4000',cat:'S',unit:'HR',qty:1,price:1000}]});
+    save();return {id:payrollJournal.id,wageIndex:wages,wageAmount:payrollJournal.lines[wages].debit,employer,allowance:allowance.voucher.amount,projectId};
+  },ids);
+  assert.equal(await flush(p),null);
+  // Tag the real wage journal line via its existing accounting screen.
+  await p.evaluate(()=>go('financeops','accounting'));
+  await p.locator('#foTagEntry').selectOption(cost.id);
+  await p.locator('#foTagLine').selectOption(String(cost.wageIndex));
+  await p.locator('form[onsubmit*="foTagLine"] select[name=project]').selectOption(cost.projectId);
+  await p.locator('form[onsubmit*="foTagLine"] button').click();
+  assert.equal(await flush(p),null);
+  // Another real salary-related journal with a project and an exact reversal.
+  await p.evaluate(({projectId})=>{
+    const date=today();const j=post(date,'Manual posted manpower adjustment',[{account:'5020',debit:100},{account:'2300',credit:100}],'JE','');
+    S.lineTags[j.id+'|0']={project:projectId};reverseJE(j.id);save();
+  },cost);
+  assert.equal(await flush(p),null);
+  await p.evaluate(()=>go('soprofit','sales'));
+  await p.locator('#app [data-pf-direct]').check();
+  await p.locator('#app [data-pf-by] button',{hasText:'Customer'}).click();
+  const groups=await p.evaluate(()=>pfGroups(pfCompute().rows).map(g=>({key:g.key,i:g.i,m:g.m,profit:g.profit,count:g.rows.length})));
+  assert.equal(groups.find(g=>g.key==='c1').i,2000);
+  assert.equal(groups.find(g=>g.key==='c1').count,3,'same customer combines an order and two direct invoices');
+  assert.equal(groups.find(g=>g.key==='c1').m,0,'a project-only cost never belongs to a customer by guess');
+  assert.equal(groups.find(g=>g.key==='').m,cost.wageAmount);
+  assert.equal((await kpis(p)).cost,await p.evaluate(c=>fmt(56100+c),cost.wageAmount));
+  const manpower=await p.evaluate(()=>pfCompute().manpower);
+  assert.deepEqual(manpower,{posted:cost.wageAmount+cost.employer+cost.allowance,allocated:cost.wageAmount,unallocated:cost.employer+cost.allowance},'payroll, employer GOSI and allowance once; exact reversal cancels; payment ignored');
+  assert.ok(await p.locator('[data-pf-group-key="c1"]').count());
+  assert.equal(await p.locator('[data-pf-labor-unallocated]').innerText(),await p.evaluate(n=>fmt(n),cost.employer+cost.allowance));
+  const exported=await p.evaluate(()=>pfExportData());
+  assert.equal(exported.H[0],'Customer');assert.ok(exported.H.includes('Internal manpower'));assert.equal(exported.rows.at(-1)[0],'Total');assert.ok(exported.notes.includes('unassigned'));
+  // The actual downloaded Excel and print route match the grouped view, not flat order rows.
+  let exportEvent=p.waitForEvent('download');await p.locator('#app button',{hasText:'Excel'}).first().click();let exportFile=await exportEvent;
+  const xml=require('node:child_process').execFileSync('unzip',['-p',await exportFile.path(),'xl/worksheets/sheet1.xml'],{encoding:'utf8'});
+  for(const part of ['Customer','No customer assigned','Al-Robaya Company','Internal manpower','<v>2000</v>','<v>'+cost.wageAmount+'</v>','unassigned (excluded)'])assert.ok(xml.includes(part),'grouped Excel contains '+part);
+  const printed=p.waitForEvent('popup');await p.locator('#app button',{hasText:'Print'}).first().click();const popup=await printed;
+  const printText=await popup.locator('body').innerText();for(const part of ['No customer assigned','Al-Robaya Company','Internal manpower','2,000.00','unassigned (excluded)'])assert.ok(printText.includes(part),'grouped print contains '+part);await popup.close();
+  await p.locator('[data-pf-group-key=""]').click();
+  assert.equal(await p.locator('#app .pf-detail button',{hasText:cost.id}).count(),1,'grouped unassigned row links to original journal');
+  await p.locator('#app [data-pf-filter=cust]').selectOption('c1');
+  assert.equal((await kpis(p)).cost,'56,100.00','filter excludes project-only costs while company-wide diagnostic stays explicit');
+  await p.locator('#app [data-pf-filter=cust]').selectOption('');
+  await p.locator('#app [data-pf-biz] button',{hasText:'Equipment rental'}).click();
+  assert.equal((await kpis(p)).cost,'56,100.00','project-only costs do not receive an invented business');
+  await p.locator('#app [data-pf-biz] button',{hasText:'Both'}).click();
+  await p.locator('#app [data-pf-by] button',{hasText:'Sales order'}).click();
+  await p.locator('[data-pf-row="labor-project:'+cost.projectId+'"]').click();
+  assert.match(await p.locator('#app .pf-detail').innerText(),/Posted salaries and wages/);
+  assert.equal(await p.locator('#app .pf-detail button',{hasText:cost.id}).count(),1,'journal provenance');
+  // Grouping and manpower are both sensitive; ordinary commercial reporting remains.
+  const N=await session('finance-no-hr');await N.login();await N.p.evaluate(()=>{go('soprofit','sales');PF.by='cust';render();});
+  assert.equal(await N.p.locator('[data-pf-manpower]').count(),0);
+  assert.equal(await N.p.locator('[data-pf-by] button',{hasText:'Customer'}).count(),0);
+  const nonhr=await N.p.evaluate(async()=>({detail:pfCompute().manpower,mode:pfGroupMode(),head:pfExportData().H,body:await (await fetch('/api/data')).json()}));
+  assert.equal(nonhr.detail,null);assert.equal(nonhr.mode,'so');assert.ok(!nonhr.head.includes('Internal manpower'));assert.ok(!('payrolls'in nonhr.body.data)&&!('employees'in nonhr.body.data));
+  assert.ok(await N.p.locator('[data-pf-row]').count(),'base report still available');
+  const nd=N.p.waitForEvent('download');await N.p.locator('#app button',{hasText:'Excel'}).first().click();
+  const nonHRXml=require('node:child_process').execFileSync('unzip',['-p',await (await nd).path(),'xl/worksheets/sheet1.xml'],{encoding:'utf8'});
+  assert.ok(!/Internal manpower|Company-wide date-range internal manpower|No customer assigned/.test(nonHRXml));
+  await N.ctx.close();
+  const H=await session('hr-only');await H.login();assert.equal(await H.p.evaluate(()=>ERPAccess.profitSensitiveAllowed(ERPCloud.state.user)),false,'HR alone does not grant commercial report data');
+  await H.ctx.close();
+
   /* ---- read-only and Arabic ---- */
   const R=await session('reader');await R.login();await R.p.evaluate(id=>{go('so','sales');soOpen(id);},ids.so);
   assert.equal(await R.p.locator('#app [data-so-person]').count(),0,'read-only: no editing');
   await R.ctx.close();
   await p.evaluate(()=>localStorage.setItem('sumou-erp-language','ar'));await p.reload();await p.waitForFunction(()=>window.ERPCloud?.state?.lastLocal&&typeof VIEWS!=='undefined');
   await p.evaluate(()=>go('soprofit','sales'));assert.match(await p.locator('#app').innerText(),/الربح حسب الأمر والمشروع/);
+  assert.match(await p.locator('#app').innerText(),/العمالة الداخلية/);
   assert.deepEqual(errors,[]);
-  console.log('PASS profit by order & project: menu, order sales person and project, expense links, sample figures, split, views, filters, drill-down, credit note, Excel, read-only, Arabic');
+  console.log('PASS profit by order & project: menu, order sales person and project, expense links, sample figures, split, views, filters, drill-down, credit note, Excel, customer grouping, posted payroll/allowance & reversal, project tag, unallocated costs, HR permission/data redaction, read-only, Arabic');
  }finally{await b.close();server.close();}
 })().catch(e=>{console.error(e);process.exit(1);});

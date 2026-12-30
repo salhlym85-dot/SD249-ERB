@@ -136,39 +136,145 @@ function doPay(e,kind,id){
   catch(err){toast(err.message,true);}
   return false;
 }
-/* The credit note window (owner, 27 Dec 2026). It credits the whole invoice; the lines are shown, not yet editable. */
+/* Credit note drafts and financial adjustments against immutable original invoice lines. */
 const cnT=(en,ar)=>ERPText.language==='ar'?ar:en;
+const cnError=e=>{
+ const m=String(e?.message||e);if(ERPText.language!=='ar')return m;
+ const messages={
+  'Credit quantity or price exceeds original invoice line':'كمية الإشعار أو قيمته للوحدة تتجاوز الفاتورة الأصلية.',
+  'Credit quantity exceeds the remaining original quantity':'الكمية تتجاوز الكمية الأصلية المتبقية للإشعار.',
+  'Credit exceeds the remaining original line amount':'مبلغ الإشعار يتجاوز الرصيد المتبقي للبند الأصلي.',
+  'Credit exceeds the remaining original invoice total':'الإشعار يتجاوز الرصيد المتبقي للفاتورة.',
+  'Select at least one original invoice line':'اختر بندًا واحدًا على الأقل من الفاتورة الأصلية.',
+  'Credit note date must be between invoice date and today':'يجب أن يكون تاريخ الإشعار بين تاريخ الفاتورة واليوم.',
+  'Credit note date precedes an existing correction':'التاريخ يسبق إشعار تصحيح سابق.',
+  'Invalid credit quantity, price or monetary amount':'الكمية أو السعر أو المبلغ غير صالح.',
+  'Original invoice is not eligible for ordinary financial correction':'الفاتورة غير مؤهلة لهذا التصحيح المالي.',
+  'Original VAT rate needs reconciliation before correction':'يلزم مطابقة معدل الضريبة الأصلي قبل التصحيح.',
+  'Original invoice totals need reconciliation before correction':'يلزم مطابقة إجماليات الفاتورة الأصلية قبل التصحيح.',
+  'Enter a credit reason (up to 200 characters)':'أدخل سبب الإشعار (بحد أقصى 200 حرف).'
+ };return messages[m]||m;
+};
 function cnClose(){document.getElementById('cnWindow')?.remove();}
-function cnValues(){const f=document.querySelector('#cnWindow form');return {date:f.date.value,reason:f.reason.value.trim(),note:f.note.value.trim()};}
+function cnCanCredit(inv){
+  try{return CreditNotePolicy.eligible(S,inv)&&CreditNotePolicy.remaining(S,inv).total>0.005;}catch{return false;}
+}
+function cnMayPost(){const u=window.ERPCloud?.state?.user;return !window.ERPCloud?.active||!!u&&ERPAccess.canPost(u,'CN')&&ERPAccess.canAction(u,'sales','post')&&ERPAccess.canAction(u,'accounting','post');}
+function cnMayCancel(){return cnMayPost()&&(!window.ERPCloud?.active||ERPAccess.canAction(ERPCloud.state.user,'sales','cancel'));}
+function cnDrafts(){return S.creditNoteDrafts||[];}
+function cnDraftFor(id){return cnDrafts().find(d=>d.originalInvoiceId===id);}
+function cnValues(){
+  const f=document.querySelector('#cnWindow form');
+  return {date:f.date.value,reason:f.reason.value.trim(),note:f.note.value.trim(),
+    rows:[...f.querySelectorAll('[data-cn-line]')].map(tr=>({originalLineIndex:Number(tr.dataset.cnLine),qty:Number(tr.querySelector('[data-cn-qty]').value),price:Number(tr.querySelector('[data-cn-price]').value)}))};
+}
+function cnRowDefault(inv,i,rem){
+  const l=inv.lines[i],net=rem.lines[i].net;
+  const p=net>=l.net?l.price:Math.min(l.price,Math.floor(net/l.qty*1000000+1e-7)/1000000);
+  return {originalLineIndex:i,qty:l.qty,price:p};
+}
+function cnRowHtml(inv,row,rem){
+  const i=row.originalLineIndex,l=inv.lines[i],cap=rem.lines[i];
+  return `<tr data-cn-line="${i}"><td class="c">${i+1}</td><td>${esc(l.desc)}${l.descAr?`<small>${esc(l.descAr)}</small>`:''}<small>${cnT('Available before VAT','المتاح قبل الضريبة')}: ${fmt(cap.net)}</small></td>
+    <td class="c"><input aria-label="${cnT('Credit quantity','كمية الإشعار')} ${i+1}" type="number" data-cn-qty step="0.0001" min="0.0001" max="${l.qty}" value="${row.qty}" required></td>
+    <td class="n"><input aria-label="${cnT('Credit per unit','قيمة الإشعار للوحدة')} ${i+1}" type="number" data-cn-price step="0.000001" min="0.000001" max="${l.price}" value="${row.price}" required></td>
+    <td class="n" data-cn-net>—</td><td class="n" data-cn-vat>—</td><td class="n" data-cn-total>—</td>
+    <td><button type="button" class="ghost" onclick="cnRemoveLine(this)" aria-label="${cnT('Delete line','حذف البند')} ${i+1}">×</button></td></tr>`;
+}
+function cnUpdate(){
+  const box=document.getElementById('cnWindow');if(!box)return;
+  const inv=S.invoices.find(i=>i.id===box.dataset.invId),v=cnValues(),select=box.querySelector('[data-cn-add]'),used=new Set(v.rows.map(r=>r.originalLineIndex));
+  try{
+    const rem=CreditNotePolicy.remaining(S,inv);
+    select.innerHTML='<option value="">'+esc(cnT('Choose original item','اختر بنداً من الفاتورة الأصلية'))+'</option>'+rem.lines.filter(r=>r.net>0&&!used.has(r.index)).map(r=>`<option value="${r.index}">${esc(inv.lines[r.index].desc)} · ${fmt(r.net)}</option>`).join('');
+    box.querySelector('[data-cn-add-btn]').disabled=select.options.length===1;
+    const p=CreditNotePolicy.plan(S,inv,v,{allowEmpty:true});
+    for(const tr of box.querySelectorAll('[data-cn-line]')){
+      const l=p.rows.find(r=>r.originalLineIndex===Number(tr.dataset.cnLine));
+      tr.querySelector('[data-cn-net]').textContent=fmt(l.net);tr.querySelector('[data-cn-vat]').textContent=fmt(l.vat);tr.querySelector('[data-cn-total]').textContent=fmt(r2(l.net+l.vat));
+    }
+    for(const k of ['net','vat','total'])box.querySelector('[data-cn-sum='+k+']').textContent=fmt(p[k]);
+    box.querySelector('[data-cn-error]').textContent='';
+    box.querySelector('[data-cn-preview]').disabled=!p.rows.length;
+    box.querySelector('.cn-post').disabled=!p.rows.length||!cnMayPost();
+  }catch(e){
+    box.querySelector('[data-cn-error]').textContent=cnError(e);
+    for(const cell of box.querySelectorAll('[data-cn-net],[data-cn-vat],[data-cn-total],[data-cn-sum]'))cell.textContent='—';
+    box.querySelector('[data-cn-preview]').disabled=true;box.querySelector('.cn-post').disabled=true;
+  }
+}
+function cnRemoveLine(btn){btn.closest('[data-cn-line]').remove();cnUpdate();}
+function cnAddLine(){
+  const box=document.getElementById('cnWindow'),select=box.querySelector('[data-cn-add]');if(select.value==='')return;
+  const inv=S.invoices.find(i=>i.id===box.dataset.invId),i=Number(select.value),rem=CreditNotePolicy.remaining(S,inv);
+  if(rem.lines[i]?.net>0&&!box.querySelector('[data-cn-line="'+i+'"]'))box.querySelector('tbody').insertAdjacentHTML('beforeend',cnRowHtml(inv,cnRowDefault(inv,i,rem),rem));
+  cnUpdate();
+}
 function promptCN(id){
-  const inv=S.invoices.find(i=>i.id===id); if(!inv||inv.creditedBy) return;
-  if(inv.localFiscalTestOnly)return toast('Fiscal invoices require the controlled correction workflow.',true);
+  const inv=S.invoices.find(i=>i.id===id); if(!inv||!cnCanCredit(inv))return toast(cnT('No credit available, or a controlled correction is required.','لا يوجد مبلغ متاح للإشعار أو يلزم إجراء تصحيح معتمد.'),true);
+  if(!erpModuleWrite('accounting'))return toast(cnT('Accounting write access is required.','تلزم صلاحية الكتابة في المحاسبة.'),true);
   cnClose();
-  const rows=inv.lines.map((l,i)=>`<tr><td class="c">${i+1}</td><td>${esc(l.desc)}${l.descAr?`<small>${esc(l.descAr)}</small>`:''}</td><td class="c">${l.qty}</td><td class="n">${fmt(l.price)}</td><td class="n">${fmt(l.net)}</td><td class="c">${(CATRATE[l.cat]*100).toFixed(0)}%</td><td class="n">${fmt(l.vat)}</td><td class="n">${fmt(r2(l.net+l.vat))}</td></tr>`).join('');
-  const box=document.createElement('dialog');box.id='cnWindow';box.className='cn-window';
+  const rem=CreditNotePolicy.remaining(S,inv),d=cnDraftFor(id);
+  const initial=d?d.rows:rem.lines.filter(r=>r.net>0).map(r=>cnRowDefault(inv,r.index,rem));
+  const rows=initial.map(r=>cnRowHtml(inv,r,rem)).join('');
+  const box=document.createElement('dialog');box.id='cnWindow';box.className='cn-window';box.dataset.invId=id;
   box.innerHTML=`<form onsubmit="return cnPost(event,${jsAttrString(id)})">
-    <header><h3>${cnT('Credit note','إشعار دائن')}</h3><button type="button" class="ghost" aria-label="${cnT('Close','إغلاق')}" onclick="cnClose()">✕</button></header>
+    <header><h3>${cnT('Credit note','إشعار دائن')}${d?' · '+cnT('Draft','مسودة'):''}</h3><button type="button" class="ghost" aria-label="${cnT('Close','إغلاق')}" onclick="cnClose()">✕</button></header>
     <div class="cn-fields">
-      <label>${cnT('Credit note date','تاريخ الإشعار')}<input type="date" name="date" value="${today()}" min="${inv.date}" max="${today()}" required></label>
+      <label>${cnT('Credit note date','تاريخ الإشعار')}<input type="date" name="date" value="${esc(d?.date||today())}" min="${inv.date}" max="${today()}" required></label>
       <label>${cnT('Original invoice','الفاتورة الأصلية')}<input value="${esc(inv.no)}" readonly></label>
       <label>${cnT('Customer','العميل')}<input value="${esc(custName(inv.customerId))}" readonly></label>
-      <label>${cnT('Reason (required)','السبب (مطلوب)')}<input name="reason" required maxlength="200"></label>
+      <label>${cnT('Reason (required to post)','السبب (مطلوب للترحيل)')}<input name="reason" value="${esc(d?.reason||'')}" required maxlength="200"></label>
     </div>
-    <label>${cnT('Description','الوصف')}<textarea name="note" rows="2" maxlength="500"></textarea></label>
-    <div class="cn-scroll"><table class="od-table"><thead><tr><th class="c">#</th><th>${cnT('Description','الوصف')}</th><th class="c">${cnT('Qty','الكمية')}</th><th class="n">${cnT('Unit price','سعر الوحدة')}</th><th class="n">${cnT('Credit amount (excl. VAT)','المبلغ قبل الضريبة')}</th><th class="c">${cnT('VAT rate','نسبة الضريبة')}</th><th class="n">${cnT('VAT amount','مبلغ الضريبة')}</th><th class="n">${cnT('Total amount','الإجمالي')}</th></tr></thead><tbody>${rows}</tbody></table></div>
-    <table class="cn-total"><tr><td>${cnT('Total credit (excl. VAT)','الإشعار قبل الضريبة')}</td><td class="n">${fmt(inv.net)}</td></tr><tr><td>${cnT('VAT','الضريبة')}</td><td class="n">${fmt(inv.vat)}</td></tr><tr class="g"><td>${cnT('Total credit note','إجمالي الإشعار')}</td><td class="n">${fmt(inv.total)}</td></tr></table>
-    <footer><button type="button" class="ghost" onclick="cnClose()">${cnT('Cancel','إلغاء')}</button><button type="button" class="ghost" onclick="cnPreview(${jsAttrString(id)})">${cnT('Preview','معاينة')}</button><button class="cn-post">${cnT('Post credit note','ترحيل الإشعار')}</button></footer>
+    <label>${cnT('Description','الوصف')}<textarea name="note" rows="2" maxlength="500">${esc(d?.note||'')}</textarea></label>
+    <p class="muted">${cnT('Financial correction only: it reduces receivables and VAT without moving goods or reopening delivered order quantities. A reduced unit price is the credit PER UNIT, not a replacement sale price.','تصحيح مالي فقط: يُخفض الإشعار الذمم والضريبة دون حركة مخزون أو إعادة فتح الكميات المسلّمة. السعر المخفض هنا هو قيمة الإشعار لكل وحدة وليس سعر البيع الجديد.')}</p>
+    <div class="cn-scroll"><table class="od-table"><thead><tr><th class="c">#</th><th>${cnT('Description','الوصف')}</th><th>${cnT('Qty','الكمية')}</th><th>${cnT('Unit price','سعر الوحدة')}</th><th class="n">${cnT('Amount excl. VAT','المبلغ قبل الضريبة')}</th><th class="n">${cnT('VAT amount','مبلغ الضريبة')}</th><th class="n">${cnT('Total amount','الإجمالي')}</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>
+    <div class="actions cn-add"><select data-cn-add aria-label="${cnT('Original invoice item','بند الفاتورة الأصلي')}"></select><button type="button" class="ghost" data-cn-add-btn onclick="cnAddLine()">${cnT('Add Item','إضافة بند')}</button></div>
+    <p class="muted" data-cn-error role="alert"></p>
+    <table class="cn-total"><tr><td>${cnT('Remaining credit incl. VAT','المتاح للإشعار شامل الضريبة')}</td><td class="n">${fmt(rem.total)}</td></tr><tr><td>${cnT('Total credit (excl. VAT)','الإشعار قبل الضريبة')}</td><td class="n" data-cn-sum="net"></td></tr><tr><td>${cnT('VAT','الضريبة')}</td><td class="n" data-cn-sum="vat"></td></tr><tr class="g"><td>${cnT('Total credit note','إجمالي الإشعار')}</td><td class="n" data-cn-sum="total"></td></tr></table>
+    <footer><button type="button" class="ghost" onclick="cnClose()">${cnT('Cancel','إلغاء')}</button>${d?`<button type="button" class="ghost" onclick="cnDiscard(${jsAttrString(id)})">${cnT('Delete draft','حذف المسودة')}</button>`:''}<button type="button" class="ghost" data-cn-preview onclick="cnPreview(${jsAttrString(id)})">${cnT('Preview','معاينة')}</button><button type="button" class="ghost" onclick="cnSaveDraft(${jsAttrString(id)})">${cnT('Save as Draft','حفظ كمسودة')}</button>${cnMayCancel()&&!CreditNotePolicy.matching(S,inv).length?`<button type="button" class="ghost" onclick="cnFullCancel(${jsAttrString(id)})">${cnT('Cancel entire invoice (return stock if applicable)','إلغاء كامل الفاتورة (وإرجاع المخزون إن وجد)')}</button>`:''}<button class="cn-post">${cnT('Post credit note','ترحيل الإشعار')}</button></footer>
   </form>`;
-  document.body.appendChild(box);box.addEventListener('cancel',cnClose);box.showModal();
+  document.body.appendChild(box);box.addEventListener('cancel',cnClose);box.addEventListener('input',e=>{if(e.target.matches('[data-cn-qty],[data-cn-price],[name=date]'))cnUpdate();});box.showModal();cnUpdate();
 }
-// The same printed layout as the issued credit note, marked as not issued and without a number, QR or hash.
+function cnSaveDraft(id){
+  const inv=S.invoices.find(i=>i.id===id),v=cnValues();
+  try{
+    CreditNotePolicy.plan(S,inv,v,{allowEmpty:true});
+    if(v.reason.length>200||v.note.length>500)throw Error('Credit note text is too long');
+    atomicRun(()=>{const old=cnDraftFor(id),row={id:old?.id||uid('cnd'),originalInvoiceId:id,customerId:inv.customerId,...v};S.creditNoteDrafts=[...cnDrafts().filter(d=>d.originalInvoiceId!==id),row];});
+    cnClose();render();toast(cnT('Credit note draft saved; no accounting entry posted.','حُفظت المسودة دون ترحيل أي قيد.'));
+  }catch(e){toast(cnError(e),true);}
+}
+function cnDiscard(id){
+  if(!confirm(cnT('Delete this credit note draft?','حذف مسودة الإشعار الدائن؟')))return;
+  try{atomicRun(()=>{S.creditNoteDrafts=cnDrafts().filter(d=>d.originalInvoiceId!==id);});cnClose();render();}catch(e){toast(cnError(e),true);}
+}
+// Exact draft snapshot, without identifier, QR or hash.
 function cnPreview(id){
   const inv=S.invoices.find(i=>i.id===id),v=cnValues();
-  printDoc({kind:'CN',draft:true,subtype:inv.subtype,irn:'—',origIrn:inv.no,reason:v.reason,note:v.note,issueDate:v.date,issueTime:'',seller:inv.seller,buyer:inv.buyer,lines:inv.lines,net:inv.net,vat:inv.vat,total:inv.total,ret:inv.ret,retPct:inv.retPct},'cn',true);
+  try{const p=CreditNotePolicy.plan(S,inv,v);printDoc({kind:'CN',draft:true,subtype:inv.subtype,irn:'—',origIrn:inv.no,reason:v.reason,note:v.note,issueDate:v.date,issueTime:'',seller:inv.seller,buyer:inv.buyer,lines:p.rows,net:p.net,vat:p.vat,total:p.total,ret:p.ret,retPct:p.retPct},'cn',true);}
+  catch(e){toast(cnError(e),true);}
+}
+function cnFullCancel(id){
+  const inv=S.invoices.find(i=>i.id===id),v=cnValues();
+  try{
+    if(!cnMayCancel())throw Error('Cancellation permission is required');
+    if(!inv||CreditNotePolicy.matching(S,inv).length)throw Error('Invoice already has a correction');
+    const p=CreditNotePolicy.plan(S,inv,v);
+    if(p.total!==inv.total||p.rows.length!==inv.lines.filter(l=>l.net>0).length||p.rows.some(l=>l.qty!==inv.lines[l.originalLineIndex].qty||l.price!==inv.lines[l.originalLineIndex].price))throw Error(cnT('Full cancellation requires all original quantities and prices unchanged.','يتطلب الإلغاء الكامل كامل الكميات والأسعار الأصلية دون تعديل.'));
+    if(!v.reason)throw Error(cnT('Enter the credit note reason.','أدخل سبب الإشعار.'));
+    if(!confirm(cnT('Cancel this entire invoice and record the full sales reversal and any stock return? Only confirm a material return if the goods actually returned.','إلغاء كامل الفاتورة وتسجيل عكس المبيعات وأي إرجاع مخزني؟ لا تؤكد إرجاع المواد إلا بعد استلامها فعليًا.')))return;
+    atomicRun(()=>{createCreditNote(id,v.reason,{date:v.date,note:v.note});if(cnDraftFor(id))S.creditNoteDrafts=cnDrafts().filter(d=>d.originalInvoiceId!==id);});
+    cnClose();render();toast(cnT('Credit note issued','تم إصدار الإشعار الدائن'));
+  }catch(err){toast(cnError(err),true);}
 }
 function cnPost(e,id){
   e.preventDefault();const v=cnValues();
-  try{createCreditNote(id,v.reason,{date:v.date,note:v.note});save();cnClose();render();toast('Credit note issued');}catch(err){toast(err.message,true);}
+  try{
+    if(!cnMayPost())throw Error('Accounting posting permission is required');
+    atomicRun(()=>{createCreditNote(id,v.reason,v);if(cnDraftFor(id))S.creditNoteDrafts=cnDrafts().filter(d=>d.originalInvoiceId!==id);});
+    cnClose();render();toast(cnT('Credit note issued','تم إصدار الإشعار الدائن'));
+  }catch(err){toast(cnError(err),true);}
   return false;
 }
 function invDrafts(){return S.invoiceDrafts||(S.invoiceDrafts=[]);}

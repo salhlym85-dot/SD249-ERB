@@ -265,7 +265,7 @@ function vInv(){
     const c=invCalc(i), cu=S.customers.find(x=>x.id===i.customerId);
     const over=c.outTrade>0.005&&i.due<t;
     const st=over?'over':c.status, lbl=over?'Overdue':c.status[0].toUpperCase()+c.status.slice(1);
-    const canCN=!i.creditedBy&&!i.localFiscalTestOnly, refundDue=creditRefundable(i);
+    const canCN=cnCanCredit(i)&&!i.localFiscalTestOnly, refundDue=creditRefundable(i);
     return `<tr><td>${esc(i.no)}</td><td>${i.subtype==='standard'?ERPText.text("Tax invoice"):'Simplified'}</td><td>${i.date}</td><td>${esc(cu?.name)}</td><td>${i.soNo||'—'}</td><td>${i.due}</td>
       <td class="n">${fmt(i.total)}</td><td class="n">${fmt(c.out)}</td><td><span class="pill ${st}">${lbl}</span></td>
       <td class="inline">${c.out>0.005&&!i.creditedBy?payForm(i.id,'inv'):''}
