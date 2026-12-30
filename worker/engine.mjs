@@ -14,6 +14,7 @@ import purchaseApproval from '../server/purchase-approval.js';
 import attachments from '../server/document-attachments.js';
 import Files from '../server/invoice-files.js';
 import YearArchive from '../server/year-archive.js';
+import AccountingReset from '../server/accounting-reset.js';
 import ZatcaStore from '../server/zatca-store.js';
 import ZatcaAdvanceReservation from '../server/zatca-advance-reservation.js';
 import ZatcaAdvanceRecognitionRecord from '../server/zatca-advance-recognition-record.js';
@@ -194,14 +195,14 @@ export class ErpStore{
  }
  hasYear(year){return !!this.one('SELECT year FROM year_archives WHERE year=?',year);}
  deleteYear(year){this.tx(()=>{this.exec('DELETE FROM year_chunks WHERE year=?',year);this.exec('DELETE FROM year_archives WHERE year=?',year);this.files.year(year,null);});}
- commit(data,old,user,note,{strict=false,event='save',locks=!strict,guardUser=user,archived=null,fiscalReceiptPermit=null,localFiscalFinalize=null,advanceRecognitionPermit=null,localAdvanceFinalize=null}={}){
+ commit(data,old,user,note,{strict=false,accountingReset=false,event='save',locks=!strict,guardUser=user,archived=null,fiscalReceiptPermit=null,localFiscalFinalize=null,advanceRecognitionPermit=null,localAdvanceFinalize=null}={}){
   if(localAdvanceFinalize&&(!ZatcaAdvanceRecognitionRecord.isPermit(advanceRecognitionPermit)||typeof localAdvanceFinalize!=='function'||localFiscalFinalize))throw problem(403,'Local advance recognition test permit required');
   if(localFiscalFinalize&&(!FiscalPostingReceipt.isPermit(fiscalReceiptPermit)||typeof localFiscalFinalize!=='function'))throw problem(403,'Local fiscal test permit required');
   if(!validData(data))throw problem(400,'Not valid ERP data (chart of accounts or journal missing)');
   let salesApprovals=[];
   Requests.protectVouchers(this,old.data,data);
   ZatcaAdvanceReservation.guard(this.zatca,data,old.meta.rev+1,advanceRecognitionPermit);
-  Integrity.guard(data,old.data,{strict,locks,storedProblem:f=>this.files.recordProblem(f),user:guardUser,archived,fiscalReceiptPermit,advanceRecognitionPermit,onSalesApprovals:records=>{salesApprovals=records;}});
+  Integrity.guard(data,old.data,{strict,accountingReset,locks,storedProblem:f=>this.files.recordProblem(f),user:guardUser,archived,fiscalReceiptPermit,advanceRecognitionPermit,onSalesApprovals:records=>{salesApprovals=records;}});
   const raw=Buffer.from(JSON.stringify(data),'utf8');if(raw.length>LIMITS.dataBytes)throw problem(413,'Company data exceeds the 12 MiB free deployment limit. Export a verified backup before migrating to a larger host.');
   const packed=attachments.packFiles(data);
   const payload=packed.files.size?Buffer.from(JSON.stringify(packed.snapshot),'utf8'):raw;
@@ -598,6 +599,17 @@ export class ErpEngine{
    if(hm&&method==='GET'){
     const x=need('admin');if(x)return x;const data=S.backup(hm[1]);if(!data)return fail(404,'Not found');
     return new Response(JSON.stringify(data),{status:200,headers:{...SEC_HEADERS,'Content-Type':'application/json','Content-Disposition':'attachment; filename="'+hm[1].replace('.gz','')+'"','Cache-Control':'no-store'}})
+   }
+   // Start accounting from zero (administrator, typed confirmation, no fiscal documents on the server).
+   if(route==='reset-accounting'&&method==='POST'){
+    const x=need('admin');if(x)return x;const b=await input();me=recheck();if(me.role!=='admin')return fail(403,'Administrator only');
+    if(S.zatca.hasDocuments()||S.zatca.hasAdvancePlans())return fail(409,'E-invoicing fiscal documents exist on the server. The accounting reset is not possible.');
+    const old=S.current();if(!old.data)return fail(404,'Company data not initialized');
+    const p=AccountingReset.plan(old.data);
+    if(b.dryRun===true)return response(200,{rev:old.meta.rev,removed:p.removed});
+    if(!Number.isSafeInteger(b.baseRev)||b.baseRev!==old.meta.rev)return fail(409,'Newer data exists. Reload and try again.',old.meta);
+    if(b.confirm!=='RESET ACCOUNTING')return fail(400,'Type RESET ACCOUNTING to confirm');
+    const m=S.commit(p.data,old,me,'accounting reset',{strict:true,accountingReset:true,event:'accounting_reset'});return response(200,{rev:m.rev,removed:p.removed});
    }
    if(route==='restore'&&method==='POST'){
     if((S.zatca.hasDocuments()||S.zatca.hasAdvancePlans())){const denied=need('admin');if(denied)return denied;return fail(409,'Fiscal documents or unissued advance evidence exist. Backup restoration requires a verified fiscal recovery procedure.');}
