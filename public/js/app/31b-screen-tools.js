@@ -35,6 +35,10 @@ function stHeaderRow(t){return t.tHead?.rows[0]||[...t.rows].find(r=>r.cells.len
 function stDataRows(t){const h=stHeaderRow(t);return [...t.rows].filter(r=>r!==h&&!r.dataset.lsHead&&!r.closest('thead')&&!r.closest('tfoot')&&r.cells.length>1&&!r.querySelector('td[colspan] table'));}
 function stActionCol(h,i,rows){const head=stCellText(h.cells[i]||{}).toLowerCase();if(/^(actions?|الإجراءات|إجراء)$/.test(head))return true;return rows.length>0&&rows.every(r=>{const c=r.cells[i];return !c||(!stCellText(c)||c.querySelector('button,input,select'))&&!/[0-9a-z\u0600-\u06FF]{3}/i.test([...c.childNodes].filter(n=>n.nodeType===3).map(n=>n.nodeValue).join(''));});}
 function stTableData(t){
+  // The register's DOM is paginated. Export/print the full filtered result, not just the visible page.
+  if(t.matches('.eq-table')&&typeof eqExportRows==='function'){
+    const full=t.cloneNode(true);full.tBodies[0].innerHTML=eqExportRows();t=full;
+  }
   const h=stHeaderRow(t),rows=stDataRows(t).filter(r=>r.style.display!=='none');
   const n=h?h.cells.length:Math.max(0,...rows.map(r=>r.cells.length));
   const keep=[...Array(n).keys()].filter(i=>!(h&&stActionCol(h,i,rows)));

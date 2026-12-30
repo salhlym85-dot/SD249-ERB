@@ -243,6 +243,8 @@ if(typeof recordTabs==='function'){const rentalTabsBase=recordTabs;recordTabs=fu
 if(typeof prCfg!=='undefined'&&VIEWS.items){
   Object.defineProperty(prCfg,'title',{configurable:true,get(){return view==='eqtypes'?['Equipment types','أنواع المعدات']:ui.app==='sales'?['Products & Services','المنتجات والخدمات']:['Products','المنتجات'];}});
   prCfg.filters=()=>'';
+  const productCols=prCfg.cols;
+  Object.defineProperty(prCfg,'cols',{configurable:true,get(){return view==='eqtypes'?productCols.filter(c=>c[0]!=='Material sale price'&&c[0]!=='Type').map(c=>c[0]==='Product'?['Equipment type','نوع المعدة',...c.slice(2)]:c):productCols;}});
   const rentalItemsBase=VIEWS.items;
   // Sales shows Products & Services (both types); Inventory shows the materials that enter the store.
   VIEWS.items=function(){avState('items').ptype=view==='eqtypes'?'rental':ui.app==='sales'?'':'material';return rentalItemsBase.apply(this,arguments);};
