@@ -21,11 +21,20 @@ function stlGroupOf(el){
   if(has('[onclick*="ivuBackup"]')||el.id==='year-archive'||el.hasAttribute?.('data-accounting-reset'))return 'data';
   return 'other';
 }
-let stlTab='company',stlUsers=false,stlIndex=[];
+let stlTab='company',stlUsers=false,stlIndex=[],stlCollapsed=window.matchMedia('(max-width: 1000px)').matches;
 // Confirm navigation only after an actual editable field differs from its form's initial state.
 function stlMayLeave(){
   const controls=document.querySelectorAll('#app[data-view=set] .stl-body form :is(input,select,textarea)');
-  const dirty=[...controls].some(el=>{
+  // Approval artwork is an asynchronous editor whose controls are populated dynamically.
+  // Compare its in-memory draft with the last confirmed server state, not HTML defaults.
+  const approvalForm=document.querySelector('#app[data-view=set] .stl-body form[onsubmit*="saveCompanyApproval"]');
+  const draft=approvalForm&&typeof approvalEditors!=='undefined'?approvalEditors.get(approvalForm)?.draft:null;
+  const confirmed=window.ERPCloud?.state?.remote?.companyApprovalArtwork||{};
+  const artworkDirty=draft&&[...new Set([...Object.keys(draft),...Object.keys(confirmed)])].some(key=>draft[key]!==confirmed[key]);
+  const dirty=artworkDirty||[...controls].some(el=>{
+    if(approvalForm&&el.form===approvalForm)return false;
+    // The ZATCA diagnostics/onboarding inputs have their own result and save lifecycle.
+    if(el.form?.hasAttribute('data-zatca-onboarding'))return false;
     if(el.disabled||el.readOnly||['button','submit','reset','hidden'].includes(el.type))return false;
     if(el.type==='file')return el.files.length>0;
     if(['checkbox','radio'].includes(el.type))return el.checked!==el.defaultChecked;
@@ -79,6 +88,11 @@ function stlSearch(input){
   target.innerHTML='<p class="stl-search-status">'+esc(stlT(results.length+' matches',results.length+' نتائج'))+'</p>'+results.map(x=>'<button type="button" data-stl-result="'+x.id+'" onclick="stlFocus(\''+x.group+'\',\''+x.id+'\')"><span>'+esc(x.title)+'</span><small>'+esc(x.groupTitle)+'</small></button>').join('');
 }
 function stlFocus(group,id){if(!stlOpen(group))return;const input=document.querySelector('#stl-search-input');if(input){input.value='';stlSearch(input);}requestAnimationFrame(()=>{const card=document.querySelector('[data-stl-card="'+id+'"]');if(!card)return;if(card.tagName==='DETAILS')card.open=true;const heading=card.querySelector('h3,summary')||card;heading.tabIndex=-1;heading.focus({preventScroll:true});card.scrollIntoView({block:'start'});});}
+function stlToggleDirectory(button){
+  stlCollapsed=!stlCollapsed;
+  button.setAttribute('aria-expanded',String(!stlCollapsed));
+  button.closest('.stl-sidebar').dataset.stlCollapsed=String(stlCollapsed);
+}
 function stlSearchKeys(event){if(event.key==='Escape'){event.target.value='';stlSearch(event.target);}else if(event.key==='ArrowDown'){event.preventDefault();document.querySelector('[data-stl-results] button')?.focus();}}
 // The users page (its own page with its own checks) shown inside Settings.
 function stlUsersPanel(){
@@ -111,7 +125,7 @@ function stlLayout(html){
   const navAll=`<button type="button" class="stl-tab stl-all${stlTab==='all'?' on':''}" data-stl="all" aria-current="${stlTab==='all'?'page':'false'}" onclick="stlOpen('all')"><span class="stl-icon" aria-hidden="true">${stlIcon('all')}</span><span><b>${esc(stlT('All settings','كل الإعدادات'))}</b><small>${esc(stlT('Every group on one page','كل المجموعات في صفحة واحدة'))}</small></span><em>${cards.length}</em></button>`;
   const nav=used.map(([k,icon,en,ar,den,dar])=>`<button type="button" class="stl-tab${k===stlTab?' on':''}" data-stl="${k}" aria-current="${k===stlTab?'page':'false'}" onclick="stlOpen('${k}')"><span class="stl-icon" aria-hidden="true">${stlIcon(k)}</span><span><b>${esc(stlT(en,ar))}</b><small>${esc(stlT(den,dar))}</small></span><em>${groups.get(k).length}</em></button>`).join('');
   const box=document.createElement('div');box.className='stl';
-  box.innerHTML=`<aside class="stl-sidebar"><div class="stl-sidebar-heading">${esc(stlT('Settings directory','دليل الإعدادات'))}</div><div class="stl-search"><label for="stl-search-input">${esc(stlT('Find a setting','البحث عن إعداد'))}</label><input id="stl-search-input" type="search" autocomplete="off" placeholder="${esc(stlT('e.g. VAT, approval, backup','مثال: الضريبة، الاعتماد، النسخ الاحتياطي'))}" oninput="stlSearch(this)" onkeydown="stlSearchKeys(event)"><div data-stl-results hidden role="region" aria-live="polite"></div></div><nav class="stl-nav" aria-label="${esc(stlT('Settings sections','أقسام الإعدادات'))}">${nav}${navAll}</nav><p class="stl-sidebar-note">${esc(stlT('Each panel is saved independently.','يتم حفظ كل قسم بصورة مستقلة.'))}</p></aside><section class="stl-body" data-stl-body="${stlTab}"></section>`;
+  box.innerHTML=`<aside class="stl-sidebar" data-stl-collapsed="${stlCollapsed}"><div class="stl-sidebar-heading">${esc(stlT('Settings directory','دليل الإعدادات'))}</div><div class="stl-search"><label for="stl-search-input">${esc(stlT('Find a setting','البحث عن إعداد'))}</label><input id="stl-search-input" type="search" autocomplete="off" placeholder="${esc(stlT('e.g. VAT, approval, backup','مثال: الضريبة، الاعتماد، النسخ الاحتياطي'))}" oninput="stlSearch(this)" onkeydown="stlSearchKeys(event)"><div data-stl-results hidden role="region" aria-live="polite"></div></div><button type="button" class="stl-directory-toggle" aria-expanded="${!stlCollapsed}" aria-controls="stl-directory-nav" onclick="stlToggleDirectory(this)"><span>${esc(stlTab==='all'?stlT('All settings','كل الإعدادات'):stlT(STL_GROUPS.find(g=>g[0]===stlTab)[2],STL_GROUPS.find(g=>g[0]===stlTab)[3]))}</span><span class="stl-directory-toggle-show">${esc(stlT('Show sections','عرض الأقسام'))}</span><span class="stl-directory-toggle-hide">${esc(stlT('Hide sections','إخفاء الأقسام'))}</span></button><nav id="stl-directory-nav" class="stl-nav" aria-label="${esc(stlT('Settings sections','أقسام الإعدادات'))}">${nav}${navAll}</nav><p class="stl-sidebar-note">${esc(stlT('Each panel is saved independently.','يتم حفظ كل قسم بصورة مستقلة.'))}</p></aside><section class="stl-body" data-stl-body="${stlTab}"></section>`;
   const body=box.querySelector('.stl-body');
   if(stlUsers){body.innerHTML=stlUsersPanel();const out0=document.createElement('div');for(const h of head)out0.append(h);out0.append(box);return out0.innerHTML;}
   for(const g of stlTab==='all'?used:[STL_GROUPS.find(x=>x[0]===stlTab)]){

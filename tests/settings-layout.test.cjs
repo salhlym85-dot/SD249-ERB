@@ -62,6 +62,8 @@ const password='UI-test-Sumou-2026';
   assert.match(await m.locator('#app .stl-tab.on').innerText(),/الشركة/);
   assert.ok(await m.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+1),'no sideways scroll on a phone');
   await m.locator('#stl-search-input').fill('الرقم الضريبي');assert.ok(await m.locator('[data-stl-result]').count(),'Arabic label search');await m.locator('#stl-search-input').press('Escape');
+  const toggle=m.locator('.stl-directory-toggle');assert.equal(await toggle.getAttribute('aria-expanded'),'false');assert.equal(await m.locator('.stl-nav').isVisible(),false);
+  await m.locator('#stl-search-input').fill('النسخ الاحتياطي');await m.locator('[data-stl-result^=data]').first().click();assert.equal(await m.locator('.stl-body').getAttribute('data-stl-body'),'data');assert.equal(await toggle.getAttribute('aria-expanded'),'false');await toggle.click();assert.equal(await m.locator('.stl-nav').isVisible(),true);
   for(const key of tabs){await m.locator('.stl-tab[data-stl="'+key+'"]').click();assert.ok(await m.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+1),'phone '+key);}
   for(const route of ['sctl','imp']){await m.evaluate(v=>go(v,'settings'),route);assert.ok(await m.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+1),'phone '+route);}
   console.log('PASS Arabic label search and phone width across every setting section plus commercial controls and import');

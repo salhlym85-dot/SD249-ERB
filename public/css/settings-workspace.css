@@ -83,3 +83,11 @@
  .erp-workspace #app[data-view=set] .stl-head h3{font-size:19px}
 }
 .erp-workspace #app[data-view=set] .stl-caution{font-size:12px;line-height:1.65;padding:10px 12px;border-radius:8px;border:1px solid #efddbc;background:#fff8eb;color:#775019}
+.erp-workspace #app[data-view=set] .stl-directory-toggle{display:none}
+@media(max-width:1000px){
+ .erp-workspace #app[data-view=set] .stl-directory-toggle{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;font-size:12px;padding:9px 10px;margin-bottom:6px;background:#edf3fa;color:#203956;border:1px solid #d8e3f0;border-radius:8px;text-align:start}
+ .erp-workspace #app[data-view=set] .stl-directory-toggle-show,.erp-workspace #app[data-view=set] .stl-directory-toggle-hide{font-size:11px;color:#546982}
+ .erp-workspace #app[data-view=set] .stl-directory-toggle[aria-expanded=true] .stl-directory-toggle-show,.erp-workspace #app[data-view=set] .stl-directory-toggle[aria-expanded=false] .stl-directory-toggle-hide{display:none}
+ .erp-workspace #app[data-view=set] .stl-sidebar[data-stl-collapsed=true] :is(.stl-nav,.stl-sidebar-note){display:none}
+ .erp-workspace #app[data-view=set] .stl-sidebar[data-stl-collapsed=true] .stl-directory-toggle{margin-bottom:0}
+}
