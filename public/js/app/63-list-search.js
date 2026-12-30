@@ -31,7 +31,14 @@ function lsTypeOf(values){
   return 'text';
 }
 // Plain text of a cell drawn as HTML.
-const lsPlain=(()=>{let box;return html=>{box=box||document.createElement('template');box.innerHTML=String(html??'');return box.content.textContent.replace(/\s+/g,' ').trim();};})();
+// Speed with large data (31 Dec 2026): text without tags or entities needs no parsing, and parsed cells are kept, so a
+// list of tens of thousands of records is not re-parsed by the browser on every draw.
+const lsPlain=(()=>{let box;const seen=new Map(),MAX=60000;return html=>{
+  const s=String(html??'');
+  if(!/[<&]/.test(s))return s.replace(/\s+/g,' ').trim();
+  const hit=seen.get(s);if(hit!==undefined)return hit;
+  box=box||document.createElement('template');box.innerHTML=s;const out=box.content.textContent.replace(/\s+/g,' ').trim();
+  if(seen.size>=MAX)seen.clear();seen.set(s,out);return out;};})();
 // columns: [{id,label,get(record),type?}] -> spec with the type of each column worked out from the records.
 function lsSpec(records,columns,{presets=[],text}={}){
   const cache=new Map(),val=(r,c)=>{let m=cache.get(r);if(!m){m={};cache.set(r,m);}return c.id in m?m[c.id]:(m[c.id]=String(c.get(r)??'').trim());};

@@ -62,7 +62,9 @@ async function main(){
     const admin=await login('admin');
     await admin.locator('#rail [data-module=sales]').click();
     await admin.locator('#nav').getByRole('button',{name:'Customers',exact:true}).click();
-    assert.equal(await admin.locator('#sec-cust .directory-record').count(),65);
+    // Only the page is drawn (speed with thousands of records, 31 Dec 2026); the pager counts every customer.
+    assert.equal(await admin.locator('#sec-cust .directory-record').count(),12);
+    assert.match(await admin.locator('#sec-cust [data-pager-text]').innerText(),/^65 found/);
     await admin.close();
 
     const page=await login('saleseditor'),errors=[];
