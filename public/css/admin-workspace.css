@@ -60,3 +60,25 @@
   }
   @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important}}
 }
+/* Enterprise look (owner's design review, 31 Dec 2026): inside the system the page uses the full width; quieter stat
+   tiles; balanced table rows; one style for row actions (Disable as an outlined warning, not a solid red block). */
+@media screen{
+  .embedded main{max-width:none;margin:0;padding:0 2px 24px}
+  /* Settings already names the page, so the inner title and intro would repeat it. */
+  .embedded main>#title,.embedded main>#intro{display:none}
+  .tabs button:hover:not(:disabled){background:#f0f6f8;color:var(--teal)}
+  .tabs button.active:hover:not(:disabled){background:#e7f3f6}
+  .stat{box-shadow:none;border:1px solid var(--line);border-radius:12px;padding:16px 18px}
+  .stat::before{display:none}
+  .stat b{font-size:26px}
+  .card{border-radius:12px;padding:20px;box-shadow:0 1px 2px #17384e08}
+  th{background:#f6f8fa;color:#566b7b;font-size:12px;font-weight:600;padding:10px 14px}
+  td{padding:10px 14px;vertical-align:middle}
+  tbody tr:nth-child(even) td{background:#fff}
+  tbody tr:hover td{background:#f3f7fa}
+  td:last-child{white-space:nowrap;text-align:end}
+  td button,td button.alt{min-height:30px;padding:4px 10px;font-size:12px;border-radius:8px;color:#24556b;background:#fff;border:1px solid var(--line)}
+  td button:hover:not(:disabled){background:#f0f6f8}
+  td button.danger{color:#a42b2b;background:#fff;border-color:#efc2bd}
+  td button.danger:hover:not(:disabled){background:#fdf1f0}
+}

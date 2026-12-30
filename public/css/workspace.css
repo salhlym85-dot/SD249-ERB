@@ -567,3 +567,47 @@
 .erp-workspace #app .ct-unit{white-space:nowrap}
 .erp-workspace #app .ct-unit+.ct-unit{margin-top:4px}
 .erp-workspace #app .ct-rate{color:var(--mute,#646d86)}
+
+/* ===== Enterprise look: Settings, Equipment rental, Timesheet (owner's design review, 31 Dec 2026) =====
+   One scale for type (26 / 16 / 14 / 12), spacing (4·8·12·16·20·24), corners (8 controls · 12 cards · pills),
+   1px borders, quiet tables. Scoped to these screens; the Sumou colours stay. */
+.erp-workspace #app:is([data-view=set],[data-view=fleet],[data-view=equip],[data-view=eqtypes],[data-view=contracts],[data-view=logs],[data-view=sts]){
+  --ent-line:#e3e7ef;--ent-head:#f6f7fb;--ent-mute:#646d86;--ent-ink:#1c2440;--ent-hover:#f3f5fb;
+  max-width:1480px;
+}
+/* page title row: title leads, the page's own actions on the same row */
+.erp-workspace #app:is([data-view=set],[data-view=fleet],[data-view=equip],[data-view=eqtypes],[data-view=contracts],[data-view=logs],[data-view=sts]) .ent-head{
+  display:flex;flex-wrap:wrap;align-items:center;gap:10px 12px;margin:2px 0 18px}
+.erp-workspace #app:is([data-view=set],[data-view=fleet],[data-view=equip],[data-view=eqtypes],[data-view=contracts],[data-view=logs],[data-view=sts]) .ent-head>h2{
+  flex:1 1 auto;margin:0;font-size:26px;line-height:1.25;font-weight:700;letter-spacing:-.02em;color:var(--ent-ink)}
+.erp-workspace #app:is([data-view=fleet],[data-view=equip],[data-view=eqtypes],[data-view=contracts],[data-view=logs],[data-view=sts]) .ent-head>.directory-transfer-bar{margin:0;padding:0;border:0;background:none;box-shadow:none}
+.erp-workspace #app:is([data-view=fleet],[data-view=equip],[data-view=eqtypes],[data-view=contracts],[data-view=logs],[data-view=sts]) .ent-head>details.record-create{margin:0}
+.erp-workspace #app:is([data-view=fleet],[data-view=equip],[data-view=eqtypes],[data-view=contracts],[data-view=logs],[data-view=sts]) .ent-head>details.record-create[open]{flex-basis:100%;order:5}
+/* cards */
+.erp-workspace #app:is([data-view=set],[data-view=fleet],[data-view=equip],[data-view=eqtypes],[data-view=contracts],[data-view=logs],[data-view=sts]) .card{
+  border:1px solid var(--ent-line);border-radius:12px;box-shadow:0 1px 2px rgba(25,32,70,.04);padding:20px}
+.erp-workspace #app:is([data-view=set],[data-view=fleet],[data-view=equip],[data-view=eqtypes],[data-view=contracts],[data-view=logs],[data-view=sts]) .card h3{
+  font-size:16px;font-weight:650;margin:0 0 12px;color:var(--ent-ink)}
+.erp-workspace #app:is([data-view=set],[data-view=fleet],[data-view=equip],[data-view=eqtypes],[data-view=contracts],[data-view=logs],[data-view=sts]) .muted{color:var(--ent-mute)}
+/* tables: light heading, even rows, hover only, numbers aligned */
+.erp-workspace #app:is([data-view=fleet],[data-view=equip],[data-view=eqtypes],[data-view=contracts],[data-view=logs],[data-view=sts]) table:not(.so-kv){border-collapse:separate;border-spacing:0;width:100%}
+.erp-workspace #app:is([data-view=fleet],[data-view=equip],[data-view=eqtypes],[data-view=contracts],[data-view=logs],[data-view=sts]) table:not(.so-kv) th{
+  background:var(--ent-head);color:var(--ent-mute);font-size:12px;font-weight:600;letter-spacing:.01em;padding:10px 14px;border-bottom:1px solid var(--ent-line);white-space:nowrap}
+.erp-workspace #app:is([data-view=fleet],[data-view=equip],[data-view=eqtypes],[data-view=contracts],[data-view=logs],[data-view=sts]) table:not(.so-kv) td{
+  padding:11px 14px;border-bottom:1px solid var(--ent-line);font-size:14px;vertical-align:middle;background:#fff}
+.erp-workspace #app:is([data-view=fleet],[data-view=equip],[data-view=eqtypes],[data-view=contracts],[data-view=logs],[data-view=sts]) table:not(.so-kv) tr:last-child td{border-bottom:0}
+.erp-workspace #app:is([data-view=fleet],[data-view=equip],[data-view=eqtypes],[data-view=contracts],[data-view=logs],[data-view=sts]) table:not(.so-kv) tbody tr:hover td,
+.erp-workspace #app:is([data-view=fleet],[data-view=equip],[data-view=eqtypes],[data-view=contracts],[data-view=logs],[data-view=sts]) table:not(.so-kv) tr[data-record-id]:hover td{background:var(--ent-hover)}
+.erp-workspace #app:is([data-view=fleet],[data-view=equip],[data-view=eqtypes],[data-view=contracts],[data-view=logs],[data-view=sts]) td.n,
+.erp-workspace #app:is([data-view=fleet],[data-view=equip],[data-view=eqtypes],[data-view=contracts],[data-view=logs],[data-view=sts]) th.n{text-align:end;font-variant-numeric:tabular-nums}
+/* buttons and inputs: one height */
+.erp-workspace #app:is([data-view=set],[data-view=fleet],[data-view=equip],[data-view=eqtypes],[data-view=contracts],[data-view=logs],[data-view=sts]) :is(button,.button,summary.button){min-height:36px;border-radius:8px}
+.erp-workspace #app:is([data-view=set],[data-view=fleet],[data-view=equip],[data-view=eqtypes],[data-view=contracts],[data-view=logs],[data-view=sts]) :is(input:not([type=checkbox]):not([type=radio]),select){min-height:38px;border-radius:8px}
+/* status pills: one size */
+.erp-workspace #app:is([data-view=fleet],[data-view=equip],[data-view=eqtypes],[data-view=contracts],[data-view=logs],[data-view=sts]) :is(.pill,.so-pill){font-size:12px;font-weight:600;padding:2px 10px;border-radius:999px;white-space:nowrap}
+/* settings: the side menu and the group header follow the same scale */
+.erp-workspace #app[data-view=set] .stl-head h3{font-size:18px;font-weight:700}
+.erp-workspace #app[data-view=set] .stl-users{border-radius:12px;border-color:var(--ent-line)}
+@media (max-width:900px){
+  .erp-workspace #app:is([data-view=set],[data-view=fleet],[data-view=equip],[data-view=eqtypes],[data-view=contracts],[data-view=logs],[data-view=sts]) .ent-head>h2{font-size:22px;flex-basis:100%}
+}
