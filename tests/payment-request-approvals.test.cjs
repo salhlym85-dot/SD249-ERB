@@ -62,6 +62,14 @@ const {server}=require('../server/server');
   const f=ac.page.locator('#rqNew form');
   await f.locator('#rqChoice').selectOption('Payment');
   await f.locator('[name=officer]').selectOption('cashier');await f.locator('[name=method]').selectOption('Cash');
+  // Match the fixed business-date fixture instead of the wall clock. The
+  // previous test stopped working on 31 Dec when today's default exceeded
+  // the fixed required-by date. Preserve and explicitly test date validation.
+  await f.locator('[name=date]').fill(base_.date);
+  await f.locator('[name=requiredBy]').fill('2026-12-19');
+  assert.equal(await f.locator('[name=requiredBy]').evaluate(e=>e.validity.rangeUnderflow),true);
+  await f.locator('[name=requiredBy]').fill(base_.requiredBy);
+  assert.equal(await f.locator('[name=requiredBy]').evaluate(e=>e.validity.valid),true);
   for(const [name,value] of Object.entries({payee:'Sudhir Rental Equipment Company',bill:'PO-2026/12-0007',net:'12000',requiredBy:'2026-12-30',account:'1000',detail:'Two manlifts for KJO, as per PO'}))await f.locator('[name='+name+']').fill(value);
   assert.deepEqual(await f.locator('[name=approver1] option').allInnerTexts(),['—','Approver One','Approver Alternate']);
   await f.locator('[name=checker]').selectOption('chk');await f.locator('[name=approver1]').selectOption('ap1');await f.locator('[name=approver2]').selectOption('ap2');

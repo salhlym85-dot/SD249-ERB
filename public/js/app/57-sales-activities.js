@@ -46,7 +46,7 @@ const saCfg={
   filters:s=>saFilter('type',s,saT('Type','النوع'),saT('All types','كل الأنواع'),[...Object.entries(SA.types).map(([k,v])=>[k,saT(...v)]),['lead',saT('Lead follow-up','متابعة فرصة')]])
     +saFilter('person',s,saT('Salesperson','المندوب'),saT('All salespersons','كل المندوبين'),[...new Set(saList().map(a=>a.assignedTo).filter(Boolean))].sort().map(n=>[n,n]))
     +saFilter('priority',s,saT('Priority','الأولوية'),saT('All priorities','كل الأولويات'),Object.entries(SA.priorities).map(([k,v])=>[k,saT(...v)])),
-  toolbar:()=>saWrite()?`<button type="button" data-sa-new onclick="saNew()">${esc(saT('New activity','نشاط جديد'))}</button>`:'',
+  newBtn:()=>saWrite()?`<button type="button" data-sa-new onclick="saNew()">${esc(saT('New activity','نشاط جديد'))}</button>`:'',
   summary:()=>saTiles(),
   dim:r=>r.rec.status==='cancelled',
   cols:[['Reference','المرجع',r=>`<b><bdi>${esc(r.rec.no)}</bdi></b>`],['Type','النوع',r=>esc(saType(r.rec))],['Customer','العميل',r=>esc(saParty(r.rec))||saEmpty()],

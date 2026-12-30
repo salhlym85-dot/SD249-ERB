@@ -252,7 +252,7 @@ const avDue=(out,status)=>[{id:'topay',group:'pay',en:'To pay',ar:'للسداد'
 const avInvCfg={presets:[...avDraftFirst(avInvStatus),...avDue(r=>r.rec.creditedBy?0:invCalc(r.rec).out,avInvStatus),{id:'credited',group:'pay',en:'Credited',ar:'ملغاة بإشعار دائن',test:r=>r.kind!=='draft'&&invCalc(r.rec).status==='credited'}],
   more:[{id:'so',en:'Sales order',ar:'أمر البيع',get:r=>r.rec.soNo||S.salesOrders.find(s=>s.id===r.rec.soId)?.no||''},{id:'sp',en:'Salesperson',ar:'المندوب',get:r=>{const so=S.salesOrders.find(s=>s.id===r.rec.soId);return so&&typeof soPerson==='function'?soPerson(so)||'':'';}}],title:['Customer Invoices','فواتير العملاء'],empty:['No invoices yet','لا توجد فواتير بعد'],rows:avInvRows,status:avInvStatus,
   text:r=>[r.rec.no,custName(r.rec.customerId||S.salesOrders.find(s=>s.id===r.rec.soId)?.customerId),r.rec.soNo].join(' '),
-  newBtn:()=>erpModuleWrite('sales')||erpModuleWrite('accounting')?`<button type="button" onclick="toggleNew('inv')">${esc(showing('inv')?avT('Close','إغلاق'):avT('New','جديد'))}</button>`:'',
+  newBtn:()=>erpModuleWrite('sales')||erpModuleWrite('accounting')?`<button type="button" class="${showing('inv')?'ghost':'pri'}" onclick="toggleNew('inv')">${esc(showing('inv')?avT('Close','إغلاق'):avT('New','جديد'))}</button>`:'',
   cols:[['Number','الرقم',r=>`<b>${esc(r.kind==='draft'?avT('Draft','مسودة'):r.rec.no)}</b>${r.kind==='draft'?` <small class="muted">${esc(r.rec.no||'')}</small>`:''}`],['Customer','العميل',r=>esc(custName(r.rec.customerId||S.salesOrders.find(s=>s.id===r.rec.soId)?.customerId))],['Invoice Date','تاريخ الفاتورة',r=>esc(r.rec.date||'')],['Due Date','تاريخ الاستحقاق',r=>esc(r.rec.due||'—')],['Total','الإجمالي',r=>avMoney(r.kind==='draft'?avDraftTotal(r):r.rec.total),'n'],['Amount Due','المبلغ المستحق',r=>r.kind==='draft'?'—':avMoney(invCalc(r.rec).out),'n']]};
 function avInvoiceOpen(r){
   const k='inv',cfg=avInvCfg;
@@ -382,7 +382,7 @@ const avBillCfg={presets:[...avDraftFirst(avBillStatus),...avDue(r=>r2(r.rec.tot
   more:[{id:'acd',en:'Accounting date',ar:'تاريخ القيد',get:r=>r.kind==='draft'?'':avJe(r.rec.jeId)?.date||r.rec.date||''},{id:'po',en:'Purchase order',ar:'أمر الشراء',get:r=>r.rec.poNo||(S.purchaseOrders||[]).find(p=>p.id===r.rec.poId)?.no||''}],title:['Vendor bills','فواتير الموردين'],empty:['No bills yet','لا توجد فواتير موردين بعد'],status:avBillStatus,
   rows:()=>[...(typeof billDrafts==='function'?billDrafts():[]).slice().reverse().map(d=>({id:'d:'+d.id,kind:'draft',rec:d})),...(S.bills||[]).slice().reverse().map(b=>({id:b.id,kind:'bill',rec:b}))],
   text:r=>[r.rec.no,r.rec.supplierInvNo,(S.suppliers||[]).find(s=>s.id===r.rec.supplierId)?.name,r.rec.poNo].join(' '),
-  newBtn:()=>erpModuleWrite('purchase')||erpModuleWrite('accounting')?`<button type="button" onclick="toggleNew('bill')">${esc(showing('bill')?avT('Close','إغلاق'):avT('New','جديد'))}</button>`:'',
+  newBtn:()=>erpModuleWrite('purchase')||erpModuleWrite('accounting')?`<button type="button" class="${showing('bill')?'ghost':'pri'}" onclick="toggleNew('bill')">${esc(showing('bill')?avT('Close','إغلاق'):avT('New','جديد'))}</button>`:'',
   cols:[['Number','الرقم',r=>`<b>${esc(r.kind==='draft'?avT('Draft','مسودة'):r.rec.no)}</b>`],['Vendor','المورد',r=>esc((S.suppliers||[]).find(s=>s.id===r.rec.supplierId)?.name||'')],['Vendor invoice','فاتورة المورد',r=>esc(r.rec.supplierInvNo||'')],['Bill Date','تاريخ الفاتورة',r=>esc(r.rec.date||'')],['Due Date','تاريخ الاستحقاق',r=>esc(r.rec.due||'—')],['Total','الإجمالي',r=>r.kind==='draft'?'—':avMoney(r.rec.total),'n'],['Amount Due','المبلغ المستحق',r=>r.kind==='draft'?'—':avMoney(r2(r.rec.total-(r.rec.paid||0))),'n']]};
 function avBillOpen(r){
   const b=r.rec,sup=(S.suppliers||[]).find(s=>s.id===b.supplierId)||{},po=(S.purchaseOrders||[]).find(p=>p.id===b.poId),lines=avInvLines(b),net=r2(lines.reduce((s,l)=>s+l.net,0));
@@ -432,6 +432,10 @@ function avTop(k,base){
   const creating=k==='inv'?showing('inv')||ui.newOpen?.dinv||draft.invEdit||(typeof directInvDraftEdit!=='undefined'&&directInvDraftEdit):showing('bill')||ui.newOpen?.dbill||(typeof billDraftEdit!=='undefined'&&billDraftEdit)||(typeof billEdit!=='undefined'&&billEdit);
   if(!creating&&!(k==='bill'&&typeof billEdit!=='undefined'&&billEdit))return '';
   let html=base();const marker='<div class="card">'+searchBox(),cut=html.indexOf(marker);if(cut>0)html=html.slice(0,cut);
+  // The unified list already supplies its title and New / Close action.
+  // Strip only the known legacy page heading, retaining every form and validation.
+  const oldHead=pageHead(k==='inv'?'Invoices':'Vendor bills',k);
+  if(html.startsWith(oldHead))html=html.slice(oldHead.length);
   // Drafts are list rows here, so their separate cards are left out.
   for(const card of [typeof invDraftsCard==='function'&&k==='inv'?invDraftsCard():'',typeof directInvDraftsCard==='function'&&k==='inv'?directInvDraftsCard():'',typeof billDraftsCard==='function'&&k==='bill'?billDraftsCard():''])if(card)html=html.replace(card,'');
   return html;

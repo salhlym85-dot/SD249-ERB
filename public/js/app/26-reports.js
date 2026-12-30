@@ -260,7 +260,20 @@ function render(){
   g1Menus();
   if(cloud&&!canView(view)){view=Object.keys(VIEWS).find(v=>canView(v))||'';}
   if(!view){$('#nav').innerHTML='';$('#rail').innerHTML='';$('#app').innerHTML=("<div class=\"card\"><h2>"+ERPText.markupLabel("No assigned workspaces")+"</h2><p>"+ERPText.markupLabel("Contact your administrator to request access.")+"</p></div>");return;}
-  $('#nav').innerHTML=navHtml(); refreshRail(); $('#launcher').innerHTML=view==='home'?'':launcherInner();
+  const nav=$('#nav'),navKey=ERPText.language+'|'+appOfView(view)+'|'+view;
+  const prevMenu=nav.querySelector?.('.menu'),menuLeft=prevMenu?.scrollLeft||0,sameRoute=nav.dataset?.visualRoute===navKey;
+  nav.innerHTML=navHtml(); refreshRail(); $('#launcher').innerHTML=view==='home'?'':launcherInner();
+  if(nav.dataset)nav.dataset.visualRoute=navKey;
+  const newMenu=nav.querySelector?.('.menu');if(sameRoute&&newMenu)newMenu.scrollLeft=menuLeft;
+  // Do not let re-rendering reset a user's horizontal menu position. On a
+  // navigation change, bring the actual active module and submenu into view.
+  if(!sameRoute&&typeof window.matchMedia==='function'&&window.matchMedia('(max-width:760px)').matches){
+    const reveal=()=>{const rail=document.getElementById('rail');
+      rail?.querySelector?.('button.on')?.scrollIntoView?.({block:'nearest',inline:'nearest'});
+      nav.querySelector?.('.menu .on')?.scrollIntoView?.({block:'nearest',inline:'nearest'});
+    };
+    if(typeof requestAnimationFrame==='function')requestAnimationFrame(reveal);else reveal();
+  }
   if(view==='home'){
     window.ERPDiscuss?.leave();
     $('#app').innerHTML=appKeys().length
@@ -272,7 +285,7 @@ function render(){
   window.ERPDiscuss?.leave();
   const activeWorkspace=appOfView(view);
   const issues=companyIssues();
-  const banner=issues.length&&['inv','so','toinv'].includes(view)?`<div class="banner">Company profile incomplete – invoices cannot be issued until you add: ${esc(issues.join('; '))}. <a href="#" onclick="go('set');return false">${ERPText.markupLabel("Open Company &amp; data")}</a></div>`:'';
+  const banner=issues.length&&['inv','so','toinv'].includes(view)?`<div class="banner">${ERPText.markupLabel("Company profile incomplete - invoices cannot be issued until you add:")} ${esc(issues.map(x=>ERPText.text(x)).join(ERPText.language==='ar'?'؛ ':'; '))}. <a href="#" onclick="go('set');return false">${ERPText.markupLabel("Open Company &amp; data")}</a></div>`:'';
   const hrOpen=activeWorkspace==='hr'?hrNoticeRows().filter(n=>!n.ack).length:0;
   const hrBanner=activeWorkspace==='hr'&&!hiddenWorkspaceNotices.has('hr')&&hrOpen&&(!cloud||canView('hrdash'))?`<div class="banner">${hrOpen} ${ERPText.markupLabel("Iqama or exit/re-entry visa alert(s) need attention.")} <a href="#" onclick="go('hrdash');return false">${ERPText.markupLabel("Open HR dashboard")}</a> <button type="button" class="ghost notice-dismiss" onclick="hideWorkspaceNotice('hr')">${ERPText.markupLabel("Hide")}</button></div>`:'';
   const missingMappings=(!cloud||ERPAccess.can(user,'accounting'))?(S.journals||[]).filter(j=>j.account&&!acc(j.account)):[];

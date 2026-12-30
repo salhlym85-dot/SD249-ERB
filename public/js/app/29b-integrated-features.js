@@ -606,7 +606,7 @@ const deny=()=>toast('Not permitted. Contact your administrator.',true);
     const stPill=r=>!r?'<span class="ax-pill grey">Not sent</span>':r.status==='agreed'?("<span class=\"ax-pill ok\">"+ERPText.markupLabel("Agreed")+"</span>"):r.status==='disputed'?("<span class=\"ax-pill bad\">"+ERPText.markupLabel("Disputed")+"</span>"):'<span class="ax-pill warn">Prepared · awaiting reply</span>';
     const reg=bcList().filter(r=>r.kind===BC.kind).slice().reverse().slice(0,50);
     const party=(k,id)=>((k==='cust'?S.customers:S.suppliers)||[]).find(x=>x.id===id)||{name:'(deleted)'};
-    return `<div class="ax-head"><div><h2>${ERPText.markupLabel("Balance confirmations")}</h2><p>Bilingual balance confirmation letters with the ${BC.kind==='cust'?ERPText.text("customer"):ERPText.text("vendor")} balance taken from the ledger as of the chosen date.</p></div>
+    return `<div class="ax-head"><div><h2>${ERPText.markupLabel("Balance confirmations")}</h2><p>${ERPText.language==='ar'?'خطابات مصادقة الأرصدة ثنائية اللغة، تستخرج رصيد '+(BC.kind==='cust'?'العميل':'المورد')+' من دفتر الأستاذ حتى التاريخ المحدد.':'Bilingual balance confirmation letters with the '+(BC.kind==='cust'?'customer':'vendor')+' balance taken from the ledger as of the chosen date.'}</p></div>
       <div class="ax-act"><div class="ax-tabs"><button class="${BC.kind==='cust'?'on':''}" onclick="erpBcKind('cust')">${ERPText.markupLabel("Customers")}</button><button class="${BC.kind==='sup'?'on':''}" onclick="erpBcKind('sup')">${ERPText.markupLabel("Vendors")}</button></div></div></div>
     <div class="ax-card"><div class="ax-cb"><form onsubmit="return erpBcSet(event)" class="ax-filters">
       <label>Balance as of<input type="date" name="asOf" value="${pesc(BC.asOf)}" required></label>

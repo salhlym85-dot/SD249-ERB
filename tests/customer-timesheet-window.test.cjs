@@ -86,7 +86,7 @@ const password='UI-test-Sumou-2026';
  console.log('PASS approval needs the reference and the signed copy; return, edit in the window (Discard, Save logs the row), submit and approve');
 
  // New timesheet from the list opens after saving.
- await p.locator('.od-crumb button',{hasText:'Customer timesheets'}).click();await p.locator('.av-toolbar button',{hasText:'New'}).click();
+ await p.locator('.od-crumb button',{hasText:'Customer timesheets'}).click();await p.locator('.od-head button',{hasText:'New'}).click();
  const nf=p.locator('#app select').first();await nf.selectOption(ids.so);const f2=p.locator('form[onsubmit="return wfSaveCTS(event)"]');await f2.waitFor();
  const day=await p.evaluate(()=>{const d=new Date(today()+'T00:00:00Z');d.setUTCDate(d.getUTCDate()-40);return d.toISOString().slice(0,10);});
  await f2.locator('[name=startDate]').fill(day);await f2.locator('[name=endDate]').fill(day);await f2.locator('#wfCTSRows [name=qty]').first().fill('6');
