@@ -64,7 +64,7 @@ function poBillingStatus(p){
   return ['Nothing to Bill','لا شيء للفوترة','grey'];
 }
 function poStage(p){const s=docStatus(p);return s==='approved'||s==='confirmed'||wfConfirmed(p)?2:s==='review'||s==='sent'?1:0;}
-const poListFields=()=>[['no','Reference','المرجع',p=>p.no],['date','Order Date','تاريخ الأمر',p=>p.date],['vendor','Vendor','المورد',p=>poSupplier(p).name],['buyer','Buyer','المشتري',p=>poBuyer(p)],['source','Source document','المستند المصدر',p=>poSource(p)],['ref','Vendor reference','مرجع المورد',p=>p.supplierRef],['status','Status','الحالة',p=>p.status],['total','Total','الإجمالي',p=>fmt(p.total??p.net)]].map(([id,en,ar,get])=>({id,label:soT(en,ar),get,...(id==='status'?{values:true}:{})}));
+const poListFields=()=>[['no','Reference','المرجع',p=>p.no],['date','Order Date','تاريخ الأمر',p=>p.date],['vendor','Vendor','المورد',p=>poSupplier(p).name],['buyer','Buyer','المشتري',p=>poBuyer(p)],['source','Source document','المستند المصدر',p=>poSource(p)],['ref','Vendor reference','مرجع المورد',p=>p.supplierRef],['status','Status','الحالة',p=>p.status],['total','Total','الإجمالي',p=>fmt(p.total??poSavedAmounts(p).total)]].map(([id,en,ar,get])=>({id,label:soT(en,ar),get,...(id==='status'?{values:true}:{})}));
 function poFound(){return lsList('po',poListFields(),soArr('purchaseOrders').slice().reverse(),p=>[p.no,poSupplier(p).name,poSource(p),poBuyer(p),p.supplierRef].join(' '));}
 function poRows(){return poFound().found;}
 function poSplitBase(base){
@@ -85,7 +85,7 @@ function vPurchaseOrdersList(base){
   const line=p=>{const b=poBuyer(p),acts=(p.notes||[]).length;return `<tr class="so-row" tabindex="0" data-po="${esc(p.id)}" onclick="poOpen('${esc(p.id)}')" onkeydown="if(event.key==='Enter')poOpen('${esc(p.id)}')">
     <td class="so-chk" onclick="event.stopPropagation()"><input type="checkbox" aria-label="${esc(p.no)}"></td><td><b>${esc(p.no)}</b></td><td>${esc(p.deliveryDate||p.deadline||p.date||'')}</td><td>${esc(poSupplier(p).name||'')}</td>
     <td>${b?`<span class="so-avatar" style="background:#b02a5b">${esc(soInitials(b))}</span> ${esc(b)}`:'<span class="muted">—</span>'}</td><td>${esc(poSource(p)||'—')}</td><td>🕓${acts?` <small>${acts}</small>`:''}</td>
-    <td class="n">${fmt(p.total??p.net)} ${soT('SAR','ر.س')}</td><td>${soPill(poBillingStatus(p))}</td></tr>`;};
+    <td class="n">${fmt(p.total??poSavedAmounts(p).total)} ${soT('SAR','ر.س')}</td><td>${soPill(poBillingStatus(p))}</td></tr>`;};
   const body=(grouped?lsTree('po',spec,rows).map(x=>x.head!==undefined?lsHeadRow('po',x,9):line(x.record)).join(''):slice.map(line).join(''))||`<tr><td colspan="9" class="muted">${esc(soT('No purchase orders yet','لا توجد أوامر شراء بعد'))}</td></tr>`;
   return `<div class="od-head">${erpModuleWrite('purchase')?`<button type="button" onclick="toggleNew('po')">${esc(showing('po')?soT('Close','إغلاق'):soT('New','جديد'))}</button>`:''}
     <h2>${esc(soT('Purchase Orders','أوامر الشراء'))}</h2>
@@ -115,9 +115,10 @@ function vPurchaseOrderOpen(p){
   const bills=soArr('bills').filter(b=>b.poId===p.id),receipts=soArr('poReceipts').filter(g=>g.poId===p.id),sheets=soArr('supplierTimesheets').filter(t=>t.poId===p.id);
   const w=erpModuleWrite('purchase'),cancellable=erpModuleAction('purchase','cancel')&&wfNotCancelled(p)&&!(p.lines||[]).some(l=>wfUsage('po',p,l)>0);
   const vat=l=>{try{return (CATRATE[l.cat]??0)*100;}catch{return 15;}};
-  const lines=(p.lines||[]).map(l=>{const it=typeof prodOf==='function'?prodOf(l.itemId):null,amt=r2(soNum(l.qty)*soNum(l.price));
+  const saved=poSavedAmounts(p);
+  const lines=saved.lines.map(l=>{const it=typeof prodOf==='function'?prodOf(l.itemId):null,amt=l.net;
     return `<tr><td>${it?`<b>[${esc(it.code||'')}]</b> `:''}${esc(l.desc||it?.name||'')}${l.plate?` <span class="so-pill so-grey">${esc(l.plate)}</span>`:''}${typeof eqPoLineCell==='function'?eqPoLineCell(p,l):''}</td><td class="n">${typeof puQtyCell==='function'?puQtyCell(p,l):fmt(l.qty)}</td><td class="n">${fmt(l.billedQty||0)}</td><td class="n" data-to-bill>${fmt(Math.max(0,q4(soNum(l.qty)-soNum(l.billedQty))))}</td><td><bdi data-no-translate>${esc(l.unit||'')}</bdi></td><td class="n">${fmt(l.price)}</td><td><span class="so-pill so-grey">${vat(l).toFixed(0)}%</span></td><td class="n">${fmt(amt)} ${soT('SAR','ر.س')}</td></tr>`;}).join('');
-  const net=r2((p.lines||[]).reduce((n,l)=>n+soNum(l.qty)*soNum(l.price),0)),total=soNum(p.total??net),billedNet=r2(bills.reduce((n,b)=>n+(b.lines||[]).reduce((a,l)=>a+soNum(l.net),0),0));
+  const {net,vat:savedVat,total}=saved,billedNet=r2(bills.reduce((n,b)=>n+(b.lines||[]).reduce((a,l)=>a+soNum(l.net),0),0));
   const other=`<table class="od-table so-kv">${[['Payment terms','شروط الدفع',typeof commercialPaymentLabel==='function'?commercialPaymentLabel(p.payTerms):(p.payTerms||'—')],['Approval','الاعتماد',docStatus(p)],['Prepared by','أعدّه',p.preparedBy||'—'],['Reviewed by','راجعه',p.reviewedBy||'—'],['Approved by','اعتمده',p.approvedBy||'—'],['Goods & service receipts','استلام البضائع والخدمات',String(receipts.length)],['Supplier timesheets','ساعات عمل المورد',String(sheets.length)],['Conditions','الشروط',p.conditions||'—'],['Note','ملاحظة',p.note||'—']].map(([en,ar,v])=>`<tr><td class="muted">${esc(soT(en,ar))}</td><td>${esc(v)}</td></tr>`).join('')}</table>`;
   // Tabs of the update file (24 Dec 2026); supplier timesheets only on equipment orders.
   const tabs=[['products','Order Lines','بنود الأمر'],['bills','Vendor Bills','فواتير المورد'],...(typeof puIsEquipment==='function'&&puIsEquipment(p)?[['sts','Supplier Timesheets','ساعات المورد']]:[]),['other','Other Info','معلومات أخرى']];
@@ -140,6 +141,7 @@ function vPurchaseOrderOpen(p){
     <ol class="od-steps">${steps.map(([en,ar],i)=>`<li class="${i<stage?'done':''} ${i===stage&&wfNotCancelled(p)?'cur':''}">${esc(soT(en,ar))}</li>`).join('')}</ol></div>
   <div class="od-sheet"><div class="card od-form">
     <div class="od-title"><h1>${esc(p.no)}</h1><div>${soPill(poBillingStatus(p))}</div></div>${typeof dfBar==='function'?dfBar('po',p):''}
+    ${typeof puLegacyRateAlert==='function'?puLegacyRateAlert(p):''}
     <div class="od-grid">
      <div><label>${esc(soT('Vendor','المورد'))}</label><b>${esc(sup.name||'')}</b><small>${esc([sup.address,sup.vatNo?soT('VAT','الرقم الضريبي')+' '+sup.vatNo:''].filter(Boolean).join(' · '))}</small></div>
      <div><label>${esc(soT('Order Deadline','موعد الأمر'))}</label><b>${esc(p.deliveryDate||p.deadline||p.date||'')}</b></div>
@@ -153,7 +155,7 @@ function vPurchaseOrderOpen(p){
     <div class="od-tabs" role="tablist">${tabs.map(([k,en,ar])=>`<button type="button" role="tab" aria-selected="${poUi.tab===k}" class="${poUi.tab===k?'on':''}" onclick="poUi.tab='${k}';render()">${esc(soT(en,ar))}</button>`).join('')}</div>
     <div class="od-tab-body" data-po-tab="${poUi.tab}">${poUi.tab==='other'?other:poUi.tab==='bills'&&typeof puBillsTab==='function'?puBillsTab(p):poUi.tab==='sts'&&typeof puStsTab==='function'?puStsTab(p):`<table class="od-table od-lines"><thead><tr><th>${esc(soT('Product','المنتج'))}</th><th class="n">${esc(soT('Quantity','الكمية'))}</th><th class="n">${esc(soT('Billed','المفوتر'))}</th><th class="n">${esc(soT('To bill','المتبقي للفوترة'))}</th><th>${esc(soT('Unit','الوحدة'))}</th><th class="n">${esc(soT('Unit Price','سعر الوحدة'))}</th><th>${esc(soT('Taxes','الضرائب'))}</th><th class="n">${esc(soT('Amount','المبلغ'))}</th></tr></thead><tbody>${lines}</tbody></table>
       <p class="muted" style="margin:10px 2px">${esc(soT("Vendor hours come from the vendor's own timesheet. Customer hours are never copied here.",'ساعات المورد من كشف ساعاته الخاص، ولا تُنسخ ساعات العميل هنا أبداً.'))}</p>
-      <div class="od-foot"><div></div><table class="od-tot"><tr><td>${esc(soT('Untaxed Amount','المبلغ قبل الضريبة'))}:</td><td class="n">${fmt(net)} ${soT('SAR','ر.س')}</td></tr><tr><td>${esc(soT('VAT Taxes','ضريبة القيمة المضافة'))}:</td><td class="n">${fmt(r2(total-net))} ${soT('SAR','ر.س')}</td></tr><tr class="g"><td>${esc(soT('Total','الإجمالي'))}:</td><td class="n">${fmt(total)} ${soT('SAR','ر.س')}</td></tr><tr class="m"><td>${esc(soT('Billed (excl. VAT)','المفوتر (دون الضريبة)'))}:</td><td class="n">${fmt(billedNet)} ${soT('SAR','ر.س')}</td></tr></table></div>`}</div>
+      <div class="od-foot"><div></div><table class="od-tot"><tr><td>${esc(soT('Untaxed Amount','المبلغ قبل الضريبة'))}:</td><td class="n">${fmt(net)} ${soT('SAR','ر.س')}</td></tr><tr><td>${esc(soT('VAT Taxes','ضريبة القيمة المضافة'))}:</td><td class="n">${fmt(savedVat)} ${soT('SAR','ر.س')}</td></tr><tr class="g"><td>${esc(soT('Total','الإجمالي'))}:</td><td class="n">${fmt(total)} ${soT('SAR','ر.س')}</td></tr><tr class="m"><td>${esc(soT('Billed (excl. VAT)','المفوتر (دون الضريبة)'))}:</td><td class="n">${fmt(billedNet)} ${soT('SAR','ر.س')}</td></tr></table></div>`}</div>
   </div>${poChatter(p)}</div>`;
 }
 if(typeof VIEWS!=='undefined'&&VIEWS.po){

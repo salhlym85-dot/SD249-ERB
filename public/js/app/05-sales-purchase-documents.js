@@ -378,6 +378,7 @@ function poHtml(d,editor,art=null){
   <table class="tbl"><thead><tr><th class="c" style="width:5%">#</th><th style="text-align:left">${L("Description")}</th><th class="c" style="width:11%">${L("UOM")}</th><th class="c" style="width:8%">${L("Qty")}</th><th class="r" style="width:19%">${L("Unit price")} ${SR}</th><th class="r" style="width:17%">Mob demob ${SR}</th></tr></thead>
     <tbody>${rows}</tbody></table>
   ${commercialTotals(d,true)}
+  ${d.legacyRateNote?`<p class="note" data-po-legacy-rate-note>${esc(d.legacyRateNote)}</p>`:''}
   <div class="block"><h3>${L("Standard terms and conditions")}</h3><div class="ed" contenteditable="${Boolean(editor)}" data-k="terms"><ol class="pt">${termsLi}</ol></div></div>
   ${cond}
   <div class="witness">${paras(w.witness).map(x=>`<p>${esc(x)}</p>`).join('')}</div>
@@ -413,19 +414,49 @@ function copyLine(l){
   return {...l,price:amount,qty:q4(Number(l.qty)/r.hours),unit:{day:'DAILY',week:'WEEKLY',month:'MONTHLY'}[r.basis]||q4(r.hours)+' h',net:l.net??r2(Number(l.qty)*price)};
 }
 const customerCopy=d=>({...d,lines:(d.lines||[]).map(copyLine)});
-/* Vendor's purchase order: a monthly price prints its exact total (10,000.00), not the total rebuilt from the
-   4-decimal hourly price (9,999.99). Only the printed copy; the saved order is unchanged (owner, 28 Dec 2026). */
+/* A purchase order's saved line amount and summary are authoritative. Do not derive a different total
+   for its print/PDF/Word copies from the displayed period rate (legacy hourly prices were rounded to
+   four decimals). Only an explicitly authorised correction of an unexecuted draft can change it. */
+function poSavedAmounts(d){
+  const saved=(v,fallback)=>v!==undefined&&v!==null&&v!==''&&Number.isFinite(Number(v))?r2(Number(v)):fallback;
+  const lines=(d.lines||[]).map(l=>{
+    const net=saved(l.net,r2(Number(l.qty)*Number(l.price)));
+    return {...l,net,vat:saved(l.vat,r2(net*(CATRATE[l.cat]??0)))};
+  });
+  const net=saved(d.net,sum(lines,'net')),vat=saved(d.vat,sum(lines,'vat')),total=saved(d.total,r2(net+vat));
+  return {...d,lines,net,vat,total};
+}
+// Recognize only an exact legacy four-decimal derivation of an agreed period rate, not manually
+// overridden hourly prices, material/mobilisation lines or already precise six-decimal rates.
+function poLegacyRatePrice(l){
+  if(!l||l.mobRow||wfAux(l)||!wfHourly(l)||Number(l.disc))return null;
+  const rate=rentalRateOf(l);
+  if(!rate||rate.basis==='hour'||!Number.isFinite(rate.hours)||!(rate.hours>0)||!Number.isFinite(rate.amount)||!(rate.amount>0))return null;
+  const old=Number(l.price),exact=rate.amount/rate.hours,newPrice=r6(exact);
+  if(!Number.isFinite(old)||!(old>0)||old!==r4(exact)||old===newPrice)return null;
+  return newPrice;
+}
+// Repair only when the existing stored line/summary amounts exactly reconcile at the current tax
+// rates, so the repair cannot silently change unrelated lines or historically applied VAT.
+function poLegacyRatePlan(d){
+  const lines=d.lines||[],corrected=lines.map(l=>{const price=poLegacyRatePrice(l);return price===null?l:{...l,price};});
+  if(!corrected.some((l,i)=>l!==lines[i]))return null;
+  if(lines.some(l=>!Object.hasOwn(CATRATE,l.cat)||!Number.isFinite(l.net)||!Number.isFinite(l.vat))||!Number.isFinite(d.net)||!Number.isFinite(d.vat)||!Number.isFinite(d.total))return null;
+  const before=calcLines(lines),next=calcLines(corrected);
+  if(lines.some((l,i)=>l.net!==before.rows[i].net||l.vat!==before.rows[i].vat)||d.net!==before.net||d.vat!==before.vat||d.total!==before.total)return null;
+  if(next.rows.every((l,i)=>l.net===before.rows[i].net&&l.vat===before.rows[i].vat))return null;
+  return {before,next,count:corrected.filter((l,i)=>l!==lines[i]).length};
+}
+function poLegacyRateNote(d){
+  // Explain the exact recorded subtotal difference without rewriting or hiding historical amounts.
+  const offsets=(d.lines||[]).map(l=>{const price=poLegacyRatePrice(l);return price===null?0:r2((l.net??Number(l.qty)*Number(l.price))-r2(Number(l.qty)*price));});
+  if(!offsets.some(Boolean))return '';
+  const delta=r2(offsets.reduce((sum,n)=>sum+n,0)),amount=(delta>0?'+':'')+fmt(delta);
+  return `Legacy hourly-rate rounding: recorded subtotal difference ${amount} SAR; totals are the saved purchase order amounts. | تقريب سعر الساعة القديم: فرق الإجمالي قبل الضريبة المحفوظ ${amount} ر.س؛ الإجماليات هي مبالغ أمر الشراء المحفوظة.`;
+}
 function vendorCopy(d){
-  let net=0,vat=0,changed=false;
-  for(const l of d.lines||[]){
-    const stored=r2(l.net??Number(l.qty)*Number(l.price)),r=!l.mobRow&&typeof rentalRateOf==='function'?rentalRateOf(l):null;
-    let n=stored;
-    if(r&&r.hours>0){const exact=r2(Number(l.qty)/r.hours*r.amount);
-      if(exact!==stored&&Math.abs(exact-stored)<=Number(l.qty)*0.00005+0.01){n=exact;changed=true;}}
-    net=r2(net+n);vat=r2(vat+r2(n*(CATRATE[l.cat]??0)));
-  }
-  const c=customerCopy(d);
-  return changed?{...c,net,vat,total:r2(net+vat)}:c;
+  const saved=poSavedAmounts(d);
+  return {...customerCopy(saved),legacyRateNote:poLegacyRateNote(saved)};
 }
 const vendorAddress=(s,own)=>letterheadSource()==='builtin'?SUMOU_ADDRESS:own;
 function cleanLines(lines,type,optional){
