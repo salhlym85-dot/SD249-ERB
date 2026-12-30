@@ -21,6 +21,7 @@ function entHead(app){
   if(app.querySelector(':scope > .ent-head'))return;
   const h=app.querySelector(':scope > h2');if(!h)return;
   const head=document.createElement('div');head.className='od-head ent-head';h.before(head);head.append(h);
+  const before=head.previousElementSibling;if(before?.matches('details.record-create'))head.append(before);
   for(let n=head.nextElementSibling;n&&(n.matches('.directory-transfer-bar,details.record-create'));n=head.nextElementSibling)head.append(n);
 }
 // Fleet: the status filters are the page's figures (no second set of tiles); utilisation joins them at the end.
@@ -28,7 +29,7 @@ function entFleet(app){
   const chips=app.querySelector('[data-fleet-chips]');if(!chips||chips.querySelector('.ent-util')||typeof fleetCounts!=='function')return;
   const n=fleetCounts(),all=n['']||0,hire=n.hire||0,active=all-(n.inactive||0);
   const u=document.createElement('span');u.className='ent-util';
-  u.innerHTML=`${esc(entT('Utilisation','نسبة التشغيل'))} <b>${active?Math.round(hire/active*100):0}%</b>`;chips.append(u);
+  u.innerHTML=`${esc(entT('Utilisation','نسبة التشغيل'))} <b>${active?(hire/active*100).toFixed(1):0}%</b> <small>(${hire}/${active})</small>`;chips.append(u);
 }
 // The system's summary strip (.ex-flow, as on Supplier timesheets) above the list.
 function entStrip(items){
@@ -39,8 +40,8 @@ function entStrip(items){
 function entContracts(app){
   if(app.querySelector('.ent-sum')||!Array.isArray(S.contracts))return;
   const head=app.querySelector(':scope > .ent-head');if(!head)return;
-  const d=today(),open=S.contracts.filter(c=>c.status!=='closed'),onHire=new Set();
-  for(const c of open)if(typeof contractCovers!=='function'||contractCovers(c,d))for(const cu of c.units||[])onHire.add(cu.unitId);
+  const d=today(),open=S.contracts.filter(c=>c.status==='active'),onHire=new Set();
+  for(const c of open)if(typeof contractCovers!=='function'||contractCovers(c,d))for(const cu of c.units||[])if(!cu.offHireDate||cu.offHireDate>=d)onHire.add(cu.unitId);
   head.after(entStrip([[entT('Active contracts','عقود نشطة'),open.length],[entT('Machines on hire','معدات مؤجرة'),onHire.size],
     [entT('Customers','العملاء'),new Set(open.map(c=>c.customerId)).size],[entT('Closed','مغلقة'),S.contracts.length-open.length]]));
 }

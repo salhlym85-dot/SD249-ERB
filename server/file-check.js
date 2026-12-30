@@ -5,6 +5,7 @@
 'use strict';
 const {Buffer}=require('node:buffer');
 const zlib=require('node:zlib');
+const {DOMParser}=require('@xmldom/xmldom');
 const {types,extension,crc32}=require('../public/js/file-rules');
 const no=code=>{throw Object.assign(Error(code),{reason:code});};
 const EICAR=['X5O!P%@AP[4\\PZX54(P^)7CC)7}$','EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*'].join('');
@@ -59,58 +60,121 @@ function pdf(b){
  let outline='',at=0;const packed=[];
  for(;;){
   const m=s.indexOf('stream',at);if(m<0){outline+=s.slice(at);break;}
-  const opens=/\r?\n/.test(s.slice(m+6,m+8))&&/>>\s*$/.test(s.slice(Math.max(at,m-20),m)),close=opens?s.indexOf('endstream',m+6):-1;
+  const chunk=s.slice(at,m),lineBreak=/^(?:\r\n|\n|\r)/.exec(s.slice(m+6,m+8));
+  const opens=!!lineBreak&&/>>(?:[\x00\t\f\r\n ]|%[^\r\n]*(?:\r\n|\n|\r))*$/.test(chunk);
+  const from=m+6+(lineBreak?.[0].length||0);
+  let close=opens?s.indexOf('endstream',from):-1;
   if(close<0){if(opens)no('pdf');outline+=s.slice(at,m+6);at=m+6;continue;}
-  const chunk=s.slice(at,m);outline+=chunk+' ';
-  const dict=chunk.slice(chunk.lastIndexOf('obj')+3);
-  if(/\/ObjStm\b/.test(dict))packed.push([m+6+(s[m+6]==='\r'?2:1),close,dict]);
+  outline+=chunk+' ';
+  // Names in PDF dictionaries can legally escape bytes with #xx (e.g. Obj#53tm).
+  const dict=plainNames(chunk.slice(chunk.lastIndexOf('obj')+3));
+  if(/\/ObjStm\b/.test(dict)){
+   // Where the length is direct, respect it rather than treating matching bytes
+   // inside the compressed stream as its end. For indirect lengths keep the
+   // structural end marker and require successful complete decompression.
+   const length=/\/Length\s+(\d+)\b(?!\s+\d+\s+R\b)/.exec(dict);
+   let to=close;
+   if(length){
+    to=from+Number(length[1]);if(to>b.length||!/^[\x00\t\f\r\n ]*endstream\b/.test(s.slice(to,to+64)))no('pdf');
+    close=s.indexOf('endstream',to);
+   }
+   packed.push([from,to,dict]);
+  }
   at=close+9;
  }
  if(/\/Encrypt(?![A-Za-z])/.test(plainNames(outline)))no('locked');
- let budget=40*1024*1024,unread=false;
+ let budget=40*1024*1024;
  for(const [from,to,dict] of packed){
-  if(!/\/FlateDecode|\/Fl\b/.test(dict)){outline+=' '+s.slice(from,to);continue;}
-  let raw;try{raw=zlib.inflateSync(b.subarray(from,to),{finishFlush:zlib.constants.Z_SYNC_FLUSH,maxOutputLength:budget});}catch{if(!/\/ASCII|\/LZW|\/RunLength/.test(dict))no('pdf');unread=true;continue;}
+  // Object streams contain document structure, including possible actions.
+  // Never accept an opaque or incompletely decoded object stream as checked.
+  const filter=/\/Filter\b\s*(\[[^\]]*\]|\/[^\s/<>()\[\]{}%]+|\d+\s+\d+\s+R\b)/.exec(dict);
+  if(/\/Filter\b/.test(dict)&&!filter)no('unsafe');
+  const value=filter?.[1].replace(/[\s\[\]]/g,'')||'';
+  if(filter&&!['','/FlateDecode','/Fl'].includes(value))no('unsafe');
+  if(/\/Predictor\s+(?:[2-9]|[1-9]\d+)/.test(dict))no('unsafe');
+  let raw=b.subarray(from,to);
+  if(value){try{raw=zlib.inflateSync(raw,{maxOutputLength:budget});}catch{no('pdf');}}
   budget-=raw.length;if(budget<=0)no('unsafe');
-  if(/\/Predictor\s+(?:[2-9]|1\d)/.test(dict)){unread=true;continue;}
+  if(raw.indexOf(EICAR)>=0)no('unsafe');
   outline+=' '+raw.toString('latin1');
  }
- if(!target&&!/\btrailer\b/.test(outline)||!/\/Root\b/.test(outline)&&!/\/Catalog\b/.test(outline)||!unread&&!/\/Type\s*\/Page(?![A-Za-z])/.test(plainNames(outline)))no('pdf');
+ if(!target&&!/\btrailer\b/.test(outline)||!/\/Root\b/.test(outline)&&!/\/Catalog\b/.test(outline)||!/\/Type\s*\/Page(?![A-Za-z])/.test(plainNames(outline)))no('pdf');
  if(unsafePdf(outline))no('unsafe');
 }
 
 /* ---- Word and Excel, current format: a ZIP package ---- */
-function office(b,ext){
+// Relationship types/attributes are XML values, so decode entities and
+// character references before checking them. Refuse DTD/entity declarations,
+// malformed or excessive metadata rather than silently skipping it.
+function metadataXml(bytes){
+ if(!bytes.length||bytes.length>4*1024*1024)no('unsafe');
+ let s;
+ if(bytes[0]===0xff&&bytes[1]===0xfe||bytes[0]===0x3c&&bytes[1]===0)s=bytes.toString('utf16le');
+ else if(bytes[0]===0xfe&&bytes[1]===0xff||bytes[0]===0&&bytes[1]===0x3c){
+  if(bytes.length%2)no('office');s=Buffer.from(bytes).swap16().toString('utf16le');
+ }else s=bytes.toString('utf8');
+ s=s.replace(/^\uFEFF/,'');
+ if(/<!\s*(?:DOCTYPE|ENTITY)\b/i.test(s))no('unsafe');
+ try{return new DOMParser({onError:()=>no('office')}).parseFromString(s,'application/xml').documentElement;}
+ catch(e){if(e.reason)throw e;no('office');}
+}
+function office(b,ext,limit={remaining:250*1024*1024,depth:0}){
+ if(limit.depth>3)no('unsafe');
  let end=-1;
  for(let i=b.length-22;i>=Math.max(0,b.length-65557);i--)if(b.readUInt32LE(i)===0x06054b50){end=i;break;}
  if(end<0)no('office');
- const count=b.readUInt16LE(end+10);let at=b.readUInt32LE(end+16),budget=250*1024*1024;
- if(!count||count===0xffff||at>=end)no('office');
+ const count=b.readUInt16LE(end+10),centralStart=b.readUInt32LE(end+16);let at=centralStart;
+ if(!count||count===0xffff||at>=end||centralStart+b.readUInt32LE(end+12)>end)no('office');
  const names=new Set(),read=new Map();
  for(let i=0;i<count;i++){
-  if(at+46>b.length||b.readUInt32LE(at)!==0x02014b50)no('office');
+  if(at+46>end||b.readUInt32LE(at)!==0x02014b50)no('office');
   const flags=b.readUInt16LE(at+8),method=b.readUInt16LE(at+10),sum=b.readUInt32LE(at+16),size=b.readUInt32LE(at+20),full=b.readUInt32LE(at+24);
-  const n=b.readUInt16LE(at+28),name=b.toString('utf8',at+46,at+46+n).replace(/\\/g,'/').toLowerCase(),local=b.readUInt32LE(at+42);
+  const n=b.readUInt16LE(at+28),centralName=b.subarray(at+46,at+46+n),name=centralName.toString('utf8').replace(/\\/g,'/').toLowerCase(),local=b.readUInt32LE(at+42);
   at+=46+n+b.readUInt16LE(at+30)+b.readUInt16LE(at+32);
-  if(names.has(name)||name.startsWith('/')||name.split('/').includes('..'))no('unsafe');
+  if(at>end)no('office');
+  if(names.has(name)||name.startsWith('/')||/^[a-z]:|[\x00-\x1f]/i.test(name)||name.split('/').includes('..'))no('unsafe');
   names.add(name);if(flags&1)no('lockedOffice');
-  if(name.endsWith('/'))continue;
-  if(local+30>b.length||b.readUInt32LE(local)!==0x04034b50)no('office');
-  const from=local+30+b.readUInt16LE(local+26)+b.readUInt16LE(local+28),body=b.subarray(from,from+size);
-  if(body.length!==size||full>budget||full>120*1024*1024)no(body.length!==size?'office':'unsafe');
-  budget-=full;
+  if(local+30>centralStart||b.readUInt32LE(local)!==0x04034b50)no('office');
+  const localNameLength=b.readUInt16LE(local+26),from=local+30+localNameLength+b.readUInt16LE(local+28);
+  if(b.readUInt16LE(local+6)&1)no('lockedOffice');
+  if(from>centralStart||from+size>centralStart||!centralName.equals(b.subarray(local+30,local+30+localNameLength))||
+     flags!==b.readUInt16LE(local+6)||method!==b.readUInt16LE(local+8))no('office');
+  if(!(flags&8)&&(sum!==b.readUInt32LE(local+14)||size!==b.readUInt32LE(local+18)||full!==b.readUInt32LE(local+22)))no('office');
+  if(name.endsWith('/')&&full)no('office');
+  const body=b.subarray(from,from+size);
+  if(body.length!==size||full>120*1024*1024)no(body.length!==size?'office':'unsafe');
+  if(full>limit.remaining)no('unsafe');
+  limit.remaining-=full;
   // The limit stops an oversized archive; Cloudflare's decompressor needs room above the exact size.
   let out;try{out=method===0?body:method===8?zlib.inflateRawSync(body,{maxOutputLength:full+262144}):null;}catch{no('office');}
   if(!out||out.length!==full||crc32(out)!==sum)no('office');
+  if(out.indexOf(EICAR)>=0)no('unsafe');
   if(/vbaproject|vbadata|\/activex\/|\/macrosheets\/|\/dialogsheets\/|\/oleobject|\.bin$/.test(name)&&!/printersettings|\/customproperty/.test(name))no('unsafe');
-  if(/\/embeddings\//.test(name)&&!/\.(?:xlsx|docx|pptx)$/.test(name)||program.test(name))no('unsafe');
-  if(name==='[content_types].xml'||name.endsWith('.rels')||name==='word/document.xml'||name==='xl/workbook.xml')read.set(name,out.length<40*1024*1024?out.toString('utf8'):'');
+  if(/\/embeddings\//.test(name)){
+   const embedded=/\.(xlsx|docx|pptx)$/.exec(name);
+   if(!embedded||!starts(out,0x50,0x4b,3,4))no('unsafe');
+   // Linked charts often contain a real embedded workbook. Validate such
+   // packages recursively with one shared extraction budget and bounded depth.
+   limit.depth++;try{office(out,'.'+embedded[1],limit);}catch(e){if(e.reason==='lockedOffice')throw e;no('unsafe');}finally{limit.depth--;}
+  }
+  if(program.test(name))no('unsafe');
+  if(name==='[content_types].xml'||name.endsWith('.rels')){
+   const root=metadataXml(out);if(!root)no('office');
+   if(name==='[content_types].xml'){
+    if(root.localName!=='Types')no('office');
+    // Check decoded attributes rather than their raw XML spellings.
+    for(const el of Array.from(root.getElementsByTagName('*')))if(/macroEnabled|vbaProject|activeX/i.test(el.getAttribute('ContentType')||''))no('unsafe');
+    read.set(name,true);
+   }else{
+    if(root.localName!=='Relationships')no('office');
+    for(const el of Array.from(root.getElementsByTagName('*')))if(el.localName==='Relationship'&&
+      /^External$/i.test((el.getAttribute('TargetMode')||'').trim())&&
+      /relationships\/(?:attachedTemplate|oleObject|frame|subDocument|control)$/i.test((el.getAttribute('Type')||'').trim()))no('unsafe');
+   }
+  }else if(name==='word/document.xml'||name==='xl/workbook.xml')read.set(name,out.length<40*1024*1024?out.toString('utf8'):'');
  }
- const kinds=read.get('[content_types].xml'),main=ext==='.docx'?'word/document.xml':'xl/workbook.xml';
- if(!kinds||!/<(?:\w+:)?Types\b/.test(kinds)||!names.has(main))no('office');
- if(/macroEnabled|vbaProject|activeX/i.test(kinds))no('unsafe');
- for(const [name,xml] of read)if(name.endsWith('.rels'))for(const [tag] of xml.matchAll(/<(?:\w+:)?Relationship\b[^>]*>/g))
-  if(/TargetMode\s*=\s*["']External["']/i.test(tag)&&/relationships\/(?:attachedTemplate|oleObject|frame|subDocument|control)["']/i.test(tag))no('unsafe');
+ const main={'.docx':'word/document.xml','.xlsx':'xl/workbook.xml','.pptx':'ppt/presentation.xml'}[ext];
+ if(!read.get('[content_types].xml')||!main||!names.has(main))no('office');
  if(/\bDDE(?:AUTO)?\b/.test((read.get('word/document.xml')||'').replace(/<(?!\/?w:instrText)[^>]*>/g,'').match(/<w:instrText[^>]*>[^<]*/g)?.join('')||''))no('unsafe');
 }
 

@@ -45,7 +45,14 @@ function recordSelect(el){
 function recordJump(route,id){
  if(!canView(route))return;
  go(route);
- if(view===route)avOpen(route,id);
+ if(view===route){
+  if(route==='fleet'&&typeof fleetFiltered==='function'){
+   const f=fleetView();let i=fleetFiltered().findIndex(u=>u.id===id);
+   if(i<0){Object.assign(f,{st:'',owner:'',cat:'',q:''});ui.fleetSel={};i=fleetFiltered().findIndex(u=>u.id===id);}
+   if(i>=0)f.page=Math.floor(i/FLEET_PAGE);
+  }
+  avOpen(route,id);
+ }
 }
 function recordTable(labels,rows){
  if(!rows.length)return '<p class="muted">—</p>';
@@ -70,6 +77,7 @@ function recordTabs(k,r){
  return tabs;
 }
 function recordStatus(k,r){
+ if(k==='fleet'&&typeof eqStatus==='function')return eqStatus(r,eqDocs(r));
  const active=r.active!==false,stage=k==='crm'?CRM_STAGES.find(x=>x[0]===r.stage)?.[1]:null;
  const status=stage||(k==='fa'?(r.disposal?'Disposed':'Active'):k==='logs'?(r.approved?'Approved':'Draft'):k==='fleet'?(active?onRentUnit(r)?'On hire':r.status||'Available':'Inactive'):r.status||(k==='invwh'||k==='parties'?(active?'Active':'Inactive'):''));
  if(!status)return ['','', ''];

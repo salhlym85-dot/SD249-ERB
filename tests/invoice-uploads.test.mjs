@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';import os from 'node:os';import path from 'node:path';
 import {createHash,randomUUID} from 'node:crypto';
+import {deflateSync} from 'node:zlib';
 import {harness} from './free-sqlite-adapter.mjs';
 import C from '../server/file-check.js';import R from '../public/js/file-rules.js';
 const dir=path.resolve(import.meta.dirname,'fixtures/files'),F=n=>fs.readFileSync(path.join(dir,n));
@@ -18,6 +19,36 @@ function zip(entries){const parts=[],dirs=[];let at=0;for(const [name,text] of e
  const h=Buffer.concat([Buffer.from('PK\x03\x04'),m,nb,d]),t=Buffer.alloc(14);t.writeUInt32LE(at,10);dirs.push(Buffer.concat([Buffer.from('PK\x01\x02'),Buffer.from([20,0]),m,t,nb]));parts.push(h);at+=h.length;}
  const c=Buffer.concat(dirs),e=Buffer.alloc(22);e.write('PK\x05\x06','latin1');e.writeUInt16LE(entries.length,8);e.writeUInt16LE(entries.length,10);e.writeUInt32LE(c.length,12);e.writeUInt32LE(at,16);return Buffer.concat([...parts,c,e]);}
 const doc=[['[Content_Types].xml','<Types></Types>'],['word/document.xml','<w:document/>']],rel=(type,mode='External')=>['word/_rels/settings.xml.rels','<Relationships><Relationship Id="r" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/'+type+'" Target="http://example.test/x" TargetMode="'+mode+'"/></Relationships>'];
+// Structurally complete synthetic PDF, with an escaped object-stream type.
+// The action marker is inert, never opened or executed.
+function packedPdf(action,filter='/FlateDecode'){
+ const parts=[Buffer.from('%PDF-1.5\n')],offsets=[];
+ const obj=(id,body)=>{offsets[id]=parts.reduce((n,b)=>n+b.length,0);parts.push(Buffer.from(id+' 0 obj\n'),Buffer.from(body),Buffer.from('\nendobj\n'));};
+ obj(1,'<< /Type /Catalog /Pages 2 0 R /OpenAction 5 0 R >>');
+ obj(2,'<< /Type /Pages /Count 1 /Kids [3 0 R] >>');
+ obj(3,'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] >>');
+ const stream=deflateSync(Buffer.from('5 0 '+action));
+ obj(4,Buffer.concat([Buffer.from('<< /Type /Obj#53tm /N 1 /First 4 /Length '+stream.length+' /Filter '+filter+' >>\nstream\n'),stream,Buffer.from('\nendstream')]));
+ const xref=parts.reduce((n,b)=>n+b.length,0),x=Buffer.alloc(7*7);
+ for(let i=0;i<7;i++){const a=i*7;x[a]=i===0?0:i===5?2:1;x.writeUInt32BE(i===5?4:i===6?xref:offsets[i]||0,a+1);x.writeUInt16BE(i===0?65535:0,a+5);}
+ obj(6,Buffer.concat([Buffer.from('<< /Type /XRef /Root 1 0 R /Size 7 /W [1 4 2] /Length '+x.length+' >>\nstream\n'),x,Buffer.from('\nendstream')]));
+ parts.push(Buffer.from('startxref\n'+xref+'\n%%EOF\n'));return Buffer.concat(parts);
+}
+const packedUnsafe=packedPdf('<< /S /JavaScript /JS () >>');
+assert.equal(why(packedUnsafe,'packed.pdf'),'unsafe');
+assert.equal(why(packedPdf('<< /Type /Example >>'),'packed.pdf'),R.types['.pdf']);
+assert.equal(why(packedPdf('<< /Type /Example >>','/LZWDecode'),'packed.pdf'),'unsafe');
+const workbook=zip([['[Content_Types].xml','<Types></Types>'],['xl/workbook.xml','<workbook/>']]);
+const nested=(contents)=>zip([...doc,['word/embeddings/workbook.xlsx',contents]]);
+const encodedExternal=zip([...doc,rel('attached&#x54;emplate')]);
+const utf16Rel=rel('attachedTemplate');
+const utf16External=zip([...doc,[utf16Rel[0],Buffer.concat([Buffer.from([255,254]),Buffer.from(utf16Rel[1],'utf16le')])]]);
+const nestedMacro=nested(zip([['[Content_Types].xml','<Types></Types>'],['xl/workbook.xml','<workbook/>'],['xl/vbaProject.bin','inert fixture']]));
+const nameMismatch=zip(doc);nameMismatch[30]^=1;
+assert.equal(why(nested(workbook),'nested.docx'),R.types['.docx']);
+assert.equal(why(zip([...doc,rel('hyper&#x6c;ink')]),'link.docx'),R.types['.docx']);
+for(const b of [encodedExternal,utf16External,nestedMacro,nested(Buffer.from('not an office archive'))])assert.equal(why(b,'unsafe.docx'),'unsafe');
+assert.equal(why(nameMismatch,'mismatch.docx'),'office');
 assert.equal(why(zip(doc),'a.docx'),R.types['.docx']);assert.equal(why(zip([...doc,rel('hyperlink')]),'a.docx'),R.types['.docx'],'ordinary links are fine');
 for(const [label,b,name] of [['macro in .docx',zip([...doc,['word/vbaProject.bin','x']]),'a.docx'],['macro in .doc',rename(F('word.doc'),'1Table','Macros'),'a.doc'],['embedded program',zip([...doc,['word/embeddings/run.exe','x']]),'a.docx'],['embedded object',zip([...doc,['word/embeddings/oleObject1.bin','x']]),'a.docx'],
  ['outside template',zip([...doc,rel('attachedTemplate')]),'a.docx'],['path trick',zip([...doc,['../../x.xml','x']]),'a.docx'],['script in a PDF',F('script.pdf'),'a.pdf'],['program named .pdf',Buffer.concat([Buffer.from('MZ'),Buffer.alloc(300)]),'a.pdf'],['web page named .jpg',Buffer.from('<html><script>1</script>'),'a.jpg'],
@@ -73,6 +104,14 @@ try{
  const dup=await start(pdf,'other name.pdf',{},sales,409);assert.deepEqual([dup.reason,dup.existing,dup.error],['duplicate','t.pdf','This file is already attached to this invoice.']);
  const copy=await start(pdf,'other name.pdf',{copy:true});assert.ok(copy.ready,'the same content is not sent twice');await save([a1,row(copy.ready,{copy:true})]);await save([a1]);
  assert.ok((await start(pdf,'t.pdf',{invoice:'i2'})).ready);
+ // A digest accepted by an earlier release is not grandfathered into new records.
+ const oldDigest=sha(encodedExternal),db=h.storage.db;
+ db.prepare('INSERT INTO file_store VALUES (?,?,?,?)').run(oldDigest,encodedExternal.length,R.types['.docx'],Date.now());
+ db.prepare('INSERT INTO file_parts VALUES (?,?,?)').run(oldDigest,0,encodedExternal);
+ await start(encodedExternal,'old.docx',{},sales,422);
+ await bad(row({name:'old.docx',mime:R.types['.docx'],size:encodedExternal.length,digest:oldDigest}),/current security checks/);
+ db.prepare('DELETE FROM file_parts WHERE owner=?').run(oldDigest);
+ db.prepare('DELETE FROM file_store WHERE digest=?').run(oldDigest);
  pass('same content on the same invoice is reported with the existing name; a separate copy is a choice');
  /* ---- limits ---- */
  const e25=await start(Buffer.alloc(0),'big.pdf',{size:25*R.MB+1,digest:'1'.repeat(64)},sales,413);assert.equal(e25.error,'File exceeds the maximum allowed size of 25 MB.');
@@ -91,7 +130,7 @@ try{
  await api('files/upload/'+s2.id+'/2','PUT',img.subarray(0,500),sales,400);await api('files/upload/'+s2.id+'/9','PUT',img.subarray(0,500),sales,400);
  await api('files/upload/'+s2.id+'/2','PUT',img.subarray(2*R.MB,3*R.MB),sales);assert.equal((await api('files/upload/'+s2.id,'POST',{},sales)).ready.mime,'image/png');assert.ok((await api('files/upload/'+s2.id,'POST',{},sales)).ready,'repeating the last step is harmless');
  const s3=await start(pdf,'wrong.pdf',{invoice:'i2',size:pdf.length,digest:'7'.repeat(64)});await parts(s3,pdf);assert.equal((await api('files/upload/'+s3.id,'POST',{},sales,400)).reason,'interrupted');
- for(const [f,name,msg] of [[cut('timesheet.pdf'),'cut.pdf','Unable to open this PDF. Please upload a valid document.'],[F('locked.pdf'),'lock.pdf','This PDF is password-protected. Please upload an unlocked copy.'],[F('script.pdf'),'js.pdf','Upload blocked because the file failed security validation.']])assert.equal((await upload(f,name,{},sales,422)).error,msg);
+ for(const [f,name,msg] of [[cut('timesheet.pdf'),'cut.pdf','Unable to open this PDF. Please upload a valid document.'],[F('locked.pdf'),'lock.pdf','This PDF is password-protected. Please upload an unlocked copy.'],[F('script.pdf'),'js.pdf','Upload blocked because the file failed security validation.'],[packedUnsafe,'packed.pdf','Upload blocked because the file failed security validation.'],[encodedExternal,'encoded.docx','Upload blocked because the file failed security validation.'],[nestedMacro,'nested.docx','Upload blocked because the file failed security validation.']])assert.equal((await upload(f,name,{},sales,422)).error,msg);
  const q=s=>h.storage.db.prepare(s).get();assert.equal(q('SELECT COUNT(*) AS n FROM file_parts WHERE owner NOT IN (SELECT digest FROM file_store)').n,0,'nothing of a refused file is kept');
  assert.deepEqual((await data()).data.invAttachments.map(a=>a.id),[a1.id]);assert.ok(h.storage.db.prepare("SELECT 1 FROM security WHERE action='invoice_file_blocked' AND actor='sales'").get());
  pass('an interrupted upload continues; refused files leave no trace on the invoice and are recorded');

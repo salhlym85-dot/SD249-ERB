@@ -1,0 +1,93 @@
+/* Settings only: an independent directory and readable, ordered configuration panels.
+   Logical properties preserve the same hierarchy in Arabic and English. */
+.erp-workspace #app[data-view=set] .stl{
+  display:grid;grid-template-columns:minmax(224px,264px) minmax(0,1fr);
+  gap:20px;align-items:start;background:none;box-shadow:none;border:none
+}
+.erp-workspace #app[data-view=set] .stl-sidebar{
+  min-width:0;position:sticky;top:12px;align-self:start;background:#fff;
+  border:1px solid #dbe2eb;border-radius:14px;padding:16px 12px;
+  box-shadow:0 2px 6px #182e4e08
+}
+.erp-workspace #app[data-view=set] .stl-sidebar-heading{font-size:13px;font-weight:800;color:#1a304e;padding:0 8px 12px;letter-spacing:.01em}
+.erp-workspace #app[data-view=set] .stl-search{margin:0 6px 12px;position:relative}
+.erp-workspace #app[data-view=set] .stl-search label{font-size:11px;font-weight:700;color:#576980;display:block;margin-bottom:5px}
+.erp-workspace #app[data-view=set] .stl-search input{width:100%;min-width:0;font-size:12px;background:#f8fafc}
+.erp-workspace #app[data-view=set] [data-stl-results]{background:white;border:1px solid #dbe2eb;border-radius:8px;margin-top:6px;max-height:260px;overflow:auto}
+.erp-workspace #app[data-view=set] [data-stl-results][hidden]{display:none}
+.erp-workspace #app[data-view=set] [data-stl-results] button{display:grid;text-align:start;gap:3px;width:100%;background:#fff;color:#243b58;border:0;border-top:1px solid #edf1f6;border-radius:0;padding:10px;font-size:12px;white-space:normal}
+.erp-workspace #app[data-view=set] [data-stl-results] button:hover{background:#f1f5f9}
+.erp-workspace #app[data-view=set] [data-stl-results] small{font-size:10px;color:#475569}
+.erp-workspace #app[data-view=set] .stl-search-status{padding:6px 10px;margin:0;color:#475569;font-size:11px}
+.erp-workspace #app[data-view=set] .stl-nav{position:static;display:grid;gap:5px;padding:0;border:none}
+.erp-workspace #app[data-view=set] .stl-tab{width:100%;display:grid;grid-template-columns:24px minmax(0,1fr) auto;gap:8px;align-items:center;min-height:60px;text-align:start;padding:9px;border-radius:9px;background:none;border:1px solid transparent;white-space:normal}
+.erp-workspace #app[data-view=set] .stl-tab b{font-size:13px;display:block;line-height:1.4}
+.erp-workspace #app[data-view=set] .stl-tab small{display:block;font-size:10.5px;color:#475569;line-height:1.45;margin-top:3px;white-space:normal}
+.erp-workspace #app[data-view=set] .stl-icon{display:flex;align-items:center;justify-content:center;color:#536a85}
+.erp-workspace #app[data-view=set] .stl-icon svg{width:20px;height:20px}
+.erp-workspace #app[data-view=set] .stl-tab em{display:block;background:#edf2f7;color:#475569;font-style:normal;font-size:10px;min-width:20px;padding:3px 4px;border-radius:6px;line-height:1;text-align:center}
+.erp-workspace #app[data-view=set] .stl-tab.on{border-color:#cbd9e8;background:#edf3fa;box-shadow:none;border-inline-start:3px solid #e18a37}
+.erp-workspace #app[data-view=set] .stl-tab.on .stl-icon{color:#243f64}
+.erp-workspace #app[data-view=set] .stl-all{margin-top:5px;border-block-start:1px solid #e2e8f0}
+.erp-workspace #app[data-view=set] .stl-sidebar-note{font-size:11px;color:#475569;line-height:1.6;border-top:1px solid #edf2f7;padding:12px 8px 0;margin:14px 0 0}
+.erp-workspace #app[data-view=set] .stl-body{min-width:0;display:grid;gap:16px;padding:0;border:0;align-content:start;background:none}
+.erp-workspace #app[data-view=set] .stl-head{background:#fff;padding:18px 22px;border:1px solid #dbe2eb;border-radius:12px}
+.erp-workspace #app[data-view=set] .stl-head-title{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.erp-workspace #app[data-view=set] .stl-count{font-size:11px;font-weight:700;color:#54677d;background:#f0f4f8;border-radius:6px;padding:4px 9px}
+.erp-workspace #app[data-view=set] .stl-head h3{font-size:22px;color:#203956;margin:0;line-height:1.4}
+.erp-workspace #app[data-view=set] .stl-head p{margin-top:5px;font-size:13px;line-height:1.6}
+.erp-workspace #app[data-view=set] .stl-body>.stl-head:not(:first-child){margin-top:14px}
+.erp-workspace #app[data-view=set] .stl-body>.card,
+.erp-workspace #app[data-view=set] .stl-body>.card+.card{
+  min-width:0;margin:0;padding:20px 22px;border:1px solid #dbe2eb;border-radius:12px;background:white;box-shadow:0 2px 6px #182e4e08;scroll-margin-top:20px
+}
+.erp-workspace #app[data-view=set] .stl-body>.card:last-child{padding-bottom:20px}
+.erp-workspace #app[data-view=set] .stl-body>.card>h3{font-size:16px;margin:0 0 8px;color:#203956;line-height:1.5}
+.erp-workspace #app[data-view=set] .stl-body>.card>p.muted{font-size:12px;line-height:1.7}
+.erp-workspace #app[data-view=set] .stl-fields{display:grid;gap:14px}
+.erp-workspace #app[data-view=set] .stl-field-section{padding:16px;background:#f8fafc;border:1px solid #e4eaf1;border-radius:9px;min-width:0}
+.erp-workspace #app[data-view=set] .stl-field-section h4{font-size:13px;font-weight:750;color:#2a435f;margin:0 0 14px;line-height:1.4}
+.erp-workspace #app[data-view=set] .stl-body .grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));align-items:end;gap:14px}
+.erp-workspace #app[data-view=set] .stl-field-section .grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+.erp-workspace #app[data-view=set] .stl-wide{grid-column:1/-1}
+.erp-workspace #app[data-view=set] .stl-body label{min-width:0;overflow-wrap:anywhere}
+.erp-workspace #app[data-view=set] .stl-body label :is(input,select,textarea){max-width:100%;box-sizing:border-box;min-width:0}
+.erp-workspace #app[data-view=set] .stl-body .actions{display:flex;flex-wrap:wrap;gap:9px}
+.erp-workspace #app[data-view=set] .stl-body form>.actions{padding-top:14px;border-top:1px solid #e4eaf1;margin-top:18px}
+.erp-workspace #app[data-view=set] .stl-body details:not(.stl-danger){border-color:#dbe2eb}
+.erp-workspace #app[data-view=set] .stl-body summary{line-height:1.5;overflow-wrap:anywhere}
+.erp-workspace #app[data-view=set] .stl-body .stl-danger{border:1px solid #edc4c4;background:#fff9f8}
+.erp-workspace #app[data-view=set] .stl-body .stl-danger summary{color:#983b39}
+.erp-workspace #app[data-view=set] .stl-body [data-stl-category=einvoice]>.muted{padding:12px;background:#fff8eb;border:1px solid #efddbc;border-radius:8px;color:#775019}
+.erp-workspace #app[data-view=set] .stl-body .table-scroll{overflow:auto;max-width:100%}
+.erp-workspace #app[data-view=set] .stl :is(button,input,select,textarea,summary):focus-visible{outline:2px solid #28598c;outline-offset:2px}
+.erp-workspace #app[data-view=set] .stl-users{width:100%;max-width:100%;background:white;border:1px solid #dbe2eb;border-radius:12px}
+.erp-workspace #app[data-view=sctl]>.card,.erp-workspace #app[data-view=imp]>.card{border:1px solid #dbe2eb;border-radius:12px;padding:20px 22px;box-shadow:0 2px 6px #182e4e08}
+.erp-workspace #app[data-view=sctl]>.card .grid,.erp-workspace #app[data-view=imp]>.card .grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr))}
+@media(max-width:1000px){
+ .erp-workspace #app[data-view=set] .stl{grid-template-columns:minmax(0,1fr);gap:12px}
+ .erp-workspace #app[data-view=set] .stl-sidebar{position:static;padding:12px}
+ .erp-workspace #app[data-view=set] .stl-nav{grid-template-columns:repeat(auto-fit,minmax(min(100%,160px),1fr));overflow:visible}
+ .erp-workspace #app[data-view=set] .stl-tab{min-height:48px;grid-template-columns:22px minmax(0,1fr)}
+ .erp-workspace #app[data-view=set] .stl-tab small,.erp-workspace #app[data-view=set] .stl-tab em{display:none}
+ .erp-workspace #app[data-view=set] .stl-all{margin:0;border-block-start-color:transparent}
+ .erp-workspace #app[data-view=set] .stl-sidebar-note{margin-top:8px;padding-top:8px}
+}
+@media(max-width:550px){
+ .erp-workspace #app[data-view=set] .stl-nav{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .erp-workspace #app[data-view=set] .stl-tab{font-size:12px;padding:7px;gap:5px}
+ .erp-workspace #app[data-view=set] .stl-tab b{font-size:12px}
+ .erp-workspace #app[data-view=set] .stl-head,.erp-workspace #app[data-view=set] .stl-body>.card,.erp-workspace #app[data-view=set] .stl-body>.card+.card,.erp-workspace #app[data-view=sctl]>.card,.erp-workspace #app[data-view=imp]>.card{padding:14px}
+ .erp-workspace #app[data-view=set] .stl-field-section{padding:12px}
+ .erp-workspace #app[data-view=set] .stl-field-section .grid{grid-template-columns:minmax(0,1fr)}
+ .erp-workspace #app[data-view=set] .stl-head h3{font-size:19px}
+}
+.erp-workspace #app[data-view=set] .stl-caution{font-size:12px;line-height:1.65;padding:10px 12px;border-radius:8px;border:1px solid #efddbc;background:#fff8eb;color:#775019}
+.erp-workspace #app[data-view=set] .stl-directory-toggle{display:none}
+@media(max-width:1000px){
+ .erp-workspace #app[data-view=set] .stl-directory-toggle{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;font-size:12px;padding:9px 10px;margin-bottom:6px;background:#edf3fa;color:#203956;border:1px solid #d8e3f0;border-radius:8px;text-align:start}
+ .erp-workspace #app[data-view=set] .stl-directory-toggle-show,.erp-workspace #app[data-view=set] .stl-directory-toggle-hide{font-size:11px;color:#546982}
+ .erp-workspace #app[data-view=set] .stl-directory-toggle[aria-expanded=true] .stl-directory-toggle-show,.erp-workspace #app[data-view=set] .stl-directory-toggle[aria-expanded=false] .stl-directory-toggle-hide{display:none}
+ .erp-workspace #app[data-view=set] .stl-sidebar[data-stl-collapsed=true] :is(.stl-nav,.stl-sidebar-note){display:none}
+ .erp-workspace #app[data-view=set] .stl-sidebar[data-stl-collapsed=true] .stl-directory-toggle{margin-bottom:0}
+}

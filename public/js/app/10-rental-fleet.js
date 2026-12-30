@@ -319,36 +319,30 @@ function fleetRowActions(unit){
     (fleetUnitAvailable(unit)&&unit.serviceInterval?button('serviceDone','Service done'):'');
 }
 const FLEET_PAGE=25;
-const FLEET_ST={available:['Available','متاحة','paid'],hire:['On hire','مؤجرة','partial'],service:['Service due','تحتاج صيانة','bad'],inactive:['Inactive','موقوفة','open']};
+const FLEET_ST={available:['Available','متاحة','paid'],hire:['On hire','مؤجرة','partial'],booked:['Booked','محجوزة','open'],service:['Service due','تحتاج صيانة','bad'],inactive:['Inactive','موقوفة','open']};
 const fleetView=()=>(ui.fleetView=ui.fleetView||{st:'',owner:'',cat:'',q:'',page:0});
 // The customer a machine is with today: an active contract, or a live sales order line in its rental period.
-function fleetHire(u){
-  const d=today(),c=(S.contracts||[]).find(x=>contractCovers(x,d)&&x.units.some(cu=>cu.unitId===u.id&&!(cu.offHireDate&&cu.offHireDate<d)));
-  if(c)return {customer:custById(c.customerId)?.name||'',to:c.endDate||''};
-  const b=ERPEquipment.bookings(S).find(x=>x.unitId===u.id&&(!x.from||x.from<=d)&&(!x.to||x.to>=d));
-  return b?{customer:custById(b.customerId)?.name||'',to:b.to||''}:null;
+function fleetHire(u,index){
+  const d=(index||eqHistory()).get(u.id),b=d?.now||d?.next;
+  return b?{customer:custById(b.customerId)?.name||'',to:b.to||'',future:!d.now}:null;
 }
-function fleetState(u){
-  if(u.active===false||u.status==='retired')return 'inactive';
-  if(serviceDue(u))return 'service';
-  return fleetHire(u)?'hire':'available';
-}
-function fleetCounts(){const n={'':S.fleet.length};for(const u of S.fleet){const k=fleetState(u);n[k]=(n[k]||0)+1;}return n;}
-function fleetFiltered(){
+function fleetState(u,index){return eqState(u,(index||eqHistory()).get(u.id));}
+function fleetCounts(index=eqHistory()){const n={'':S.fleet.length};for(const u of S.fleet){const k=fleetState(u,index);n[k]=(n[k]||0)+1;if(k!=='service'&&k!=='inactive'&&serviceDue(u))n.service=(n.service||0)+1;}return n;}
+function fleetFiltered(index=eqHistory()){
   const fv=fleetView(),q=String(fv.q||'').trim().toLowerCase();
   return S.fleet.filter(u=>{
-    if(fv.st&&fleetState(u)!==fv.st)return false;
+    if(fv.st==='service'){if(!fleetUnitAvailable(u)||!serviceDue(u))return false;}else if(fv.st&&fleetState(u,index)!==fv.st)return false;
     if(fv.cat&&u.category!==fv.cat)return false;
     const own=ERPEquipment.owner(S,u.id);
-    if(fv.owner&&(fv.owner==='company'?own?.kind!=='company':own?.supplierId!==fv.owner))return false;
+    if(fv.owner&&(fv.owner==='company'?own?.kind!=='company':fv.owner==='@subhire'?own?.kind!=='supplier':fv.owner==='@unassigned'?(own?.kind!=='supplier'||!!own.supplierId):own?.supplierId!==fv.owner))return false;
     if(!q)return true;
-    const sup=own?.supplierId&&(S.suppliers||[]).find(x=>x.id===own.supplierId),hire=fleetHire(u);
+    const sup=own?.supplierId&&(S.suppliers||[]).find(x=>x.id===own.supplierId),hire=fleetHire(u,index);
     return [u.code,u.plate,u.serial,u.category,ERPText.text(u.category),u.make,u.model,u.capacity,sup?.name,hire?.customer].join(' ').toLowerCase().includes(q);
   }).sort((a,b)=>String(a.code).localeCompare(String(b.code)));
 }
-function fleetFilter(k,v){const fv=fleetView();fv[k]=k==='page'?Math.max(0,Number(v)||0):v;if(k!=='page')fv.page=0;render();}
+function fleetFilter(k,v){const fv=fleetView();fv[k]=k==='page'?Math.max(0,Number(v)||0):v;if(k!=='page'){fv.page=0;ui.fleetSel={};}render();}
 // Search re-draws the list on each key and keeps the cursor in the box.
-function fleetSearch(inp){const fv=fleetView(),pos=inp.selectionStart;fv.q=inp.value;fv.page=0;render();
+function fleetSearch(inp){const fv=fleetView(),pos=inp.selectionStart;if(fv.q!==inp.value)ui.fleetSel={};fv.q=inp.value;fv.page=0;render();
   const box=document.querySelector('#app [data-fleet-q]');if(box){box.focus();try{box.setSelectionRange(pos,pos);}catch{}}}
 function vFleet(){
   const edit=unitById(draft.fleetEdit);
@@ -357,24 +351,24 @@ function vFleet(){
   const catOpts=RENT_CATS.map(c=>`<option value="${esc(c)}" ${edit?.category===c?'selected':''}>${esc(ERPText.text(c))}</option>`).join('');
   // Compact list (owner, 24 Dec 2026): one short row per machine, status chips with counts, owner and type filters,
   // a search over all machines and pages of 25.
-  const fv=fleetView(),list=fleetFiltered(),pages=Math.max(1,Math.ceil(list.length/FLEET_PAGE));if(fv.page>=pages)fv.page=pages-1;
+  const index=eqHistory(),fv=fleetView(),list=fleetFiltered(index),pages=Math.max(1,Math.ceil(list.length/FLEET_PAGE));if(fv.page>=pages)fv.page=pages-1;
   const shown=list.slice(fv.page*FLEET_PAGE,(fv.page+1)*FLEET_PAGE),t=(en,ar)=>ERPText.language==='ar'?ar:en;
   const rows=shown.map(u=>{
-    const st=fleetState(u),hire=fleetHire(u),own=ERPEquipment.owner(S,u.id),sup=own?.supplierId&&(S.suppliers||[]).find(x=>x.id===own.supplierId);
+    const st=fleetState(u,index),hire=fleetHire(u,index),own=ERPEquipment.owner(S,u.id),sup=own?.supplierId&&(S.suppliers||[]).find(x=>x.id===own.supplierId);
     const actions=writable?fleetRowActions(u):'';
     const type=[ERPText.text(u.category),[u.make,u.model,u.capacity].filter(Boolean).join(' ')].filter(Boolean).join(' · ');
     const svc=u.serviceInterval?`<small class="muted"> · ${esc(t('meter','العداد'))} ${fmt(u.meter)} / ${fmt(u.nextService)}</small>`:'';
     return `<tr data-record-id="${esc(u.id)}"><td><b>${esc(u.code)}</b>${u.plate?` <small class="muted">· <bdi>${esc(u.plate)}</bdi></small>`:''}</td><td>${esc(type)}${svc}</td>
       <td>${esc(sup?sup.name:own?.kind==='company'?t('Company fleet','أسطول الشركة'):t('Supplier not set','المورد غير محدد'))}</td>
-      <td>${hire?`${esc(hire.customer)}${hire.to?` <small class="muted">${esc(t('until','حتى'))} <bdi>${esc(hire.to)}</bdi></small>`:''}`:'<span class="muted">—</span>'}</td>
-      <td class="n">${u.monthRate?`${fmt(u.monthRate)} <small class="muted">(${fmt((Number(u.monthRate)||0)/260)}/${esc(t('h','س'))})</small>`:u.weekRate?esc(rentalRateText({rateBasis:'week',rateAmount:u.weekRate})):u.dayRate?esc(rentalRateText({rateBasis:'day',rateAmount:u.dayRate})):u.hourRate?`${fmt(u.hourRate)}/${esc(t('h','س'))}`:'—'}</td>
-      <td><span class="pill ${FLEET_ST[st][2]}">${esc(t(FLEET_ST[st][0],FLEET_ST[st][1]))}</span></td>
+      <td>${hire?`${esc(hire.customer)}${hire.to?` <small class="muted">${esc(hire.future?t('booked until','محجوزة حتى'):t('until','حتى'))} <bdi>${esc(hire.to)}</bdi></small>`:''}`:'<span class="muted">—</span>'}</td>
+      <td class="n">${u.monthRate?`${fmt(u.monthRate)}/${esc(t('mo','شهر'))} <small class="muted">(${fmt((Number(u.monthRate)||0)/260)}/${esc(t('h','س'))})</small>`:u.weekRate?esc(rentalRateText({rateBasis:'week',rateAmount:u.weekRate})):u.dayRate?esc(rentalRateText({rateBasis:'day',rateAmount:u.dayRate})):u.hourRate?`${fmt(u.hourRate)}/${esc(t('h','س'))}`:'—'}</td>
+      <td><span class="pill ${FLEET_ST[st][2]}">${esc(t(FLEET_ST[st][0],FLEET_ST[st][1]))}</span>${eqMaintenance(u,index.get(u.id))}</td>
       <td><div class="inline">${actions}</div></td></tr>`;
   }).join('')||("<tr><td colspan=\"7\" class=\"muted\">"+(S.fleet.length?esc(t('No machines match.','لا توجد معدات مطابقة.')):ERPText.markupLabel("No units yet"))+"</td></tr>");
-  const counts=fleetCounts(),chip=(k,en,ar)=>`<button type="button" class="${fv.st===k?'':'ghost'}" data-fleet-chip="${k}" onclick="fleetFilter('st','${k}')">${esc(t(en,ar))} <b>${counts[k]||0}</b></button>`;
-  const owners=[['','All owners','كل الملاك'],['company','Company fleet','أسطول الشركة'],...[...new Set(S.fleet.map(u=>ERPEquipment.owner(S,u.id)?.supplierId).filter(Boolean))].map(id=>[id,(S.suppliers||[]).find(x=>x.id===id)?.name||id,(S.suppliers||[]).find(x=>x.id===id)?.name||id])];
+  const counts=fleetCounts(index),chip=(k,en,ar)=>`<button type="button" class="${fv.st===k?'':'ghost'}" data-fleet-chip="${k}" onclick="fleetFilter('st','${k}')">${esc(t(en,ar))} <b>${counts[k]||0}</b></button>`;
+  const owners=[['','All owners','كل الملاك'],['company','Company fleet','أسطول الشركة'],['@subhire','All sub-hired','كل المعدات المستأجرة'],['@unassigned','Supplier not set','المورد غير محدد'],...[...new Set(S.fleet.map(u=>ERPEquipment.owner(S,u.id)?.supplierId).filter(Boolean))].map(id=>[id,(S.suppliers||[]).find(x=>x.id===id)?.name||id,(S.suppliers||[]).find(x=>x.id===id)?.name||id])];
   const cats=[...new Set(S.fleet.map(u=>u.category).filter(Boolean))].sort();
-  const tools=`<div class="fleet-tools"><div class="actions" data-fleet-chips>${chip('','All','الكل')}${chip('available','Available','متاحة')}${chip('hire','On hire','مؤجرة')}${chip('service','Service due','تحتاج صيانة')}${chip('inactive','Inactive','موقوفة')}</div>
+  const tools=`<div class="fleet-tools"><div class="actions" data-fleet-chips>${chip('','All','الكل')}${chip('available','Available','متاحة')}${chip('hire','On hire','مؤجرة')}${chip('booked','Booked','محجوزة')}${chip('service','Service alerts','تنبيهات الصيانة')}${chip('inactive','Inactive','موقوفة')}</div>
     <div class="actions"><input type="search" data-fleet-q value="${esc(fv.q)}" placeholder="${esc(t('Search code, plate, type, owner or customer','ابحث بالرمز أو اللوحة أو النوع أو المالك أو العميل'))}" oninput="fleetSearch(this)" style="min-width:260px">
     <select data-fleet-owner onchange="fleetFilter('owner',this.value)">${owners.map(([v,en,ar])=>`<option value="${esc(v)}" ${fv.owner===v?'selected':''}>${esc(t(en,ar))}</option>`).join('')}</select>
     <select data-fleet-cat onchange="fleetFilter('cat',this.value)"><option value="">${esc(t('All types','كل الأنواع'))}</option>${cats.map(c=>`<option value="${esc(c)}" ${fv.cat===c?'selected':''}>${esc(ERPText.text(c))}</option>`).join('')}</select>
@@ -409,13 +403,13 @@ function vFleet(){
     </div><div class="actions"><button>${ERPText.text(edit?"Save changes":"Add unit")}</button>
     ${edit?`<button type="button" class="ghost" onclick="closeFleetUnitEdit()">${ERPText.text("Cancel")}</button>`:''}</div></form></div>`:''}
   <div class="card">${tools}<table class="data rentalTable fleet-compact"><tr><th>${esc(t('Machine · plate','المعدة · اللوحة'))}</th><th>${esc(t('Type','النوع'))}</th><th>${esc(t('Owner','المالك'))}</th><th>${esc(t('With customer','لدى العميل'))}</th>
-    <th class="n">${esc(t('Monthly rate','السعر الشهري'))}</th><th>${ERPText.markupLabel("Status")}</th><th>${ERPText.text("Actions")}</th></tr>${rows}</table></div>`;
+    <th class="n">${esc(t('Rental rate','سعر التأجير'))}</th><th>${ERPText.markupLabel("Status")}</th><th>${ERPText.text("Actions")}</th></tr>${rows}</table></div>`;
 }
 
 /* ---------- contracts ---------- */
-function saveContract(e){e.preventDefault();const f=Object.fromEntries(new FormData(e.target));
+function saveContract(e){e.preventDefault();if(!erpModuleWrite('rental'))return false;const f=Object.fromEntries(new FormData(e.target));
   try{addContract(f);save();render();toast('Contract created');}catch(err){toast(err.message,true);}return false;}
-function saveContractUnit(e){e.preventDefault();const f=Object.fromEntries(new FormData(e.target));
+function saveContractUnit(e){e.preventDefault();if(!erpModuleWrite('rental'))return false;const f=Object.fromEntries(new FormData(e.target));
   try{atomicRun(()=>addContractUnit(f.contractId,f));render();toast('Unit added to contract');}catch(err){toast(err.message,true);}return false;}
 function pickUnit(form){
   const u=unitById(form.unitId.value); if(!u) return;
@@ -475,7 +469,7 @@ function vContracts(){
     <td><span class="pill ${c.status==='active'?'paid':'open'}">${esc(rentalText(c.status==='active'?'Active':c.status==='closed'?'Closed':String(c.status),c.status==='active'?'نشط':c.status==='closed'?'مغلق':String(c.status)))}</span>${canView('hbill')?`<button class="ghost" data-contract="${esc(c.id)}" onclick="openContractBilling(this.dataset.contract)">${rentalText('Billing','الفوترة')}</button>`:''}</td></tr>`).join('')
     ||'<tr><td colspan="8" class="muted">No contracts yet</td></tr>';
   return `<h2>${ERPText.markupLabel("Rental contracts")}</h2>${rentalActions()}
-  <div class="card"><h3>${ERPText.markupLabel("New contract")}</h3>
+  ${erpModuleWrite('rental')?`<div class="card"><h3>${ERPText.markupLabel("New contract")}</h3>
     <form onsubmit="return saveContract(event)"><div class="grid">
       <label>${ERPText.markupLabel("Customer")}<select name="customerId" required><option value="">${ERPText.markupLabel("Select…")}</option>${custOpts}</select></label>
       <label>${ERPText.markupLabel("Site / project")}<input name="site" placeholder="Project or site name"></label>
@@ -499,7 +493,7 @@ function vContracts(){
       <label>${rentalText('Overtime / hr','الإضافي لكل ساعة')}<input name="overtimeRate" type="number" min="0" step=".01"></label>
       <label>${rentalText('Breakdown / hr','العطل لكل ساعة')}<input name="breakdownRate" type="number" min="0" step=".01"></label>
       <label>${ERPText.markupLabel("Mobilisation fee")}<input name="mobFee" type="number" step="0.01" min="0" value="0"></label>
-    </div><div class="actions"><button>${ERPText.markupLabel("Add to contract")}</button></div></form></div>
+    </div><div class="actions"><button>${ERPText.markupLabel("Add to contract")}</button></div></form></div>`:''}
   <div class="card"><table class="rentalTable"><tr><th>${ERPText.markupLabel("Contract")}</th><th>${ERPText.markupLabel("Customer")}</th><th>${ERPText.markupLabel("Site")}</th><th>${rentalText("Sales order / PO","أمر البيع / الشراء")}</th><th>${ERPText.markupLabel("Period")}</th><th class="n">${ERPText.markupLabel("Retention")}</th><th>${ERPText.markupLabel("Units &amp; rates")}</th><th>${ERPText.markupLabel("Status")}</th></tr>${rows}</table></div>`;
 }
 

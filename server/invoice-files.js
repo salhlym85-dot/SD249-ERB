@@ -18,7 +18,7 @@ const digestOf=a=>isDigest(a?.digest)?a.digest:typeof a?.data==='string'?createH
 class InvoiceFiles{
  /* data(): current company data; archives(): the archived years, read only when a file is not in the current data */
  constructor(db,{data,archives=()=>[],audit=()=>{}}){
-  this.db=db;this.data=data;this.archives=archives;this.audit=audit;this.busy=new Set();
+  this.db=db;this.data=data;this.archives=archives;this.audit=audit;this.busy=new Set();this.checked=new Set();
   db.exec('CREATE TABLE IF NOT EXISTS file_uploads (id TEXT PRIMARY KEY, username TEXT NOT NULL, invoice TEXT NOT NULL, name TEXT NOT NULL, size INTEGER NOT NULL, digest TEXT NOT NULL, batch TEXT NOT NULL, state TEXT NOT NULL, created INTEGER NOT NULL, purpose TEXT NOT NULL)');
   db.exec('CREATE INDEX IF NOT EXISTS file_upload_user ON file_uploads(username,created)');
   db.exec('CREATE TABLE IF NOT EXISTS file_parts (owner TEXT NOT NULL, idx INTEGER NOT NULL, value BLOB NOT NULL, PRIMARY KEY(owner,idx))');
@@ -29,12 +29,25 @@ class InvoiceFiles{
  }
  limits(){return R.limits(this.data()?.settings?.invoiceFiles);}
  stored(digest){return isDigest(digest)?this.db.one('SELECT * FROM file_store WHERE digest=?',digest):null;}
+ // Stored digests from earlier releases must pass today's checks before
+ // becoming a new attachment. Keep historical records intact and cache only
+ // successful checks of immutable, hash-verified bytes in this process.
+ remember(digest){if(this.checked.size>=256)this.checked.delete(this.checked.values().next().value);this.checked.add(digest);}
+ verified(s,name,size){
+  if(s.size!==size||s.mime!==R.types[R.extension(name)])throw err(422,'format');
+  if(this.checked.has(s.digest))return;
+  const b=this.bytes(s.digest,s.size);
+  if(!b||createHash('sha256').update(b).digest('hex')!==s.digest)throw err(422,'interrupted');
+  try{if(check(b,name)!==s.mime)throw err(422,'format');}catch(e){throw err(422,e.reason||'storage');}
+  this.remember(s.digest);
+ }
  /* The rule for a changed attachment record that refers to a stored file. Returns a problem text or ''. */
  recordProblem(file){
   const s=this.stored(file.digest);
   if(!s)return 'The attached file was not uploaded or has not passed the checks.';
   if(s.size!==file.size||s.mime!==file.mime||R.types[R.extension(file.name)]!==s.mime)return 'The attached file does not match its record.';
-  return R.cleanName(file.name)!==file.name||file.name.length>160?'The attached file name is not valid.':'';
+  if(R.cleanName(file.name)!==file.name||file.name.length>160)return 'The attached file name is not valid.';
+  try{this.verified(s,file.name,file.size);}catch{return 'The attached file has not passed the current security checks.';}return '';
  }
  /* ---- which revisions and archives use which file ---- */
  record(rev,next,old){
@@ -53,7 +66,7 @@ class InvoiceFiles{
   for(const u of this.db.rows('SELECT id FROM file_uploads WHERE created<?',cut)){if(this.busy.has(u.id))continue;this.db.exec('DELETE FROM file_parts WHERE owner=?',u.id);this.db.exec('DELETE FROM file_uploads WHERE id=?',u.id);}
   if(kept)for(const u of this.db.rows('SELECT * FROM file_uses WHERE last IS NOT NULL'))if(!kept.some(r=>r>=u.first&&r<=u.last))this.db.exec('DELETE FROM file_uses WHERE digest=? AND first=?',u.digest,u.first);
   for(const f of this.db.rows('SELECT digest FROM file_store WHERE created<? AND NOT EXISTS (SELECT 1 FROM file_uses u WHERE u.digest=file_store.digest) AND NOT EXISTS (SELECT 1 FROM file_years y WHERE y.digest=file_store.digest)',cut)){
-   this.db.exec('DELETE FROM file_parts WHERE owner=?',f.digest);this.db.exec('DELETE FROM file_store WHERE digest=?',f.digest);
+   this.checked.delete(f.digest);this.db.exec('DELETE FROM file_parts WHERE owner=?',f.digest);this.db.exec('DELETE FROM file_store WHERE digest=?',f.digest);
   }
  }
  bytes(owner,size){
@@ -61,7 +74,7 @@ class InvoiceFiles{
   for(let i=0;at<size;i++){
    const row=this.db.one('SELECT value FROM file_parts WHERE owner=? AND idx=?',owner,i);if(!row)return null;
    const b=row.value instanceof ArrayBuffer?Buffer.from(row.value):Buffer.from(row.value.buffer,row.value.byteOffset,row.value.byteLength);
-   if(at+b.length>size)return null;b.copy(out,at);at+=b.length;
+   if(!b.length||at+b.length>size)return null;b.copy(out,at);at+=b.length;
   }
   return out;
  }
@@ -80,6 +93,7 @@ class InvoiceFiles{
    const same=b.copy===true?null:rows(this.data(),kind).find(a=>a?.[doc.link]===b.invoice&&(a.digest?a.digest===b.digest:a.size===b.size&&digestOf(a)===b.digest));
    if(same)throw err(409,'duplicate',{existing:String(same.name||''),kind});
   }
+  const stored=this.stored(b.digest);if(stored)this.verified(stored,name,b.size);
   const me=key(u.username),since=Date.now()-DAY,mine=this.db.rows('SELECT * FROM file_uploads WHERE username=? AND created>=?',me,since);
   // The same file for the same document continues where it stopped, instead of starting again.
   const old=mine.find(x=>x.purpose===(restore?'restore':kind)&&x.invoice===(b.invoice||'')&&x.digest===b.digest&&x.size===b.size&&x.name===name&&x.state!=='failed'&&(x.state==='open'||this.stored(b.digest)));
@@ -109,6 +123,7 @@ class InvoiceFiles{
  /* Puts the parts together and checks them. Only a file that passes becomes available. */
  finish(u,id){
   const x=this.own(u,id);let s=this.stored(x.digest);
+  if(s)this.verified(s,x.name,x.size);
   if(x.state==='ready'&&s)return {ready:this.ready(x,s)};
   if(!s){
    const have=this.db.rows('SELECT idx FROM file_parts WHERE owner=? ORDER BY idx',x.id);
@@ -127,7 +142,7 @@ class InvoiceFiles{
      this.db.exec('UPDATE file_parts SET owner=? WHERE owner=?',x.digest,x.id);
      this.db.exec('INSERT INTO file_store VALUES (?,?,?,?)',x.digest,x.size,mime,Date.now());
     });
-    s=this.stored(x.digest);
+    s=this.stored(x.digest);this.remember(x.digest);
    }finally{this.busy.delete(x.id);}
   }else if(s.mime!==R.types[R.extension(x.name)]){this.drop(x);throw err(422,'format');}
   else this.db.exec('DELETE FROM file_parts WHERE owner=?',x.id);
