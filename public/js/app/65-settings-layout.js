@@ -21,7 +21,7 @@ function stlGroupOf(el){
   if(has('[onclick*="ivuBackup"]')||el.id==='year-archive'||el.hasAttribute?.('data-accounting-reset'))return 'data';
   return 'other';
 }
-let stlTab='company',stlUsers=false,stlIndex=[],stlCollapsed=window.matchMedia('(max-width: 1000px)').matches;
+let stlTab='company',stlUsers=false,stlIndex=[],stlCollapsed=typeof window.matchMedia==='function'&&window.matchMedia('(max-width: 1000px)').matches;
 // Confirm navigation only after an actual editable field differs from its form's initial state.
 function stlMayLeave(){
   const controls=document.querySelectorAll('#app[data-view=set] .stl-body form :is(input,select,textarea)');
