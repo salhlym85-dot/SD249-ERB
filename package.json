@@ -38,6 +38,7 @@
     "test:audit-phase1": "node tests/audit-phase1.test.cjs",
     "test:monthly-backup": "node tests/monthly-backup-capture.test.mjs && node tests/monthly-backup-service.test.mjs",
     "test:monthly-backup-workerd": "node tests/monthly-backup-workerd.test.mjs",
+    "test:monthly-backup-runtime-recovery": "node tests/monthly-backup-runtime-recovery.test.mjs",
     "test:monthly-backup-volume-workerd": "node tests/monthly-backup-volume-workerd.test.mjs",
     "test:restore-evidence-workerd": "node tests/restore-evidence-workerd.test.mjs",
     "test:year-archive": "node tests/year-archive.test.cjs && node tests/year-archive-free.test.mjs && node tests/restore-evidence-node.test.mjs",

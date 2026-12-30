@@ -139,8 +139,40 @@ columns, exact row counts, foreign/logical relations, fiscal submitted XML and
 artifact hashes and sequence chain, restores the primary checkpoint in a
 separate trusted runtime and reports ledger diagnostics based on the ERP VAT
 and payable account rules. This is not a runnable restored ERP; credential
-reset and an approved fiscal vault restoration remain necessary. Business UI
-report-output parity and production live restore are **NOT VERIFIED**. Disk
+reset and an approved fiscal vault restoration remain necessary. The separate `recoverMonthlyRuntime` proof in
+`server/monthly-backup-runtime-recovery.mjs` constructs a fresh genuine
+application-readable **in-memory** SQLite runtime using only the trusted
+application schema. It recreates trusted triggers after importing historical
+rows, checks all row counts/digests, foreign keys, allocation sequences,
+SQLite integrity and referenced files. It never reuses backed-up user secrets
+or manufactures certificate handles: historical accounts are disabled, role
+metadata retained, and certificate metadata remains separate pending approved
+vault recovery. It mints only one disposable isolated read-only reviewer and
+denies mutations and fiscal actions. No listener, deploy, disk output or live
+database restore is exposed.
+
+The actual Chromium regression `node tests/monthly-backup-runtime-recovery.test.mjs`
+uses independently generated synthetic business data created with the real ERP:
+paid archived invoice/bill, current fractional invoice, partial receipt,
+credit-note correction, vendor bill, stored attachments and side records.
+It compares actual app report models and rendered HTML in both Arabic and
+English for trial balance, profit and loss, balance sheet, general ledger,
+receivables/payables aging, VAT and archived-year periods, VAT-return print
+HTML and customer/vendor statements. Exact results match between original and
+isolated recovered data, including output VAT 300 SAR, input VAT 45 SAR, net
+VAT 255 SAR and ledger balances; live/archived linked PDF bytes match. This
+proves synthetic **application-readable report parity**. The same regression
+also creates a second isolated memory-only clone, explicitly enabled only in
+test mode for the synthetic fixture company: it replaces one disabled admin's
+credential, rejects the old password, authenticates with the new synthetic
+password, posts a balanced SAR 25 ordinary journal through the actual ERP API,
+rejects a stale retry without duplicate entries, preserves the entire fiscal
+row set/sequence and increments the ERP revision once. It then revokes the
+temporary session and re-disables the historical account. No general writable
+recovery route or production access exists. This is limited synthetic ordinary
+posting evidence, not full operational resumption, production company-data verification, actual Windows enrollment,
+protected credential re-provisioning, or live fiscal recovery. Those remain
+**NOT VERIFIED** and activation remains OFF. Disk
 staging is not exposed by the utility; never write plaintext to an unencrypted
 Windows C: drive. An explicitly isolated and independently verified encrypted
 volume would be required for any separately approved disk materialization.
@@ -162,6 +194,7 @@ unrecoverable revision.
   enrollment, protected bearer, proof, idempotent scheduler, capture before
   post-cutoff mutation, encrypted pin envelope, complete receipt, explicit
   reviewed server release, ordinary data unchanged.
+- `CHROME_PATH=/path/to/chromium node tests/monthly-backup-runtime-recovery.test.mjs`: actual isolated application recovery and Arabic/English financial/report HTML parity on synthetic records.
 - `node tests/monthly-backup-volume-workerd.test.mjs`: actual local Workerd 10k invoice/journal + 20k side-record stress scenario.
 - `node tests/monthly-backup-workerd.test.mjs`: actual local pinned Wrangler/
   workerd SQLite Durable Object with synthetic data only.
