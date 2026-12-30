@@ -16,7 +16,8 @@ function dxPage(title,body){
 }
 function dxOpen(title,body,preview=false){return dpOpen(dxPage(title,body),preview);}
 const dxPartner=(kind,id)=>(kind==='in'?S.customers:S.suppliers).find(x=>x.id===id)||{};
-const dxWords=a=>`${amountWordsEN(a)} only<br><span dir="rtl">${amountWordsAR(a)} فقط لا غير</span>`;
+// Both canonical formatters already include their full closing phrase.
+const dxWords=a=>`${esc(amountWordsEN(a))}<br><span dir="rtl">${esc(amountWordsAR(a))}</span>`;
 const dxKV=rows=>`<table class="kv">${rows.map(r=>`<tr>${r.map(c=>c.k?`<td class="k">${c.k}</td>`:`<td${c.span?` colspan="${c.span}"`:''}>${c.v??''}</td>`).join('')}</tr>`).join('')}</table>`;
 
 /* ----- Material delivery notes ----- */
