@@ -217,8 +217,8 @@
 .inv-totals > div.due { grid-template-columns: 1fr auto; padding: 6px 10px; background: #062E63; color: #fff; font-size: 13px; font-weight: 700; border: 0; }
 .inv-totals .due b { font-size: 20px; }
 .inv-totals .due .inv-sar { width: 16px; height: 18px; }
-.inv-words { display: flex; justify-content: space-between; gap: 24px; padding: 7px 0; border-top: 1px solid #D5DCE6; border-bottom: 1px solid #D5DCE6; }
-.inv-words > * { flex: 1; text-wrap: balance; }
+.inv-words { font-weight: 600; display: flex; justify-content: space-between; gap: 24px; padding: 7px 0; border-top: 1px solid #D5DCE6; border-bottom: 1px solid #D5DCE6; }
+.inv-words > * { flex: 1 1 auto; text-wrap: balance; }
 .inv-note { display: flex; gap: 24px; font-size: 8px; line-height: 1.35; }
 .inv-note > * { flex: 1; }
 .inv-sign { margin-top: auto; padding-top: 114px; display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 40px; }
