@@ -76,7 +76,45 @@ if(typeof wfTransition==='function'){const puTransBase=wfTransition;wfTransition
   return out;};}
 
 /* ---- confirmation needs a supplier price ---- */
-function puMissingPrice(p){const l=(p.lines||[]).find(x=>!x.mobRow&&!(soNum(x.price)>0));return l?puT(`${l.desc}: enter the supplier price before confirming`,`${l.desc}: أدخل سعر المورد قبل الاعتماد`):'';}
+function puMissingPrice(p){
+  const l=(p.lines||[]).find(x=>!x.mobRow&&!(soNum(x.price)>0));
+  if(l)return puT(`${l.desc}: enter the supplier price before confirming`,`${l.desc}: أدخل سعر المورد قبل الاعتماد`);
+  if(['draft','review'].includes(String(p.status||''))&&puLegacyRateUnused(p)&&poLegacyRatePlan(p))return puT('Correct the legacy rental rate on the draft before approving.','صحح سعر التأجير القديم في المسودة قبل الاعتماد.');
+  return '';
+}
+// A rate repair is a deliberate revision of an unexecuted, unapproved draft, never a page-load migration
+// or an amendment of an approved order. Any existing receipt, bill (even a draft) or supplier timesheet blocks it.
+function puLegacyRateUnused(p){
+  return p&&!p.approvedAt&&!p.approvedOn&&!p.approvedBy&&!p.approved&&
+    !(p.lines||[]).some(l=>wfUsage('po',p,l)>0||soNum(l.receivedQty)>0)&&
+    !['bills','billDrafts','poReceipts','supplierTimesheets'].some(k=>(S[k]||[]).some(r=>r.poId===p.id));
+}
+function puLegacyRateAlert(p){
+  const note=poLegacyRateNote(poSavedAmounts(p));
+  if(!note)return '';
+  const plan=poLegacyRatePlan(p),editable=p.status==='draft'&&erpModuleWrite('purchase')&&puLegacyRateUnused(p)&&plan;
+  const button=editable?` <button type="button" class="ghost" data-po-legacy-rate-fix onclick="puRepairLegacyRates(this.dataset.id)" data-id="${esc(p.id)}">${esc(puT('Correct draft rental rounding','تصحيح تقريب التأجير في المسودة'))}</button>`:'';
+  const state=editable?puT(`Saved total: ${fmt(p.total)} SAR. Corrected total: ${fmt(plan.next.total)} SAR. Confirm the correction before approval.`,`الإجمالي المحفوظ: ${fmt(p.total)} ر.س. الإجمالي بعد التصحيح: ${fmt(plan.next.total)} ر.س. أكد التصحيح قبل الاعتماد.`):puT('No historical amount will be changed automatically.','لن يُغيّر أي مبلغ تاريخي تلقائياً.');
+  return `<div class="muted" data-po-legacy-rate-alert role="status"><p>${esc(note)} ${esc(state)}${button}</p></div>`;
+}
+function puRepairLegacyRates(id){
+  const p=(S.purchaseOrders||[]).find(x=>x.id===id);
+  const eligible=x=>x?.status==='draft'&&erpModuleWrite('purchase')&&puLegacyRateUnused(x)&&poLegacyRatePlan(x);
+  const plan=eligible(p);
+  if(!plan){toast(puT('This order is not an eligible unexecuted draft.','هذا الأمر ليس مسودة غير منفذة مؤهلة للتصحيح.'),true);return false;}
+  const detail=puT(`Correct ${p.no}: ${fmt(p.total)} SAR → ${fmt(plan.next.total)} SAR? This updates only its old hourly-rate rounding.`,`تصحيح ${p.no}: ${fmt(p.total)} ر.س → ${fmt(plan.next.total)} ر.س؟ سيُعدّل تقريب سعر الساعة القديم فقط.`);
+  if(!confirm(detail))return false;
+  try{atomicRun(()=>{
+    const currentPlan=eligible(p);
+    if(!currentPlan||!wfSame(plan.next,currentPlan.next))throw Error('The draft changed; review the rate and try again.');
+    const before=p.total,n=currentPlan.next;
+    p.lines=n.rows;p.net=n.net;p.vat=n.vat;p.total=n.total;
+    p.revision=(Number(p.revision)||0)+1;p.updatedOn=today();
+    const text=`Legacy rental rounding: ${fmt(before)} → ${fmt(n.total)} SAR (${currentPlan.count} line(s))`;
+    auditLog('purchase order rounding correction',p.no,text);puHistory(p,text);
+  });render();toast(puT('Draft rental rounding corrected','تم تصحيح تقريب التأجير في المسودة'));return true;}
+  catch(e){render();toast(e.message,true);return false;}
+}
 if(typeof setDocStatus==='function'){const puDocBase=setDocStatus;setDocStatus=function(kind,id,s){
   if(kind==='po'&&s==='approved'){const p=(S.purchaseOrders||[]).find(x=>x.id===id);const miss=p&&puMissingPrice(p);if(miss)return toast(miss,true);}
   return puDocBase.apply(this,arguments);};}

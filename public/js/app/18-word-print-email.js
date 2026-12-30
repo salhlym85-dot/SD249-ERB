@@ -125,6 +125,7 @@ function poDocxBlob(d,art=null){
     ...paras(w.intro).map(x=>wPara(x,{before:120,after:60,sz:20})),
     bar('2. DESCRIPTION OF GOODS & DELIVERY'),
     itemsTable,wPara('',{after:0}),totalsTable,
+    d.legacyRateNote?wPara(d.legacyRateNote,{sz:18,color:GREY,after:60}):'',
     bar('3. STANDARD TERMS AND CONDITIONS',true),
     termRows,
     ...(w.special.length?[wPara(ERPText.text("Special conditions for this PO"),{b:true,color:NAVY,before:160,after:40,sz:18,keep:true}),...w.special.map(x=>wPara(x,{after:40,sz:18}))]:[]),

@@ -76,6 +76,47 @@ function inspectCommercial(d){
  for(const b of ls(d,'bills'))if(b.stsId){const t=sts.get(b.stsId);if(t?.poId){if(t.poId!==b.poId)add('commercial_bill_timesheet_po',b.id,'Bill and timesheet must share purchase order');for(const a of arr(t.poAllocations)){const lines=arr(b.lines).filter(l=>l.poLineId===a.poLineId);if(Math.abs(lines.reduce((n,l)=>n+num(l.qty),0)-a.qty)>1e-6||lines.some(l=>num(l.price)!==num(a.price)))add('commercial_bill_timesheet_hours',b.id,'Bill must match allocated regular and overtime hours and rates');}}}
  return bad;
 }
+// Keep the explicit legacy rental-rate repair protected even when a client sends a raw patch. This is
+// deliberately limited to the old 4-decimal -> current 6-decimal derivation of the same period rate.
+const rateRound=(n,places)=>{const f=10**places;return Math.round(Number((n*f).toPrecision(15)))/f;};
+function poRentalPeriod(l){
+ const basis=l?.rateBasis&&num(l.rateAmount)>0?String(l.rateBasis):num(l?.monthRate)>0?'month':'';
+ const amount=num(l?.rateBasis&&num(l.rateAmount)>0?l.rateAmount:l?.monthRate);
+ const hours={day:10,week:60,month:260}[basis]||(basis==='custom'?num(l.rateHours):0);
+ return basis&&amount>0&&hours>0?{basis,amount,hours}:null;
+}
+function poLegacyHourlyPrice(l){
+ if(!l||l.mobRow||aux(l)||num(l.disc)||!['HR','HOUR','H','HRS','HOURS','HOURLY'].includes(String(l.unit||'').toUpperCase()))return null;
+ const r=poRentalPeriod(l);
+ if(!r)return null;
+ const exact=r.amount/r.hours,prior=rateRound(exact,4),next=rateRound(exact,6);
+ return prior!==next&&num(l.price)>0&&num(l.price)===prior?next:null;
+}
+function poCorrectsLegacyRate(a,b){
+ const price=poLegacyHourlyPrice(a);
+ return price!==null&&b&&!b.mobRow&&!aux(b)&&!num(b.disc)&&
+    ['HR','HOUR','H','HRS','HOURS','HOURLY'].includes(String(b.unit||'').toUpperCase())&&
+    same(poRentalPeriod(a),poRentalPeriod(b))&&num(b.price)===price;
+}
+function poUnexecuted(d,p){
+ return p&&!p.approvedAt&&!p.approvedOn&&!p.approvedBy&&!p.approved&&
+    !arr(p.lines).some(l=>num(l.billedQty)>0||num(l.receivedQty)>0)&&
+    !['bills','billDrafts','poReceipts','supplierTimesheets'].some(k=>ls(d,k).some(doc=>doc.poId===p.id));
+}
+const poUnusedDraft=(d,p)=>p?.status==='draft'&&poUnexecuted(d,p);
+function poAmountsMatch(d,p){
+ const cfg=d.settings?.vatRate,n=Number(cfg),rate=cfg===undefined||cfg===null||cfg===''||!(n>=0&&n<=100)?0.15:n/100;
+ let net=0,vat=0;
+ for(const l of arr(p.lines)){
+   if(!['S','Z','E','O'].includes(l.cat)||!Number.isFinite(l.net)||!Number.isFinite(l.vat)||
+      !Number.isFinite(l.price)||!Number.isFinite(l.qty))return false;
+   const amount=rateRound(l.qty*l.price,2),tax=rateRound(amount*(l.cat==='S'?rate:0),2);
+   if(amount!==l.net||tax!==l.vat)return false;
+   net+=amount;vat+=tax;
+ }
+ net=rateRound(net,2);vat=rateRound(vat,2);
+ return p.net===net&&p.vat===vat&&p.total===rateRound(net+vat,2);
+}
 function transitionCommercial(next,old){
  const bad=[],add=(code,ref,detail)=>bad.push({code,ref:String(ref),detail});
  const previousExpenses=map(old,'employeeExpenses');
@@ -99,6 +140,22 @@ function transitionCommercial(next,old){
    try{validatePoAttachment(file);}catch{add('commercial_timesheet_attachment',t.id,'Invalid signed timesheet attachment.');}
  }
  if(!old)return bad;
+ const previousPOs=map(old,'purchaseOrders');
+ for(const p of ls(next,'purchaseOrders')){
+   const before=previousPOs.get(p.id);
+   if(!before)continue;
+   const byLine=new Map(arr(before.lines).map(l=>[l.id,l]));
+   // Do not approve an old editable draft with a known, reconcilable rounding difference. As in the
+   // UI, return review documents to draft, correct them explicitly, then approve the saved amounts.
+   if(['draft','review'].includes(before.status)&&approved(p)&&poUnexecuted(old,before)&&poAmountsMatch(next,p)&&
+      arr(p.lines).some(l=>{const price=poLegacyHourlyPrice(l);return price!==null&&rateRound(l.qty*price,2)!==l.net;}))
+     add('commercial_po_legacy_rate_before_approval',p.id,'Correct the legacy rental rounding on the draft before approving');
+   if(!arr(p.lines).some(l=>poCorrectsLegacyRate(byLine.get(l.id),l)))continue;
+   if(!poUnusedDraft(old,before)||!poUnusedDraft(next,p))
+     add('commercial_po_legacy_rate_protected',p.id,'Legacy rental rounding can be corrected only on an unexecuted, unapproved draft');
+   else if(!poAmountsMatch(old,before)||!poAmountsMatch(next,p))
+     add('commercial_po_legacy_rate_amounts',p.id,'Legacy rental rounding correction must reconcile all line, VAT and order totals');
+ }
  const customers=map(next,'customers'),quotes=map(next,'quotations');
  for(const order of ls(next,'customerPos')){
    const before=oldOrders.get(order.id);
