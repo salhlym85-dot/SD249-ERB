@@ -2,8 +2,7 @@ import assert from 'node:assert/strict';
 import {mkdtempSync,mkdirSync,writeFileSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
-import {spawn,spawnSync} from 'node:child_process';
-import {createServer} from 'node:net';
+import {spawnSync} from 'node:child_process';
 import {randomBytes} from 'node:crypto';
 import {DatabaseSync} from 'node:sqlite';
 import Store from '../server/zatca-store.js';
@@ -18,20 +17,27 @@ if(!scenario){
 }
 assert.ok(['independent-customers','same-customer','linked-material'].includes(scenario));const sameCustomer=scenario==='same-customer'||scenario==='linked-material',material=scenario==='linked-material';
 const root=resolve(import.meta.dirname,'..'),dir=mkdtempSync(join(tmpdir(),'sumou-zatca-active-runtime-')),token=randomBytes(24).toString('hex');
+// Wrangler's debug logger may flush just after disposal. Keep its test-only
+// directory until this isolated scenario process actually exits.
+process.on('exit',()=>rmSync(dir,{recursive:true,force:true}));
 const home=join(dir,'home');mkdirSync(join(home,'.config'),{recursive:true});
 const config=join(dir,'wrangler.json');writeFileSync(config,JSON.stringify({name:'sumou-zatca-recognition-test-only',main:join(root,'tests/fixtures/zatca-advance-workerd.mjs'),compatibility_date:'2026-12-07',workers_dev:false,preview_urls:false,send_metrics:false,define:{'process.env.NODE_ENV':'"test"'},rules:[{type:'Data',globs:['**/*.xsd'],fallthrough:true}],durable_objects:{bindings:[{name:'TEST_DO',class_name:'RecognitionTestObject'},{name:'STAGE_DO',class_name:'StageTestObject'}]},migrations:[{tag:'v1',new_sqlite_classes:['RecognitionTestObject','StageTestObject']}] }));
-const command=join(root,'node_modules','wrangler','bin','wrangler.js'),delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
-let child,exited,base,log='';
+// Use the pinned Wrangler API rather than its interactive hot-reloading CLI.
+// OS-assigned port 0 avoids releasing a reserved socket before the runtime binds;
+// no watcher can restart an in-flight synthetic request when another test writes
+// a generated fixture. The same Workerd persistence directory is reopened only
+// after the previous runtime has fully disposed. No request or assertion retry.
+Object.assign(process.env,{HOME:home,XDG_CONFIG_HOME:join(home,'.config'),WRANGLER_LOG_PATH:join(dir,'logs'),WRANGLER_SEND_METRICS:'false',CI:'1',CLOUDFLARE_CF_FETCH_ENABLED:'false',NO_PROXY:'127.0.0.1,localhost'});
+const {unstable_startWorker}=await import('wrangler');
+let worker,base;
 async function start(){
- const port=await new Promise(resolvePort=>{const x=createServer().listen(0,'127.0.0.1',()=>{const p=x.address().port;x.close(()=>resolvePort(p));});});
- base='http://127.0.0.1:'+port;
- const args=[command,'dev','--local','--config',config,'--ip','127.0.0.1','--port',String(port),'--persist-to',join(dir,'state'),'--var','ISOLATED_RUNTIME_TEST:'+token,'--show-interactive-dev-session=false'];
- child=spawn(process.execPath,args,{cwd:root,detached:process.platform!=='win32',env:{...process.env,HOME:home,XDG_CONFIG_HOME:join(home,'.config'),WRANGLER_LOG_PATH:join(dir,'logs'),WRANGLER_SEND_METRICS:'false',CI:'1',CLOUDFLARE_CF_FETCH_ENABLED:'false',NO_PROXY:'127.0.0.1,localhost'},stdio:['ignore','pipe','pipe']});exited=false;
- for(const ch of [child.stdout,child.stderr])ch.on('data',d=>log=(log+d).slice(-20000));child.on('exit',()=>exited=true);
- for(let i=0;i<90&&!exited;i++){try{const r=await fetch(base+'/health',{signal:AbortSignal.timeout(1000)});if(r.status===403)return;}catch{}await delay(500);}
- throw Error('Isolated actual runtime failed to start');
+ assert.equal(worker,undefined,'Previous isolated Workerd must be disposed');
+ worker=await unstable_startWorker({config,bindings:{ISOLATED_RUNTIME_TEST:{type:'plain_text',value:token,hidden:true}},dev:{remote:false,persist:join(dir,'state'),watch:false,liveReload:false,inspector:false,enableContainers:false,registry:join(dir,'registry'),server:{hostname:'127.0.0.1',port:0}}});
+ await worker.ready;
+ const url=await worker.url;assert.equal(url.hostname,'127.0.0.1');assert.ok(Number(url.port)>0,'Workerd must assign its own ephemeral port');base=url.origin;
+ const r=await fetch(base+'/health',{signal:AbortSignal.timeout(10000)});assert.equal(r.status,403,'Isolated test token must remain required');
 }
-async function stop(){if(!child)return;if(!exited)try{process.platform==='win32'?child.kill():process.kill(-child.pid,'SIGTERM');}catch{}for(let i=0;i<30&&!exited;i++)await delay(100);if(!exited)try{process.platform==='win32'?child.kill():process.kill(-child.pid,'SIGKILL');}catch{}child=null;}
+async function stop(){if(worker){const old=worker;worker=undefined;await old.dispose();}}
 async function request(path,input){const r=await fetch(base+path,{method:'POST',headers:{'x-test-token':token,'content-type':'application/json'},...(input===undefined?{}:{body:JSON.stringify(input)}),signal:AbortSignal.timeout(60000)});return {status:r.status,body:await r.json()};}
 async function call(path,input){const r=await request(path,input);assert.equal(r.status,200,JSON.stringify(r.body));return r.body;}
 try{
@@ -141,4 +147,4 @@ try{
 
  console.log('PASS actual separate workerd SQLite namespace: validated trusted v11 source with rejected/corrected history, exact copy to v12, shared 386 XSD/hash/recognition binding, 100 competing HTTP issuance requests one succeeds, restart retained original source and chain; exact bound final 388 and 100 atomic settlement retries recover once after rollback; exact cash collection, overpayment denial and restart verified.');
 
-}catch(e){await delay(500);console.error(log.replaceAll(token,'[local-token-redacted]'));throw e;}finally{await stop();rmSync(dir,{recursive:true,force:true});}
+}finally{await stop();}
