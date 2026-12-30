@@ -31,7 +31,7 @@ function verifyXml(n){
  for(let i=0;i<qr.length;){if(i+2>qr.length)throw Error('Invalid credit note QR');const k=qr[i++],len=qr[i++];if(fields.has(k)||i+len>qr.length)throw Error('Invalid credit note QR');fields.set(k,qr.subarray(i,i+len).toString('utf8'));i+=len;}
  if(fields.size!==5)throw Error('Unexpected ordinary credit note QR fields');
  equal(fields.get(1),n.seller.nameAr||n.seller.nameEn);equal(fields.get(2),n.seller.vatNo);equal(fields.get(3),new Date(n.issueDate+'T'+n.issueTime+'+03:00').toISOString().replace('.000Z','Z'));mon(fields.get(4),n.total);mon(fields.get(5),n.vat);
- 
+
  const lines=all(r,'InvoiceLine',2);if(lines.length!==n.lines.length)throw Error('Credit note XML line count differs');
  lines.forEach((x,i)=>{const l=n.lines[i],item=agg(x,'Item'),cat=agg(item,'ClassifiedTaxCategory');equal(basic(x,'InvoicedQuantity'),l.qty);mon(basic(x,'LineExtensionAmount'),l.net);mon(basic(agg(x,'TaxTotal'),'TaxAmount'),l.vat);equal(basic(item,'Name'),l.descAr||l.desc);equal(basic(cat,'ID'),l.cat);if(Number(basic(cat,'Percent'))!==l.taxPercent||Number(basic(agg(x,'Price'),'PriceAmount'))!==l.price)throw Error('Credit note XML tax or price differs');});
 }
