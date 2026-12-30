@@ -14,7 +14,10 @@
  const yearBefore=d=>{if(!d)return d;const y=Number(d.slice(0,4))-1,m=d.slice(5,7),last=new Date(Date.UTC(y,Number(m),0)).getUTCDate();return `${y}-${m}-${pad(Math.min(Number(d.slice(8,10)),last))}`;};
  // First day of the financial year that holds the date; the company's own start month is respected.
  const yearStart=(date,fy)=>{const md=/^\d{4}-\d{2}-\d{2}$/.test(fy||'')?fy.slice(5):'01-01',y=Number(date.slice(0,4));return date.slice(5)>=md?`${y}-${md}`:`${y-1}-${md}`;};
- const byCode=(a,b)=>a.code.localeCompare(b.code,'en',{numeric:true});
+ // localeCompare with explicit options constructs a comparator repeatedly;
+ // the stable collator applies exactly the same English numeric ordering.
+ const numericEnglish=new Intl.Collator('en',{numeric:true});
+ const byCode=(a,b)=>numericEnglish.compare(a.code,b.code);
  const names=(m,id)=>m.get(id)||id||'';
 
  // The entries a report reads: draft, journal and cost-center choices applied once, for every report.
@@ -30,7 +33,7 @@
   }
   return out;
  }
- const sorter=(o,data)=>(a,b)=>(o.sort==='journal'?a.e.journal.localeCompare(b.e.journal)||names(data.partners,a.partner).localeCompare(names(data.partners,b.partner)):0)||a.date.localeCompare(b.date)||String(a.e.id).localeCompare(String(b.e.id),'en',{numeric:true});
+ const sorter=(o,data)=>(a,b)=>(o.sort==='journal'?a.e.journal.localeCompare(b.e.journal)||names(data.partners,a.partner).localeCompare(names(data.partners,b.partner)):0)||a.date.localeCompare(b.date)||numericEnglish.compare(String(a.e.id),String(b.e.id));
  const group=(list,key)=>{const m=new Map();for(const x of list){const k=key(x);if(!m.has(k))m.set(k,[]);m.get(k).push(x);}return m;};
  const add=(list,f)=>list.reduce((n,x)=>n+f(x),0);
  const NONE=['Without partner','بلا طرف'];
