@@ -1,0 +1,50 @@
+/* Dark Apps screen. It applies only while the module menu is showing; every other screen keeps its light design. */
+@media screen {
+:is(body:has(#app .workspace-home),body:has(#launcher.open)) { background:#0c1221 }
+:is(body:has(#app .workspace-home),body:has(#launcher.open)) #rail { background:#0d1322 !important; border-inline-end:1px solid #ffffff17 }
+:is(body:has(#app .workspace-home),body:has(#launcher.open)) #rail button { color:#c9d1de }
+:is(body:has(#app .workspace-home),body:has(#launcher.open)) #rail button.on { background:#ffffff12 !important; color:#fff; box-shadow:none !important; border-color:transparent !important }
+:is(body:has(#app .workspace-home),body:has(#launcher.open)) #rail button.on::before, :is(body:has(#app .workspace-home),body:has(#launcher.open)) #rail button.on::after { display:none !important }
+
+:is(body:has(#app .workspace-home),body:has(#launcher.open)) :is(.workspace-chrome,.workspace-chrome>*,#nav) { background:#0d1322; color:#e8edf6; border-color:#ffffff17; box-shadow:none }
+:is(body:has(#app .workspace-home),body:has(#launcher.open)) .workspace-chrome :is(div,strong,small,span,b) { color:#e8edf6; background:transparent; border-color:#ffffff1f }
+:is(body:has(#app .workspace-home),body:has(#launcher.open)) .workspace-chrome :is(button,kbd) { background:transparent; color:#d5dce8; border:1px solid #ffffff24 }
+:is(body:has(#app .workspace-home),body:has(#launcher.open)) .workspace-chrome .workspace-account { border-color:transparent }
+:is(body:has(#app .workspace-home),body:has(#launcher.open)) .workspace-chrome :is(.workspace-avatar,.workspace-account-avatar,.erp-account-avatar .workspace-avatar) { background:#2f6bea !important; color:#fff !important; border-radius:50% }
+:is(body:has(#app .workspace-home),body:has(#launcher.open)) .workspace-logo img { content:url("../login-assets/sumou-logo-dark.png") }
+
+body:has(#app .workspace-home) :is(.main,main,#app) { background:#0c1221 }
+body:has(#app .workspace-home) #app [class*="crumb"], body:has(#app .workspace-home) #app [class*="crumb"] * { color:#aab6c9 !important; background:transparent !important }
+
+.erp-workspace :is(#app .workspace-home,#launcher.open) {
+  background:#0c1221 url("../login-assets/home-bg.jpg") center / cover no-repeat;
+  border:0; border-radius:0; margin:0; min-height:0; padding:52px 16px 40px;
+}
+/* Same content as before; only the colours change. */
+.erp-workspace :is(#app .workspace-home,#launcher.open) .launcher-heading, .erp-workspace :is(#app .workspace-home,#launcher.open) .launcher-heading * { color:#fff }
+.erp-workspace :is(#app .workspace-home,#launcher.open) .launcher-heading p { color:#aab6c9 }
+.erp-workspace :is(#app .workspace-home,#launcher.open) input.search { background:#0d1628cc; color:#fff; border:1px solid #ffffff2b; box-shadow:none }
+.erp-workspace :is(#app .workspace-home,#launcher.open) input.search::placeholder { color:#8e9bb0 }
+.erp-workspace :is(#app .workspace-home,#launcher.open) .tiles { display:grid; grid-template-columns:repeat(5,180px); justify-content:center; gap:44px 0; max-width:none; margin:44px auto 0 }
+.erp-workspace :is(#app .workspace-home,#launcher.open) .tile { min-height:85px; padding:0; gap:11px; background:none; border:0; box-shadow:none; color:#fff; font-size:14.5px; font-weight:400; justify-content:flex-start }
+.erp-workspace :is(#app .workspace-home,#launcher.open) .tile:hover { background:none; transform:translateY(-3px) }
+.erp-workspace :is(#app .workspace-home,#launcher.open) .tile:focus-visible { outline:2px solid #ffffffaa; outline-offset:6px; border-radius:12px }
+.erp-workspace :is(#app .workspace-home,#launcher.open) .tile .ic { width:52px; height:52px; background:none; border:0; box-shadow:none }
+.erp-workspace :is(#app .workspace-home,#launcher.open) .tile .ic svg { width:52px; height:52px }
+@media(max-width:760px) {
+  .erp-workspace :is(#app .workspace-home,#launcher.open) { padding-top:24px }
+  .erp-workspace :is(#app .workspace-home,#launcher.open) .tiles { grid-template-columns:repeat(3,minmax(0,1fr)); gap:34px 4px }
+}
+/* Icon colours of the chosen design. */
+  :is(body:has(#app .workspace-home),body:has(#launcher.open)) #rail button[data-module="discuss"], .erp-workspace :is(#app .workspace-home,#launcher.open) .tile[onclick="openApp('discuss')"] { --accent:#2cb4ec !important }
+  :is(body:has(#app .workspace-home),body:has(#launcher.open)) #rail button[data-module="calendar"], .erp-workspace :is(#app .workspace-home,#launcher.open) .tile[onclick="openApp('calendar')"] { --accent:#f4683c !important }
+  :is(body:has(#app .workspace-home),body:has(#launcher.open)) #rail button[data-module="sales"], .erp-workspace :is(#app .workspace-home,#launcher.open) .tile[onclick="openApp('sales')"] { --accent:#2cb4ec !important }
+  :is(body:has(#app .workspace-home),body:has(#launcher.open)) #rail button[data-module="purchase"], .erp-workspace :is(#app .workspace-home,#launcher.open) .tile[onclick="openApp('purchase')"] { --accent:#8c70f2 !important }
+  :is(body:has(#app .workspace-home),body:has(#launcher.open)) #rail button[data-module="inventory"], .erp-workspace :is(#app .workspace-home,#launcher.open) .tile[onclick="openApp('inventory')"] { --accent:#38b8ea !important }
+  :is(body:has(#app .workspace-home),body:has(#launcher.open)) #rail button[data-module="accounting"], .erp-workspace :is(#app .workspace-home,#launcher.open) .tile[onclick="openApp('accounting')"] { --accent:#22c47c !important }
+  :is(body:has(#app .workspace-home),body:has(#launcher.open)) #rail button[data-module="timesheet"], .erp-workspace :is(#app .workspace-home,#launcher.open) .tile[onclick="openApp('timesheet')"] { --accent:#36ade2 !important }
+  :is(body:has(#app .workspace-home),body:has(#launcher.open)) #rail button[data-module="hr"], .erp-workspace :is(#app .workspace-home,#launcher.open) .tile[onclick="openApp('hr')"] { --accent:#b650c2 !important }
+  :is(body:has(#app .workspace-home),body:has(#launcher.open)) #rail button[data-module="rental"], .erp-workspace :is(#app .workspace-home,#launcher.open) .tile[onclick="openApp('rental')"] { --accent:#f6c032 !important }
+}
+@media screen { :is(body:has(#app .workspace-home),body:has(#launcher.open)) .workspace-chrome .workspace-profile-avatar { background:#2f6bea !important; border-radius:50% } }
+@media screen and (max-width:1060px) and (min-width:761px) { .erp-workspace :is(#app .workspace-home,#launcher.open) .tiles { grid-template-columns:repeat(5,minmax(0,1fr)) } }
