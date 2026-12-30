@@ -468,6 +468,19 @@ async function api(req,res,route){
     const p=path.join(hm[1].startsWith('rev-')?F.hist:F.daily,hm[1]); if(!fs.existsSync(p)) return send(res,404,{error:'Not found'});
     const json=zlib.gunzipSync(fs.readFileSync(p));
     res.writeHead(200,{'Content-Type':'application/json','Content-Disposition':`attachment; filename="${hm[1].replace('.gz','')}"`,'Cache-Control':'no-store',...SEC_HEADERS}); return res.end(json); }
+  // Start accounting from zero (administrator, typed confirmation, no fiscal documents on the server).
+  if(route==='reset-accounting'&&method==='POST'){ if(!need('admin')) return;
+    if(zatcaFiscalStore().hasDocuments()||zatcaFiscalStore().hasAdvancePlans())return send(res,409,{error:'E-invoicing fiscal documents exist on the server. The accounting reset is not possible.'});
+    const b=await readBody(req);await writing;if(!committed.data)return send(res,404,{error:'Company data not initialized'});
+    const p=require('./accounting-reset').plan(committed.data);
+    if(b.dryRun===true)return send(res,200,{rev:meta.rev,removed:p.removed});
+    if(b.baseRev!==meta.rev)return send(res,409,{error:'Newer data exists. Reload and try again.'});
+    if(b.confirm!=='RESET ACCOUNTING')return send(res,400,{error:'Type RESET ACCOUNTING to confirm'});
+    let m,denied=false,failure;writing=writing.then(async()=>{if(!sessionUser(req)||me.role!=='admin'){denied=true;return;}m=await storeData(p.data,me,'accounting reset',true,{accountingReset:true});}).catch(e=>{failure=e;});await writing;
+    if(denied)return send(res,403,{error:'Administrator only'});
+    if(failure)return send(res,failure.code===422?422:500,{error:failure.message,issues:failure.issues});
+    return send(res,200,{rev:m.rev,removed:p.removed});
+  }
   if(route==='restore'&&method==='POST'){ if(!need('admin')) return;
     if(zatcaFiscalStore().hasDocuments()||zatcaFiscalStore().hasAdvancePlans())return send(res,409,{error:'Fiscal documents or unissued advance evidence exist. Backup restoration requires a verified fiscal recovery procedure.'}); const b=await readBody(req);
     const name=String(b.file||''); if(!/^(rev-\d{8}|\d{4}-\d{2}-\d{2})\.json\.gz$/.test(name)) return send(res,400,{error:'Choose a history file'});

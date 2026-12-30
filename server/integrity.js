@@ -272,7 +272,10 @@ function duplicateIssues(next,old){
  for(const [b] of savedChanges('bills',next,old))if(String(b.supplierInvNo||'').trim()&&seen.get(invNo(b))>1)bad.push({code:'duplicate_supplier_invoice',ref:b.supplierInvNo,detail:'A bill with this supplier invoice number already exists'});
  return bad;
 }
-function issuedDocumentChanges(next,old,strict,archived=null){
+function issuedDocumentChanges(next,old,strict,archived=null,accountingReset=false){
+ // The administrator's accounting reset (no fiscal documents on the server) empties every accounting record and starts
+ // the counter again; nothing else may remove an issued document or roll the counter back.
+ if(accountingReset&&require('./accounting-reset.js').isReset(next))return [];
  const bad=[];
  const additions=[];
  // A division is a reporting classification; it may be assigned to an issued document later.
@@ -440,7 +443,7 @@ function billFileIssues(next,old,user){
  }
  return out;
 }
-function guard(next,old,{strict=false,locks=true,user,onSalesApprovals,archived=null,storedProblem=null,fiscalReceiptPermit=null,advanceRecognitionPermit=null,advanceSettlementPermit=null}={}){
+function guard(next,old,{strict=false,locks=true,accountingReset=false,user,onSalesApprovals,archived=null,storedProblem=null,fiscalReceiptPermit=null,advanceRecognitionPermit=null,advanceSettlementPermit=null}={}){
  require('./zatca-advance-recognition-record').guard(next,old,advanceRecognitionPermit);
  require('./zatca-advance-settlement-record').guard(next,old,advanceSettlementPermit);
  FiscalPostingReceipt.guard(next,old,fiscalReceiptPermit);
@@ -449,7 +452,7 @@ function guard(next,old,{strict=false,locks=true,user,onSalesApprovals,archived=
  const prior=new Map();
  if(old&&!strict)for(const x of inspect(old)){const k=JSON.stringify(x);prior.set(k,(prior.get(k)||0)+1)}
  const bad=after.filter(x=>{const k=JSON.stringify(x),n=prior.get(k)||0;if(n){prior.set(k,n-1);return false}return true});
- bad.push(...Commercial.transitionCommercial(next,old),...fleetAvailabilityChanges(next,old),...issuedDocumentChanges(next,old,strict,archived));
+ bad.push(...Commercial.transitionCommercial(next,old),...fleetAvailabilityChanges(next,old),...issuedDocumentChanges(next,old,strict,archived,accountingReset));
  if(old&&!strict){
   for(const key of ['deliveryNotes','poReceipts']){
    if(old[key]===next[key])continue;
