@@ -30,7 +30,7 @@ function wPara(content,o={}){
   const rtl=typeof content==='string'&&/[؀-ۿ]/.test(content);
   if(rtl&&!o.rtl)o={...o,rtl:true};
   const runs=Array.isArray(content)?content.map(r=>wRun(r.t,{...o,...r})).join(''):(content===''?'':wRun(content,o));
-  return `<w:p><w:pPr>${o.keep?'<w:keepNext/>':''}${o.pb?'<w:pageBreakBefore/>':''}${o.rtl?'<w:bidi/>':''}${o.shade?`<w:shd w:val="clear" w:color="auto" w:fill="${o.shade}"/>`:''}<w:spacing w:before="${o.before||0}" w:after="${o.after??60}" w:line="264" w:lineRule="auto"/>${o.ind?`<w:ind w:left="${o.ind}" w:hanging="${o.hang||0}"/>`:''}<w:jc w:val="${o.align||(o.rtl?'right':'left')}"/></w:pPr>${runs}</w:p>`;
+  return `<w:p><w:pPr>${o.keep?'<w:keepNext/>':''}${o.pb?'<w:pageBreakBefore/>':''}${o.rtl?'<w:bidi/>':''}${o.shade?`<w:shd w:val="clear" w:color="auto" w:fill="${o.shade}"/>`:''}<w:spacing w:before="${o.before||0}" w:after="${o.after??60}" w:line="${o.line||264}" w:lineRule="auto"/>${o.ind?`<w:ind w:left="${o.ind}" w:hanging="${o.hang||0}"/>`:''}<w:jc w:val="${o.align||(o.rtl?'right':'left')}"/></w:pPr>${runs}</w:p>`;
 }
 function wCell(paras,w,o={}){
   return `<w:tc><w:tcPr><w:tcW w:w="${w}" w:type="dxa"/>${o.span?`<w:gridSpan w:val="${o.span}"/>`:''}${o.fill?`<w:shd w:val="clear" w:color="auto" w:fill="${o.fill}"/>`:''}</w:tcPr>${paras||wPara('')}</w:tc>`;
@@ -56,7 +56,9 @@ function poDocxBlob(d,art=null){
   const s=S.company||{}, su=S.suppliers.find(x=>x.id===d.supplierId)||{};
   const paras=t=>String(t||'').split('\n').map(x=>x.trim()).filter(Boolean);
   const TEXT=9906, NAVY='173B63', TINT='DCE5EE', ZEBRA='F8FAFC', LABEL='EEF2F6', GREY='5B6876';
-  const bar=(t,newPage=false)=>wPara(t,{b:true,color:NAVY,sz:22,before:newPage?0:240,after:100,shade:'EEF2F6',keep:true,ind:80,pb:newPage});
+  const bar=t=>wPara(t,{b:true,color:NAVY,sz:22,before:120,after:60,shade:'EEF2F6',keep:true,ind:80,line:240});
+  // Keep Word tables distinct without an entire blank text line.
+  const gap='<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="40" w:lineRule="exact"/><w:rPr><w:sz w:val="4"/></w:rPr></w:pPr></w:p>';
   const payLbl=commercialPaymentLabel(d.payTerms);
   // Inline first-page letterhead: flows before the document title, without overlap.
   const lhBytes=dataUriBytes(LETTERHEAD);
@@ -92,7 +94,7 @@ function poDocxBlob(d,art=null){
   const sumRow=(l,v,bold)=>wRow(wCell(wPara(ERPText.text(l),{b:bold,color:bold?'FFFFFF':NAVY,sz:18,keep:!bold}),3000,{fill:bold?NAVY:ZEBRA})+wCell(wPara('SAR '+fmt(v),{align:'right',b:bold,color:bold?'FFFFFF':NAVY,sz:18,keep:!bold}),2200,{fill:bold?NAVY:ZEBRA}),false,true);
   const totalsTable=wTable(d.vatShow?sumRow('Subtotal (excl. VAT)',d.net,false)+sumRow('VAT',d.vat,false)+sumRow('GRAND TOTAL (incl. VAT)',d.total,true):sumRow('TOTAL (excl. VAT)',d.net,true),[3000,2200],'DCE5EE').replace('<w:tblBorders>','<w:jc w:val="right"/><w:tblBorders>');
   // 3. terms (numbered 01, 02 ...)
-  const termRows=w.termItems.map((x,i)=>`<w:p><w:pPr><w:tabs><w:tab w:val="left" w:pos="567"/></w:tabs><w:spacing w:before="0" w:after="50" w:line="264" w:lineRule="auto"/><w:ind w:left="567" w:hanging="567"/></w:pPr>${wRun(String(i+1).padStart(2,'0'),{b:true,color:NAVY,sz:18})}<w:r><w:tab/></w:r>${wordTermRuns(x,{sz:18})}</w:p>`).join('');
+  const termRows=w.termItems.map((x,i)=>`<w:p><w:pPr><w:tabs><w:tab w:val="left" w:pos="567"/></w:tabs><w:spacing w:before="0" w:after="30" w:line="240" w:lineRule="auto"/><w:ind w:left="567" w:hanging="567"/></w:pPr>${wRun(String(i+1).padStart(2,'0'),{b:true,color:NAVY,sz:18})}<w:r><w:tab/></w:r>${wordTermRuns(x,{sz:18})}</w:p>`).join('');
   // 4. signatures
   const approvalFiles=approvalImageTypes.filter(key=>art?.[key]).map(key=>{
     const data=dataUriBytes(art[key]),png=new DataView(data.buffer,data.byteOffset,data.byteLength);
@@ -115,26 +117,26 @@ function poDocxBlob(d,art=null){
     +sigRow('Signature & Stamp','','Signature & Stamp','',800)
     +sigRow('Date','',"Date",qtDMY(d.date)),W_SIG,'B7C4D2');
   // annexure
-  const annexParas=w.annexRows.map(x=>commercialNumber.test(x)?wPara(x,{b:true,color:NAVY,before:100,after:20,sz:18,keep:true}):wPara(x,{after:30,sz:18})).join('');
+  const annexParas=w.annexRows.map(x=>commercialNumber.test(x)?wPara(x,{b:true,color:NAVY,before:60,after:20,sz:18,keep:true}):wPara(x,{after:30,sz:18})).join('');
   const body=[
     lhPara,
-    wPara('',{after:30}),titleTable,wPara('',{after:30}),
+    gap,titleTable,gap,
     metaTable,
     bar('1. PARTIES TO THE AGREEMENT'),
     partyTable,
-    ...paras(w.intro).map(x=>wPara(x,{before:120,after:60,sz:20})),
+    ...paras(w.intro).map(x=>wPara(x,{before:60,after:40,sz:20})),
     bar('2. DESCRIPTION OF GOODS & DELIVERY'),
-    itemsTable,wPara('',{after:0}),totalsTable,
+    itemsTable,gap,totalsTable,
     d.legacyRateNote?wPara(d.legacyRateNote,{sz:18,color:GREY,after:60}):'',
-    bar('3. STANDARD TERMS AND CONDITIONS',true),
+    bar('3. STANDARD TERMS AND CONDITIONS'),
     termRows,
-    ...(w.special.length?[wPara(ERPText.text("Special conditions for this PO"),{b:true,color:NAVY,before:160,after:40,sz:18,keep:true}),...w.special.map(x=>wPara(x,{after:40,sz:18}))]:[]),
-    ...paras(w.witness).map(x=>wPara(x,{before:100,after:40,color:GREY,sz:18})),
+    ...(w.special.length?[wPara(ERPText.text("Special conditions for this PO"),{b:true,color:NAVY,before:80,after:30,sz:18,keep:true}),...w.special.map(x=>wPara(x,{after:40,sz:18}))]:[]),
+    ...paras(w.witness).map(x=>wPara(x,{before:60,after:30,color:GREY,sz:18})),
     bar('4. AUTHORIZATION & SIGNATURES'),
     sigTable,
-    bar('Annexure 1 · Standard terms and conditions',true),
+    bar('Annexure 1 · Standard terms and conditions'),
     annexParas,
-    wPara(ERPText.text("This document is not a tax invoice and does not post to the ledger."),{before:200,color:GREY,sz:16})
+    wPara(ERPText.text("This document is not a tax invoice and does not post to the ledger."),{before:100,color:GREY,sz:16})
   ].join('');
   const NS='xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"';
   const footRun=(t)=>wRun(t,{color:GREY,sz:16});
@@ -186,13 +188,13 @@ function qtDocxBlob(d){
   const riyal=(white)=>`<w:r><w:rPr><w:position w:val="-1"/></w:rPr><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="86000" cy="96000"/><wp:docPr id="${++pic}" name="Riyal${pic}" descr="SAR"/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="${pic}" name="riyal.png"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${white?'rIdRiyalW':'rIdRiyal'}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="86000" cy="96000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>`;
   let pic=10;
   // One paragraph from ready-made runs.
-  const P=(runs,o={})=>`<w:p><w:pPr>${o.keep?'<w:keepNext/>':''}${o.rtl?'<w:bidi/>':''}${o.hang?`<w:tabs><w:tab w:val="left" w:pos="${o.ind}"/></w:tabs>`:''}<w:spacing w:before="${o.before||0}" w:after="${o.after||0}" w:line="${o.line||240}" w:lineRule="auto"/>${o.ind?`<w:ind w:left="${o.ind}" w:hanging="${o.hang||0}"/>`:''}<w:jc w:val="${o.align||'left'}"/></w:pPr>${runs}</w:p>`;
+  const P=(runs,o={})=>`<w:p><w:pPr>${o.keep?'<w:keepNext/>':''}${o.rtl?'<w:bidi/>':''}${o.hang?`<w:tabs><w:tab w:val="left" w:pos="${o.ind}"/></w:tabs>`:''}<w:spacing w:before="${o.before||0}" w:after="${o.after||0}" w:line="${o.line||240}" w:lineRule="auto"/>${o.ind?`<w:ind w:left="${o.ind}" w:hanging="${o.hang||0}"/>`:''}<w:jc w:val="${o.align||'left'}"/>${o.endSz?`<w:rPr><w:rFonts w:ascii="Poppins" w:hAnsi="Poppins"/><w:sz w:val="${o.endSz}"/><w:szCs w:val="${o.endSz}"/></w:rPr>`:''}</w:pPr>${runs}</w:p>`;
   const T=(t,o={})=>P(run(String(t??''),{...o,rtl:/[\u0600-\u06FF]/.test(String(t??''))||undefined}),o);
   const money=(v,o={})=>P(riyal(o.white)+run(' '+(typeof v==='number'?fmt(v):v),o),o);
   const border=(v,c,sz=6)=>`<w:${v} w:val="${c?'single':'nil'}"${c?` w:sz="${sz}" w:space="0" w:color="${c}"`:''}/>`;
   const cell=(xml,w,o={})=>`<w:tc><w:tcPr><w:tcW w:w="${w}" w:type="dxa"/>${o.span?`<w:gridSpan w:val="${o.span}"/>`:''}${o.borders?`<w:tcBorders>${['top','left','bottom','right'].map(v=>border(v,o.borders[v])).join('')}</w:tcBorders>`:''}${o.fill?`<w:shd w:val="clear" w:color="auto" w:fill="${o.fill}"/>`:''}<w:tcMar><w:top w:w="${o.pad??40}" w:type="dxa"/><w:bottom w:w="${o.pad??40}" w:type="dxa"/></w:tcMar><w:vAlign w:val="${o.valign||'top'}"/></w:tcPr>${xml||P('')}</w:tc>`;
   const table=(rows,widths,o={})=>`<w:tbl><w:tblPr><w:tblW w:w="${widths.reduce((n,c)=>n+c,0)}" w:type="dxa"/>${o.right?'<w:jc w:val="right"/>':'<w:tblInd w:w="0" w:type="dxa"/>'}<w:tblBorders>${['top','left','bottom','right','insideH','insideV'].map(v=>border(v,null)).join('')}</w:tblBorders><w:tblLayout w:type="fixed"/><w:tblCellMar><w:left w:w="${o.side??120}" w:type="dxa"/><w:right w:w="${o.side??120}" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid>${widths.map(w=>`<w:gridCol w:w="${w}"/>`).join('')}</w:tblGrid>${rows}</w:tbl>`;
-  const gap=(h=100)=>`<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="${h}" w:lineRule="exact"/></w:pPr></w:p>`;
+  const gap=(h=60,keep=false)=>`<w:p><w:pPr>${keep?'<w:keepNext/>':''}<w:spacing w:before="0" w:after="0" w:line="${h}" w:lineRule="exact"/></w:pPr></w:p>`;
   const all=c=>({top:c,left:c,bottom:c,right:c});
   // Title line with the number and dates.
   const meta=(label,value)=>T(label,{sz:16});
@@ -205,7 +207,7 @@ function qtDocxBlob(d){
   const half=Math.floor((W-160)/2);
   const boxes=(leftTitle,leftBody,rightTitle,rightBody,height=0)=>{
     const head=t=>cell(T(t,{b:true,color:NAVY,sz:18,keep:true}),half,{fill:HEAD,borders:{top:RULE,left:RULE,right:RULE,bottom:null},pad:60});
-    const body=x=>cell(x,half,{borders:{top:null,left:RULE,right:RULE,bottom:RULE},pad:80});
+    const body=x=>cell(x,half,{borders:{top:null,left:RULE,right:RULE,bottom:RULE},pad:55});
     const space=cell(P(''),160);
     return table(wRow(head(leftTitle)+space+head(rightTitle),false,true)+wRow(body(leftBody)+space+body(rightBody),false,true,height),[half,160,half]);
   };
@@ -215,8 +217,8 @@ function qtDocxBlob(d){
     +(attention?P(run('Attention: ')+run(attention[1],{b:true})):'');
   const contact=T(ct.name||'',{b:true,color:NAVY})+(ct.title?T('Designation: '+ct.title):'')+(ct.email?T('Email: '+ct.email):'')+(ct.phone?T('Contact no.: '+ct.phone):'');
   // Price table.
-  const grid=(hdr,widths,al,rows)=>table(wRow(hdr.map((t,i)=>cell(T(t,{b:true,color:'FFFFFF',sz:17,align:al[i]}),widths[i],{fill:NAVY,pad:80,valign:'center'})).join(''),true)
-    +rows.map(cells=>wRow(cells.map((c,i)=>cell(c,widths[i],{borders:{bottom:RULE},pad:90,valign:'center'})).join(''),false,true)).join(''),widths);
+  const grid=(hdr,widths,al,rows)=>table(wRow(hdr.map((t,i)=>cell(T(t,{b:true,color:'FFFFFF',sz:17,align:al[i]}),widths[i],{fill:NAVY,pad:55,valign:'center'})).join(''),true)
+    +rows.map(cells=>wRow(cells.map((c,i)=>cell(c,widths[i],{borders:{bottom:RULE},pad:55,valign:'center'})).join(''),false,true)).join(''),widths);
   const share=list=>{const w=list.map(x=>Math.floor(W*x/100));w[1]+=W-w.reduce((n,c)=>n+c,0);return w;};
   const t19=(t,al)=>T(t,{sz:19,align:al});
   const desc=l=>(l.descAr?T(l.descAr,{sz:19,align:'left'}):'')+t19(l.desc);
@@ -230,7 +232,7 @@ function qtDocxBlob(d){
        ...(d.transport?[mt.map(c=>c.key==='product'?t19(ERPText.text('Transportation charges')):c.key==='total'?price(d.transport):t19(''))]:[])])
     :grid(['Sl no.','Description','UOM','Price','Mob de mob'],share([9,48.5,10,18,14.5]),['center','left','center','right','center'],
       d.lines.map((l,i)=>[t19(String(i+1),'center'),desc(l),t19(commercialUnitLabel(l.unit,true),'center'),price(l.price),mob(l.mob)]));
-  const totalRow=(label,v,grand)=>{const o=grand?{fill:NAVY,pad:80,valign:'center'}:{borders:{bottom:RULE},pad:50};const c=grand?'FFFFFF':INK,sz=grand?22:19;
+  const totalRow=(label,v,grand)=>{const o=grand?{fill:NAVY,pad:55,valign:'center'}:{borders:{bottom:RULE},pad:35};const c=grand?'FFFFFF':INK,sz=grand?22:19;
     return wRow(cell(T(label,{sz,b:grand,color:c,keep:true}),2900,o)+cell(money(v,{sz,b:grand,color:c,white:grand,align:'right',keep:true}),2040,o),false,true);};
   const totals=d.vatShow?gap()+table(totalRow('Subtotal (excl. VAT)',d.net)+totalRow('VAT',d.vat)+totalRow('Grand total (incl. VAT)',d.total,true),[2900,2040],{right:true}):'';
   const tsTbl=(d.useTimesheet&&d.timesheet&&d.timesheet.length)
@@ -245,14 +247,14 @@ function qtDocxBlob(d){
   const tsz=chars>4300?14:chars>3400?15:16, after=tight?12:40;
   const lines=x=>x.split('\n').map(y=>run(y,{sz:tsz})).join('<w:r><w:br/></w:r>');
   const clause=x=>{const m=String(x).match(/^([^:\n]{2,60}:)(\s[\s\S]*)$/);return m?run(m[1],{sz:tsz,b:true})+lines(m[2]):lines(String(x));};
-  const termXml=termsList.map((x,i)=>P(run(String(i+1).padStart(2,'0'),{sz:tsz,b:true,color:NAVY})+'<w:r><w:tab/></w:r>'+clause(x),{ind:520,hang:520,after,line:tight?212:228,keep:i<termsList.length-1})).join('')
-    +closing.map(x=>P(lines(x),{ind:520,after:20})).join('');
+  const termXml=termsList.map((x,i)=>P(run(String(i+1).padStart(2,'0'),{sz:tsz,b:true,color:NAVY})+'<w:r><w:tab/></w:r>'+clause(x),{ind:520,hang:520,after,line:tight?212:228,keep:true,endSz:tsz})).join('')
+    +closing.map(x=>P(lines(x),{ind:520,after:20,keep:true,endSz:tsz})).join('');
   const terms=table(wRow(cell(T(ERPText.text('Terms and conditions'),{b:true,color:NAVY,sz:22,keep:true}),W,{fill:BAR,borders:all(RULE),pad:60}),false,true)
     +wRow(cell(termXml,W,{borders:all(RULE),pad:60}),false,true),[W]);
   const signs=boxes(ERPText.text('Prepared by'),P(''),ERPText.text('Approved by'),P(''),tight?680:900);
-  const body=[top,gap(80),boxes(ERPText.text('Customer'),party,ERPText.text('Sumou contact'),contact),
-    T('We are pleased to submit our commercial quotation for the supply of '+(isMT?'materials':'equipment')+' as per your requirements.',{sz:18,before:80,after:80}),
-    priceTbl,totals,tsTbl,gap(),terms,gap(),signs].join('');
+  const body=[top,gap(60),boxes(ERPText.text('Customer'),party,ERPText.text('Sumou contact'),contact),
+    T('We are pleased to submit our commercial quotation for the supply of '+(isMT?'materials':'equipment')+' as per your requirements.',{sz:18,before:60,after:60}),
+    priceTbl,totals,tsTbl,gap(),terms,gap(60,true),signs].join('');
   // Letterhead: the header, footer and watermark art sit at fixed places on every page.
   const EMU=36000, pageW=210*EMU;
   const art=(rid,uri,id,width,x,y,behind=true)=>{const bytes=dataUriBytes(uri),png=bytes[0]===0x89,dv=new DataView(bytes.buffer,bytes.byteOffset);let pw,ph;
