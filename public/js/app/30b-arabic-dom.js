@@ -55,10 +55,13 @@
   const SKIP='script,style,textarea,code,pre,[contenteditable="true"],[data-no-translate],.disc-message-text';
   const ATTRS=['placeholder','title','aria-label'];
   function translateText(node){
-    const p=node.parentElement;if(!p||p.closest(SKIP))return;
+    // Large financial tables contain mostly amounts, dates and already-Arabic
+    // strings. Reject these before doing any ancestor-selector work.
     const v=node.nodeValue;if(!v||!/[A-Za-z]/.test(v)||/[\u0600-\u06FF]/.test(v))return;
     if(written.get(node)===v)return;
-    const st=p.closest(STATUS_SEL)?STATUS[norm(v)]:null;
+    const p=node.parentElement;if(!p||p.closest(SKIP))return;
+    const knownStatus=STATUS[norm(v)];
+    const st=knownStatus&&p.closest(STATUS_SEL)?knownStatus:null;
     const t=st||arabic(v);if(!t||norm(t)===norm(v))return;
     const lead=v.match(/^\s*/)[0],trail=v.match(/\s*$/)[0],next=lead+t+trail;
     written.set(node,next);node.nodeValue=next;
