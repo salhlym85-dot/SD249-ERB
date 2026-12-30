@@ -17,7 +17,7 @@ function toggleNew(k){
   else ui.newOpen[k]=true;
   render();
 }
-const pageHead=(title,key)=>`<div class="pagehead">${key?`<button class="newbtn" onclick="toggleNew('${key}')">${ERPText.text(showing(key)?'Close':'New')}</button>`:''}<h2>${esc(ERPText.text(title))}</h2></div>`;
+const pageHead=(title,key)=>`<div class="pagehead">${key?`<button class="newbtn ${showing(key)?'ghost':'pri'}" onclick="toggleNew('${key}')">${ERPText.text(showing(key)?'Close':'New')}</button>`:''}<h2>${esc(ERPText.text(title))}</h2></div>`;
 function invoiceFrom(id){ if(!erpModuleWrite('sales'))return toast('Sales edit access is required.',true);view='inv'; ui.newOpen={inv:true}; draft={so:id,po:'',cpo:''}; render(); }
 function billFrom(id){ if(!erpModuleWrite('purchase'))return toast('Purchase edit access is required.',true);view='bill'; billDraftEdit=''; ui.newOpen={bill:true}; draft={so:'',po:id,cpo:''}; render(); }
 

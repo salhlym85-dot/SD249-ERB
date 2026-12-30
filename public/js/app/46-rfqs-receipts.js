@@ -25,7 +25,8 @@ const rfqCfg={
   rows:()=>(S.rfqs||[]).map((r,i)=>({id:r.id,rec:r,i})).reverse(),
   status:r=>RFQ_ST[r.rec.status]||RFQ_ST.request,
   text:r=>[r.rec.no,r.rec.soNo,r.rec.prfNo,r.rec.requestedBy,r.rec.note,...(r.rec.quotes||[]).map(q=>rgSup(q.supplierId)),...rfqPos(r.rec).map(p=>p.no)].join(' '),
-  toolbar:()=>(erpModuleWrite('purchase')?`<button type="button" onclick="rfqNew()">${esc(rgT('New','جديد'))}</button>`:'')+`<button type="button" class="ghost" onclick="rfqCsv()">${esc(rgT('Export Excel','تصدير Excel'))}</button><button type="button" class="ghost" onclick="rfqPrintList()">${esc(rgT('Print list','طباعة القائمة'))}</button>`,
+  newBtn:()=>(erpModuleWrite('purchase')?`<button type="button" onclick="rfqNew()">${esc(rgT('New','جديد'))}</button>`:''),
+  toolbar:()=>`<button type="button" class="ghost" onclick="rfqCsv()">${esc(rgT('Export Excel','تصدير Excel'))}</button><button type="button" class="ghost" onclick="rfqPrintList()">${esc(rgT('Print list','طباعة القائمة'))}</button>`,
   cols:[['No.','الرقم',r=>`<b><bdi>${esc(r.rec.no)}</bdi></b>`],['Date','التاريخ',r=>`<bdi>${esc(r.rec.date||'')}</bdi>`],['Sales order','أمر البيع',r=>`<bdi>${esc(r.rec.soNo||'—')}</bdi>`],
     ['Lines','البنود',r=>String((r.rec.lines||[]).length),'n'],['Suppliers','الموردون',r=>String((r.rec.quotes||[]).length),'n'],['Purchase orders','أوامر الشراء',r=>`<bdi>${esc(rfqPos(r.rec).map(p=>p.no).join(', ')||'—')}</bdi>`]]
 };
@@ -98,7 +99,8 @@ const grnCfg={
   rows:()=>(S.poReceipts||[]).map((g,i)=>({id:g.id,rec:g,i})).reverse(),
   status:r=>receiptBilled(r.rec)?['Billed','مفوتر','ok']:['Received','مستلم','grey'],
   text:r=>[r.rec.no,r.rec.poNo,rgSup(r.rec.supplierId),r.rec.ref,r.rec.dnNo,r.rec.note].join(' '),
-  toolbar:()=>(erpModuleWrite('purchase')?`<button type="button" onclick="grnNew()">${esc(rgT('New','جديد'))}</button>`:'')+`<button type="button" class="ghost" onclick="grnCsv()">${esc(rgT('Export Excel','تصدير Excel'))}</button><button type="button" class="ghost" onclick="grnPrintList()">${esc(rgT('Print list','طباعة القائمة'))}</button>`,
+  newBtn:()=>(erpModuleWrite('purchase')?`<button type="button" onclick="grnNew()">${esc(rgT('New','جديد'))}</button>`:''),
+  toolbar:()=>`<button type="button" class="ghost" onclick="grnCsv()">${esc(rgT('Export Excel','تصدير Excel'))}</button><button type="button" class="ghost" onclick="grnPrintList()">${esc(rgT('Print list','طباعة القائمة'))}</button>`,
   cols:[['No.','الرقم',r=>`<b><bdi>${esc(r.rec.no)}</bdi></b>`],['Date','التاريخ',r=>`<bdi>${esc(r.rec.date||'')}</bdi>`],['PO','أمر الشراء',r=>`<bdi>${esc(r.rec.poNo||'')}</bdi>`],['Supplier','المورد',r=>esc(rgSup(r.rec.supplierId))],
     ['Supplier ref.','مرجع المورد',r=>`<bdi>${esc(r.rec.ref||'')}</bdi>`],['Delivered to','مكان التسليم',r=>esc(r.rec.direct?rgT('Customer site','موقع العميل'):rgT('Our yard','ساحتنا'))],['Quantity','الكمية',r=>fmt(grnQty(r.rec)),'n']]
 };

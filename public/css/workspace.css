@@ -712,3 +712,50 @@
 .erp-workspace #app[data-view=equip] .eq-record>.so-rel{margin:0}
 .erp-workspace #app[data-view=equip] .eq-record>.so-rel:not(:has(table)) p{margin:4px 0 0;font-size:12px}
 @media(max-width:650px){.erp-workspace #app[data-view=equip] .eq-record{grid-template-columns:minmax(0,1fr)}}
+
+/* Visual consistency pass: control placement, density and navigation.
+   Screen-only. Preserve the user's canonical palette and document print rules. */
+@media screen {
+  .erp-workspace #app .pagehead > h2,
+  .erp-workspace #app .od-head:not(.od-crumb) > h2 {margin:0;line-height:1.3;min-width:0;overflow-wrap:anywhere}
+  .erp-workspace #app button.newbtn:not(.ghost) {background:var(--brand);color:#fff;border:1px solid var(--brand)}
+  .erp-workspace #app button.newbtn.ghost {background:#fff;color:var(--ink);border:1px solid #d5d9e4}
+  .erp-workspace #app .pagehead > button,.erp-workspace #app .od-head:not(.od-crumb) > button {flex-shrink:0;min-height:38px}
+  /* Avoid aligning an entire row's controls to a long descriptive note. */
+  .erp-workspace #app form.g1-controls {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:14px}
+  .erp-workspace #app .g1-control-group {min-width:0;background:#f8fafc;border:1px solid var(--line);border-radius:10px;padding:15px}
+  .erp-workspace #app .g1-control-group h4 {font-size:14px;color:var(--ink);margin:0 0 12px}
+  .erp-workspace #app .g1-control-group .grid {align-items:start;grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr));gap:12px 16px}
+  .erp-workspace #app .g1-options .chk {box-sizing:border-box;padding:10px;min-height:48px;border:1px solid var(--line);border-radius:8px;background:white;align-items:flex-start}
+  .erp-workspace #app .g1-options .chk > input {flex:none;margin-top:2px}
+  .erp-workspace #app .g1-controls > .actions {margin-top:0;grid-column:1/-1}
+  .erp-workspace #app :is(input[type=number],input[type=date],input[type=month],input[type=time]) {font-variant-numeric:tabular-nums}
+}
+@media screen and (max-width:760px) {
+  /* Keep the launcher available even when the selected module is far along the rail. */
+  .erp-workspace #rail {scroll-padding-inline-start:72px;padding-inline:0}
+  .erp-workspace #rail button.rail-module.gridbtn:not(.on) {position:sticky;inset-inline-start:0;z-index:2;background:#0b2342 !important}
+  .erp-workspace #rail button.rail-module.gridbtn.on {position:sticky;inset-inline-start:0;z-index:2;background:#183a60 !important}
+  .erp-workspace #nav .menu {scroll-padding-inline:5px}
+  .erp-workspace #app :is(.pagehead,.od-head:not(.od-crumb)):has(>button) > h2 {flex:1 1 128px}
+  .erp-workspace #app .od-head:not(.od-crumb) > button {max-width:56%;white-space:normal}
+  .erp-workspace #app .db-cards,
+  .erp-workspace #app .kpis,
+  .erp-workspace #app .hrd-kpis {grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  .erp-workspace #app .db-cards > *,
+  .erp-workspace #app .kpis > *,
+  .erp-workspace #app .hrd-kpis > * {min-width:0;padding:10px;margin-bottom:0;overflow-wrap:anywhere}
+  .erp-workspace #app .kpis .kpi b,.erp-workspace #app .db-cards b {font-size:clamp(15px,4.5vw,20px);overflow-wrap:anywhere}
+  .erp-workspace #app :is(.ts-sum.ex-flow,.log-sum.ex-flow,.rc-kpis.ex-flow,.ex-flow:has(>i)) {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;align-items:stretch;padding:8px}
+  .erp-workspace #app :is(.ts-sum.ex-flow,.log-sum.ex-flow,.rc-kpis.ex-flow,.ex-flow:has(>i)) > :is(div,span) {min-width:0;border:1px solid var(--line);border-radius:8px;background:#f8fafc;padding:7px;overflow-wrap:anywhere}
+  .erp-workspace #app :is(.ts-sum.ex-flow,.log-sum.ex-flow,.rc-kpis.ex-flow,.ex-flow:has(>i)) b {font-size:clamp(16px,4.5vw,20px);overflow-wrap:anywhere}
+  .erp-workspace #app form.g1-controls {grid-template-columns:minmax(0,1fr)}
+  .erp-workspace #app .g1-control-group {padding:11px}
+}
+@media screen and (max-width:310px) {
+  .erp-workspace #app :is(.db-cards,.kpis,.hrd-kpis,.ts-sum.ex-flow,.log-sum.ex-flow,.rc-kpis.ex-flow) {grid-template-columns:1fr}
+}
+@media screen and (max-width:760px) {
+  /* Wide tabular empty states must be readable at the initial scroll edge. */
+  .erp-workspace #app table:not(.stg) tr > td.muted[colspan]:only-child {text-align:start;white-space:normal}
+}

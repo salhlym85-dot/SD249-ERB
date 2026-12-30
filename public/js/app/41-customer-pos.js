@@ -31,7 +31,8 @@ const cpCfg={
   filters:s=>{const ids=[...new Set((S.customerPos||[]).map(p=>p.customerId))];
     return `<select class="av-filter" aria-label="${esc(cpT('Customer','العميل'))}" onchange="avState('cpo').customer=this.value;avState('cpo').page=0;render()"><option value="">${esc(cpT('All customers','كل العملاء'))}</option>${ids.map(id=>`<option value="${esc(id)}" ${s.customer===id?'selected':''}>${esc(custName(id))}</option>`).join('')}</select>
       <select class="av-filter" aria-label="${esc(cpT('Sort','الفرز'))}" onchange="avState('cpo').sort=this.value;avState('cpo').page=0;render()">${Object.entries(CP_SORTS).map(([k,v])=>`<option value="${k}" ${(s.sort||'new')===k?'selected':''}>${esc(cpT(...v))}</option>`).join('')}</select>`;},
-  toolbar:()=>(erpModuleWrite('sales')?`<button type="button" onclick="cpNew()">${esc(cpT('New','جديد'))}</button>`:'')+`<button type="button" class="ghost" onclick="cpCsv()">${esc(cpT('Export Excel','تصدير Excel'))}</button><button type="button" class="ghost" onclick="cpPrintList()">${esc(cpT('Print list','طباعة القائمة'))}</button>`,
+  newBtn:()=>(erpModuleWrite('sales')?`<button type="button" onclick="cpNew()">${esc(cpT('New','جديد'))}</button>`:''),
+  toolbar:()=>`<button type="button" class="ghost" onclick="cpCsv()">${esc(cpT('Export Excel','تصدير Excel'))}</button><button type="button" class="ghost" onclick="cpPrintList()">${esc(cpT('Print list','طباعة القائمة'))}</button>`,
   cols:[['System no.','رقم النظام',r=>`<b><bdi>${esc(r.rec.no)}</bdi></b>`],['Customer PO no.','رقم أمر العميل',r=>`<bdi>${esc(r.rec.custPoNo||'')}</bdi>`],['Customer','العميل',r=>esc(custName(r.rec.customerId))],
     ['Validity','الصلاحية',r=>`<bdi>${esc(r.rec.validFrom||'')} → ${esc(r.rec.validTo||cpT('open','مفتوحة'))}</bdi>`],['Total','الإجمالي',r=>fmt(r.rec.total),'n'],
     ['Sales orders','أوامر البيع',r=>`<bdi>${esc(cpSos(r.rec).filter(wfNotCancelled).map(s=>s.no).join(', '))}</bdi>`]]
