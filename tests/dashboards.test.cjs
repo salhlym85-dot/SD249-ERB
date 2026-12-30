@@ -83,16 +83,17 @@ const password='UI-test-Sumou-2026';
  assert.match(await card(p,'due'),/Due to suppliers 6,440\.00 SAR.*1 open bills · 0 overdue/);
  const att=(await p.locator('.db-grid .card').nth(1).innerText()).replace(/\s+/g,' ');
  assert.match(att,/Purchase requests waiting approval 1.*Purchase orders awaiting approval 1.*Orders waiting for goods receipt 1/);
- assert.match((await p.locator('.db-grid .card').first().innerText()).replace(/\s+/g,' '),/Gulf Hire Co 27,000\.00 · 66%.*Al Rajhi Steel 14,000\.00 · 34%.*Draft 1 · 2,000\.00.*Waiting bills 2 · 39,000\.00.*Fully billed 0 · 0\.00/);
+ assert.match((await p.locator('.db-grid .card').first().innerText()).replace(/\s+/g,' '),/Gulf Hire Co 27,000\.00 · 66%.*Al Rajhi Steel 14,000\.00 · 34%/);
  const poRows=()=>p.locator('[data-db-recent=purchase] tbody tr');
  assert.equal(await poRows().count(),3);await p.locator('.db-tabs button',{hasText:'Waiting bills'}).click();assert.equal(await poRows().count(),2);
  await p.locator(`[data-db-recent=purchase] tr[data-po="${ids.po2}"]`).click();await p.waitForFunction(id=>view==='po'&&poUi.open===id,ids.po2);
- const quick=['prf','rfq','po','grn','sts','tobill','bill','payout','payreq','parties','items','apflow','prep','pflow'];
+ const quick=['bill','payout','payreq','pflow'];
+ await p.evaluate(()=>go('pdash','purchase'));assert.equal(await p.locator('[data-db-quick]').count(),4,'only what the top menu does not list');
  for(const v of quick){await p.evaluate(()=>go('pdash','purchase'));await p.locator(`[data-db-quick="${v}"]`).click();assert.equal(await p.evaluate(()=>view),v,'quick access '+v);}
  await p.evaluate(()=>go('pdash','purchase'));await p.locator('.st-priority-row',{hasText:'Purchase requests waiting approval'}).click();
  assert.deepEqual(await p.evaluate(()=>[view,lsState('prf').f.values.status]),['prf',['Waiting approval']]);
  if(OUT){await p.evaluate(()=>{dbUi.purchase.tab='all';go('pdash','purchase');});await p.screenshot({path:path.join(OUT,'purchase-dashboard.png'),fullPage:true});}
- console.log('PASS purchase dashboard: 8 cards from the documents, spend by vendor, billing status, needs attention, 14 quick-access sections, tabs, row opens the PO');
+ console.log('PASS purchase dashboard: 8 cards from the documents, spend by vendor, needs attention, 4 quick-access sections, tabs, row opens the PO');
 
  // Finance dashboard: Working capital by IAS 1, the receivables bar, the new queue rows, By activity.
  await p.evaluate(()=>go('dash','accounting'));

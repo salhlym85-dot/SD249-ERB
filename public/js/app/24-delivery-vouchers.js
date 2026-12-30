@@ -316,7 +316,7 @@ function vPR(){
    const p=legacyPayment(r),su=dxPartner('out',r.supplierId);
    return `<tr><td>${esc(r.no)}</td><td>${esc(r.date)}</td><td>${esc(su.name||r.payeeName)}</td><td>${esc(r.purpose)}</td><td class="n">${fmt(r.amount)}</td><td>${p?esc(p.no):'Review required'}</td><td><button class="ghost" data-ref="${esc(r.id)}" onclick="prPrint(this.dataset.ref)">Print</button></td></tr>`;
  }).join('')||'<tr><td colspan="7">No archived requests</td></tr>';
- return `<div class="pagehead"><h2>Payment requests</h2><button onclick="openRequests('payment')">New payment request</button><button onclick="openRequests()">Requests &amp; approvals</button></div><h3>Archive</h3>
+ return `<div class="pagehead"><h2>Payment requests</h2><button onclick="openRequests('payment')">New payment request</button></div><h3>Archive</h3>
    <div class="card">${searchBox()}<table class="data"><tr><th>${ERPText.markupLabel("No.")}</th><th>${ERPText.markupLabel("Date")}</th><th>${ERPText.markupLabel("Payee")}</th><th>${ERPText.markupLabel("Purpose")}</th><th class="n">${ERPText.markupLabel("Amount")}</th><th>${ERPText.markupLabel("Payment")}</th><th>${ERPText.markupLabel("Actions")}</th></tr>${rows}</table></div>`;
 }
 

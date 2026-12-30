@@ -297,7 +297,7 @@ function lsMount(input,tables){
   const key='t:'+view+':'+cols.map(c=>c.label).join('|');
   const spec=lsSpec(rows,cols.map(c=>({id:'c'+c.i,label:c.label,get:r=>lsCell(r.cells[c.i])})),{text:r=>r.textContent.replace(/\s+/g,' ')});
   // Sales Reports already has its own Group by box.
-  spec.plain=table.dataset.reportHub==='sales';
+  spec.plain=!!table.dataset.reportHub;
   const host=document.createElement('span');host.className='ls-host';input.replaceWith(host);
   const refresh=typing=>{
     if(!typing){lsDraw(key);}

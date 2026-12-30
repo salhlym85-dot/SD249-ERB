@@ -2,7 +2,7 @@
 /* Sales and Purchase dashboards per "Sumou ERP – Update: Sales, Purchase and Finance dashboards" (22 Dec 2026), on live
    data only. Owner's decisions of 22 Dec 2026: the Sales dashboard's recent orders keep their three row buttons
    (Invoice, View, Download); the Purchase dashboard is analytical, with the file's six cards plus pending approvals and
-   the amount due to suppliers, spend by vendor, billing status, needs attention, quick access to every purchase section
+   the amount due to suppliers, spend by vendor, needs attention, quick access to the sections that are not in the top menu
    and the recent purchase orders. Both dashboards have a period filter; trends compare with the previous period of the
    same length. Nothing here posts or changes a document. */
 const dbT=(en,ar)=>ERPText.language==='ar'?ar:en;
@@ -129,10 +129,9 @@ function vPurchaseDashboardV2(){
     dbCard({label:dbT('Margin on sub-hire','هامش التأجير من الباطن'),value:dbMoney(margin),sub:saleV>0?dbT(`Sales ${fmt(saleV)} − vendor cost ${fmt(costV)} (${mPct}%)`,`مبيعات ${fmt(saleV)} − تكلفة الموردين ${fmt(costV)} (${mPct}%)`):dbT('No orders bought for a sales order in the period','لا أوامر شراء لأوامر بيع في الفترة'),tone:margin<0?'bad':'good',to:"go('soprofit','sales')",test:'margin'}),
     dbCard({label:dbT('Pending approvals','الاعتمادات المعلقة'),value:`<bdi>${approvals}</bdi>`,sub:dbT('Purchase items in the approval queue','بنود المشتريات في قائمة الاعتمادات'),tone:approvals?'warn':'',to:"cyGo('apflow','approvals')",test:'approvals'}),
     dbCard({label:dbT('Due to suppliers','المستحق للموردين'),value:dbMoney(due),sub:dbT(`${open.length} open bills · ${od.length} overdue (${fmt(dbSum(od,x=>x.left))})`,`${open.length} فواتير مفتوحة · ${od.length} متأخرة (${fmt(dbSum(od,x=>x.left))})`),tone:od.length?'bad':'',to:"go('apg','accounting')",test:'due'})];
-  // Where the purchase money goes: spend by vendor in the period, and billing status of all orders.
+  // Where the purchase money goes: spend by vendor in the period.
   const byV=new Map();for(const p of posIn)byV.set(p.supplierId,(byV.get(p.supplierId)||0)+dbPoNet(p));
   const vend=[...byV.entries()].sort((a,b)=>b[1]-a[1]).slice(0,8),vMax=Math.max(1,...vend.map(x=>x[1])),vTot=dbSum(posIn,dbPoNet);
-  const stCount=k=>pos.filter(p=>dbPoState(p)===k),stMax=Math.max(1,...Object.keys(DB_PO_ST).map(k=>stCount(k).length));
   // Needs attention: open work across the purchase sections, each a shortcut.
   const prf=S.purchaseRequests||[],rfqs=S.rfqs||[],tsx=typeof stsList==='function'?stsList():[];
   const recv=pos.filter(p=>wfConfirmed(p)&&(p.lines||[]).some(l=>!wfService(p,l)&&wfReceiptRemaining(p,l)>0));
@@ -146,8 +145,8 @@ function vPurchaseDashboardV2(){
     [dbT('Vendor bills awaiting approval (Accounting)','فواتير موردين بانتظار الاعتماد (المحاسبة)'),(typeof billDrafts==='function'?billDrafts():[]).filter(b=>b.status==='review').length,"go('bill','accounting')"],
     [dbT('Overdue vendor bills','فواتير موردين متأخرة'),od.length,"go('apg','accounting')"],
     [dbT('Expense claims awaiting approval','مطالبات مصروفات بانتظار الاعتماد'),(S.employeeExpenses||[]).filter(x=>x.status==='submitted').length,"go('xflow','hr')"]].filter(x=>canView(x[2].match(/go\('([a-z]+)'/)[1]));
-  // Quick access to every purchase section, with live counts.
-  const quick=[['prf','📝',dbT('Purchase requests','طلبات الشراء'),prf.filter(x=>['draft','submitted','approved'].includes(x.status)).length],['rfq','📨',dbT('RFQs','طلبات العروض'),rfqs.filter(x=>x.status!=='closed').length],['po','📦',dbT('Purchase orders','أوامر الشراء'),pos.length],['grn','🚚',dbT('Receipts','الاستلام'),(S.poReceipts||[]).length],['sts','⏱',dbT('Supplier timesheets','تايم شيت الموردين'),tsx.length],['tobill','🧾',dbT('To bill','للفوترة'),waiting.length],['bill','📥',dbT('Vendor bills','فواتير الموردين'),bills.length],['payout','💸',dbT('Vendor payments','مدفوعات الموردين'),(S.payments||[]).filter(p=>p.kind==='out').length],['payreq','✍',dbT('Payment requests','طلبات الدفع'),(S.payRequests||[]).length],['parties','🏢',dbT('Vendors','الموردون'),(S.suppliers||[]).length],['items','🏷',dbT('Products','المنتجات'),(S.items||[]).length],['apflow','✔',dbT('Approvals','الاعتمادات'),approvals],['prep','📊',dbT('Reports','التقارير'),''],['pflow','⇢',dbT('Purchase workflow','سير عمل المشتريات'),'']].filter(x=>canView(x[0]));
+  // Quick access to the sections the top menu does not list, with live counts.
+  const quick=[['bill','📥',dbT('Vendor bills','فواتير الموردين'),bills.length],['payout','💸',dbT('Vendor payments','مدفوعات الموردين'),(S.payments||[]).filter(p=>p.kind==='out').length],['payreq','✍',dbT('Payment requests','طلبات الدفع'),(S.payRequests||[]).length],['pflow','⇢',dbT('Purchase workflow','سير عمل المشتريات'),'']].filter(x=>canView(x[0]));
   const appOf={bill:'accounting',payout:'accounting',sts:'timesheet',apflow:'approvals'};
   // Recent purchase orders: tabs and search; a row opens the order.
   const tabs=[['all','All','الكل',()=>true],['draft','Draft','مسودة',p=>dbPoState(p)==='draft'],['waiting','Waiting bills','بانتظار الفواتير',p=>dbPoState(p)==='waiting'],['billed','Fully billed','مفوتر بالكامل',p=>dbPoState(p)==='billed']];
@@ -157,13 +156,11 @@ function vPurchaseDashboardV2(){
   const write=erpModuleWrite('purchase');
   return `<div class="db">${dbHead('purchase',dbT('Purchase Dashboard','لوحة المشتريات'),(write?`<button type="button" onclick="go('prf','purchase');prqNew()">${esc(dbT('New request','طلب شراء جديد'))}</button><button type="button" class="ghost" onclick="go('po','purchase');toggleNew('po')">${esc(dbT('New purchase order','أمر شراء جديد'))}</button>`:''))}
     <div class="db-cards">${cards.join('')}</div>
-    <div class="card db-quick"><div class="db-sh"><h3>${esc(dbT('Quick access','الوصول السريع'))}</h3><span class="muted">${esc(dbT('Every purchase section, with live counts','كل أقسام المشتريات مع أعدادها الحية'))}</span></div>
+    <div class="card db-quick"><div class="db-sh"><h3>${esc(dbT('Quick access','الوصول السريع'))}</h3><span class="muted">${esc(dbT('Sections not in the top menu, with live counts','أقسام غير موجودة في القائمة العلوية مع أعدادها الحية'))}</span></div>
       <div class="db-quick-grid">${quick.map(([v,ic,l,n])=>`<button type="button" class="db-q" data-db-quick="${v}" onclick="go('${v}','${appOf[v]||'purchase'}')"><span class="db-qi">${ic}</span><span>${esc(l)}</span>${n!==''?`<em>${n}</em>`:''}</button>`).join('')}</div></div>
     <div class="db-grid">
       <div class="card"><div class="db-sh"><h3>${esc(dbT('Where the purchase money goes','أين تذهب أموال المشتريات'))}</h3><span class="muted">${esc(dbT('Spend by vendor in the period, excl. VAT','الإنفاق حسب المورد في الفترة، دون الضريبة'))} · ${dbMoney(vTot)}</span></div>
-        ${vend.length?vend.map(([sid,v])=>dbBar(esc(supName(sid)||'—'),v,vMax,`${fmt(v)} · ${vTot>0?Math.round(v/vTot*100):0}%`)).join(''):`<p class="muted">${esc(dbT('No purchase orders in this period.','لا توجد أوامر شراء في هذه الفترة.'))}</p>`}
-        <h4>${esc(dbT('PO billing status','حالة فوترة أوامر الشراء'))}</h4>
-        ${Object.entries(DB_PO_ST).map(([k,st])=>{const xs=stCount(k);return dbBar(esc(dbT(st[0],st[1])),xs.length,stMax,`${xs.length} · ${fmt(dbSum(xs,dbPoNet))}`,`dbUi.purchase.tab='${k}';render()`,{grey:'#94a3b8',warn:'#e5a13a',ok:'#18794e'}[st[2]]);}).join('')}</div>
+        ${vend.length?vend.map(([sid,v])=>dbBar(esc(supName(sid)||'—'),v,vMax,`${fmt(v)} · ${vTot>0?Math.round(v/vTot*100):0}%`)).join(''):`<p class="muted">${esc(dbT('No purchase orders in this period.','لا توجد أوامر شراء في هذه الفترة.'))}</p>`}</div>
       <div class="card"><div class="db-sh"><h3>${esc(dbT('Needs attention','يحتاج انتباهاً'))}</h3></div>
         ${attention.map(([l,n,to])=>`<div class="st-priority-row st-clickable" role="button" tabindex="0" onclick="${to}" onkeydown="if(event.key==='Enter'){${to}}"><span>${esc(l)}</span><b class="${n?'warn':'good'}">${n}</b></div>`).join('')}</div>
     </div>
