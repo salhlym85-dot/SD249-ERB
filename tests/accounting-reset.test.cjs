@@ -39,7 +39,7 @@ const password='UI-test-Sumou-2026';
   assert.equal((await api('reset-accounting','POST',{confirm:'yes',baseRev:dry.body.rev},admin)).status,400,'typed confirmation required');
 
   /* ---- the administrator previews and removes from Settings ---- */
-  await p.evaluate(()=>go('set'));const card=p.locator('#app [data-accounting-reset]');await card.locator('summary').click();
+  await p.evaluate(()=>{go('set');stlOpen('data');});const card=p.locator('#app [data-accounting-reset]');await card.locator('summary').click();
   await card.locator('[data-reset-preview]').click();await card.locator('[data-reset-counts]').waitFor();
   assert.match(await card.locator('[data-reset-counts]').innerText(),/Customer invoices\s+1[\s\S]*Vendor bills\s+1/);
   await card.locator('[data-reset-confirm]').fill('RESET ACCOUNTING');

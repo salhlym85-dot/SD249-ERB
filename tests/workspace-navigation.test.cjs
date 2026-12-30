@@ -61,6 +61,7 @@ const {server}=require('../server/server');
  await page.evaluate(()=>go('bill','accounting'));await check('accounting','Accounting');
  await page.evaluate(()=>go('set'));await check('settings','Settings');
  // Real authenticated diagnostics; no fake connection or activation controls.
+ await page.evaluate(()=>stlOpen('einvoice'));
  await page.getByRole('button',{name:'Check readiness'}).click();
  await page.waitForFunction(()=>document.querySelector('[data-zatca-readiness]')?.textContent.includes('Developer sandbox'));
  const ready=page.locator('[data-zatca-readiness]');assert.match(await ready.innerText(),/transmission disabled/i);

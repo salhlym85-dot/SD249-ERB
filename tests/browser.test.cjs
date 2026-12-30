@@ -21,7 +21,7 @@ const {server}=free?require('./free-http-harness.cjs'):require('../server/server
  try{
  const page=await b.newPage();let errors=[];page.on('pageerror',e=>{errors.push(e.message);console.log('PAGEERROR',e.message)});
  await page.goto(url);await page.locator('input[name=username]').fill('admin');await page.locator('input[name=password]').fill(password);await page.locator('#submit').click();await page.waitForURL(url+'/');await page.waitForSelector('#clUser',{timeout:20000});assert.match(await page.locator('#clUser').textContent(),/Test Admin/);console.log('PASS admin secure sign-in + ERP render');
- await page.evaluate(()=>go('set'));
+ await page.evaluate(()=>{go('set');stlOpen('accounting');});
  const mapping=page.locator('form[onsubmit*="saveLedgerMapping"]');
  await mapping.locator('[name=input]').selectOption('1439');
  await mapping.locator('[name=cash]').selectOption(['1010','1014']);

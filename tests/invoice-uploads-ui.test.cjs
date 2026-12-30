@@ -82,7 +82,7 @@ const password='UI-test-Sumou-2026',buf=(name,from,edit=b=>b)=>({name,mimeType:'
   await open(p);assert.match(await hint(),/Up to 3 MB each/);await pick([{name:'Four MB.png',mimeType:'image/png',buffer:photo}]);await item('Four MB.png').getByText('File exceeds the maximum allowed size of 3 MB.').waitFor();
   console.log('PASS the administrator changes the limits');
   /* ---- backup and restore ---- */
-  await p.evaluate(()=>go('set'));const card=p.locator('.card').filter({hasText:'Back up attached files (ZIP)'}).last();d=p.waitForEvent('download');await card.getByRole('button',{name:'Back up attached files (ZIP)'}).click();const zip=await (await d).path();
+  await p.evaluate(()=>{go('set');stlOpen('data');});const card=p.locator('.card').filter({hasText:'Back up attached files (ZIP)'}).last();d=p.waitForEvent('download');await card.getByRole('button',{name:'Back up attached files (ZIP)'}).click();const zip=await (await d).path();
   assert.ok(fs.statSync(zip).size>4*1024*1024);const {DatabaseSync}=require('node:sqlite'),db=new DatabaseSync(path.join(DATA,'files.sqlite')),all=db.prepare('SELECT digest FROM file_store').all().length;db.exec('PRAGMA busy_timeout=3000;DELETE FROM file_parts;DELETE FROM file_store');
   await open(p);await (await see('Customer Timesheet.pdf')).getByRole('button',{name:'Download'}).click();await p.waitForFunction(()=>/This file is not available/.test(document.getElementById('toast').textContent));
   await p.evaluate(()=>go('set'));await card.locator('input[accept^=".zip"]').setInputFiles({name:'b.zip',mimeType:'application/zip',buffer:fs.readFileSync(zip)});await card.getByText(/\d+ files restored/).waitFor({timeout:30000});

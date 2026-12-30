@@ -81,7 +81,9 @@
     "test:performance": "node tests/performance.test.cjs",
     "test:audit-fixes": "node tests/audit-fixes.test.cjs",
     "test:job-roles": "node tests/job-roles.test.cjs",
-    "test:accounting-reset": "node tests/accounting-reset.test.cjs && node tests/accounting-reset-engine.test.mjs"
+    "test:accounting-reset": "node tests/accounting-reset.test.cjs && node tests/accounting-reset-engine.test.mjs",
+    "test:settings-layout": "node tests/settings-layout.test.cjs",
+    "test:router-session-cache": "node tests/router-session-cache.test.mjs"
   },
   "dependencies": {
     "@xmldom/xmldom": "0.9.12",

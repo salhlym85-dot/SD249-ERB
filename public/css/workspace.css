@@ -528,3 +528,27 @@
 @media(max-width:1100px){.tsx-days{grid-template-columns:repeat(auto-fill,minmax(110px,1fr))!important}.tsx-day{grid-column-start:auto!important}}
 @media(max-width:650px){.tsx-general{grid-template-columns:1fr!important}.tsx-summary{grid-template-columns:repeat(3,minmax(0,1fr))}.tsx-bar{position:static;box-shadow:none}}
 @media(min-width:1101px){.tsx-bar{display:flex;gap:12px;align-items:center}.tsx-bar .tsx-summary{flex:1}.tsx-bar .actions{margin:0;flex:none;flex-wrap:nowrap}}
+
+/* Settings: a side menu of groups, one group at a time (30 Dec 2026). */
+.erp-workspace #app .stl{display:grid;grid-template-columns:260px minmax(0,1fr);gap:18px;align-items:start}
+.erp-workspace #app .stl-nav{position:sticky;top:12px;display:grid;gap:6px;background:#fff;border:1px solid var(--line,#e3e6ef);border-radius:12px;padding:8px}
+.erp-workspace #app .stl-tab{display:grid;grid-template-columns:28px 1fr auto;gap:8px;align-items:center;text-align:start;width:100%;background:transparent;border:0;border-radius:8px;padding:9px 10px;color:inherit;cursor:pointer}
+.erp-workspace #app .stl-tab:hover{background:var(--brand-soft,#efedfb)}
+.erp-workspace #app .stl-tab.on{background:var(--brand-soft,#efedfb);box-shadow:inset 3px 0 0 var(--brand,#5a4fd0)}
+[dir=rtl] .erp-workspace #app .stl-tab.on,.erp-workspace[dir=rtl] #app .stl-tab.on{box-shadow:inset -3px 0 0 var(--brand,#5a4fd0)}
+.erp-workspace #app .stl-tab b{display:block;font-size:14px}
+.erp-workspace #app .stl-tab small{display:block;color:var(--mute,#646d86);font-size:12px;line-height:1.35}
+.erp-workspace #app .stl-tab em{font-style:normal;font-size:12px;color:var(--mute,#646d86);background:var(--bg,#f4f5f9);border-radius:999px;padding:1px 8px}
+.erp-workspace #app .stl-icon{font-size:18px;text-align:center}
+.erp-workspace #app .stl-body{display:grid;gap:14px;min-width:0}
+.erp-workspace #app .stl-body>.card{margin:0}
+.erp-workspace #app .stl-head h3{margin:0 0 2px}
+.erp-workspace #app .stl-head p{margin:0}
+@media (max-width:900px){
+ .erp-workspace #app .stl{grid-template-columns:1fr}
+ .erp-workspace #app .stl-nav{position:static;display:flex;overflow-x:auto;padding:6px}
+ .erp-workspace #app .stl-tab{flex:0 0 auto;width:auto;grid-template-columns:auto auto}
+ .erp-workspace #app .stl-tab small,.erp-workspace #app .stl-tab em{display:none}
+}
+.erp-workspace #app .stl-all{border-top:1px solid var(--line,#e3e6ef);border-radius:0 0 8px 8px;margin-top:4px}
+.erp-workspace #app .stl-body>.stl-head:not(:first-child){margin-top:10px}

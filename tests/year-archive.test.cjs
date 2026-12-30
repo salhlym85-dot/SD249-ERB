@@ -62,7 +62,7 @@ const Y=new Date().getFullYear()-1;
  const preview=await api(`years/${Y}/preview`);
  assert.equal(preview.status,200,JSON.stringify(preview.body));
  // The administrator archives from Settings: choose the year, preview, confirm.
- await p.evaluate(()=>go('set'));await p.waitForSelector('#year-archive #yaYear');
+ await p.evaluate(()=>{go('set');stlOpen('data');});await p.waitForSelector('#year-archive #yaYear');
  await p.locator('#yaYear').selectOption(String(Y));
  await p.locator('#year-archive button',{hasText:'Preview'}).click();
  await p.waitForSelector('[data-ya-preview]');
@@ -97,7 +97,7 @@ const Y=new Date().getFullYear()-1;
  console.log('PASS archive readable; normal saves continue');
 
  // Settings card and read-only history view.
- await p.evaluate(()=>go('set'));await p.waitForSelector('#year-archive');
+ await p.evaluate(()=>{go('set');stlOpen('data');});await p.waitForSelector('#year-archive');
  assert.match(await p.locator('#year-archive').innerText(),new RegExp(String(Y)));
  if(process.env.SHOT)await p.locator('#year-archive').screenshot({path:process.env.SHOT});
  const liveInvoices=await p.evaluate(()=>S.invoices.length);

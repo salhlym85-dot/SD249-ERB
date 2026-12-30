@@ -93,6 +93,7 @@ async function main(){
     const adminPage=await signIn('admin');
     await adminPage.evaluate(()=>go('set','settings'));
     assert.equal(await adminPage.getByRole('button',{name:/Load sample data|Erase test data/}).count(),0);
+    await adminPage.evaluate(()=>stlOpen('access'));
     const switches=adminPage.locator('form[onsubmit="return saveCompanyWorkspaces(event)"]');
     for(const workspace of ['purchase','hr','discuss'])await switches.locator('[value='+workspace+']').uncheck();
     await Promise.all([adminPage.waitForNavigation(),switches.getByRole('button',{name:'Save workspace availability'}).click()]);
@@ -111,6 +112,7 @@ async function main(){
     assert.equal(archived.purchaseOrders[0].id,'po-1');
     assert.equal(archived.employees[0].id,'employee-1');
     const download=adminPage.waitForEvent('download');
+    await adminPage.evaluate(()=>{go('set');stlOpen('data');});
     await adminPage.getByRole('link',{name:'Export archive (JSON)'}).click();
     const bytes=fs.readFileSync(await (await download).path());
     assert.equal(JSON.parse(bytes).purchaseOrders[0].id,'po-1');
@@ -198,7 +200,7 @@ async function main(){
     assert.equal(finalData.purchaseOrders[0].supplierId,'supplier-1');
     console.log('PASS customer creation, editing, deactivation in order selection, reactivation and unlinked deletion persist correctly');
 
-    await adminPage.evaluate(()=>go('set','settings'));
+    await adminPage.evaluate(()=>{go('set','settings');stlOpen('data');});
     finalData.company.phone='0500000123';
     adminPage.once('dialog',dialog=>dialog.accept());
     const reloaded=adminPage.waitForNavigation();

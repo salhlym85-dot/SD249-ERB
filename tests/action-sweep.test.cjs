@@ -68,6 +68,8 @@ const {server}=require('../server/server');
   window.actionKey=b=>[b.getAttribute("form"),b.getAttribute('onclick'),b.getAttribute('aria-label'),b.innerText.trim(),b.title,b.type].join('|');
   window.prepare=(v,newForm)=>{
    document.querySelectorAll('dialog[open]').forEach(d=>d.close());
+   // Settings shows one group at a time; the sweep works on all of them together.
+   if(typeof stlTab!=='undefined')stlTab='all';
    ui.jrnEdit='';ui.newOpen={};if(typeof lsStates!=='undefined')for(const k of Object.keys(lsStates))delete lsStates[k];if(typeof cpw!=='undefined'&&cpw)cpwClear(cpw.kind);ui.wfDirect=false;ui.g1po=null;draft={so:'',po:'',cpo:''};
    // Start each click from the list: no open record, customer statements on the customer side.
    if(typeof soUi!=='undefined')soUi.open='';if(typeof poUi!=='undefined')poUi.open='';if(typeof avState==='function')for(const k of Object.keys(AV))avState(k).open='';
@@ -127,12 +129,13 @@ const {server}=require('../server/server');
  await page.locator('[onclick*="stkCamScan"]').first().click();
  await page.waitForFunction(()=>document.querySelector('#toast').textContent.includes('Camera scanning unavailable'));
  assert.equal(await page.locator('body > div > video').count(),0);
- await page.evaluate(()=>go('set'));
+ await page.evaluate(()=>{go('set');stlOpen('access');});
  await page.locator('#app button[onclick="openSecuritySettings()"]').click();
  await page.waitForSelector('#users tr');
  console.log('PASS synthetic scanner cancellation, decoder failure cleanup and user administration navigation');
  // The camera button sits in the folded "New" stock document form (commit a62b61c), so the sweep does not reach it; it is tested above.
- assert.deepEqual(skip.map(x=>x.split("|")[1]).filter(x=>x!=="stkCamScan(this)"),["openSecuritySettings()"]);
+ // The settings group menu has a "Data & backups" item whose text mentions the archive; it only changes the group shown.
+ assert.deepEqual(skip.map(x=>x.split("|")[1]).filter(x=>x!=="stkCamScan(this)"&&!/^stlOpen\(/.test(x)),["openSecuritySettings()"]);
  console.log('Clicked',log.length,'tested separately',skip.length,'errors',errors.length);
  fs.writeFileSync(path.join(out,'actions.json'),JSON.stringify({log,skip,errors}));
  console.log(errors.slice(0,5));assert.equal(errors.length,0);

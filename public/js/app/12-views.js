@@ -392,7 +392,7 @@ function vDash() {
             <span class="pill ${folderReady ? 'paid' : 'open'}">${folderReady ? 'Ready' : 'Disconnected'}</span>
           </div>
           <p style="margin:8px 0 10px">${window.ERPCloud?.active?'Changes are saved to the ERP server with revision backups.':'Changes autosave to <code>finance-erp-data.json</code> with daily snapshots in your connected folder.'}</p>
-          <button class="ghost" onclick="go('set')">${ERPText.markupLabel("Manage data & backups")}</button>
+          <button class="ghost" onclick="go('set');if(typeof stlOpen==='function')stlOpen('data')">${ERPText.markupLabel("Manage data & backups")}</button>
         </div>
       </div>
     </div>

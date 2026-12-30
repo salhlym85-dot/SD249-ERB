@@ -23,6 +23,7 @@ const {server}=require('../server/server');
  for(const [k,v] of Object.entries({street:'Street for XML',building:'3241',district:'District',country:'SA',postal:'34425'}))await page.locator('[name=zatca_'+k+']').fill(v);
  await page.getByRole('button',{name:'Save profile',exact:true}).click();await idle();
  let d=(await api('data','GET',undefined,admin)).body.data;assert.equal(d.company.street,'Original printed street');assert.equal(d.company.zatcaProfile.street,'Street for XML');assert.equal(d.company.zatcaProfile.building,'3241');
+ await page.evaluate(()=>stlOpen('einvoice'));
  await page.getByText('Onboarding — local company profile and EGS unit',{exact:true}).click();
  const onboard=page.locator('[data-zatca-onboarding]');
  for(const [k,v] of Object.entries({commonName:'TEST-EGS',manufacturer:'Synthetic manufacturer',model:'test',serial:'TEST-01',organizationalUnit:'Khobar',location:'Synthetic address',industry:'Rental'}))await onboard.locator('[name='+k+']').fill(v);
