@@ -131,7 +131,9 @@ const {server}=require('../server/server');
  assert.equal(await page.locator('body > div > video').count(),0);
  await page.evaluate(()=>{go('set');stlOpen('access');});
  await page.locator('#app button[onclick="openSecuritySettings()"]').click();
- await page.waitForSelector('#users tr');
+ // The users page opens inside Settings (31 Dec 2026).
+ await page.frameLocator('#app iframe[data-stl-users]').locator('#users tr').first().waitFor();
+ assert.ok(await page.locator('#nav').count(),'the system menus stay around the users page');
  console.log('PASS synthetic scanner cancellation, decoder failure cleanup and user administration navigation');
  // The camera button sits in the folded "New" stock document form (commit a62b61c), so the sweep does not reach it; it is tested above.
  // The settings group menu has a "Data & backups" item whose text mentions the archive; it only changes the group shown.

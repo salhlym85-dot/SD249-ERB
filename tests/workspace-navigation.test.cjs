@@ -49,8 +49,10 @@ const {server}=require('../server/server');
  const check=async(k,expected)=>{assert.equal(await app(),expected,k);assert.equal(await page.evaluate(()=>appOfView(view)),k);};
  await open('settings');await check('settings','Settings');assert.match(await menu(),/Company & data/);assert.match(await menu(),/Users & permissions/);assert.doesNotMatch(await menu(),/Quotations|Payroll|Trial Balance|Customer POs/);
  assert.equal(await page.locator('#clUser a').count(),0);
- await page.locator('#nav .st-settings-users').click();await page.waitForURL('**/admin.html');await page.waitForSelector('#tabs button[data-tab="users"]');
- await page.locator('#back').click();await page.waitForSelector('#nav .appname');await check('settings','Settings');
+ // The users page opens inside Settings with the system around it (31 Dec 2026).
+ await page.locator('#nav .st-settings-users').click();await page.frameLocator('#app iframe[data-stl-users]').locator('#tabs button[data-tab="users"]').waitFor();
+ assert.equal(await page.locator('#nav .appname').count(),1,'menus stay');
+ await page.locator('#app .stl-body button',{hasText:'Back to settings'}).click();await page.waitForSelector('#nav .appname');await check('settings','Settings');
  await open('sales');await check('sales','Sales');assert.match(await menu(),/Orders/);assert.doesNotMatch(await menu(),/Customer POs/);assert.match(await menu(),/Profit by Order & Project/);assert.doesNotMatch(await menu(),/Users & permissions|Payroll|Import data/);
  for(const v of ['parties','inv','items']){await page.evaluate(v=>go(v,'sales'),v);await check('sales','Sales');}
  await open('purchase');await check('purchase','Purchase');

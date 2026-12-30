@@ -317,8 +317,9 @@ function wfBillQueue(){
  }).join('');
  return pageHead('To Bill','')+wfClosedToggle()+'<div class="card"><p class="muted">Net values exclude VAT. Follow the next action on each order to register its receipt or supplier timesheet and prepare the bill.</p>'+searchBox()+("<table class=\"data\"><tr><th>"+ERPText.markupLabel("Purchase order")+"</th><th>"+ERPText.markupLabel("Supplier")+"</th><th>"+ERPText.markupLabel("Status")+"</th><th>"+ERPText.markupLabel("Remaining value")+"</th><th>"+ERPText.markupLabel("Ready value")+"</th><th>"+ERPText.markupLabel("Next actions")+"</th></tr>")+(rows||'<tr><td colspan="6">No orders</td></tr>')+'</table></div>';
 }
+// The customer PO terms template card left Settings (owner, 31 Dec 2026): customer POs are no longer created; the
+// saved text stays with the old customer POs that use it.
 VIEWS.cpo=wfCPO;VIEWS.toinv=wfToInvoice;VIEWS.cts=wfCTSView;VIEWS.tobill=wfBillQueue;
-
 const wfOldSts=VIEWS.sts;VIEWS.sts=()=>wfOldSts()+wfStsCard();
 function wfPRFRemaining(r,i){return Math.max(0,q4(Number(r.lines[i]?.qty||0)-(S.purchaseOrders||[]).filter(p=>p.prfId===r.id&&wfNotCancelled(p)).flatMap(p=>p.lines||[]).filter(l=>l.prfLineIndex===i).reduce((n,l)=>n+wfNum(l.qty),0)));}
 function wfFromQuote(id,k){

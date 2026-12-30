@@ -136,13 +136,14 @@ function tsOpen(r){
       form?`<button type="button" class="ghost" onclick="tsDiscard()">${esc(tsT('Discard','تجاهل'))}</button>`:'',
       !form&&w&&tsxCanEdit(t)&&!tsSigned(t)?avBtn(tsT('Edit','تعديل'),`tsEdit('${id}')`):'',
       ph==='draft'&&w&&tsxAction('approve')&&!t.billId?avBtn(tsT('Approve','اعتماد'),`tsApprove('${id}')`,true):'',
-      ph==='approved'&&admin?avBtn(tsT('Sign','توقيع'),`tsSign('${id}')`,true):ph==='draft'?avOff(tsT('Sign','توقيع'),tsT('Approve the timesheet first','اعتمد التايم شيت أولاً')):'',
+      // Buttons that do not apply yet are left out rather than shown greyed out (owner, 31 Dec 2026).
+      ph==='approved'&&admin?avBtn(tsT('Sign','توقيع'),`tsSign('${id}')`,true):'',
       ph==='signed'&&admin?avBtn(tsT('Cancel signature','إلغاء التوقيع'),`tsCancelSignature('${id}')`):'',
       w&&!t.billId&&!tsSigned(t)?avBtn(t.poId?tsT('Change PO link','تغيير ربط أمر الشراء'):tsT('Link PO','ربط أمر الشراء'),`wfLinkSTS('${id}')`):'',
       erpPreviewButton(`tsPrint('${id}',${ph==='signed'},true)`),avBtn(tsT('Print / PDF','طباعة / PDF'),`tsPrint('${id}',false,false)`),
-      ph==='signed'?avBtn(tsT('Signed PDF','PDF موقّع'),`tsPrint('${id}',true,false)`):avOff(tsT('Signed PDF','PDF موقّع'),tsT('Sign the timesheet first','وقّع التايم شيت أولاً')),
+      ph==='signed'?avBtn(tsT('Signed PDF','PDF موقّع'),`tsPrint('${id}',true,false)`):'',
       avBtn(tsT('Email','البريد'),`avSend('sts','${id}')`),
-      w?avBtn(tsT('Delete','حذف'),`tsDelete('${id}')`):''],
+      w?`<button type="button" class="ghost av-danger" onclick="tsDelete('${id}')">${esc(tsT('Delete','حذف'))}</button>`:''],
     fields:[['Supplier','المورد',esc(supName(t.supplierId))],['Month','الشهر',`<bdi>${esc(t.month||'')}</bdi>`],['Period','الفترة',`<bdi>${esc(tsxPeriod(t).start)}</bdi> → <bdi>${esc(tsxPeriod(t).end)}</bdi>`],['Type','النوع',stsTypeLabel(t.type)],
       ['Purchase order','أمر الشراء',po?`<button type="button" class="reg-link" onclick="go('po','purchase');poOpen('${esc(po.id)}')">${esc(po.no)}</button>`:esc(t.poNo||'—')],['Total hours','إجمالي الساعات',`${tsH(h.total)} <small>(${tsH(h.reg)} + ${tsH(h.ot)})</small>`]],
     tabs:form?[['form','Edit','تعديل',()=>form]]:[

@@ -17,7 +17,7 @@ const password='UI-test-Sumou-2026';
   assert.equal((await p.request.fetch('/api/data',{method:'PUT',data:{baseRev:0,data:seed},headers:{'X-ERP':'1'}})).status(),200);
   await p.goto('/');await ready();await p.evaluate(()=>go('set'));
   const tabs=await p.locator('#app .stl-tab').evaluateAll(x=>x.map(b=>b.dataset.stl));
-  assert.deepEqual(tabs,['company','access','accounting','einvoice','templates','data','all'],'groups, nothing left in Other');
+  assert.deepEqual(tabs,['company','access','accounting','einvoice','data','all'],'groups, nothing left in Other');
   assert.equal(await p.locator('#app .stl-tab.on').getAttribute('data-stl'),'company');
   assert.ok(await p.locator('#app form[onsubmit*="saveCompany("]').count(),'company profile in the first group');
   assert.equal(await p.locator('#app #year-archive').count(),0,'other groups are not shown');

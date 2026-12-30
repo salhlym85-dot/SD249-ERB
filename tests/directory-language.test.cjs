@@ -73,12 +73,13 @@ async function main(){
     await dialog.getByText('رمز المعدة مستخدم بالفعل.',{exact:false}).first().waitFor();
     await dialog.locator('[data-import-close]').click();
 
-    const [exported]=await Promise.all([page.waitForEvent('download'),page.locator('[data-transfer-directory=fleet] button').nth(1).click()]);
+    // The fleet screen keeps Import at the top; the import-format export is the same function (31 Dec 2026).
+    const [exported]=await Promise.all([page.waitForEvent('download'),page.evaluate(()=>exportDirectory('fleet'))]);
     const workbook=fs.readFileSync(await exported.path());
     const matrix=await page.evaluate(async bytes=>readXlsxMatrix(Uint8Array.from(bytes).buffer),Array.from(workbook));
     assert.equal(matrix[0][0],'رمز المعدة');
     assert.equal(matrix[1][5],'00123');
-    const [pdf]=await Promise.all([page.waitForEvent('popup'),page.locator('[data-transfer-directory=fleet] button').nth(2).click()]);
+    const [pdf]=await Promise.all([page.waitForEvent('popup'),page.evaluate(()=>printDirectory('fleet'))]);
     await pdf.locator('table:not(.sl-frame)').waitFor();
     assert.equal(await pdf.locator('html').getAttribute('dir'),'rtl');
     assert.match(await pdf.locator('table:not(.sl-frame) tbody').innerText(),/CR-TEST/);
