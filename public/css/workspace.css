@@ -557,3 +557,13 @@
 .erp-workspace #app .od-btns .av-danger{margin-inline-start:auto;color:#b42318;border-color:#f3c7c2}
 .erp-workspace #app .od-btns .av-danger:hover{background:#fef3f2}
 .erp-workspace #app .stl-users{width:100%;min-height:78vh;border:1px solid var(--line,#e3e6ef);border-radius:12px;background:#fff}
+
+/* Operation logs and contracts (31 Dec 2026). */
+.erp-workspace #app .log-sum{display:flex;flex-wrap:wrap;gap:8px 18px;margin:0 0 10px;color:var(--mute,#646d86)}
+.erp-workspace #app .log-sum b{color:var(--ink,#1c2440);font-size:16px}
+.erp-workspace #app .log-sum .log-pend b{color:#b54708}
+.erp-workspace #app .log-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.erp-workspace #app .log-bar input[type=search]{min-width:260px;flex:1}
+.erp-workspace #app .ct-unit{white-space:nowrap}
+.erp-workspace #app .ct-unit+.ct-unit{margin-top:4px}
+.erp-workspace #app .ct-rate{color:var(--mute,#646d86)}
