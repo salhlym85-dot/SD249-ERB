@@ -89,7 +89,8 @@ function prOpen(r){
     tabs:editing?[['form','Edit','تعديل',()=>prFormHtml()]]:[
       ['sos','Sales orders','أوامر البيع',()=>`<p class="muted">${esc(prT(`Used in ${sos.length} sales orders.`,`مستخدم في ${sos.length} أوامر بيع.`))}</p>${sos.length?`<table class="od-table"><tbody>${sos.map(s=>`<tr><td><button type="button" class="reg-link" onclick="go('so','sales');soOpen('${esc(s.id)}')">${esc(s.no)}</button></td><td>${esc(typeof custName==='function'?custName(s.customerId):'')}</td><td><bdi>${esc(s.date||'')}</bdi></td></tr>`).join('')}</tbody></table>`:''}`],
       ...(it.type==='material'?[]:[['machines','Machines','المعدات',()=>machines.length?`<table class="od-table"><tbody>${machines.map(u=>`<tr><td><button type="button" class="reg-link" onclick="go('equip','rental');eqUi.open='${esc(u.id)}';render()">${esc(u.code)}</button></td><td><bdi>${esc(u.plate||'')}</bdi></td></tr>`).join('')}</tbody></table>`:`<p class="muted">${esc(prT('No machine chosen on its sales orders yet.','لم تُختر معدة في أوامر بيعه بعد.'))}</p>`]]),
-      ['details','Other info','معلومات أخرى',()=>avKv([['Barcode','الباركود',esc(it.barcode||'—')],['Minimum stock','الحد الأدنى',esc(String(it.minStock||0))],['Reorder quantity','كمية إعادة الطلب',esc(String(it.reorderQty||0))],['Copy of','نسخة من',esc(it.copyOfCode||'—')]])]]});
+      ...(it.type==='material'?[['cost','Purchases & cost','المشتريات والتكلفة',()=>mcProductTab(it.id)]]:[]),
+      ['details','Other info','معلومات أخرى',()=>avKv([['Category','الفئة',esc(it.category||'—')],['Barcode','الباركود',esc(it.barcode||'—')],['Minimum stock','الحد الأدنى',esc(String(it.minStock||0))],['Reorder quantity','كمية إعادة الطلب',esc(String(it.reorderQty||0))],['Copy of','نسخة من',esc(it.copyOfCode||'—')]])]]});
 }
 /* ---- wiring ---- */
 if(typeof AV!=='undefined'){AV.items=prCfg;AV_OPEN.items=prOpen;}

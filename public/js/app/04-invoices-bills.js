@@ -69,15 +69,15 @@ function planInvoice(d){
   });
   if(picked.length)validateLines(picked,d.direct?ANY_ACC_CLASS:'revenue');
   const fulfillment=d.direct?[]:wfAllocateSales(so,picked,d.dnIds,d.date);
-  const cogs={}, stockIssues=[], pendingIss=[];
+  const cogs={}, stockIssues=[], pendingIss=[], costSources=[], pendingCost={};
   const whId=d.whId||invCfg().defaultWh;
 
   picked.forEach(l=>{
     const p=prodOf(l.itemId); if(!p) return;
     const a=itemAccounts(p); if(a.type!=='material') return;
-    let issueQty=l.qty;
+    let issueQty=l.qty, delivery=null;
     if(!d.direct){
-      const value=materialDeliveryValue(l,fulfillment,d.date);
+      const value=delivery=materialDeliveryValue(l,fulfillment,d.date);
       const delivered=q4(fulfillment.filter(x=>x.lineId===l.soLineId).reduce((n,x)=>n+x.qty,0));
       if(value!=null){
         stkCheckAccount(a.inventory,['asset'],'Inventory');
@@ -90,7 +90,14 @@ function planInvoice(d){
       // invoice and its cost of sale posts once, with it. The order line remembers it so no later delivery moves it again.
       issueQty=q4(l.qty-delivered);
     }
-    if(g1NonStock())return;
+    if(g1NonStock()){
+      // No stock is kept: the cost of what is sold comes off the vendor bills (64b-material-cost.js).
+      if(delivery==null)for(const x of mcPlan(p,l,d.direct?'':so.id,d.date,pendingCost)){
+        stkCheckAccount(a.expense,['expense'],'Cost of sales');
+        const k=a.expense+'|'+x.account;cogs[k]=r2((cogs[k]||0)+x.value);costSources.push(x);
+      }
+      return;
+    }
     if(!d.direct)(d._issued=d._issued||{})[l.soLineId]=q4((d._issued[l.soLineId]||0)+issueQty);
     if(!whById(whId)||whById(whId).active===false) throw new Error('Choose an active warehouse to issue the goods from');
     if(!a.inventory||!a.expense) throw new Error(`${p.name}: material products need an inventory account and an expense account`);
@@ -108,7 +115,7 @@ function planInvoice(d){
   const retPct=Math.min(100,Math.max(0,Number(d.retPct)||0));
   const ret=r2(c.total*retPct/100);
 
-  return {so,po,buyer,c,subtype,retPct,ret,cogsLines,stockIssues,whId:stockIssues.length?whId:'',fulfillment,custPoNo};
+  return {so,po,buyer,c,subtype,retPct,ret,cogsLines,costSources,stockIssues,whId:stockIssues.length?whId:'',fulfillment,custPoNo};
 }
 function creditOutstanding(custId){ return r2(S.invoices.filter(i=>i.customerId===custId).reduce((s,i)=>s+invCalc(i).out,0)); }
 // blocks a new invoice when it would take the customer above their credit limit (0 = no limit)
@@ -120,7 +127,7 @@ function checkCredit(custId,newTotal){
 }
 function createInvoice(d){ const inv=createInvoiceCore(d); try{ notifyReconcile('in',inv.customerId); }catch(e){} return inv; }
 function createInvoiceCore(d){
-  const {so,po,buyer,c,subtype,retPct,ret,cogsLines,stockIssues,whId,fulfillment,custPoNo}=planInvoice(d);
+  const {so,po,buyer,c,subtype,retPct,ret,cogsLines,costSources,stockIssues,whId,fulfillment,custPoNo}=planInvoice(d);
   const byAcc={}; c.rows.forEach(l=>{byAcc[l.account]=r2((byAcc[l.account]||0)+l.net);});
   const jl=[{account:'1200',debit:r2(c.total-ret),partner:buyer.id},{account:'1210',debit:ret,partner:buyer.id}];
   Object.entries(byAcc).forEach(([a,v])=>jl.push({account:a,credit:v}));
@@ -135,7 +142,7 @@ function createInvoiceCore(d){
     buyer:{name:buyer.name,nameAr:buyer.nameAr||'',vat:buyer.vatNo||'',city:buyer.city||''},
     lines:c.rows,net:c.net,vat:c.vat,total:c.total,byCat:c.byCat,ret,retPct});
   const inv={...doc,id:irn,no:irn,date:d.date,due:wfDue(d.date,so.payTerms,buyer.terms),customerId:buyer.id,
-    paidTrade:0,paidRet:0,payments:[],jeId:je.id,cogsJeId:cj?cj.id:null,note:String(d.note||''),creditedBy:null,
+    paidTrade:0,paidRet:0,payments:[],jeId:je.id,cogsJeId:cj?cj.id:null,...(costSources.length?{costSources}:{}),note:String(d.note||''),creditedBy:null,
     projectId:so.projectId||'',soId:so.id,soNo:so.no,cpoNo:custPoNo||(po?po.custPoNo:(so.cpoNo||'')),...(d.custPoDate?{cpoDate:d.custPoDate}:{}),whId,stockMoveIds,billingBasis:d.direct?'direct':g1Cfg().deliveredOnly?'evidence':'order',fulfillment,dnIds:[...new Set(fulfillment.filter(x=>x.kind==='dn').map(x=>x.id))],timesheetIds:[...new Set(fulfillment.filter(x=>x.kind==='cts').map(x=>x.id))]};
   // Evidence is allocated per line and quantity; preserve legacy single-invoice links.
   so.lines.forEach(l=>{const p=c.rows.find(x=>x.soLineId===l.id); if(p) l.invoicedQty=q4((l.invoicedQty||0)+p.qty);});
@@ -230,18 +237,25 @@ function planBill(d){
         if(q4(prev+l.qty)>q4(received))throw Error('Check received quantities and receipt dates: '+p.name);
         debit=stkCheckAccount(a.inventory,['asset'],'Inventory');
         l.physicalReceipt=true;l.recvBase=q4(l.qty*uomFactor(p,l.unit));l.recvValue=r2(l.qty*l.price);
-      }else if(a.type==='material'&&!d.direct&&!receipts.length){
+      }else if(a.type==='material'&&!d.direct&&!receipts.length&&!g1NonStock()){
         throw Error('Receive material before billing: '+p.name);
       }else if(a.type==='material'&&g1NonStock()){
-        if(!a.expense) throw new Error(`${p.name}: set a cost of sales (expense) account on the product`);
-        debit=a.expense;
+        debit=a.inventory||'1435';
       } else if(a.type==='material'){
         if(!a.inventory||!a.expense) throw new Error(`${p.name}: material products need an inventory account and an expense account`);
         debit=a.inventory;
       } else if(!debit) debit=a.expense||'';
     }
+    // Material bought without stock waits in the inventory account until a customer invoice sells it.
+    let stock={};
+    if(a&&a.type==='material'&&g1NonStock()&&!l.physicalReceipt){
+      const inventory=a.inventory||(acc('1435')?.type==='asset'?'1435':'');
+      if(!inventory||!a.expense) throw new Error(`${p.name}: set an inventory account and a cost of sales account on the product`);
+      debit=stkCheckAccount(inventory,['asset'],'Inventory');payable=a.payable||payable;
+      stock={stockCost:true,stockQty:q4(l.qty*uomFactor(p,l.unit))};
+    }
     if(!debit) throw new Error(`Line "${l.desc}": choose an expense account on the line or set one on the product`);
-    return {...l,account:debit,payable};
+    return {...l,...stock,account:debit,payable};
   });
   validateLines(rows,d.direct?ANY_ACC_CLASS:['expense','asset']);
   const c=calcLines(rows);
@@ -264,7 +278,7 @@ function createBillCore(d){
     supplierInvNo:sInv,supplierVat:su.vatNo||'',lines:c.rows,net:c.net,vat:c.vat,total:c.total,
     byCat:c.byCat,paid:0,payments:[],jeId:je.id,note:String(d.note||''),projectId:po.projectId||'',poId:po.id,poNo:po.no};
   po.lines.forEach(l=>{const p=picked.find(x=>x.poLineId===l.id); if(p) l.billedQty=q4((l.billedQty||0)+p.qty);});
-  S.bills.push(bill); return bill;
+  S.bills.push(bill); mcRemember(bill); return bill;
 }
 /* A bill credits the payable account of each product line (default 2000), so payments must debit the same accounts. */
 function billPayableSplit(b,amount){

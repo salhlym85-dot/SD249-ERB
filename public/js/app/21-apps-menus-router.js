@@ -5,7 +5,7 @@ const APPS={
   sales:{name:'Sales',items:[['sdash','Sales dashboard'],['qt','Quotations'],['cpo','Customer POs'],['so','Sales orders'],['dnote','Delivery notes'],['cts','Customer timesheets'],['toinv','To Invoice'],['inv','Customer invoices'],['items','Products'],['parties','Customers'],['crm','Leads & opportunities'],['sper','Sales persons'],['soprofit','Profit by order']]},
   purchase:{name:'Purchase',items:[['prf','Purchase requests'],['rfq','RFQs & supplier quotes'],['po','Purchase orders'],['grn','Goods receipts'],['sts','Supplier timesheets'],['tobill','To Bill'],['bill','Vendor bills'],['payreq','Payment requests'],['parties','Suppliers']]},
   timesheet:{name:'Timesheet',items:[['logs','Equipment timesheets'],['sts','Supplier timesheets']]},
-  inventory:{name:'Inventory',items:[['items','Products'],['invstk','Stock on hand'],['invdoc','Stock documents'],['invrcv','Receive against bills'],['invlot','Lots & expiry'],['invled','Stock ledger'],['invwh','Warehouses & settings']]},
+  inventory:{name:'Inventory',items:[['items','Products'],['invstk','Stock on hand'],['invdoc','Stock documents'],['invrcv','Receive against bills'],['invlot','Lots & expiry'],['invled','Stock ledger'],['invrep','Stock reports'],['invwh','Warehouses & settings']]},
   hr:{name:'HR',items:[['hrdash','HR Dashboard'],['emp','Employee Master'],['sal','Salary Management'],['leave','Leave Management'],['payroll','Payroll'],['edocs','Employee Documents'],['hrrep','HR Reports']]},
   settings:{name:'Settings',items:[['set','Company & data'],['sctl','Sales & purchase controls'],['imp','Import data']]},
   rental:{name:'Equipment rental',items:[['fleet','Fleet & rate cards'],['eqtypes','Equipment types'],['contracts','Rental contracts']]},
