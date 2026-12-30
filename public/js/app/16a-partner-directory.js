@@ -32,8 +32,8 @@ const partyPagerText=(v,pick)=>partyL(`${pick.found.length} found · page ${v.pa
 function partyApply(section,page){
   const v=partyViewState(section.dataset.party),val=n=>section.querySelector(`[data-pf="${n}"]`)?.value??'';
   v.sort=val('sort')||v.sort;v.size=Number(val('size'))||12;v.page=page;
-  // Under group headings the cards are drawn again.
-  if(v.grouped)return render();
+  // Only the cards of the page are drawn (speed with thousands of records, 31 Dec 2026), so a change draws again.
+  return render();
   const nodes=new Map([...section.querySelectorAll('.directory-grid .directory-record')].map(n=>[n.dataset.id,n]));
   const pick=partyPick([...nodes.values()].map(n=>({...n.dataset,text:n.dataset.text})),v),shown=new Set(pick.ids);
   const grid=section.querySelector('.directory-grid');
@@ -101,7 +101,7 @@ function partyDirectory(kind,label,linked){
       <div class="party-viewswitch">${viewButton('cards',partyL('Cards','بطاقات'))}${viewButton('table',partyL('Table','جدول'))}</div>
     </div>
     <div class="${table?'party-table-wrap':''}">${table?`<div class="party-head ${isCust?'cust':''} ${money?'':'nomoney'}">${columns.map(([t,c])=>`<span class="${c||''}">${esc(t)}</span>`).join('')}</div>`:''}
-    <div class="directory-grid ${table?'party-table':''} ${isCust?'cust':''} ${money?'':'nomoney'}">${grouped?lsTree(searchKey,spec,pick.found.map(x=>rows.find(r=>r.id===x.id))).map(x=>x.head!==undefined?`<div class="ls-cardgroup">${lsHeadRow(searchKey,x,1).replace(/^<tr[^>]*><td[^>]*>|<\/td><\/tr>$/g,'')}</div>`:record(x.record)).join(''):rows.map(record).join('')}</div></div>
+    <div class="directory-grid ${table?'party-table':''} ${isCust?'cust':''} ${money?'':'nomoney'}">${grouped?lsTree(searchKey,spec,(()=>{const byId=new Map(rows.map(r=>[r.id,r]));return pick.found.map(x=>byId.get(x.id));})()).map(x=>x.head!==undefined?`<div class="ls-cardgroup">${lsHeadRow(searchKey,x,1).replace(/^<tr[^>]*><td[^>]*>|<\/td><\/tr>$/g,'')}</div>`:record(x.record)).join(''):rows.filter(r=>shown.has(r.id)).map(record).join('')}</div></div>
     <p class="muted" data-directory-empty ${pick.found.length?'hidden':''}>${esc(partyL(`No ${isCust?'customers':'vendors'} to display.`,'لا توجد سجلات للعرض.'))}</p>
     <div class="party-pager" ${grouped?'hidden':''}><span data-pager-text>${esc(partyPagerText(v,pick))}</span>
       <label>${esc(partyL('Per page','لكل صفحة'))}<select data-pf="size" onchange="filterDirectory(this)">${options(v.size,[[12,'12'],[24,'24'],[48,'48']])}</select></label>

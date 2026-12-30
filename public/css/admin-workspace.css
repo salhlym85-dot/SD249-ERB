@@ -60,3 +60,40 @@
   }
   @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important}}
 }
+/* Enterprise look (owner's design review, 31 Dec 2026): inside the system the page uses the full width; quieter stat
+   tiles; balanced table rows; one style for row actions (Disable as an outlined warning, not a solid red block). */
+@media screen{
+  .embedded main{max-width:none;margin:0;padding:0 2px 24px}
+  /* Settings already names the page, so the inner title and intro would repeat it. */
+  .embedded main>#title,.embedded main>#intro{display:none}
+  .tabs button:hover:not(:disabled){background:#f0f6f8;color:var(--teal)}
+  .tabs button.active:hover:not(:disabled){background:#e7f3f6}
+  .stat{box-shadow:none;border:1px solid var(--line);border-radius:12px;padding:16px 18px}
+  .stat::before{display:none}
+  .stat b{font-size:26px}
+  .card{border-radius:12px;padding:20px;box-shadow:0 1px 2px #17384e08}
+  th{background:#f6f8fa;color:#566b7b;font-size:12px;font-weight:600;padding:10px 14px}
+  td{padding:10px 14px;vertical-align:middle}
+  tbody tr:nth-child(even) td{background:#fff}
+  tbody tr:hover td{background:#f3f7fa}
+  td:last-child{white-space:nowrap;text-align:end}
+  td button,td button.alt{min-height:30px;padding:4px 10px;font-size:12px;border-radius:8px;color:#24556b;background:#fff;border:1px solid var(--line)}
+  td button:hover:not(:disabled){background:#f0f6f8}
+  td button.danger{color:#a42b2b;background:#fff;border-color:#efc2bd}
+  td button.danger:hover:not(:disabled){background:#fdf1f0}
+}
+/* Inside Settings the page is part of the settings surface (owner, 31 Dec 2026): white, no box inside a box, the
+   system's navy and orange instead of the stand-alone page's teal, underline tabs, figures in one summary strip. */
+@media screen{
+  .embedded{--teal:#0b2342;background:#fff}
+  .embedded main{padding:0 0 24px}
+  .embedded .tabs{margin:0 0 18px;padding:0;gap:2px;background:none;border:0;border-bottom:1px solid var(--line);border-radius:0;box-shadow:none;flex-wrap:wrap}
+  .embedded .tabs button{flex:0 0 auto;padding:9px 14px;margin-bottom:-1px;border-radius:0;color:var(--muted);font-weight:600;border-bottom:2px solid transparent}
+  .embedded .tabs button.active,.embedded .tabs button.active:hover:not(:disabled){color:#0b2342;background:none;box-shadow:none;border-bottom-color:#f47a20}
+  .embedded .tabs button:hover:not(:disabled){background:none;color:#0b2342}
+  .embedded .stats{gap:0;border:1px solid var(--line);border-radius:8px;padding:10px 6px;margin-bottom:6px}
+  .embedded .stat{border:0;border-radius:0;padding:2px 12px;text-align:center;background:none}
+  .embedded .stat b{font-size:20px}
+  .embedded .card{border:0;border-top:1px solid var(--line);border-radius:0;box-shadow:none;padding:20px 0;margin:0;background:none}
+  .embedded .stats+.card,.embedded .tabs+* .card:first-child{border-top:0}
+}

@@ -557,3 +557,128 @@
 .erp-workspace #app .od-btns .av-danger{margin-inline-start:auto;color:#b42318;border-color:#f3c7c2}
 .erp-workspace #app .od-btns .av-danger:hover{background:#fef3f2}
 .erp-workspace #app .stl-users{width:100%;min-height:78vh;border:1px solid var(--line,#e3e6ef);border-radius:12px;background:#fff}
+
+/* Operation logs and contracts (31 Dec 2026). */
+.erp-workspace #app .log-sum{display:flex;flex-wrap:wrap;gap:8px 18px;margin:0 0 10px;color:var(--mute,#646d86)}
+.erp-workspace #app .log-sum b{color:var(--ink,#1c2440);font-size:16px}
+.erp-workspace #app .log-sum .log-pend b{color:#b54708}
+.erp-workspace #app .log-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.erp-workspace #app .log-bar input[type=search]{min-width:260px;flex:1}
+.erp-workspace #app .ct-unit{white-space:nowrap}
+.erp-workspace #app .ct-unit+.ct-unit{margin-top:4px}
+.erp-workspace #app .ct-rate{color:var(--mute,#646d86)}
+
+/* ===== Enterprise look: Settings, Equipment rental, Timesheet (owner's design review, 31 Dec 2026) =====
+   These pages follow the system's own design instead of a look of their own: the same page width as every other page
+   (no narrower cap), the same page header (.od-head: "New", title, then the page's tools), the same summary strip
+   (.ex-flow, as on Supplier timesheets) and the same flush list card (toolbar row, then the table edge to edge) as
+   Sales orders and Invoices. Settings reads as one surface: a slim menu and the group's sections in one card. */
+.erp-workspace #app:is([data-view=set],[data-view=fleet],[data-view=equip],[data-view=eqtypes],[data-view=contracts],[data-view=logs],[data-view=sts]){
+  --ent-line:var(--line,#e3e6ef);--ent-mute:var(--mute,#646d86);--ent-navy:var(--sumou-navy,#0b2342);--ent-orange:#f47a20;--ent-soft:#f3f5fa}
+
+/* page header: the system's .od-head; the primary "New / Add / Log" button leads, as on Sales orders */
+.erp-workspace #app .ent-head{margin:4px 0 14px;gap:10px 12px}
+.erp-workspace #app .ent-head>h2{margin:0;flex:0 1 auto}
+.erp-workspace #app .ent-head>details.record-create{margin:0;order:-1}
+.erp-workspace #app .ent-head>details.record-create>summary{min-height:38px;padding:7px 14px;border-radius:8px;box-sizing:border-box}
+.erp-workspace #app .ent-head>details.record-create[open]{order:5;flex-basis:100%}
+.erp-workspace #app .ent-head>details.record-create[open]>.card{margin:10px 0 4px}
+.erp-workspace #app .ent-head>.directory-transfer-bar{margin:0 0 0 auto;margin-inline:auto 0;padding:0;border:0;background:none;box-shadow:none;display:flex;gap:8px}
+
+/* buttons, fields and status pills: one height, one corner, one size */
+.erp-workspace #app:is([data-view=set],[data-view=fleet],[data-view=equip],[data-view=eqtypes],[data-view=contracts],[data-view=logs],[data-view=sts]) :is(button,.button,summary.button){min-height:36px;border-radius:8px}
+.erp-workspace #app:is([data-view=set],[data-view=fleet],[data-view=equip],[data-view=eqtypes],[data-view=contracts],[data-view=logs],[data-view=sts]) :is(input:not([type=checkbox]):not([type=radio]):not([type=file]),select){min-height:38px;border-radius:8px}
+.erp-workspace #app:is([data-view=fleet],[data-view=equip],[data-view=eqtypes],[data-view=contracts],[data-view=logs],[data-view=sts]) :is(.pill,.so-pill){font-size:12px;font-weight:600;padding:2px 10px;border-radius:999px;white-space:nowrap}
+.erp-workspace #app:is([data-view=fleet],[data-view=equip],[data-view=contracts],[data-view=logs]) td.n,
+.erp-workspace #app:is([data-view=fleet],[data-view=equip],[data-view=contracts],[data-view=logs]) th.n{text-align:end;font-variant-numeric:tabular-nums}
+.erp-workspace #app[data-view=eqtypes] .av-toolbar{align-items:center}
+.erp-workspace #app[data-view=eqtypes] .av-toolbar>.directory-transfer-bar{margin:0;padding:0;border:0;background:none;box-shadow:none}
+
+/* list card: the toolbar row inside the card, the table edge to edge under it (as .od-card) */
+.erp-workspace #app:is([data-view=fleet],[data-view=contracts],[data-view=logs])>.card,
+.erp-workspace #app[data-view=equip]>.ent-list{padding:0}
+.erp-workspace #app:is([data-view=fleet],[data-view=contracts],[data-view=logs])>.card>.st-tools,
+.erp-workspace #app[data-view=equip]>.ent-list>.st-tools{margin:0;padding:12px 16px}
+.erp-workspace #app:is([data-view=fleet],[data-view=contracts],[data-view=logs])>.card>.table-scroll,
+.erp-workspace #app[data-view=equip]>.ent-list>.table-scroll{border:0;border-top:1px solid var(--ent-line);border-radius:0 0 12px 12px;margin:0}
+/* the register's search is the one in the page header; the card keeps Excel / Print only */
+.erp-workspace #app[data-view=equip] .ent-list .st-tools .ls-host{display:none}
+.erp-workspace #app[data-view=equip]>.ent-list{display:flex;flex-wrap:wrap;align-items:center}
+.erp-workspace #app[data-view=equip]>.ent-list>p.muted{flex:1 1 320px;margin:0;padding:12px 16px;font-size:13px}
+.erp-workspace #app[data-view=equip]>.ent-list>.st-tools{flex:0 0 auto;margin-inline-start:auto}
+.erp-workspace #app[data-view=equip]>.ent-list>.table-scroll{flex:1 1 100%}
+.erp-workspace #app[data-view=equip] .eq-table td:nth-child(-n+2){white-space:nowrap}
+
+/* fleet: status tabs (with their counts and the utilisation) on top, then one row of filters, selection and export */
+.erp-workspace #app[data-view=fleet]>.card{display:flex;flex-wrap:wrap;align-items:center;gap:12px 16px}
+.erp-workspace #app[data-view=fleet]>.card>.fleet-tools{display:contents}
+.erp-workspace #app[data-view=fleet] [data-fleet-chips]{flex:1 1 100%;display:flex;flex-wrap:wrap;align-items:center;gap:2px;margin:0;padding:6px 16px 0;border-bottom:1px solid var(--ent-line)}
+.erp-workspace #app[data-view=fleet] [data-fleet-chips]>button{display:inline-flex;align-items:center;gap:6px;margin:0 0 -1px;min-height:38px;padding:4px 12px;background:none;border:0;border-bottom:2px solid transparent;border-radius:0;box-shadow:none;color:var(--ent-mute);font-weight:600;font-size:13px}
+.erp-workspace #app[data-view=fleet] [data-fleet-chips]>button:hover{color:var(--ent-navy);background:none}
+.erp-workspace #app[data-view=fleet] [data-fleet-chips]>button:not(.ghost){color:var(--ent-navy);border-bottom-color:var(--ent-orange)}
+.erp-workspace #app[data-view=fleet] [data-fleet-chips]>button b{min-width:20px;padding:0 6px;border-radius:9px;background:#eef1f6;color:var(--ent-mute);font-size:11px;line-height:18px;text-align:center;font-weight:600}
+.erp-workspace #app[data-view=fleet] [data-fleet-chips]>button:not(.ghost) b{background:var(--ent-navy);color:#fff}
+.erp-workspace #app[data-view=fleet] .ent-util{margin-inline-start:auto;color:var(--ent-mute);font-size:13px;white-space:nowrap}
+.erp-workspace #app[data-view=fleet] .ent-util b{color:var(--ent-navy);font-size:15px;font-variant-numeric:tabular-nums}
+.erp-workspace #app[data-view=fleet] .fleet-tools>.actions:not([data-fleet-chips]){flex:0 1 auto;margin:0;padding-inline-start:16px;display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.erp-workspace #app[data-view=fleet] .fleet-tools input[data-fleet-q]{min-width:240px!important;width:280px}
+.erp-workspace #app[data-view=fleet] [data-fleet-bar]{flex:1 1 auto;margin:0;display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.erp-workspace #app[data-view=fleet]>.card>.st-tools{padding:0 16px 0 0;padding-inline:0 16px}
+.erp-workspace #app[data-view=fleet]>.card>.table-scroll{flex:1 1 100%}
+@media (max-width:1599px){.erp-workspace #app[data-view=fleet] [data-fleet-bar]>span.muted{display:none}}
+
+/* timesheets (operation logs): figures in the summary strip, filters and export on one row */
+.erp-workspace #app .log-sum.ex-flow{display:flex;flex-wrap:wrap;gap:0;margin:0 0 12px;color:var(--ent-mute)}
+.erp-workspace #app .log-sum.ex-flow>span{flex:1 1 120px;text-align:center;font-size:12px;padding:0 6px}
+.erp-workspace #app .log-sum.ex-flow b{display:block;font-size:20px;color:var(--sumou-navy,#0b2342)}
+.erp-workspace #app .log-sum.ex-flow small{display:block;font-size:12px}
+.erp-workspace #app .log-sum.ex-flow small::first-letter{text-transform:uppercase}
+.erp-workspace #app .log-sum.ex-flow .log-pend b{color:#b54708}
+.erp-workspace #app[data-view=logs]>.card{display:flex;flex-wrap:wrap;align-items:center;gap:12px 8px;padding-top:12px}
+.erp-workspace #app[data-view=logs]>.card>.log-bar{flex:1 1 640px;margin:0;padding:0 16px}
+.erp-workspace #app[data-view=logs]>.card>.st-tools{margin-inline-start:auto;padding:0 16px}
+.erp-workspace #app[data-view=logs]>.card>.table-scroll{flex:1 1 100%}
+
+/* settings: one surface — a slim menu beside the group's sections, no card inside a card */
+.erp-workspace #app[data-view=set] .stl{grid-template-columns:264px minmax(0,1fr);gap:0;align-items:stretch;background:#fff;border:1px solid var(--ent-line);border-radius:12px;box-shadow:0 1px 3px rgba(25,32,70,.06)}
+.erp-workspace #app[data-view=set] .stl-nav{position:sticky;top:12px;align-self:start;gap:2px;background:none;border:0;border-radius:0;padding:12px}
+.erp-workspace #app[data-view=set] .stl-tab{grid-template-columns:22px minmax(0,1fr) auto;gap:10px;min-height:40px;padding:8px 10px;color:var(--ink,#1c2440)}
+.erp-workspace #app[data-view=set] .stl-tab small{display:none}
+.erp-workspace #app[data-view=set] .stl-tab b{font-size:13.5px;font-weight:600}
+.erp-workspace #app[data-view=set] .stl-icon{font-size:16px;line-height:1}
+.erp-workspace #app[data-view=set] .stl-tab:hover{background:var(--ent-soft)}
+.erp-workspace #app[data-view=set] .stl-tab.on{background:#eef2f8;color:var(--ent-navy);box-shadow:inset 3px 0 0 var(--ent-orange)}
+.erp-workspace #app[data-view=set] .stl-tab.on b{font-weight:700}
+[dir=rtl] .erp-workspace #app[data-view=set] .stl-tab.on,.erp-workspace[dir=rtl] #app[data-view=set] .stl-tab.on{box-shadow:inset -3px 0 0 var(--ent-orange)}
+.erp-workspace #app[data-view=set] .stl-tab em{background:#eef1f6}
+.erp-workspace #app[data-view=set] .stl-all{border-top:1px solid var(--ent-line);border-radius:0 0 8px 8px;margin-top:8px;padding-top:12px}
+.erp-workspace #app[data-view=set] .stl-body{gap:0;padding:22px 28px 28px;border-inline-start:1px solid var(--ent-line);min-height:100%;box-sizing:border-box}
+.erp-workspace #app[data-view=set] .stl-head{padding:0 0 16px;border-bottom:1px solid var(--ent-line)}
+.erp-workspace #app[data-view=set] .stl-head h3{margin:0 0 4px;font-size:20px;font-weight:700;color:var(--ent-navy);border:0;padding:0}
+.erp-workspace #app[data-view=set] .stl-head p{margin:0;font-size:13px}
+.erp-workspace #app[data-view=set] .stl-body>.stl-head:not(:first-child){margin-top:36px}
+.erp-workspace #app[data-view=set] .stl-body>.card{margin:0;padding:24px 0;border:0;border-radius:0;box-shadow:none;background:none}
+.erp-workspace #app[data-view=set] .stl-body>.card+.card{border-top:1px solid var(--ent-line)}
+.erp-workspace #app[data-view=set] .stl-body>.card:last-child{padding-bottom:0}
+.erp-workspace #app[data-view=set] .stl-body>.card>h3{margin:0 0 6px;padding:0;border:0;font-size:16px;font-weight:650;color:var(--ink,#1c2440)}
+.erp-workspace #app[data-view=set] .stl-body>.card>h3+p.muted{margin:0 0 16px}
+.erp-workspace #app[data-view=set] .stl-body>details.card>summary{padding:0}
+.erp-workspace #app[data-view=set] .stl-body>.actions{margin:16px 0 12px}
+.erp-workspace #app[data-view=set] .stl-users{border:0;border-radius:0;margin-top:4px}
+
+@media (max-width:900px){
+  .erp-workspace #app[data-view=set] .stl{grid-template-columns:1fr}
+  .erp-workspace #app[data-view=set] .stl-nav{position:static;display:flex;overflow-x:auto;padding:8px;border-bottom:1px solid var(--ent-line)}
+  .erp-workspace #app[data-view=set] .stl-tab{flex:0 0 auto;width:auto;grid-template-columns:auto auto}
+  .erp-workspace #app[data-view=set] .stl-tab em{display:none}
+  .erp-workspace #app[data-view=set] .stl-all{border-top:0;margin:0;padding-top:8px}
+  .erp-workspace #app[data-view=set] .stl-body{border-inline-start:0;padding:16px}
+  .erp-workspace #app[data-view=fleet] .fleet-tools>.actions:not([data-fleet-chips]){padding-inline:16px}
+  .erp-workspace #app[data-view=fleet] .fleet-tools input[data-fleet-q]{flex:1 1 100%;width:auto}
+  .erp-workspace #app[data-view=fleet] [data-fleet-bar]{padding-inline:16px}
+  .erp-workspace #app[data-view=fleet] .ent-util{flex-basis:100%;margin:0;padding:6px 12px}
+}
+.erp-workspace #app[data-view=logs]>.card>.log-bar input[type=search]{min-width:180px}
+/* a field alone on its row keeps a readable width instead of running across the whole page */
+.erp-workspace #app[data-view=set] .stl-body .grid>label:only-child,
+.erp-workspace #app[data-view=set] .stl-body form>label:has(>:is(input:not([type=checkbox]):not([type=radio]),select)){max-width:440px}

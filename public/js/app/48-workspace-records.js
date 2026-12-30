@@ -262,7 +262,8 @@ function workspaceRecordView(k){
   if(k==='invdoc')cells[6].textContent=cells[6].textContent||'—';
   n.querySelectorAll('details,form,button').forEach(x=>x.remove());
   n.querySelectorAll('input,select').forEach(x=>x.replaceWith(x.selectedOptions?.[0]?.textContent||x.value||'—'));
-  if(k==='logs'&&!cells[8].textContent.trim())cells[8].textContent=ERPText.text('Draft');
+  // The status cell of an operation log (after the overtime column was added, 31 Dec 2026).
+  if(k==='logs'&&!cells[9].textContent.trim())cells[9].textContent=ERPText.text('Draft');
   if(k==='fa'&&!cells[9].textContent.trim())cells[9].textContent=ERPText.text('Active');
 
  }

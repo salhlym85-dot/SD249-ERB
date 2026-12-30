@@ -83,7 +83,8 @@
     "test:job-roles": "node tests/job-roles.test.cjs",
     "test:accounting-reset": "node tests/accounting-reset.test.cjs && node tests/accounting-reset-engine.test.mjs",
     "test:settings-layout": "node tests/settings-layout.test.cjs",
-    "test:router-session-cache": "node tests/router-session-cache.test.mjs"
+    "test:router-session-cache": "node tests/router-session-cache.test.mjs",
+    "test:large-data-speed": "node tests/large-data-speed.test.cjs"
   },
   "dependencies": {
     "@xmldom/xmldom": "0.9.12",

@@ -470,9 +470,9 @@ function vContracts(){
   const ctOpts=S.contracts.filter(c=>c.status==='active').map(c=>`<option value="${c.id}">${c.id} · ${esc(custById(c.customerId)?.name||'')}</option>`).join('');
   const unitOpts=S.fleet.filter(fleetUnitAvailable).map(u=>`<option value="${u.id}">${esc(u.code)} · ${esc(u.category)}</option>`).join('');
   const rows=S.contracts.slice().reverse().map(c=>`<tr data-record-id="${esc(c.id)}"><td>${c.id}</td><td>${esc(custById(c.customerId)?.name||'')}</td><td>${esc(c.site)}</td>
-    <td>${esc(c.po)||'—'}</td><td>${c.startDate} → ${c.endDate||ERPText.text("open")}</td><td class="n">${c.retPct==null?'—':esc(c.retPct)+'%'}</td>
-    <td>${c.units.map(cu=>{const u=unitById(cu.unitId);return `${esc(u?.code)}${u?.plate?' · '+esc(u.plate):''} · ${BASIS[cu.basis]} ${fmt(cu.rate)}${rentalRateOf(cu)?' ('+esc(rentalRateText(cu))+')':''}${rentalRateEditor(c,cu)}${cu.offHireDate?esc(cu.offHireDate+' · '+cu.returnRef):erpModuleWrite('rental')&&c.status==='active'?`<details><summary>${rentalText('Off-hire','إنهاء التأجير')}</summary><form data-cid="${esc(c.id)}" data-unit="${esc(cu.unitId)}" onsubmit="returnEquipment(event);return false"><label>${rentalText('Return date','تاريخ الإرجاع')}<input name="end" type="date" required></label><label>${rentalText('Return note','سند الإرجاع')}<input name="ref" required></label><button>${rentalText('Confirm return','تأكيد الإرجاع')}</button></form></details>`:''}`;}).join('<br>')||'<span class="muted">no units</span>'}</td>
-    <td><span class="pill ${c.status==='active'?'paid':'open'}">${c.status}</span>${canView('hbill')?`<button class="ghost" data-contract="${esc(c.id)}" onclick="openContractBilling(this.dataset.contract)">${rentalText('Billing','الفوترة')}</button>`:''}</td></tr>`).join('')
+    <td>${esc(c.soNo||c.po)||'—'}</td><td><bdi>${c.startDate}</bdi> → ${c.endDate?`<bdi>${c.endDate}</bdi>`:ERPText.text("open")}</td><td class="n">${c.retPct==null?'—':esc(c.retPct)+'%'}</td>
+    <td>${c.units.map(cu=>{const u=unitById(cu.unitId);return `<div class="ct-unit"><b>${esc(u?.code)}</b>${u?.plate?` <small class="muted">${esc(u.plate)}</small>`:''} <span class="ct-rate">${rentalRateOf(cu)?esc(rentalRateText(cu).replace(/ \(÷ \d+\)$/,'')):esc(BASIS[cu.basis]+' '+fmt(cu.rate))}</span></div>${rentalRateEditor(c,cu)}${cu.offHireDate?esc(cu.offHireDate+' · '+cu.returnRef):erpModuleWrite('rental')&&c.status==='active'?`<details><summary>${rentalText('Off-hire','إنهاء التأجير')}</summary><form data-cid="${esc(c.id)}" data-unit="${esc(cu.unitId)}" onsubmit="returnEquipment(event);return false"><label>${rentalText('Return date','تاريخ الإرجاع')}<input name="end" type="date" required></label><label>${rentalText('Return note','سند الإرجاع')}<input name="ref" required></label><button>${rentalText('Confirm return','تأكيد الإرجاع')}</button></form></details>`:''}`;}).join('<br>')||'<span class="muted">no units</span>'}</td>
+    <td><span class="pill ${c.status==='active'?'paid':'open'}">${esc(rentalText(c.status==='active'?'Active':c.status==='closed'?'Closed':String(c.status),c.status==='active'?'نشط':c.status==='closed'?'مغلق':String(c.status)))}</span>${canView('hbill')?`<button class="ghost" data-contract="${esc(c.id)}" onclick="openContractBilling(this.dataset.contract)">${rentalText('Billing','الفوترة')}</button>`:''}</td></tr>`).join('')
     ||'<tr><td colspan="8" class="muted">No contracts yet</td></tr>';
   return `<h2>${ERPText.markupLabel("Rental contracts")}</h2>${rentalActions()}
   <div class="card"><h3>${ERPText.markupLabel("New contract")}</h3>
@@ -500,7 +500,7 @@ function vContracts(){
       <label>${rentalText('Breakdown / hr','العطل لكل ساعة')}<input name="breakdownRate" type="number" min="0" step=".01"></label>
       <label>${ERPText.markupLabel("Mobilisation fee")}<input name="mobFee" type="number" step="0.01" min="0" value="0"></label>
     </div><div class="actions"><button>${ERPText.markupLabel("Add to contract")}</button></div></form></div>
-  <div class="card"><table class="rentalTable"><tr><th>${ERPText.markupLabel("Contract")}</th><th>${ERPText.markupLabel("Customer")}</th><th>${ERPText.markupLabel("Site")}</th><th>${ERPText.markupLabel("PO")}</th><th>${ERPText.markupLabel("Period")}</th><th class="n">${ERPText.markupLabel("Retention")}</th><th>${ERPText.markupLabel("Units &amp; rates")}</th><th>${ERPText.markupLabel("Status")}</th></tr>${rows}</table></div>`;
+  <div class="card"><table class="rentalTable"><tr><th>${ERPText.markupLabel("Contract")}</th><th>${ERPText.markupLabel("Customer")}</th><th>${ERPText.markupLabel("Site")}</th><th>${rentalText("Sales order / PO","أمر البيع / الشراء")}</th><th>${ERPText.markupLabel("Period")}</th><th class="n">${ERPText.markupLabel("Retention")}</th><th>${ERPText.markupLabel("Units &amp; rates")}</th><th>${ERPText.markupLabel("Status")}</th></tr>${rows}</table></div>`;
 }
 
 /* ---------- usage logs (equipment timesheets) ---------- */
@@ -528,9 +528,13 @@ function deleteLog(id){ const l=S.logs.find(x=>x.id===id); if(!l) return; if(l.b
     auditLog('usage log',l.id,`Deleted: ${l.date} ${l.hours}h`); });
   if(draft.logEdit===id) draft.logEdit=''; save(); render(); toast('Log deleted'); }
 function approveOne(id){const n=approveLogs([id]);if(n){save();render();}}
-let logPage=0,logTerm='';
+// Filters on the operation logs (31 Dec 2026): status, machine and month, with the search.
+let logPage=0,logTerm='',logF={st:'',unit:'',month:''};
 function logResults(){
- return S.logs.filter(l=>!l.billedIn&&(!logTerm||[l.contractId,l.date,l.note,unitById(l.unitId)?.code].join(' ').toLowerCase().includes(logTerm))).reverse();
+ const cust=l=>custById((S.contracts||[]).find(c=>c.id===l.contractId)?.customerId)?.name||'';
+ return S.logs.filter(l=>!l.billedIn&&(!logTerm||[l.contractId,l.date,l.note,unitById(l.unitId)?.code,unitById(l.unitId)?.plate,cust(l)].join(' ').toLowerCase().includes(logTerm))
+  &&(!logF.st||(logF.st==='approved')===!!l.approved)&&(!logF.unit||l.unitId===logF.unit)&&(!logF.month||String(l.date||'').startsWith(logF.month)))
+  .map((l,i)=>[l,i]).sort((a,b)=>String(b[0].date).localeCompare(String(a[0].date))||b[1]-a[1]).map(x=>x[0]);
 }
 function approveAllVisible(){
   const ids=logResults().slice(logPage*50,logPage*50+50).filter(l=>!l.approved).map(l=>l.id);
@@ -543,12 +547,12 @@ function vLogs(){
   const list=logResults();logPage=Math.min(logPage,Math.max(0,Math.ceil(list.length/50)-1));
   const rows=list.slice(logPage*50,logPage*50+50).map(l=>{
     const u=unitById(l.unitId), c=S.contracts.find(x=>x.id===l.contractId);
-    return `<tr data-record-id="${esc(l.id)}"><td>${l.date}</td><td>${esc(u?.code)}</td><td>${l.contractId}</td>
-      <td class="n">${fmt(l.hours)}</td><td class="n">${l.standbyHours?fmt(l.standbyHours):''}</td><td class="n">${l.fuelLiters?fmt(l.fuelLiters):''}</td>
+    return `<tr data-record-id="${esc(l.id)}"><td><bdi>${l.date}</bdi></td><td><b>${esc(u?.code)}</b>${u?.plate?`<small class="muted" style="display:block">${esc(u.plate)}</small>`:''}</td><td>${esc(custById(c?.customerId)?.name||'—')}<small class="muted" style="display:block">${esc(l.contractId||'')}</small></td>
+      <td class="n">${fmt(l.hours)}</td><td class="n">${l.overtimeHours?fmt(l.overtimeHours):''}</td><td class="n">${l.standbyHours?fmt(l.standbyHours):''}</td><td class="n">${l.fuelLiters?fmt(l.fuelLiters):''}</td>
       <td>${l.operator?ERPText.text("Yes"):ERPText.text("No")}</td><td>${esc(l.note)}</td>
       <td>${l.approved?("<span class=\"pill paid\">"+ERPText.markupLabel("Approved")+"</span>"):'<button class="ghost" onclick="approveOne(\''+l.id+'\')">Approve</button>'}</td>
       <td class="inline"><button class="ghost" onclick="editLog('${l.id}')">${ERPText.markupLabel("Edit")}</button> <button class="ghost btn-del" onclick="deleteLog('${l.id}')">${ERPText.markupLabel("Delete")}</button></td></tr>`;
-  }).join('')||'<tr><td colspan="10" class="muted">No unbilled logs</td></tr>';
+  }).join('')||'<tr><td colspan="11" class="muted">No unbilled logs</td></tr>';
   const ed=draft.logEdit?S.logs.find(x=>x.id===draft.logEdit&&!x.billedIn):null;
   const V=k=>ed&&ed[k]!=null&&ed[k]!==0?esc(String(ed[k])):'';
   return `<h2>${ERPText.markupLabel("Equipment Timesheets")}</h2>${rentalActions()}
@@ -566,12 +570,18 @@ function vLogs(){
       <label>${ERPText.markupLabel("Operator provided?")}<select name="operator"><option value="no">${ERPText.markupLabel("No")}</option><option value="yes" ${ed&&ed.operator?'selected':''}>${ERPText.markupLabel("Yes")}</option></select></label>
       <label>${ERPText.markupLabel("Note")}<input name="note" value="${ed?esc(ed.note||''):''}"></label>
     </div><div class="actions"><button>${ed?ERPText.text("Save changes"):'Save log'}</button>${ed?("<button type=\"button\" class=\"ghost\" onclick=\"cancelLogEdit()\">"+ERPText.markupLabel("Cancel")+"</button><span class=\"muted\"></span>"):''}</div></form></div>
-  <div class="card"><div class="bar"><button class="ghost" onclick="approveAllVisible()">${rentalText("Approve visible logs","اعتماد السجلات الظاهرة")}</button>
-    <input type="search" onchange="logTerm=this.value.trim().toLowerCase();logPage=0;render()" value="${esc(logTerm)}" placeholder="${rentalText('Search logs','بحث في سجلات التشغيل')}">
+  <div class="card">${(()=>{const all=logResults(),sum=k=>all.reduce((n,l)=>n+(Number(l[k])||0),0),pend=all.filter(l=>!l.approved).length;
+    return `<div class="log-sum"><span><b>${all.length}</b> ${rentalText('logs','سجل')}</span><span><b>${fmt(sum('hours'))}</b> ${rentalText('hours','ساعة')}</span><span><b>${fmt(sum('overtimeHours'))}</b> ${rentalText('overtime','إضافي')}</span><span><b>${fmt(sum('standbyHours'))}</b> ${rentalText('standby','انتظار')}</span><span><b>${fmt(sum('fuelLiters'))}</b> ${rentalText('fuel L','وقود لتر')}</span><span class="${pend?'log-pend':''}"><b>${pend}</b> ${rentalText('awaiting approval','بانتظار الاعتماد')}</span></div>`;})()}
+    <div class="bar log-bar">
+    <input type="search" onchange="logTerm=this.value.trim().toLowerCase();logPage=0;render()" value="${esc(logTerm)}" placeholder="${rentalText('Search machine, customer, contract or note','ابحث بالمعدة أو العميل أو العقد أو الملاحظة')}">
+    <select aria-label="${rentalText('Status','الحالة')}" onchange="logF.st=this.value;logPage=0;render()"><option value="">${rentalText('All statuses','كل الحالات')}</option><option value="pending" ${logF.st==='pending'?'selected':''}>${rentalText('Awaiting approval','بانتظار الاعتماد')}</option><option value="approved" ${logF.st==='approved'?'selected':''}>${rentalText('Approved','معتمد')}</option></select>
+    <select aria-label="${rentalText('Machine','المعدة')}" onchange="logF.unit=this.value;logPage=0;render()"><option value="">${rentalText('All machines','كل المعدات')}</option>${[...new Set(S.logs.map(l=>l.unitId))].map(id=>unitById(id)).filter(Boolean).map(u=>`<option value="${esc(u.id)}" ${logF.unit===u.id?'selected':''}>${esc(u.code)}${u.plate?' · '+esc(u.plate):''}</option>`).join('')}</select>
+    <input type="month" aria-label="${rentalText('Month','الشهر')}" value="${esc(logF.month)}" onchange="logF.month=this.value;logPage=0;render()">
+    <button class="ghost" onclick="approveAllVisible()">${rentalText("Approve visible logs","اعتماد السجلات الظاهرة")}</button>
     <button class="ghost" onclick="logPage--;render()" ${logPage?'':'disabled'}>‹</button>
     <bdi>${logPage+1} / ${Math.max(1,Math.ceil(list.length/50))}</bdi>
     <button class="ghost" onclick="logPage++;render()" ${(logPage+1)*50>=list.length?'disabled':''}>›</button></div>
-    <table class="data rentalTable"><tr><th>${ERPText.markupLabel("Date")}</th><th>${ERPText.markupLabel("Unit")}</th><th>${ERPText.markupLabel("Contract")}</th><th class="n">${ERPText.markupLabel("Hours")}</th><th class="n">${ERPText.markupLabel("Standby")}</th><th class="n">${ERPText.markupLabel("Fuel L")}</th><th>${ERPText.markupLabel("Operator")}</th><th>${ERPText.markupLabel("Note")}</th><th></th><th>${ERPText.markupLabel("Actions")}</th></tr>${rows}</table></div>`;
+    <table class="data rentalTable"><tr><th>${ERPText.markupLabel("Date")}</th><th>${rentalText("Machine","المعدة")}</th><th>${rentalText("Customer / contract","العميل / العقد")}</th><th class="n">${ERPText.markupLabel("Hours")}</th><th class="n">${rentalText("Overtime","إضافي")}</th><th class="n">${ERPText.markupLabel("Standby")}</th><th class="n">${ERPText.markupLabel("Fuel L")}</th><th>${ERPText.markupLabel("Operator")}</th><th>${ERPText.markupLabel("Note")}</th><th>${rentalText("Status","الحالة")}</th><th>${ERPText.markupLabel("Actions")}</th></tr>${rows}</table></div>`;
 }
 
 /* ---------- hourly billing: preview and issue ---------- */
