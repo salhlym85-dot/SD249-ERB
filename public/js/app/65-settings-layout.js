@@ -8,7 +8,7 @@ const STL_GROUPS=[
   ['access','👥','Users & access','المستخدمون والصلاحيات','Users, workspaces and request routing','المستخدمون ومساحات العمل وتوجيه الطلبات'],
   ['accounting','📒','Accounting','المحاسبة','Period locks and reconciliation accounts','إقفال الفترات وحسابات التسوية'],
   ['einvoice','🧾','E-invoicing','الفوترة الإلكترونية','ZATCA readiness and onboarding','جاهزية وربط هيئة الزكاة'],
-  ['templates','📝','Templates','القوالب','Customer PO terms','شروط أوامر شراء العملاء'],
+  ['templates','📝','Templates','القوالب','Document terms and letterheads','شروط المستندات والترويسات'],
   ['data','💾','Data & backups','البيانات والنسخ الاحتياطي','Archive, data by year, start from zero','الأرشيف والبيانات حسب السنة والتصفير'],
   ['other','⚙️','Other','أخرى','Other settings','إعدادات أخرى']
 ];
@@ -19,7 +19,7 @@ function stlGroupOf(el){
   if(has('[onclick*="openSecuritySettings"]')||has('[onsubmit*="saveCompanyWorkspaces"]')||has('[onclick*="openRequests(true)"]'))return 'access';
   if(el.id==='sec-locks'||has('[onsubmit*="saveLedgerMapping"]'))return 'accounting';
   if(has('[onclick*="loadZatcaReadiness"],[onsubmit*="zatca"]'))return 'einvoice';
-  if(has('[onsubmit*="saveTerms("]'))return 'templates';
+  if(el.hasAttribute?.('data-settings-template'))return 'templates';
   if(has('[onclick*="ivuBackup"]')||el.id==='year-archive'||el.hasAttribute?.('data-accounting-reset'))return 'data';
   return 'other';
 }
