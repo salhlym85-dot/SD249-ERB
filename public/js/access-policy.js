@@ -463,7 +463,7 @@ const routes={
  accounting:'dash tflow cnl financeops je vouch payin payout gll glr stm tbw pl bsh arg apg vatr utl jrn vrev fup coa rep fa fincompare cashforecast balconf',
  sales:'sdash sact sflow srep qt cpo so toinv inv dnote cts crm sper soprofit',
  purchase:'pdash pflow prep po bill payreq sts rfq grn prf tobill',
- inventory:'items invstk invdoc invrcv invlot invled invwh',
+ inventory:'items invstk invdoc invrcv invlot invled invrep invwh',
  rental:'fleet equip eqtypes contracts logs hbill',
  hr:'hrdash emp sal leave payroll edocs hrrep attendance hrloans hrgosi hreos hrexp salaryslips',
  calendar:'calendar',settings:'set imp mods sctl'

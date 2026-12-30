@@ -517,6 +517,7 @@ function resetBillToDraft(id){
   try{
     if((b.payments||[]).length||(b.paid||0)>0.005) throw new Error(`${b.no} has payments. Reset its payments to draft first (Vendor payments).`);
     if((S.stockMoves||[]).some(m=>m.src==='BILL:'+b.id)) throw new Error('Stock was received against this bill. Reverse it with a stock counter-document first.');
+    mcGuardBill(b);
     const je=S.journal.find(j=>j.id===b.jeId); if(!je) throw new Error('The posted journal entry of this bill was not found');
     if(je.reversedBy||je.reversalOf) throw new Error(`${je.id} is linked to a reversal and cannot be reset`);
     const lk=lockFor('BILL',je.date); if(lk) throw new Error(`Period is locked up to ${lk.date} (${lk.name} lock)`);

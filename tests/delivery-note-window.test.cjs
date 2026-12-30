@@ -28,6 +28,7 @@ const password='UI-test-Sumou-2026';
  seed.settings={...seed.settings,terms:'Payment within 30 days of the invoice.'};
  seed.customers=[{id:'c1',name:'Gulf Cranes',terms:30},{id:'c2',name:'Salmaniya Logistics',terms:30}];
  seed.items=[{id:'m1',code:'SA-MT-1',name:'Steel plate',type:'material',salesAccount:'4100',expenseAccount:'5200',unit:'EA',price:1000,cat:'S'}];
+ seed.invSettings={...seed.invSettings,costGuard:'warn'}; // these checks are not about purchase cost (material-cost.test.cjs)
  assert.equal((await p.request.fetch('/api/data',{method:'PUT',data:{baseRev:0,data:seed},headers:{'X-ERP':'1'}})).status(),200);
  for(const [username,name,role,permissions] of [['editor','Sales editor','custom',{sales:'write'}],['reader','Reader','viewer']])
   assert.ok((await p.request.fetch('/api/users',{method:'POST',data:{username,name,role,permissions,password},headers:{'X-ERP':'1'}})).ok());

@@ -11,6 +11,7 @@ const {server}=require('../server/server');
  seed.company={...seed.company,nameEn:'Synthetic Seller',vatNo:'300000000000003',crn:'0000000000',street:'Test Street',city:'Test City'};
  seed.employees=[{id:'staff1',name:'Test employee',no:'EMP-1',status:'active'}];
  seed.items=[{id:'catalog-1',code:'AUDIT-MAT',name:'Test material',type:'material',salesAccount:'4100',expenseAccount:'5200',unit:'EA',price:100,cat:'S'}];
+ seed.invSettings={...seed.invSettings,costGuard:'warn'}; // these checks are not about purchase cost (material-cost.test.cjs)
  seed.customers=[{id:'c1',name:'Test customer',terms:30}];seed.suppliers=[{id:'s1',name:'Test supplier',terms:30}];seed.settings={...seed.settings,g1:{deliveredOnly:true,receivedOnly:true}};
  // Not a test of vendor bill files: the company control is off here (tests/vendor-bill-files covers it).
  seed.settings={...(seed.settings||{}),g1:{...(seed.settings?.g1||{}),billFileRequired:false}};

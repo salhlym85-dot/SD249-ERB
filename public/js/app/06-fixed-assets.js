@@ -75,7 +75,7 @@ function reverseJE(id){
   if(j.reversalOf) return toast(`${id} is itself a reversal and cannot be reversed again`,true);
   if(!confirm(`Post a reversing entry for ${id}?`)) return;
   try{
-    atomicRun(()=>{ const rv=post(today(),`Reversal of ${id} – ${j.memo}`,j.lines.map(l=>({account:l.account,debit:l.credit,credit:l.debit,partner:l.partner})),'REV','',docJournalId(today(),id,'REV')); j.reversedBy=rv.id; rv.reversalOf=j.id; auditLog('reverse',rv.id,`reverses ${id}`); });
+    atomicRun(()=>{ for(const b of S.bills||[])if(b.jeId===id)mcGuardBill(b); const rv=post(today(),`Reversal of ${id} – ${j.memo}`,j.lines.map(l=>({account:l.account,debit:l.credit,credit:l.debit,partner:l.partner})),'REV','',docJournalId(today(),id,'REV')); j.reversedBy=rv.id; rv.reversalOf=j.id; auditLog('reverse',rv.id,`reverses ${id}`); });
     save(); render(); toast('Reversal posted');
   }catch(err){toast(err.message,true);}
 }
@@ -146,6 +146,7 @@ function deleteJE(id){
       S.payments=(S.payments||[]).filter(p=>!selectedSet.has(p.jeId)&&!selectedSet.has(p.id));
       // Remove the linked vendor bill and release its quantities on the source PO.
       if(billRec){
+        mcGuardBill(billRec);
         const po=(S.purchaseOrders||[]).find(p=>p.id===billRec.poId);
         if(po) (billRec.lines||[]).forEach(bl=>{ const pl=po.lines?.find(l=>l.id===(bl.poLineId||bl.sourceLineId||bl.id)); if(pl) pl.billedQty=q4(Math.max(0,(Number(pl.billedQty)||0)-(Number(bl.qty)||0))); });
         S.bills=S.bills.filter(b=>b!==billRec);

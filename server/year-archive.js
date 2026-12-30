@@ -51,6 +51,11 @@ const CLOSED={
  payRequests:['paid','completed','rejected','cancelled']
 };
 const aux=l=>/^MOB \/ DEMOB|^Transportation charges/.test(l?.desc||'');
+function holdsCost(bill,data){
+ if(arr(data.journal).some(j=>j&&j.id===bill.jeId&&j.reversedBy))return false;
+ return arr(bill.lines).some((l,i)=>l&&l.stockCost&&num(l.stockQty)-arr(data.invoices).reduce((n,v)=>n+(v&&!v.creditedBy?
+  arr(v.costSources).reduce((m,c)=>m+(c.billId===bill.id&&c.billLine===i?num(c.qty):0),0):0),0)>0.00001);
+}
 // Is the record still open (unpaid, not fully invoiced, awaiting approval...)? Unknown states count as open.
 function isOpen(k,r,data,end){
  const status=lower(r.status);
@@ -60,7 +65,8 @@ function isOpen(k,r,data,end){
    const out=r2((num(r.total)-num(r.ret)-num(r.paidTrade))+(num(r.ret)-num(r.paidRet)));
    return out>0.005;
   }
-  case 'bills':return r2(num(r.total)-num(r.paid))>0.005;
+  // A bill whose goods are not all invoiced yet still holds the material cost the next invoice needs.
+  case 'bills':return r2(num(r.total)-num(r.paid))>0.005||holdsCost(r,data);
   case 'creditNotes':case 'journal':case 'quotations':case 'rfqs':case 'poReceipts':case 'advanceApplications':case 'advanceRefunds':return false;
   case 'payments':return false;                                   // advances are judged per partner below
   case 'salesOrders':case 'purchaseOrders':{

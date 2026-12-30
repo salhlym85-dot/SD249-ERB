@@ -845,6 +845,7 @@ function addItem(d,existing){
     // Optional default vendor of an equipment type or material; kept as it is by users who cannot see suppliers.
     ...(d.defaultVendorId!==undefined?{defaultVendorId:(S.suppliers||[]).some(x=>x.id===d.defaultVendorId)?d.defaultVendorId:''}:{}),
     account:incomeAccount||salesAccount||expenseAccount||'',
+    ...(d.category!==undefined?{category:String(d.category).trim()}:{}),
     cat,reason:cat==='S'?'':reason,price,unit:baseUnit,barcode,minStock,reorderQty,uoms,trackLot,trackSerial};
   if(existing){Object.assign(existing,it); return existing;}
   if(genNum){ S.seq=S.seq||{}; S.seq[itemSeqKey(codeType)]=genNum; }
@@ -870,7 +871,7 @@ function fillItemForm(id){
   el('inventoryAccount').value=a.inventory; el('expenseAccount').value=a.expense;
   if(el('defaultVendorId'))el('defaultVendorId').value=it.defaultVendorId||'';
   el('cost').value=it.cost||0; el('cat').value=it.cat||'S'; el('reason').value=it.reason||''; el('price').value=it.price; el('unit').value=it.unit||'EA';
-  el('barcode').value=it.barcode||''; el('minStock').value=it.minStock||0; el('reorderQty').value=it.reorderQty||0; el('uoms').value=(it.uoms||[]).map(u=>`${u.unit}=${u.factor}`).join(', '); el('trackLot').checked=!!it.trackLot; el('trackSerial').checked=!!it.trackSerial;
+  el('category').value=it.category||''; el('barcode').value=it.barcode||''; el('minStock').value=it.minStock||0; el('reorderQty').value=it.reorderQty||0; el('uoms').value=(it.uoms||[]).map(u=>`${u.unit}=${u.factor}`).join(', '); el('trackLot').checked=!!it.trackLot; el('trackSerial').checked=!!it.trackSerial;
 }
 function vItems(){
   const opts=S.coa.filter(a=>['revenue','expense'].includes(a.type)&&a.active!==false)
@@ -891,12 +892,13 @@ function vItems(){
       <label>${ERPText.markupLabel("Payable account (vendor bills)")}<select name="payableAccount">${acctOpts(['liability'])}</select></label>
       <label>${ERPText.markupLabel("Inventory account (material)")}<select name="inventoryAccount">${acctOpts(['asset'])}</select></label>
       <label>${ERPText.markupLabel("Expense account (material / cost of sales)")}<select name="expenseAccount">${acctOpts(['expense'])}</select></label>
-      <label>${ERPText.markupLabel("Standard cost per unit (material, optional)")}<input name="cost" type="number" step="0.01" min="0" value="0"></label>
+      <label>${ERPText.markupLabel("Default purchase price (material, updated by vendor bills)")}<input name="cost" type="number" step="0.01" min="0" value="0"></label>
       ${canView('po')?`<label>${esc(rentalT('Default vendor (optional)','المورد الافتراضي (اختياري)'))}<select name="defaultVendorId"><option value="">—</option>${(S.suppliers||[]).map(x=>`<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('')}</select></label>`:''}
       <label>${ERPText.markupLabel("VAT category")}<select name="cat"><option value="S">S · ${Math.round(vatRate()*100)}%</option><option value="Z">Z · 0%</option><option value="E">${ERPText.markupLabel("E · exempt")}</option><option value="O">${ERPText.markupLabel("O · out of scope")}</option></select></label>
       <label>${ERPText.markupLabel("VATEX code &amp; reason (if not S)")}<input name="reason" placeholder="VATEX-SA-XX reason"></label>
       <label>${ERPText.markupLabel("Unit price (excl. VAT)")}<input name="price" type="number" step="0.01" min="0" value="0"></label>
       <label>${ERPText.markupLabel("Unit")}<input name="unit" value="EA"></label>
+      <label>${ERPText.markupLabel("Product category")}<input name="category" list="itemCategories"></label><datalist id="itemCategories">${[...new Set(S.items.map(i=>i.category).filter(Boolean))].map(c=>`<option value="${esc(c)}">`).join('')}</datalist>
       <label>${ERPText.markupLabel("Barcode (scan or type)")}<input name="barcode"></label>
       <label>${ERPText.markupLabel("Minimum stock (base unit, 0 = no alert)")}<input name="minStock" type="number" min="0" step="any" value="0"></label>
       <label>${ERPText.markupLabel("Reorder quantity")}<input name="reorderQty" type="number" min="0" step="any" value="0"></label>

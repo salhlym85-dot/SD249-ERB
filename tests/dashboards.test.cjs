@@ -23,6 +23,7 @@ const password='UI-test-Sumou-2026';
  seed.customers=[{id:'c1',name:'Gulf Cranes',terms:30},{id:'c2',name:'Salmaniya Logistics',terms:30}];
  seed.suppliers=[{id:'s1',name:'Al Rajhi Steel',terms:30,vatNo:'300000000000003'},{id:'s2',name:'Gulf Hire Co',terms:15,vatNo:'310000000000003'}];
  seed.items=[{id:'m1',code:'SA-MT-1',name:'Steel plate',type:'material',salesAccount:'4100',expenseAccount:'5200',unit:'EA',price:1000,cat:'S'},{id:'e1',code:'SA-EQ-1',name:'Mobile crane 50T',type:'rental',incomeAccount:'4000',unit:'HR',price:350,cat:'S'}];
+ seed.invSettings={...seed.invSettings,costGuard:'warn'}; // these checks are not about purchase cost (material-cost.test.cjs)
  const d0=new Date().toISOString().slice(0,10),ago=n=>{const d=new Date(d0+'T00:00:00Z');d.setUTCDate(d.getUTCDate()-n);return d.toISOString().slice(0,10);};
  seed.leads=[{id:'l1',name:'Site A',stage:'quoted',value:120000,created:ago(5)},{id:'l2',name:'Site B',stage:'won',value:90000,created:ago(40),updated:ago(3)},{id:'l3',name:'Site C',stage:'new',value:45000,created:ago(2)},{id:'l4',name:'Site D',stage:'lost',value:30000,created:ago(45),updated:ago(35)},{id:'l5',name:'Site E',stage:'new',value:80000,created:ago(40)}];
  seed.settings={...seed.settings,g1:{deliveredOnly:false,receivedOnly:false,allowDirectBill:true}};

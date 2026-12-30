@@ -18,6 +18,7 @@ const Y=new Date().getFullYear()-1;
  seed.customers=[{id:'c1',name:'Customer One',terms:30},{id:'c2',name:'Customer Two',terms:30},{id:'c3',name:'Customer Three',terms:30}];
  seed.suppliers=[{id:'s1',name:'Supplier One',terms:30,vatNo:'310000000000003'}];
  seed.items=[{id:'m1',code:'MT-1',name:'Steel plate',type:'material',salesAccount:'4100',expenseAccount:'5200',unit:'EA',price:1000,cat:'S'}];
+ seed.invSettings={...seed.invSettings,costGuard:'warn'}; // purchase cost is covered by material-cost.test.cjs
  seed.settings={...seed.settings,g1:{allowDirectInvoice:true,allowDirectBill:true,deliveredOnly:false,receivedOnly:false}};
  // Not a test of vendor bill files: the company control is off here (tests/vendor-bill-files covers it).
  seed.settings={...(seed.settings||{}),g1:{...(seed.settings?.g1||{}),billFileRequired:false}};

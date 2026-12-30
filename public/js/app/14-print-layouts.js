@@ -39,9 +39,13 @@ const _A1=['','واحد','اثنان','ثلاثة','أربعة','خمسة','ست
 const _AT=['','','عشرون','ثلاثون','أربعون','خمسون','ستون','سبعون','ثمانون','تسعون'];
 const _AH=['','مائة','مائتان','ثلاثمائة','أربعمائة','خمسمائة','ستمائة','سبعمائة','ثمانمائة','تسعمائة'];
 function _w3ar(n){const p=[];const h=Math.floor(n/100);if(h)p.push(_AH[h]);const r=n%100;if(r){if(r<20)p.push(_A1[r]);else{const t=Math.floor(r/10),u=r%10;p.push(u?_A1[u]+' و'+_AT[t]:_AT[t]);}}return p.join(' و');}
-function _numAR(n){if(n===0)return 'صفر';const big=[[1e9,'مليار','ملياران','مليارات'],[1e6,'مليون','مليونان','ملايين'],[1e3,'ألف','ألفان','آلاف']];const p=[];big.forEach(([v,one,two,many])=>{const q=Math.floor(n/v);if(q){if(q===1)p.push(one);else if(q===2)p.push(two);else if(q<=10)p.push(_w3ar(q)+' '+many);else p.push(_w3ar(q)+' '+one);n-=q*v;}});if(n>0)p.push(_w3ar(n));return p.join(' و');}
+function _numAR(n){if(n===0)return 'صفر';const big=[[1e9,'مليار','ملياران','مليارات'],[1e6,'مليون','مليونان','ملايين'],[1e3,'ألف','ألفان','آلاف']];const p=[];big.forEach(([v,one,two,many])=>{const q=Math.floor(n/v);if(q){if(q===1)p.push(one);else if(q===2)p.push(two);else{const r=q%100,count=_w3ar(q);
+      // 3–10 take the plural, 11–99 the singular with tanween (ألفًا), whole hundreds the bare singular (مائتا ألف).
+      p.push((r===0?count.replace(/مائتان$/,'مائتا'):count)+' '+(r>=3&&r<=10?many:r>=11?one+'ًا':one));}n-=q*v;}});if(n>0)p.push(_w3ar(n));return p.join(' و');}
 function amountWordsEN(amt){const c=Math.round(amt*100),riyal=Math.floor(c/100),h=c%100;return _numEN(riyal)+' Saudi Riyals'+(h?' and '+_numEN(h)+' Halalas':'')+' Only';}
-function amountWordsAR(amt){const c=Math.round(amt*100),riyal=Math.floor(c/100),h=c%100;return _numAR(riyal)+' ريال سعودي'+(h?' و'+_numAR(h)+' هللة':'')+' فقط لا غير';}
+// Directly before the counted noun the final nun of a dual is dropped: مائتا ريال, ألفا ريال.
+const _idafaAR=w=>w.replace(/مائتان$/,'مائتا').replace(/(ألف|مليون|مليار)ان$/,'$1ا');
+function amountWordsAR(amt){const c=Math.round(amt*100),riyal=Math.floor(c/100),h=c%100;return _idafaAR(_numAR(riyal))+' ريال سعودي'+(h?' و'+_numAR(h)+' هللة':'')+' فقط لا غير';}
 /* Saudi Riyal symbol as an inline vector: prints identically on every device and takes the surrounding text colour */
 const SR=("<svg class=\"sr\" style=\"height:.82em;width:auto;vertical-align:-.1em;fill:currentColor\" viewBox=\"110 -1474 1335 1490\" xmlns=\"http://www.w3.org/2000/svg\"><path transform=\"scale(1,-1)\" d=\"M110 97Q115 142 126.5 184.5Q138 227 156 267L582 358V1343Q614 1384 654.0 1417.0Q694 1450 737 1474V414Q737 402 733.5 391.0Q730 380 723 370L643 249Q628 227 605.0 212.0Q582 197 554 191ZM894 -16Q900 29 911.0 72.0Q922 115 940 155L1445 261Q1439 216 1427.5 173.5Q1416 131 1399 93ZM184 475Q189 520 201.0 562.5Q213 605 231 645L1445 903Q1439 858 1427.5 815.5Q1416 773 1399 732ZM894 306V1265Q927 1306 966.5 1339.0Q1006 1372 1051 1397V499L1445 583Q1439 538 1427.5 495.0Q1416 452 1399 412Z\"/></svg>"+ERPText.markupLabel("&nbsp;"));
 function invPrintHtml(o){

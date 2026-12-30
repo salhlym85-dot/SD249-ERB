@@ -14,6 +14,7 @@ const {server}=require(repo+'/server/server');const {chromium}=require(process.e
  seed.customers=[{id:'c1',name:'BIG CRANE ARABIA',terms:30},{id:'c2',name:'Salmaniya Logistics',terms:30}];
  seed.suppliers=[{id:'s1',name:'Al Rajhi Steel',terms:30,vatNo:'300000000000003'},{id:'s2',name:'Site Fuel Supplies',terms:15,vatNo:'310000000000003'}];
  seed.items=[{id:'m1',code:'SA-MT-1',name:'Steel plate',type:'material',salesAccount:'4100',expenseAccount:'5200',unit:'EA',price:1000,cat:'S'}];
+ seed.invSettings={...seed.invSettings,costGuard:'warn'}; // these checks are not about purchase cost (material-cost.test.cjs)
  seed.employees=[{id:'E1',name:'Ahmed Saleh',status:'active'},{id:'E2',name:'Omar Ali',status:'active'}];
  seed.settings={...seed.settings,g1:{deliveredOnly:false,receivedOnly:false,allowDirectBill:true}};
  // Not a test of vendor bill files: the company control is off here (tests/vendor-bill-files covers it).
