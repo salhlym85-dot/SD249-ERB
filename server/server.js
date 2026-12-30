@@ -358,6 +358,7 @@ async function api(req,res,route){
     let ev;try{ev=DocEvents.build(b,fresh.u,committed.data,Access)}catch(e){return send(res,e.code||400,{error:e.message})}
     const store=docEvents();if(!store.has(ev.id)){fs.appendFileSync(path.join(DATA,'doc-events.jsonl'),JSON.stringify(ev)+'\n',{mode:0o600});store.set(ev.id,ev);}
     return send(res,200,{event:store.get(ev.id)})}
+  if(route==='monthly-backup/status'&&method==='GET'){if(!need('admin'))return;return send(res,200,{featureEnabled:false,active:false,status:'NODE_SCHEDULER_NOT_CONFIGURED',liveRestoreVerified:false});}
   if(route==='data'&&method==='GET'){ if(!need()) return; await writing; if(!sessionUser(req))return send(res,401,{error:'Session expired'});
     const data=committed.data;
     return send(res,200,{rev:data?meta.rev:0,data:Access.project(data,me),savedBy:meta.savedBy,savedAt:meta.savedAt}); }

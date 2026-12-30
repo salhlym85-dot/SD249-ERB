@@ -63,7 +63,11 @@ const password='UI-test-Sumou-2026',buf=(name,from,edit=b=>b)=>({name,mimeType:'
   const idle=()=>p.waitForFunction(()=>!ivuActive('i1')&&!ERPCloud.state.pending&&!ERPCloud.state.sending);await idle();await p.waitForTimeout(150);
   const remove=async()=>(await see('Letter.doc')).getByRole('button',{name:'Remove'}).click();
   await p.route('**/api/files',r=>r.abort('internetdisconnected'));await remove();await p.waitForFunction(()=>/The file was not removed\. Connection lost\./.test(document.getElementById('toast').textContent));assert.ok((await files()).includes('Letter.doc'));await p.unroute('**/api/files');
-  await p.route('**/api/files/upload/*/*',async r=>{await new Promise(x=>setTimeout(x,900));return r.continue();});await pick([buf('Slow.jpg','site.jpg')]);await item('Slow.jpg').getByText('Uploading').waitFor();await remove();await p.waitForFunction(()=>/Wait until the upload/.test(document.getElementById('toast').textContent));
+  // Keep the upload genuinely in flight until the removal guard has been observed.
+  // A fixed network delay races slower CI machines and can finish before the click.
+  let releaseSlow;const heldSlow=new Promise(resolve=>{releaseSlow=resolve;});
+  await p.route('**/api/files/upload/*/*',async r=>{await heldSlow;return r.continue();});
+  try{await pick([buf('Slow.jpg','site.jpg')]);await item('Slow.jpg').getByText('Uploading').waitFor();await remove();await p.waitForFunction(()=>/Wait until the upload/.test(document.getElementById('toast').textContent));}finally{releaseSlow();}
   await p.waitForFunction(()=>S.invAttachments.some(a=>a.name==='Slow.jpg'));await p.unroute('**/api/files/upload/*/*');await idle();await p.waitForTimeout(150);
   await remove();await p.waitForFunction(()=>!S.invAttachments.some(a=>a.name==='Letter.doc'));await p.waitForFunction(()=>!ERPCloud.state.pending&&!ERPCloud.state.sending);
   await p.reload();await ready(p);await open(p);const log=p.locator('#app .av-below');await log.getByText('File removed: Letter.doc').waitFor();await log.getByText('File attached: Site photo.png').waitFor();
@@ -82,7 +86,7 @@ const password='UI-test-Sumou-2026',buf=(name,from,edit=b=>b)=>({name,mimeType:'
   await open(p);assert.match(await hint(),/Up to 3 MB each/);await pick([{name:'Four MB.png',mimeType:'image/png',buffer:photo}]);await item('Four MB.png').getByText('File exceeds the maximum allowed size of 3 MB.').waitFor();
   console.log('PASS the administrator changes the limits');
   /* ---- backup and restore ---- */
-  await p.evaluate(()=>{go('set');stlOpen('data');});const card=p.locator('.card').filter({hasText:'Back up attached files (ZIP)'}).last();d=p.waitForEvent('download');await card.getByRole('button',{name:'Back up attached files (ZIP)'}).click();const zip=await (await d).path();
+  await p.evaluate(()=>{go('set');stlOpen('data');});const card=p.locator('.card').filter({hasText:'Export attached files (partial ZIP)'}).last();d=p.waitForEvent('download');await card.getByRole('button',{name:'Export attached files (partial ZIP)'}).click();const zip=await (await d).path();
   assert.ok(fs.statSync(zip).size>4*1024*1024);const {DatabaseSync}=require('node:sqlite'),db=new DatabaseSync(path.join(DATA,'files.sqlite')),all=db.prepare('SELECT digest FROM file_store').all().length;db.exec('PRAGMA busy_timeout=3000;DELETE FROM file_parts;DELETE FROM file_store');
   await open(p);await (await see('Customer Timesheet.pdf')).getByRole('button',{name:'Download'}).click();await p.waitForFunction(()=>/This file is not available/.test(document.getElementById('toast').textContent));
   await p.evaluate(()=>go('set'));await card.locator('input[accept^=".zip"]').setInputFiles({name:'b.zip',mimeType:'application/zip',buffer:fs.readFileSync(zip)});await card.getByText(/\d+ files restored/).waitFor({timeout:30000});

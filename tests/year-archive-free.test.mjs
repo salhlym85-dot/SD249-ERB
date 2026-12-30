@@ -34,6 +34,12 @@ try{
  const before=(await api('data','GET',undefined,admin)).body;
  r=await api('years/2025/preview','GET',undefined,admin);assert.equal(r.status,200,JSON.stringify(r.body));
  assert.equal(r.body.entry.counts.invoices,1);
+ h.storage.failChunk=true; // synthetic storage interruption while the archive itself has already been persisted
+ const interrupted=await api('years/2025/archive','POST',{baseRev:before.rev},admin);
+ assert.ok(interrupted.status>=500,JSON.stringify(interrupted.body));
+ assert.deepEqual((await api('data','GET',undefined,admin)).body,before);
+ assert.equal(h.engine.store.hasYear(2025),false);assert.equal(h.engine.store.rows('SELECT value FROM year_chunks WHERE year=?',2025).length,0);
+ console.log('PASS interrupted archive commit leaves prior revision and no orphan archive chunks');
  r=await api('years/2025/archive','POST',{baseRev:before.rev},admin);assert.equal(r.status,200,JSON.stringify(r.body));
  const after=(await api('data','GET',undefined,admin)).body.data;
  assert.deepEqual(balances(after),balances(before.data),'balances unchanged');

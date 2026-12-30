@@ -15,6 +15,7 @@ import attachments from '../server/document-attachments.js';
 import Files from '../server/invoice-files.js';
 import YearArchive from '../server/year-archive.js';
 import RestoreEvidence from '../server/restore-evidence.js';
+import MonthlyBackup from '../server/monthly-backup-service.js';
 import AccountingReset from '../server/accounting-reset.js';
 import ZatcaStore from '../server/zatca-store.js';
 import ZatcaAdvanceReservation from '../server/zatca-advance-reservation.js';
@@ -75,6 +76,15 @@ async function body(req,limit=LIMITS.bodyBytes){
  if(!b||typeof b!=='object'||Array.isArray(b))throw problem(400,'JSON object required');
  return b;
 }
+async function backupBody(req){
+ if(!/^application\/json(?:\s*;|$)/i.test(req.headers.get('content-type')||''))throw problem(415,'Content-Type must be application/json');
+ if(Number(req.headers.get('content-length')||0)>LIMITS.authBytes)throw problem(413,'Backup request too large');
+ if(!req.body)return {};
+ const reader=req.body.getReader(),parts=[];let size=0,timer,timedOut=false;
+ const stop=new Promise((_,reject)=>{timer=setTimeout(()=>{timedOut=true;reader.cancel().catch(()=>{});reject(problem(408,'Backup request body timed out'));},5000);});
+ try{for(;;){const {done,value}=await Promise.race([reader.read(),stop]);if(timedOut)throw problem(408,'Backup request body timed out');if(done)break;size+=value.length;if(size>LIMITS.authBytes){await reader.cancel();throw problem(413,'Backup request too large');}parts.push(value);}const b=JSON.parse(Buffer.concat(parts).toString('utf8')||'{}');if(!b||typeof b!=='object'||Array.isArray(b))throw problem(400,'JSON object required');return b;}
+ catch(e){throw e?.code?e:problem(400,'Invalid backup request body');}finally{clearTimeout(timer);reader.releaseLock();}
+}
 async function rawBody(req,limit){
  if(!req.body)return Buffer.alloc(0);
  const reader=req.body.getReader(),chunks=[];let size=0;
@@ -119,7 +129,10 @@ export class ErpStore{
    this.exec('CREATE TABLE IF NOT EXISTS security (id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, action TEXT NOT NULL, actor TEXT NOT NULL, target TEXT NOT NULL, detail TEXT NOT NULL)');
   });
   // Invoice files are kept beside the company data, which has its own size limit.
-  this.files=new Files.InvoiceFiles(this,{data:()=>this.current().data,archives:()=>this.rows('SELECT year FROM year_archives ORDER BY year DESC').map(r=>this.loadYear(r.year)),audit:(...a)=>this.audit(...a)});
+  this.files=new Files.InvoiceFiles(this,{storeLimit:850*1024*1024,capacity:bytes=>{
+   const physical=this.storage.sql.databaseSize;
+   return !Number.isSafeInteger(physical)||physical+bytes+1024*1024<=850*1024*1024;
+  },data:()=>this.current().data,archives:()=>this.rows('SELECT year FROM year_archives ORDER BY year DESC').map(r=>this.loadYear(r.year)),audit:(...a)=>this.audit(...a)});
   this.zatca=new ZatcaStore.FiscalStore(this);
  }
  exec(sql,...args){return this.sql.exec(sql,...args)}
@@ -157,12 +170,14 @@ export class ErpStore{
   this.exec('DELETE FROM snapshots WHERE rev=?',rev);
  }
  pruneUnusedAttachments(){
-  this.exec('DELETE FROM attachment_blobs WHERE NOT EXISTS (SELECT 1 FROM snapshot_attachments AS a WHERE a.digest=attachment_blobs.digest)');
+  const monthly=this.one("SELECT name FROM sqlite_master WHERE type='table' AND name='monthly_backup_pins'");
+  this.exec('DELETE FROM attachment_blobs WHERE NOT EXISTS (SELECT 1 FROM snapshot_attachments AS a WHERE a.digest=attachment_blobs.digest)'+(monthly?" AND NOT EXISTS (SELECT 1 FROM monthly_backup_pins p WHERE p.source='attachment_blobs' AND p.source_key=json_array(attachment_blobs.digest))":""));
  }
  storageBytes(){
   const snapshots=Number(this.one('SELECT COALESCE(SUM(storedBytes),0) AS n FROM snapshots').n);
-  const files=Number(this.one('SELECT COALESCE(SUM(bytes),0) AS n FROM attachment_blobs').n);
-  return {total:snapshots+files,files};
+  const physicalFiles=Number(this.one('SELECT COALESCE(SUM(bytes),0) AS n FROM attachment_blobs').n);
+  const files=Number(this.one('SELECT COALESCE(SUM(bytes),0) AS n FROM attachment_blobs WHERE EXISTS(SELECT 1 FROM snapshot_attachments a WHERE a.digest=attachment_blobs.digest)').n);
+  return {total:snapshots+files,files,pinnedExclusiveBytes:physicalFiles-files};
  }
  prune(rev){
   this.exec('DELETE FROM daily WHERE day NOT IN (SELECT day FROM daily ORDER BY day DESC LIMIT ?)',LIMITS.daily);
@@ -271,7 +286,7 @@ export class ErpStore{
   const daily=this.rows('SELECT day FROM daily ORDER BY day DESC LIMIT 120').map(x=>x.day+'.json.gz');
   const log=this.rows('SELECT rev,savedAt AS at,savedByUser AS user,bytes,note FROM snapshots ORDER BY rev DESC LIMIT 500');
   const usage=this.storageBytes();
-  return {current:this.meta(),revisions,daily,log,storage:{maxDataBytes:LIMITS.dataBytes,historyBytes:usage.total,attachmentBytes:usage.files,maxHistoryBytes:LIMITS.historyBytes,freeHosting:true}};
+  return {current:this.meta(),revisions,daily,log,storage:{maxDataBytes:LIMITS.dataBytes,historyBytes:usage.total,attachmentBytes:usage.files,pinnedExclusiveBytes:usage.pinnedExclusiveBytes,maxHistoryBytes:LIMITS.historyBytes,freeHosting:true}};
  }
  backup(name){
   if(/^rev-\d{8}\.json\.gz$/.test(name))return this.snapshot(Number(name.slice(4,12)));
@@ -284,7 +299,7 @@ export class ErpStore{
 export class ErpEngine{
  // Short per-user bursts for routes that add stored records (kept in memory; reset when the object sleeps).
  burst(key,limit,ms=60e3){const now=Date.now(),map=this.bursts||=new Map();let b=map.get(key);if(!b||now-b.t>=ms)b={n:0,t:now};b.n++;if(map.size>20000&&!map.has(key))map.delete(map.keys().next().value);map.set(key,b);return b.n>limit;}
- constructor(storage,env,background=promise=>void promise){this.background=background;this.store=new ErpStore(storage);this.discuss=new Discuss.DiscussService(this.store,()=>this.store.users(),(...a)=>this.store.audit(...a));this.env=env;this.tail=Promise.resolve();this.largeReads=0;
+ constructor(storage,env,background=promise=>void promise){this.background=background;this.store=new ErpStore(storage);this.discuss=new Discuss.DiscussService(this.store,()=>this.store.users(),(...a)=>this.store.audit(...a));this.env=env;this.monthly=new MonthlyBackup.MonthlyBackupService(this.store,{enabled:env.MONTHLY_BACKUP_V2_ENABLED==='1',buildId:String(env.CF_VERSION_METADATA?.id||'UNVERIFIED_LOCAL_BUILD').replace(/[^a-zA-Z0-9_.-]/g,'').slice(0,80)||'UNVERIFIED_LOCAL_BUILD'});this.tail=Promise.resolve();this.largeReads=0;
   // Open live connections; the Durable Object replaces this list with its own.
   this.sockets=()=>[];
   this.live=this.discuss.connect(new Live.LiveHub(()=>this.sockets(),d=>this.liveUser(d)));
@@ -304,7 +319,42 @@ export class ErpEngine{
   if(!this.liveUser(data))return fail(403,'Discussion is disabled for this company');
   return accept(data);
  }
+ async alarm(){
+  const queued=this.tail.then(()=>this.monthly.run());this.tail=queued.catch(()=>{});return queued;
+ }
+ async delivery(req,parsed={}){
+  try{
+   const invalid=hardenRequest(req);if(invalid)return invalid;
+   const c=this.monthly.authorize(req.headers.get('authorization'));
+   const path=new URL(req.url).pathname.replace(/^\/api\/monthly-backup\/delivery\//,'');
+   const method=req.method;
+   if(path==='challenge'&&method==='GET')return response(200,{verified:!!c.verified,encryptedChallenge:c.challenge_box||'',keyFingerprint:c.key_fingerprint});
+   if(path==='prove'&&method==='POST')return response(200,this.monthly.proof(c,parsed));
+   if(!c.verified)return fail(403,'Recipient verification required');
+   if(path==='status'&&method==='GET')return response(200,this.monthly.status());
+   const m=/^(\d{4}-\d{2})\/(manifest|part|pin|ack|failure|health-challenge)(?:\/(\d{1,6}))?$/.exec(path);
+   if(!m)return fail(404,'Unknown backup delivery route');
+   if(m[2]==='health-challenge'&&method==='GET'&&!m[3])return response(200,this.monthly.healthChallenge(m[1],c));
+   if(m[2]==='manifest'&&method==='GET'&&!m[3]){const p=this.monthly.manifest(m[1]);return new Response(p.manifest,{headers:{...SEC_HEADERS,'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Backup-Manifest-SHA256':p.manifest_hash}});}
+   if(m[2]==='pin'&&method==='GET'&&m[3])return response(200,await this.monthly.encryptedPin(m[1],Number(m[3]),c));
+   if(m[2]==='part'&&method==='GET'&&m[3]){const bytes=this.monthly.part(m[1],Number(m[3]),false);return new Response(bytes,{headers:{...SEC_HEADERS,'Content-Type':'application/octet-stream','Cache-Control':'no-store'}});}
+   if(m[2]==='failure'&&method==='POST'&&!m[3])return response(200,await this.monthly.reportFailure(m[1],parsed,c));
+   if(m[2]==='ack'&&method==='POST'&&!m[3])return response(200,await this.monthly.ack(m[1],parsed,c));
+   return fail(405,'Method not allowed');
+  }catch(e){return fail([400,401,403,404,405,409,413,415,503].includes(e?.code)?e.code:503,[400,401,403,404,405,409,413,415,503].includes(e?.code)?e.message:'Monthly package unavailable or integrity failure');}
+ }
  async fetch(req){
+  if(new URL(req.url).pathname.startsWith('/api/monthly-backup/delivery/')){
+   let parsed={};
+   const invalid=hardenRequest(req);if(invalid)return invalid;
+   if(req.method==='POST'){
+    try{this.monthly.authorize(req.headers.get('authorization'));}catch(e){return fail(e.code||403,e.message);}
+    if(!/^\/api\/monthly-backup\/delivery\/(prove|\d{4}-\d{2}\/(ack|failure))$/.test(new URL(req.url).pathname))return fail(404,'Unknown backup delivery route');
+    if((this.backupReads||0)>=2)return fail(429,'Too many backup delivery requests');this.backupReads=(this.backupReads||0)+1;
+    try{parsed=await backupBody(req);}catch(e){return fail(e.code||400,e.message);}finally{this.backupReads--;}
+   }
+   const queued=this.tail.then(()=>this.delivery(req,parsed));this.tail=queued.catch(()=>{});return queued;
+  }
   // Read bounded request bodies before queueing; a slow upload must not block the company object.
   // Authorization is checked again after parsing and inside the serialized mutation stage.
   let parsed={};const path=new URL(req.url).pathname,method=req.method;
@@ -321,7 +371,12 @@ export class ErpEngine{
    }else try{if(path!=='/api/logout')parsed=await body(req,path==='/api/requests'?1500000:large?LIMITS.bodyBytes:upload?Discuss.LIMITS.bodyBytes:discussion&&method==='PATCH'&&path.startsWith('/api/discuss/profile/')?Discuss.LIMITS.profileBodyBytes:discussion?80*1024:LIMITS.authBytes)}
    catch(e){return fail([400,413,415].includes(e?.code)?e.code:400,e?.message||'Invalid request')}finally{if(bounded)this.largeReads--}
   }
-  const queued=this.tail.then(()=>this.handle(req,parsed));this.tail=queued.catch(()=>{});return queued;
+  const queued=this.tail.then(async()=>{
+   if(this.monthly.enabled&&method!=='GET'&&method!=='HEAD'&&!path.startsWith('/api/monthly-backup/')&&this.store.session(req)){
+    await this.monthly.beforeMutation();
+   }
+   return this.handle(req,parsed);
+  });this.tail=queued.catch(()=>{});return queued;
  }
  workspaceUser(user){
   if(!user)return user;
@@ -348,6 +403,12 @@ export class ErpEngine{
    const logged=u=>response(200,{user:publicUser(u)},{'Set-Cookie':cookie(S.newSession(u.username),SESSION_MS/1000)});
    const input=()=>parsed;
    const recheck=()=>{const fresh=S.session(req);if(!fresh)throw problem(401,'Session expired');return fresh.u};
+   if(route==='monthly-backup/status'&&method==='GET'){const denied=need('admin');return denied||response(200,this.monthly.status());}
+   if(['monthly-backup/configure','monthly-backup/activate','monthly-backup/deactivate','monthly-backup/release','monthly-backup/revoke'].includes(route)&&method==='POST'){
+    const denied=need('admin');if(denied)return denied;const admin=recheck();
+    const task=route.slice('monthly-backup/'.length);
+    return response(200,await this.monthly[task](parsed,admin.username));
+   }
    const zDraft=/^zatca\/preflight\/(so|direct)\/([A-Za-z0-9_.-]{1,200})$/.exec(route);
    if(zDraft&&method==='GET'){
     const denied=need();if(denied)return denied;
