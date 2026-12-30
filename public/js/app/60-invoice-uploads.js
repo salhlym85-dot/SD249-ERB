@@ -276,11 +276,14 @@ async function ivuBackup(button){
   button.disabled=true;const note=document.getElementById('ivuBackupNote'),say=t=>{if(note)note.textContent=t;};
   try{
     const {files}=await (await ivuCall('files/backup')).json(),list=files.filter(f=>f.available),parts=[],central=[];let at=0,n=0;
+    if(files.some(f=>!f.available))throw Error(ivuT('One or more attachments are missing. No ZIP was created. Repair the missing evidence first.','ملف مرفق أو أكثر مفقود؛ لم يتم إنشاء النسخة. أصلح الملفات المفقودة أولاً.'));
     if(!list.length)throw Error(ivuT('There are no attached files to back up yet.','لا توجد ملفات مرفقة لنسخها بعد.'));
     if(list.reduce((s,f)=>s+f.size,0)>3.9e9)throw Error(ivuT('The attached files are too large for one ZIP.','حجم الملفات المرفقة أكبر من ملف ZIP واحد.'));
     for(const f of list){
       say(`${++n} / ${list.length}`);
       const data=new Uint8Array(await (await ivuSteady(()=>ivuCall('files/item/'+encodeURIComponent(f.id)))).arrayBuffer());
+      const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',data))).map(b=>b.toString(16).padStart(2,'0')).join('');
+      if(data.length!==f.size||digest!==f.digest)throw Error(ivuT('Attachment verification failed; no ZIP was created.','فشل التحقق من المرفق؛ لم يتم إنشاء النسخة.'));
       const name=new TextEncoder().encode(f.digest+'__'+f.name),sum=ivuNum(ERPFileRules.crc32(data),4),size=ivuNum(data.length,4),z=k=>new Uint8Array(k);
       const meta=ivuJoin([ivuNum(20,2),ivuNum(0x800,2),z(2),z(2),ivuNum(0x21,2),sum,size,size,ivuNum(name.length,2),z(2)]);
       const head=ivuJoin([ivuNum(0x04034b50,4),meta,name]);
@@ -313,5 +316,59 @@ async function ivuRestore(input){
 }
 if(typeof companyArchiveCard==='function'){const base=companyArchiveCard;companyArchiveCard=function(){
   const html=base.apply(this,arguments);if(!html||!ivuOn())return html;
-  return html.replace(/<\/div>\s*$/,`<p class="muted">${esc(ivuT('Files attached to invoices, vendor bills, sales orders and purchase orders are saved separately from the JSON archive.','تُحفظ الملفات المرفقة بالفواتير وفواتير الموردين وأوامر البيع والشراء منفصلة عن أرشيف JSON.'))}</p><div class="actions"><button type="button" class="ghost" onclick="ivuBackup(this)">${esc(ivuT('Back up attached files (ZIP)','نسخ الملفات المرفقة احتياطيًا (ZIP)'))}</button><label>${esc(ivuT('Restore attached files','استعادة الملفات المرفقة'))} <input type="file" accept=".zip,application/zip" onchange="ivuRestore(this)"></label> <span class="muted" id="ivuBackupNote" role="status"></span></div></div>`);
+  return html.replace(/<\/div>\s*$/,`<p class="muted">${esc(ivuT('Legacy JSON and attachment ZIP are partial exports; they do not include all separate approval, fiscal or discussion records.','تصدير JSON وZIP القديم جزئي، ولا يتضمن كل سجلات الموافقات والفوترة الضريبية والمناقشات المحفوظة بشكل مستقل.'))}</p><div class="actions"><button type="button" class="ghost" onclick="ivuBackup(this)">${esc(ivuT('Export attached files (partial ZIP)','تصدير المرفقات (ZIP جزئي)'))}</button><label>${esc(ivuT('Restore attached files','استعادة الملفات المرفقة'))} <input type="file" accept=".zip,application/zip" onchange="ivuRestore(this)"></label> <span class="muted" id="ivuBackupNote" role="status"></span></div>${monthlyBackupPanel()}</div>`);
 };}
+
+/* Cloud capture is independent of the desktop, delivery needs the local runner. */
+function monthlyBackupPanel(){
+ setTimeout(()=>{const b=document.querySelector('[data-monthly-status-button]');if(b&&!b.dataset.checked){b.dataset.checked='1';monthlyBackupRefresh(b);}},0);
+ return `<section class="card"><h4>${esc(ivuT('Monthly encrypted backup','النسخ الاحتياطي الشهري المشفر'))}</h4><p class="muted">${esc(ivuT('The server captures at the Saudi month-end. Your Windows recipient saves and verifies the encrypted package after reconnecting.','يلتقط الخادم النسخة في نهاية الشهر بتوقيت السعودية. يتولى جهاز ويندوز حفظ النسخة المشفرة والتحقق منها بعد الاتصال.'))}</p><button class="ghost" type="button" data-monthly-status-button onclick="monthlyBackupRefresh(this)">${esc(ivuT('Check monthly backup status','فحص حالة النسخ الشهري'))}</button><div data-monthly-backup-output aria-live="polite"></div></section>`;
+}
+async function monthlyBackupCall(path,data){
+ const r=await fetch('api/monthly-backup/'+path,{method:data?'POST':'GET',credentials:'same-origin',cache:'no-store',headers:{'X-ERP':'1','Content-Type':'application/json'},...(data?{body:JSON.stringify(data)}:{})});
+ const result=await r.json();if(!r.ok)throw Error(result.error||ivuT('Monthly backup unavailable','النسخ الشهري غير متاح'));return result;
+}
+async function monthlyBackupRefresh(button){
+ const out=button.closest('section')?.querySelector('[data-monthly-backup-output]');if(!out||button.disabled)return;
+ button.disabled=true;out.textContent=ivuT('Checking…','جارٍ التحقق…');
+ try{
+  const status=await monthlyBackupCall('status');
+  if(!status.featureEnabled){
+   out.textContent=ivuT('Activation is blocked pending verified recovery setup. Keep a separate company backup.','التفعيل محظور إلى حين استكمال إعداد الاستعادة والتحقق منه. احتفظ بنسخة مستقلة من بيانات الشركة.');
+   if(status.storageWarning){const p=document.createElement('p');p.className='error';p.textContent=ivuT('Review free-hosting storage capacity before activating.','راجع سعة الاستضافة المجانية قبل التفعيل.');out.append(p);}
+   if(Number.isFinite(status.storageBytes)){const p=document.createElement('p');p.textContent=ivuT('Server storage used','مساحة الخادم المستخدمة')+': '+(status.storageBytes/1048576).toFixed(1)+' MiB';out.append(p);}
+   return;
+  }
+  const names={NOT_CONFIGURED:['Not configured','غير مهيأة'],AWAITING_LOCAL_PROOF:['Awaiting local folder verification','بانتظار التحقق من مجلد الحفظ'],RECIPIENT_VERIFIED:['Recipient verified','تم التحقق من جهاز الاستلام'],SCHEDULED:['Scheduled','مجدولة'],MISSED_CUTOFF:['Missed month-end checkpoint','فات موعد النسخة الشهرية'],PAUSED:['Paused','متوقفة'],RECIPIENT_REVOKED:['Recipient access revoked','تم إلغاء صلاحية جهاز الاستلام'],CAPTURED_PENDING_DELIVERY:['Captured; awaiting delivery','تم التقاط النسخة بانتظار التسليم'],CAPTURE_FAILED:['Capture failed — action required','فشل التقاط النسخة — يلزم التدخل']};
+  const label=names[status.status]||['Unknown status','حالة غير معروفة'];
+  out.innerHTML=`<p><strong>${esc(ivuT(...label))}</strong> · ${esc(ivuT('Pending delivery','بانتظار التسليم'))}: <bdi>${Number(status.pendingDelivery)||0}</bdi></p>
+  ${status.overdue?`<p class="error">${esc(ivuT('Monthly checkpoint overdue. Review backup immediately.','تأخرت النسخة الشهرية. راجع النسخ الاحتياطي فورًا.'))}</p>`:''}
+  ${status.missedMonths?.length?`<p class="error">${esc(ivuT('Missed historical cutoffs; late capture is not an exact historical backup.','فاتت مواعيد نسخ شهرية سابقة؛ النسخة المتأخرة ليست نسخة مطابقة لتلك التواريخ.'))} <bdi>${esc(status.missedMonths.map(x=>x.month).join(', '))}</bdi></p>`:''}
+  ${status.recipientFailures?.length?`<p class="error">${esc(ivuT('Verified recipient reported missing/corrupt local package. Review retained copies.','أبلغ جهاز الاستلام عن نسخة محلية مفقودة أو تالفة. راجع النسخ المحفوظة.'))} <bdi>${esc(status.recipientFailures.map(x=>x.month).join(', '))}</bdi></p>`:''}
+  ${status.pendingDeliveryOverdue?`<p class="error">${esc(ivuT('A captured package remains undelivered. Reconnect the recipient computer.','نسخة محفوظة على الخادم لم تُسلّم بعد. أعد توصيل جهاز الاستلام.'))}</p>`:''}
+  ${status.storageWarning?`<p class="error">${esc(ivuT('Storage approaching the free-hosting safety ceiling. Review retention and verified external copies before activation or capture.','تقترب المساحة من الحد الآمن للاستضافة المجانية. راجع سياسة الاحتفاظ والنسخ الخارجية قبل التفعيل أو النسخ.'))}</p>`:''}
+  ${status.error?`<p class="error"><bdi>${esc(status.error)}</bdi></p>`:''}
+  <p>${esc(ivuT('Next cutoff (Saudi Arabia)','الموعد القادم بتوقيت السعودية'))}: <bdi>${esc(status.nextCutoff?new Date(status.nextCutoff).toLocaleString('en-GB',{timeZone:'Asia/Riyadh'}):'—')}</bdi></p>
+  <p>${esc(ivuT('Server storage used / safety ceiling','مساحة الخادم المستخدمة / الحد الآمن'))}: <bdi>${status.storageBytes===null?'—':(status.storageBytes/1048576).toFixed(1)} / ${(status.storageSafetyCeilingBytes/1048576).toFixed(0)} MiB</bdi></p>
+  <p class="muted">${esc(ivuT('Credential vault recovery and live restore are not verified by this package. Stored data and report configuration are preserved; derived reports are regenerated.','استعادة خزنة المفاتيح والاستعادة الحية غير مثبتتين بهذه النسخة. تحفظ البيانات المخزنة وإعدادات التقارير، وتُعاد التقارير المشتقة من البيانات.'))}</p>`;
+  if(status.packages?.length){const list=document.createElement('ul');for(const p of status.packages){const item=document.createElement('li');item.textContent=p.month+' · '+ivuT('Revision','الإصدار')+' '+p.revision+' · '+(p.verified_at?ivuT('Recipient reports verified encrypted content','أبلغ جهاز الاستلام عن تحقق المحتوى المشفر'):ivuT('Awaiting folder delivery','بانتظار الحفظ بالمجلد'))+' · '+new Date(p.captured_at).toLocaleString('en-GB',{timeZone:'Asia/Riyadh'});if(p.released_at){item.append(document.createTextNode(' · '+ivuT('Temporary server copy released','حُررت النسخة المؤقتة من الخادم')));}
+    else if(p.verified_at&&p.receipt_hash){const release=document.createElement('button');release.type='button';release.className='ghost';release.textContent=ivuT('Release server copy','تحرير النسخة المؤقتة من الخادم');
+     release.onclick=async()=>{if(!confirm(ivuT('Confirm you independently verified TWO separate external copies. The temporary server copy will no longer be downloadable.','أكد أنك تحققت من نسختين خارجيتين مستقلتين. لن تبقى النسخة المؤقتة قابلة للتنزيل من الخادم.')))return;
+      const code='RELEASE SERVER COPY '+p.month;
+      if(prompt(ivuT('Type this exact confirmation: ','اكتب عبارة التأكيد التالية كما هي: ')+code)!==code)return;
+      try{await monthlyBackupCall('release',{month:p.month,manifestHash:p.manifest_hash,receiptHash:p.receipt_hash,twoIndependentCopies:true,confirm:code});await monthlyBackupRefresh(button);}catch(err){toast(err.message,true);}};
+     item.append(release);}
+    list.append(item);}out.append(list);}
+  if(!status.active&&!status.recipientVerified){
+   const form=document.createElement('form');form.innerHTML=`<label>${esc(ivuT('Public enrollment JSON from Windows runner','ملف التهيئة العام JSON من برنامج ويندوز'))}<textarea required rows="4"></textarea></label><button type="submit">${esc(ivuT('Register recipient','تسجيل جهاز الاستلام'))}</button>`;
+   form.onsubmit=async e=>{e.preventDefault();try{const config=JSON.parse(form.querySelector('textarea').value);await monthlyBackupCall('configure',{publicKey:config.publicKey,tokenHash:config.tokenHash,confirm:'CONFIGURE MONTHLY BACKUP'});await monthlyBackupRefresh(button);}catch(err){toast(err.message,true);}};out.append(form);
+  }
+  if(status.recipientVerified){const b=document.createElement('button');b.type='button';b.textContent=status.active?ivuT('Pause future captures','إيقاف النسخ القادمة مؤقتًا'):ivuT('Activate monthly capture','تفعيل النسخ الشهري');
+   b.onclick=async()=>{if(!confirm(status.active?ivuT('Pause future captures? Existing evidence is retained.','إيقاف النسخ القادمة فقط؟ تبقى الأدلة السابقة محفوظة.'):ivuT('Activate server capture after the recipient folder was checked?','تفعيل نسخة الخادم الشهرية بعد التحقق من مجلد الاستلام؟')))return;
+    try{await monthlyBackupCall(status.active?'deactivate':'activate',{confirm:status.active?'DEACTIVATE MONTHLY BACKUP':'ACTIVATE MONTHLY BACKUP'});await monthlyBackupRefresh(button);}catch(err){toast(err.message,true);}};out.append(b);
+   const revoke=document.createElement('button');revoke.type='button';revoke.className='ghost';revoke.textContent=ivuT('Revoke recipient access','إلغاء صلاحية جهاز الاستلام');
+   revoke.onclick=async()=>{if(!confirm(ivuT('Revoke the device token and pause future capture? Existing backups remain.','إلغاء رمز الجهاز وإيقاف النسخ القادمة؟ تبقى النسخ السابقة محفوظة.')))return;try{await monthlyBackupCall('revoke',{confirm:'REVOKE RECIPIENT ACCESS'});await monthlyBackupRefresh(button);}catch(err){toast(err.message,true);}};out.append(revoke);
+  }
+ }catch(e){out.textContent=ivuT('Monthly backup status is unavailable.','حالة النسخ الشهري غير متاحة.');}
+ finally{button.disabled=false;}
+}

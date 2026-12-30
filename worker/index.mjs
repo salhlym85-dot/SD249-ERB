@@ -28,6 +28,7 @@ export class ErpCompany extends DurableObject {
   });
   return this.engine.fetch(request);
  }
+ async alarm(){return this.engine.alarm();}
  webSocketMessage(ws,text){this.engine.live.message(this.wrap(ws),text)}
  webSocketClose(ws){this.closing=ws;try{this.engine.live.closed(ws.deserializeAttachment())}finally{this.closing=null}}
  webSocketError(ws){this.webSocketClose(ws)}
