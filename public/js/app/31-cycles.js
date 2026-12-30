@@ -86,7 +86,7 @@ function cyBar(k,current){
  const pending=cyApprovalCount();
  return `<section class="cy-shell" aria-label="${esc(cyT(c.en,c.ar))}">
   <div class="cy-head"><div><span class="cy-kicker">${esc(cyT('Cycle','الدورة'))}</span><h2 class="cy-title">${esc(cyT(c.en,c.ar))}</h2><p class="cy-intro">${esc(cyT(...c.intro))}</p></div>
-   <div class="cy-tools">${k!=='approvals'&&canView('apflow')?`<button type="button" class="ghost" onclick="cyGo('apflow','approvals')">${esc(cyT('Approvals','الاعتمادات'))}${pending?` <b class="cy-badge">${pending}</b>`:''}</button>`:''}${window.ERPCloud?.active&&typeof openRequests==='function'&&['payments','expenses','purchase'].includes(k)?`<button type="button" class="ghost" onclick="openRequests()">${esc(cyT('Payment requests (PRF)','طلبات الدفع'))}</button>`:''}</div></div>
+   <div class="cy-tools">${!['approvals','purchase'].includes(k)&&canView('apflow')?`<button type="button" class="ghost" onclick="cyGo('apflow','approvals')">${esc(cyT('Approvals','الاعتمادات'))}${pending?` <b class="cy-badge">${pending}</b>`:''}</button>`:''}${window.ERPCloud?.active&&typeof openRequests==='function'&&['payments','expenses'].includes(k)?`<button type="button" class="ghost" onclick="openRequests()">${esc(cyT('Payment requests (PRF)','طلبات الدفع'))}</button>`:''}</div></div>
   ${stages.length?`<ol class="cy-flow">${step(c.flow,cyT('Overview','نظرة عامة'),null)}${stages.map(([v,en,ar])=>step(v,cyT(en,ar),cyOpen[v]?cyOpen[v]().length:null)).join('')}</ol>`:''}
  </section>`;
 }
@@ -171,14 +171,7 @@ function vPurchaseFlow(){
  const reqs=cyOpen.prf().slice().reverse().map(r=>({cells:[r.no,r.date,r.requestedBy||'',r.purpose||'',r.status],
   html:[`<b>${esc(r.no)}</b><small>${esc(r.date||'')}</small>`,esc(r.requestedBy||'—'),esc(r.purpose||'—'),`<span class="pill ${r.status==='approved'?'paid':r.status==='submitted'?'partial':'open'}">${esc(cyT({draft:'Draft',submitted:'Waiting approval',approved:'Approved'}[r.status]||r.status,{draft:'مسودة',submitted:'بانتظار الاعتماد',approved:'معتمد'}[r.status]||r.status))}</span>`,
    r.status==='approved'?cyStep(cyT('RFQ / purchase order','طلب عرض / أمر شراء'),'prf',k,'go'):r.status==='submitted'?cyStep(cyT('Approve','اعتماد'),'apflow','approvals'):cyStep(cyT('Submit','إرسال'),'prf',k)]}));
- const payable=cyArr('bills').reduce((n,b)=>n+cyBillOut(b),0);
- return `<div class="card cy-card">${cyKpis([
-  [cyT('Open purchase requests','طلبات شراء مفتوحة'),cyOpen.prf().length,'','prf',k],
-  [cyT('POs to approve','أوامر بانتظار الاعتماد'),cyOpen.po().length,'','po',k],
-  [cyT('To receive','بانتظار الاستلام'),cyOpen.grn().length,'','grn',k],
-  [cyT('Ready to bill','جاهز للفوترة'),cyOpen.tobill().length,'','tobill',k],
-  [cyT('To pay','بانتظار السداد'),cyOpen.bill().length,cyMoney(payable)+' SAR','payout',k]])}</div>
- <div class="card cy-card"><div class="cy-cardhead"><h3>${esc(cyT('Purchase orders and where each one stands','أوامر الشراء ومرحلة كل أمر'))}</h3>${cyFilterTabs('purchase',filter)}</div>
+ return `<div class="card cy-card"><div class="cy-cardhead"><h3>${esc(cyT('Purchase orders and where each one stands','أوامر الشراء ومرحلة كل أمر'))}</h3>${cyFilterTabs('purchase',filter)}</div>
  ${cyTable('purchase-orders',[cyT('PO','أمر الشراء'),cyT('Supplier','المورد'),cyT('Request','الطلب'),cyT('RFQ','طلب العرض'),cyT('Received','الاستلام'),cyT('PO total','قيمة الأمر'),cyT('Billed','المفوتر'),cyT('Paid','المسدد'),cyT('Due','المستحق'),cyT('Next step','الخطوة التالية')],shown,cyT('No purchase orders in this view','لا توجد أوامر شراء'))}</div>
  <div class="card cy-card"><h3>${esc(cyT('Purchase requests not yet ordered','طلبات شراء لم تتحول لأوامر'))}</h3>${cyTable('purchase-requests',[cyT('Request','الطلب'),cyT('Requested by','مقدم الطلب'),cyT('Purpose','الغرض'),cyT('Status','الحالة'),cyT('Next step','الخطوة التالية')],reqs,cyT('No open purchase requests','لا توجد طلبات مفتوحة'))}</div>`;
 }

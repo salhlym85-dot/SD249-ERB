@@ -111,7 +111,7 @@ const divisionLabel=d=>typeof ERPDivision!=='undefined'?ERPDivision.label(d):(d|
 function vReportsHub(kind){
   const o=rpPeriod(kind),rows=rpRows(kind),total=rows.reduce((s,r)=>s+r.net,0);
   const groups=kind==='sales'?[['customer','Customer'],['product','Product'],['salesperson','Salesperson'],['division','Division'],['month','Month']]:[['supplier','Supplier'],['account','Expense account'],['division','Division'],['month','Month']];
-  const links=kind==='sales'?[['arg','Receivables ageing'],['stm','Customer statements'],['balconf','Balance confirmations']]:[['apg','Payables ageing'],['stm','Supplier statements'],['tobill','Pending Supplier Bills']];
+  const links=kind==='sales'?[['arg','Receivables ageing'],['stm','Customer statements'],['balconf','Balance confirmations']]:[['apg','Payables ageing'],['stm','Supplier statements']];
   const title=kind==='sales'?'Sales Reports':'Purchase Reports';
   return `<div class="pagehead"><h2>${ERPText.markupLabel(title)}</h2></div>
   <div class="card"><div class="bar">
