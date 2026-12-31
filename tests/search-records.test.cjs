@@ -48,7 +48,7 @@ const password='UI-test-Sumou-2026';let n=0;const ok=m=>console.log('PASS '+(++n
  }
  await p.evaluate(()=>{const b=S.bills[0];S.invoices=[{...b,id:'INV-1',no:'INV-1',customerId:'c1',supplierId:undefined}];S.creditNotes=[{...b,id:'CN-1',no:'CN-1',customerId:'c1',supplierId:undefined}];
   S.payments.push({id:'PAY-1',no:'PAY-1',kind:'out',date:today(),partnerId:'s1',amount:700,account:'1100',allocations:[]});invalidateCommandIndex();});
- for(const [q,route] of [['INV-1','inv'],['CN-1','inv'],['PAY-1','payout'],['JE-T3','je']]){
+ for(const [q,route] of [['INV-1','inv'],['CN-1','cnl'],['PAY-1','payout'],['JE-T3','je']]){
   await p.evaluate(()=>{go('dash');stOpenCommand();});await p.fill('#stCommandInput',q);await p.press('#stCommandInput','Enter');
   const got=await p.evaluate(()=>({view,text:document.querySelector('#app').innerText}));
   assert.equal(got.view,route,q);assert.match(got.text,/\d+ \/ \d+/,q+' record window');assert.ok(got.text.includes(q),q+' shown');
