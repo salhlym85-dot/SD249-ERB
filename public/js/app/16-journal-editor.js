@@ -503,7 +503,7 @@ function vSet(){
       ${f('bankAccNo','Bank account number',bk.accNo)}
       ${f('bankName','Bank name',bk.bank)}
       ${f('bankIban','IBAN',bk.iban,'maxlength="34"')}
-      ${[2,3].map(n=>{const b=(c.banks||[])[n-2]||{};return f('bankAccName'+n,`Bank ${n}: account name`,b.accName)+f('bankAccNo'+n,`Bank ${n}: account number`,b.accNo)+f('bankName'+n,`Bank ${n}: bank name`,b.bank)+f('bankIban'+n,`Bank ${n}: IBAN`,b.iban,'maxlength="34"');}).join('')}
+      ${[2,3].map(n=>{const b=(c.banks||[])[n-2]||{},ar=document.documentElement?.lang==='ar',l=(en,a)=>ar?`البنك ${n}: ${a}`:`Bank ${n}: ${en}`;return f('bankAccName'+n,l('account name','اسم الحساب'),b.accName)+f('bankAccNo'+n,l('account number','رقم الحساب'),b.accNo)+f('bankName'+n,l('bank name','اسم البنك'),b.bank)+f('bankIban'+n,l('IBAN','رقم الآيبان'),b.iban,'maxlength="34"');}).join('')}
       <label>${document.documentElement?.lang==='ar'?'الحساب الافتراضي للفواتير':'Default bank for invoices'}<select name="defaultBank">${[1,2,3].map(n=>`<option value="${n}"${String(c.defaultBank||'1')===String(n)?' selected':''}>${document.documentElement?.lang==='ar'?'بنك':'Bank'} ${n}</option>`).join('')}</select></label>
       <label>${ERPText.markupLabel("Fiscal year start (Gregorian)")}<input type="date" name="fyStart" value="${S.fyStart}" ${erpModuleWrite('accounting')?'':'disabled'}></label>
       <label>${ERPText.markupLabel("Fiscal year end (Gregorian)")}<input type="date" name="fyEnd" value="${S.fyEnd||''}" ${erpModuleWrite('accounting')?'':'disabled'}></label>
