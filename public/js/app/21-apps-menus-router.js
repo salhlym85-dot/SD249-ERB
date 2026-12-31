@@ -191,30 +191,60 @@ function buildCommandIndex(){
   routes.forEach(([label,v,ic,side])=>add('Menus & actions',ERPText.text(label),ERPText.text('Open workspace'),v,ic,side));
   (S.customers||[]).forEach(x=>add('Contacts',x.name||x.code||'Customer',x.phone||x.vatNo||'Customer', 'parties','♙','cust'));
   (S.suppliers||[]).forEach(x=>add('Contacts',x.name||x.code||'Supplier',x.phone||x.vatNo||'Supplier','parties','♙','sup'));
-  (S.invoices||[]).forEach(x=>add('Customer invoices',x.no||x.number||'Invoice',`${x.customer||x.party||''} · ${x.date||''}`,'inv','▤'));
-  (S.bills||[]).forEach(x=>add('Vendor bills',x.no||x.number||'Bill',`${x.supplier||x.party||''} · ${x.date||''}`,'bill','▧'));
-  (S.journal||[]).forEach(x=>add('Journal entries',x.id||x.no||'Journal entry',`${x.date||''} · ${x.memo||''}`,'je','≡'));
-  return out.filter(x=>canView(x.viewName)).map(x=>({...x,searchText:(x.label+' '+x.meta+' '+x.group).toLowerCase()}));
+  // Every document: found by its numbers, party, project or amount; a click opens that record (owner, 1 Jan 2027).
+  const ar=ERPText.language==='ar';
+  const project=x=>(S.projects||[]).find(p=>p.id===x.projectId)?.name||'';
+  const doc=(en,arName,kind,x,icon,amount,extra=[])=>{
+    const viewName=kind==='payin'||kind==='payout'?kind:kind==='cn'?'inv':kind;
+    const party=x.kind==='out'||x.supplierId?supName(x.supplierId||x.partnerId):custName(x.customerId||x.partnerId);
+    const money=Number.isFinite(Number(amount))&&amount!==''&&amount!=null?Number(amount):null;
+    const no=String(x.no||x.id||''),refs=[x.custPoNo,x.cpoNo,x.supplierInvNo,x.soNo,x.poNo,x.requestNo,...extra].filter(Boolean);
+    out.push({group:ar?arName:en,label:no,meta:[party||x.memo,refs[0],x.date,money===null?'':fmt(money)].filter(Boolean).join(' · '),viewName,icon,kind,id:x.id,
+      searchText:stSearchText([en,arName,no,party,...refs,x.date,project(x),x.memo,x.subject,money===null?'':money.toFixed(2)].join(' '))});
+  };
+  const newest=list=>[...(list||[])].reverse();
+  newest(S.quotations).forEach(x=>doc('Quotations','عروض الأسعار','qt',x,'◇',x.total));
+  newest(S.customerPos).forEach(x=>doc('Customer POs','أوامر شراء العملاء','cpo',x,'▣',x.total));
+  newest(S.salesOrders).forEach(x=>doc('Sales orders','أوامر البيع','so',x,'▣',x.total));
+  newest(S.invoices).forEach(x=>doc('Customer invoices','فواتير العملاء','inv',x,'▤',x.total));
+  newest(S.creditNotes).forEach(x=>doc('Credit notes','إشعارات دائنة','cn',x,'▤',x.total));
+  newest(S.purchaseOrders).forEach(x=>doc('Purchase orders','أوامر الشراء','po',x,'▣',x.total));
+  newest(S.bills).forEach(x=>doc('Vendor bills','فواتير الموردين','bill',x,'▧',x.total));
+  newest(S.payments).forEach(x=>doc(x.kind==='out'?'Payments':'Receipts',x.kind==='out'?'سندات الصرف':'سندات القبض',x.kind==='out'?'payout':'payin',x,'⇄',x.amount,[...(x.allocations||[]),...(x.links||[])].map(l=>l.docNo)));
+  newest(S.journal).forEach(x=>doc('Journal entries','قيود اليومية','je',x,'≡',(x.lines||[]).reduce((t,l)=>t+Number(l.debit||0),0)));
+  return out.filter(x=>canView(x.viewName)).map(x=>({...x,searchText:x.searchText||stSearchText(x.label+' '+x.meta+' '+x.group)}));
 }
+// Commas are dropped on both sides, so 12,500 and 12500 find the same amount.
+function stSearchText(v){return String(v||'').toLowerCase().replace(/(\d),(?=\d{3})/g,'$1');}
+// Every typed word must match. An exact number comes first; each type shows a few, so one type cannot hide the others.
 function stCommandItems(query){
-  const q=String(query||'').trim().toLowerCase();
+  const q=stSearchText(query).trim();
   const index=commandIndex||=buildCommandIndex();
   if(!q)return index.slice(0,18);
-  const matches=[];
+  const words=q.split(/\s+/),groups=new Map();
   for(const item of index){
-    if(item.searchText.includes(q))matches.push(item);
-    if(matches.length===35)break;
+    if(!words.every(w=>item.searchText.includes(w)))continue;
+    let list=groups.get(item.group);if(!list)groups.set(item.group,list=[]);
+    list.push(item);
   }
-  return matches;
+  const exact=x=>String(x.label).toLowerCase()===q?0:1,max=groups.size>1?6:35;
+  return [...groups.values()].map(list=>{list.sort((a,b)=>exact(a)-exact(b));const shown=list.slice(0,max);shown[shown.length-1]={...shown[shown.length-1],more:list.length-shown.length};return shown;})
+    .sort((a,b)=>exact(a[0])-exact(b[0])).flat();
 }
 function stRenderCommand(q){
   const root=document.getElementById('stCommandResults'); if(!root)return;
   const items=stCommandItems(q); window._stCmdItems=items; if(!items.length){root.innerHTML=("<div class=\"st-cmd-empty\">"+ERPText.markupLabel("No matching menus or records found.")+"</div>");return;}
-  let last='';root.innerHTML=items.map((x,i)=>`${x.group!==last?(last=x.group,`<div class="st-cmd-group">${esc(x.group)}</div>`):''}<button class="st-cmd-item" onclick="stChooseCommand(${i})"><span class="st-cmd-icon">${x.icon}</span><span>${esc(x.label)}</span><span class="st-cmd-meta">${esc(x.meta)}</span></button>`).join('');
+  let last='';root.innerHTML=items.map((x,i)=>`${x.group!==last?(last=x.group,`<div class="st-cmd-group">${esc(x.group)}</div>`):''}<button class="st-cmd-item" onclick="stChooseCommand(${i})"><span class="st-cmd-icon">${x.icon}</span><span>${esc(x.label)}</span><span class="st-cmd-meta">${esc(x.meta)}</span></button>${x.more?`<div class="st-cmd-empty">${ERPText.language==='ar'?`و${x.more} أخرى، اكتب المزيد للتضييق`:`+${x.more} more, type more to narrow`}</div>`:''}`).join('');
 }
 function stOpenCommand(){const el=document.getElementById('stCommand');if(!el)return;invalidateCommandIndex();el.classList.add('open');const inp=document.getElementById('stCommandInput');inp.value='';stRenderCommand('');setTimeout(()=>inp.focus(),20);}
 function stCloseCommand(){invalidateCommandIndex();window._stCmdItems=[];document.getElementById('stCommand')?.classList.remove('open');}
-function stChooseCommand(i){const x=(window._stCmdItems||[])[i];if(!x)return;stCloseCommand();if(x.side)ui.partyAsk=x.side;go(x.viewName,x.side==='sup'?'purchase':ERPAccess.routeMap[x.viewName]||'sales');}
+function stChooseCommand(i){const x=(window._stCmdItems||[])[i];if(!x)return;stCloseCommand();if(x.kind)return stOpenRecord(x.kind,x.id);if(x.side)ui.partyAsk=x.side;go(x.viewName,x.side==='sup'?'purchase':ERPAccess.routeMap[x.viewName]||'sales');}
+// Opens the document itself, using the same window its own list opens.
+function stOpenRecord(kind,id){
+  if(ledgerRegisters[kind])return kind==='po'?(go('po','purchase'),view==='po'&&poOpen(id)):regOpen(kind,id,[]);
+  go(kind,'sales');if(view!==kind)return;
+  if(kind==='so')soOpen(id);else avOpen(kind,id);
+}
 document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();stOpenCommand();}if(e.key==='Escape')stCloseCommand();});
 document.addEventListener('input',e=>{if(e.target&&e.target.id==='stCommandInput')stRenderCommand(e.target.value);});
 
