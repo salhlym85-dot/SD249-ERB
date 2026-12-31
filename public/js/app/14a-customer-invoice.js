@@ -286,7 +286,7 @@ html,body{margin:0;padding:0;background:white;direction:ltr}
     // The sales order's type decides the document. Only an invoice without an order goes by its lines.
     if(so)type=wfOrderType(so);
     const unitLines=type!=='rental'||!allHours;
-    const bank=seller.bank||bankOf(),buyer=d.buyer||{};
+    const bank=docBank(seller),buyer=d.buyer||{};
     const c=(S.customers||[]).find(x=>x.id===d.customerId)||{};
     const docs=(key,ids,kind)=>(S[key]||[]).filter(x=>(ids||[]).includes(x.id)||(d.fulfillment||[]).some(a=>a.kind===kind&&a.id===x.id));
     const notes=docs('deliveryNotes',d.dnIds,'dn'),sheets=docs('customerTimesheets',d.timesheetIds,'cts');

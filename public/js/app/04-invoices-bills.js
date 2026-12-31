@@ -138,7 +138,7 @@ function createInvoiceCore(d){
   const irn=je.id;
   const stockMoveIds=applyInvoiceStock(stockIssues,d.date,irn);
   const doc=finalizeDoc({kind:'INV',subtype,irn,uuid:newUuid(),icv:S.icv+1,pih:S.lastHash,
-    issueDate:d.date,issueTime:nowTime(),seller:{...S.company},
+    issueDate:d.date,issueTime:nowTime(),seller:invoiceSeller(d.bankId),
     buyer:{name:buyer.name,nameAr:buyer.nameAr||'',vat:buyer.vatNo||'',city:buyer.city||''},
     lines:c.rows,net:c.net,vat:c.vat,total:c.total,byCat:c.byCat,ret,retPct});
   const inv={...doc,id:irn,no:irn,date:d.date,due:wfDue(d.date,so.payTerms,buyer.terms),customerId:buyer.id,
