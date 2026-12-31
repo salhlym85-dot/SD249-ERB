@@ -25,7 +25,21 @@ function dpParts(kind,r){
 const BANK_DEFAULT={accName:'',accNo:'',bank:'',iban:''};
 const INV_NOTE_EN='Note: After submission of Invoice if any errors, please inform within 7 days. Hence, error will not be considered. Kindly send payment confirmation to the company’s designated contact.';
 const INV_NOTE_AR='يرجى إبلاغنا بأي خطأ خلال سبعة أيام من استلام الفاتورة وإرسال إشعار السداد إلى جهة الاتصال المعتمدة لدى الشركة.';
-function bankOf(){return {...BANK_DEFAULT,...(S.company?.bank||{})};}
+// Up to three company accounts: company.bank is Bank 1, company.banks holds Banks 2 and 3.
+function bankSlots(){const c=S.company||{};return [c.bank,(c.banks||[])[0],(c.banks||[])[1]].map((b,i)=>({slot:String(i+1),...BANK_DEFAULT,...(b||{})})).filter(b=>b.bank||b.iban||b.accNo||b.accName);}
+// The chosen account, else the default one set in Settings, else the first that is filled in.
+function bankOf(slot){const all=bankSlots(),b=all.find(x=>x.slot===String(slot||''))||all.find(x=>x.slot===String(S.company?.defaultBank||'1'))||all[0];if(!b)return {...BANK_DEFAULT};const {slot:_,...out}=b;return out;}
+// The seller details kept on a sales invoice: only the account that prints on it.
+function invoiceSeller(slot){const {banks,defaultBank,...c}=S.company||{};return bankSlots().length?{...c,bank:bankOf(slot)}:{...c};}
+// A document that froze its own account prints that one; live company details print the current default.
+function docBank(seller){return seller&&seller.bank&&!('banks' in seller)&&!('defaultBank' in seller)?{...BANK_DEFAULT,...seller.bank}:bankOf();}
+function bankSlotDefault(){const all=bankSlots(),d=String(S.company?.defaultBank||'1');return (all.find(x=>x.slot===d)||all[0])?.slot||'';}
+// Shown on the invoice forms only when there is more than one account to choose from.
+function bankSelectField(){
+  const all=bankSlots();if(all.length<2)return '';
+  const ar=document.documentElement?.lang==='ar',def=bankSlotDefault();
+  return `<label>${ar?'الحساب البنكي في الفاتورة':'Bank account on invoice'}<select name="bankId">${all.map(b=>`<option value="${b.slot}"${b.slot===def?' selected':''}>${esc([b.bank||(ar?'بنك ':'Bank ')+b.slot,b.iban?'…'+b.iban.slice(-4):b.accNo].filter(Boolean).join(' · '))}</option>`).join('')}</select></label>`;
+}
 function invPartyCell(p){p=p||{};return `<div class="nm">${esc(p.name||'—')}</div>${p.nameAr?`<div dir="rtl" style="text-align:left">${esc(p.nameAr)}</div>`:''}${p.address?`<div>${esc(p.address).replace(/\n/g,'<br>')}</div>`:''}${p.city?`<div>${esc(p.city)}</div>`:''}${p.vatNo?`<div dir="ltr">${p.bilingual?'VAT | الرقم الضريبي':ERPText.text("VAT")} : ${esc(p.vatNo)}</div>`:''}`;}
 function invSellerCell(c){c=c||{};const addr=`${c.street||''} ${c.city||''}${c.postal?'-'+c.postal:''}`.trim();return `<div class="nm">${esc(c.nameEn||'')}</div>${c.nameAr?`<div dir="rtl" style="text-align:left">${esc(c.nameAr)}</div>`:''}${c.crn?`<div>C.R : ${esc(c.crn)}</div>`:''}${c.vatNo?`<div>VAT : ${esc(c.vatNo)}</div>`:''}${addr?`<div>${esc(addr)}</div>`:''}${c.phone?`<div>${esc(c.phone)}</div>`:''}`;}
 function invSellerCellCompact(c){c=c||{};return `<div class="nm">${esc(c.nameEn||'')}</div>${c.nameAr?`<div dir="rtl" style="text-align:left">${esc(c.nameAr)}</div>`:''}${c.vatNo?`<div>VAT : ${esc(c.vatNo)}</div>`:''}`;}
@@ -68,7 +82,7 @@ function invPrintHtml(o){
   const payable=(o.total||0)-(o.ret||0);
   const wordsRow=o.words?`<tr class="words"><td colspan="9"><b>Amount in words:</b> ${esc(amountWordsEN(payable))}<br><span dir="rtl"><b>المبلغ بالكلمات:</b> ${esc(amountWordsAR(payable))}</span></td></tr>`:'';
   const items=`${sec('ITEMS &amp; AMOUNTS')}<table class="tbl items"><thead><tr><th class="c">#</th><th>DESCRIPTION | الوصف</th><th class="c">${bl('UOM','الوحدة')}</th><th class="c">${bl('QTY','الكمية')}</th><th class="r">${bl('UNIT PRICE','سعر الوحدة')}</th><th class="r">${bl('AMOUNT','المبلغ')}</th><th class="c">${bl('VAT %','نسبة الضريبة')}</th><th class="r">${bl('VAT','قيمة الضريبة')}</th><th class="r">${bl('TOTAL','الإجمالي')}</th></tr></thead><tbody>${rows}${tot}${wordsRow}</tbody></table>`;
-  const b=bankOf();
+  const b=docBank(o.seller);
   const bank=o.bank&&Object.values(b).some(Boolean)?`${sec('PAYMENT &amp; BANK DETAILS')}<table class="tbl"><thead><tr><th>${bl('ACCOUNT NAME','اسم الحساب')}</th><th>${bl('ACCOUNT NUMBER','رقم الحساب')}</th><th>${bl('BANK NAME','اسم البنك')}</th><th>${bl('IBAN','رقم الآيبان')}</th></tr></thead><tbody><tr><td>${esc(b.accName)}</td><td>${esc(b.accNo)}</td><td>${esc(b.bank)}</td><td>${esc(b.iban)}</td></tr></tbody></table>`:'';
   const notes=o.note?`${sec('NOTES')}<table class="notes${o.compactNote?' sm':''}"><tr><td>${esc(INV_NOTE_EN)}</td><td dir="rtl">${esc(INV_NOTE_AR)}</td></tr></table>`:'';
   const sign=o.sign?(o.signStamp?`<div class="sigstamp"><div class="sb"><div class="t">${bl('Authorized Signature','التوقيع المعتمد')}</div><div class="row"><div class="sigl"></div><div class="stp">${bl('Company stamp','ختم الشركة')}</div></div></div><div class="sb"><div class="t">${bl('Receiver Signature','توقيع المستلم')}</div><div class="row"><div class="sigl"></div><div class="stp">${bl('Receiver stamp','ختم المستلم')}</div></div></div></div>`:`<div class="sig"><span>Authorized Signature: ______________________</span><span>Receiver Signature: ______________________</span></div>`):'';
@@ -161,11 +175,11 @@ function dpHtml(kind,r,mode){
     return window.SumouInvoicePrint.html(window.SumouInvoicePrint.adapt({
       draft:{titleEn:title,titleAr,noticeEn,noticeAr,watermark:proforma?'PROFORMA':'DRAFT'},
       no:r.no||'Not saved yet', date:r.date||today(), due, cpoNo:r.custPoNo, cpoDate:r.custPoDate, subtype:'standard',
-      soId:r.soId, customerId:party.id, seller:{...co}, lines:c.rows, net:c.net, vat:c.vat, total:c.total, ret, qr:null}));
+      soId:r.soId, customerId:party.id, seller:bill?{...co}:invoiceSeller(r.bankId), lines:c.rows, net:c.net, vat:c.vat, total:c.total, ret, qr:null}));
   }
   return invPrintHtml({
     title, titleAr, wm: proforma?'PROFORMA':'DRAFT', meta, notice,
-    party:{...party,bilingual:true}, partyLabel: bill?'SUPPLIER / VENDOR | المورد':'BILL TO · CUSTOMER | العميل', seller: co, sellerLabel: bill?'BILL DETAILS | تفاصيل الفاتورة':'INVOICE DETAILS | تفاصيل الفاتورة',
+    party:{...party,bilingual:true}, partyLabel: bill?'SUPPLIER / VENDOR | المورد':'BILL TO · CUSTOMER | العميل', seller: bill?co:invoiceSeller(r.bankId), sellerLabel: bill?'BILL DETAILS | تفاصيل الفاتورة':'INVOICE DETAILS | تفاصيل الفاتورة',
     bilingual:true, hideSeller:true, noSections:true, metaInSeller:true, sellerCompact:true, words:true,
     rows: c.rows, net: c.net, vat: c.vat, total: c.total, retPct, ret,
     bank: !bill, note: !bill, sign: !bill, signStamp: !bill, compactNote: !bill, qr: null,
@@ -246,6 +260,7 @@ function vInv(){
       <div class="grid">
         <label>${ERPText.markupLabel("Invoice date")}<input type="date" name="date" value="${t}" required></label>
         <label>${ERPText.markupLabel("Retention % withheld by client")}<input type="number" name="retPct" value="0" min="0" max="100" step="0.5"></label>
+        ${bankSelectField()}
         <label>${ERPText.markupLabel("Note")}<input name="note"></label>
         <label>${esc(ERPText.language==='ar'?'رقم أمر شراء العميل (اختياري)':'Customer PO number (optional)')}<input name="custPoNo" data-inv-po value="${esc((typeof invLastPo==='function'&&invLastPo(so))||(S.customerPos||[]).find(c=>c.id===so.cpoId)?.custPoNo||so.cpoNo||'')}"></label>
         <label>${esc(ERPText.text('Customer PO date (optional)'))}<input type="date" name="custPoDate" value="${esc((S.invoices||[]).filter(x=>x.soId===so.id&&x.cpoDate).at(-1)?.cpoDate||'')}"></label>

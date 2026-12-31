@@ -482,7 +482,7 @@ function saveTaxRate(e){
   return false;
 }
 function vSet(){
-  const c=S.company, bk=bankOf();
+  const c=S.company, bk={...BANK_DEFAULT,...(c.bank||{})};
   const f=(n,l,v='',extra='')=>`<label>${l}<input name="${n}" value="${esc(v)}" ${extra}></label>`;
   return `<h2>${ERPText.markupLabel("Company &amp; data")}</h2>
   ${window.ERPCloud?.active&&ERPCloud.state.user?.role==='admin'?("<div class=\"card\"><h3>"+ERPText.markupLabel("Users &amp; permissions")+"</h3><p class=\"muted\">Manage user accounts, access rights, security audit, backups and accounting integrity from Settings.</p><div class=\"actions\"><button type=\"button\" onclick=\"openSecuritySettings()\">"+ERPText.markupLabel("Open user administration")+"</button></div></div>"):''}
@@ -503,6 +503,8 @@ function vSet(){
       ${f('bankAccNo','Bank account number',bk.accNo)}
       ${f('bankName','Bank name',bk.bank)}
       ${f('bankIban','IBAN',bk.iban,'maxlength="34"')}
+      ${[2,3].map(n=>{const b=(c.banks||[])[n-2]||{},ar=document.documentElement?.lang==='ar',l=(en,a)=>ar?`البنك ${n}: ${a}`:`Bank ${n}: ${en}`;return f('bankAccName'+n,l('account name','اسم الحساب'),b.accName)+f('bankAccNo'+n,l('account number','رقم الحساب'),b.accNo)+f('bankName'+n,l('bank name','اسم البنك'),b.bank)+f('bankIban'+n,l('IBAN','رقم الآيبان'),b.iban,'maxlength="34"');}).join('')}
+      <label>${document.documentElement?.lang==='ar'?'الحساب الافتراضي للفواتير':'Default bank for invoices'}<select name="defaultBank">${[1,2,3].map(n=>`<option value="${n}"${String(c.defaultBank||'1')===String(n)?' selected':''}>${document.documentElement?.lang==='ar'?'بنك':'Bank'} ${n}</option>`).join('')}</select></label>
       <label>${ERPText.markupLabel("Fiscal year start (Gregorian)")}<input type="date" name="fyStart" value="${S.fyStart}" ${erpModuleWrite('accounting')?'':'disabled'}></label>
       <label>${ERPText.markupLabel("Fiscal year end (Gregorian)")}<input type="date" name="fyEnd" value="${S.fyEnd||''}" ${erpModuleWrite('accounting')?'':'disabled'}></label>
     </div>${zatcaProfileFields(c,true)}<div class="actions"><button>${ERPText.markupLabel("Save profile")}</button></div></form></div>

@@ -66,7 +66,7 @@ function stlGroupCompany(card){
   const sections=[
     ['Legal identity','الهوية النظامية',['nameEn','nameAr','crn','vatNo']],
     ['Registered address & contact','العنوان والتواصل',['street','city','postal','phone']],
-    ['Bank details on invoices','البيانات البنكية في الفواتير',['bankAccName','bankAccNo','bankName','bankIban']],
+    ['Bank details on invoices','البيانات البنكية في الفواتير',['bankAccName','bankAccNo','bankName','bankIban','bankAccName2','bankAccNo2','bankName2','bankIban2','bankAccName3','bankAccNo3','bankName3','bankIban3','defaultBank']],
     ['Fiscal year','السنة المالية',['fyStart','fyEnd']]
   ];
   const wrap=document.createElement('div');wrap.className='stl-fields';
