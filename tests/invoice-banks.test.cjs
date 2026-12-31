@@ -50,6 +50,14 @@ const password='UI-test-Sumou-2026';let n=0;const ok=m=>console.log('PASS '+(++n
  assert.equal(printed.direct,'Third Sample Bank');
  ok('invoice form offers all three accounts; the issued invoice prints its own');
 
+ const Access=require(repo+'/public/js/access-policy');
+ const data={company:{nameEn:'S',bank:{bank:'A'},banks:[{bank:'B'}],defaultBank:'2',zatcaProfile:{x:1}}};
+ const seen=permissions=>Object.keys(Access.project(data,{role:'custom',permissions}).company||{});
+ assert.deepEqual(seen({sales:'write'}),['nameEn','bank','banks','defaultBank']);
+ assert.deepEqual(seen({accounting:'read'}),['nameEn','bank','banks','defaultBank']);
+ assert.deepEqual(seen({inventory:'write'}),['nameEn']);
+ ok('staff with sales or accounting access receive the bank accounts; others do not');
+
  assert.deepEqual(errors,[]);console.log('All '+n+' checks passed');
  }finally{await b.close();server.close();}
 })().catch(e=>{console.error(e);process.exit(1);});

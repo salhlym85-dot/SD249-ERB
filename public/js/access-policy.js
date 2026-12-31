@@ -178,7 +178,9 @@ function project(data,user){
  for(const [k,v] of Object.entries(data)){
   if(k==='seq'){out.seq=Object.fromEntries(Object.entries(obj(v)?v:{}).filter(([s])=>seqModule(s)?can(user,seqModule(s)):all(user)));continue;}
   if(keyCan(user,k)){
-   if(k==='company'&&!can(user,'settings'))out.company=Object.fromEntries(Object.entries(v||{}).filter(([n])=>['nameEn','nameAr','crn','vatNo','street','city','postal','phone'].includes(n)));
+   if(k==='company'&&!can(user,'settings'))out.company=Object.fromEntries(Object.entries(v||{}).filter(([n])=>['nameEn','nameAr','crn','vatNo','street','city','postal','phone',
+     // Bank details print on sales invoices, so whoever can open sales or accounting needs them to issue one.
+     ...(can(user,'sales')||can(user,'accounting')?['bank','banks','defaultBank']:[])].includes(n)));
    else out[k]=k==='fleet'&&!can(user,'purchase')?hideVendorPrice(v):k==='journal'&&limitedJournal(user)&&Array.isArray(v)?v.map(journalViewer(data,user).show):v;
   }
  }
