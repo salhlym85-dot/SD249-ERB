@@ -37,7 +37,7 @@ def refused(fn):
     except (OperatorError,sqlite3.IntegrityError):return
     raise AssertionError('expected hold')
 
-def main():
+def main(native_outcome=None):
     runtime=Runtime(pathlib.Path(os.environ['SUMOU_STANDARD_TEST_RUNTIME']),os.environ['SUMOU_STANDARD_TEST_MANIFEST_SHA'],
         pathlib.Path(os.environ['SUMOU_STANDARD_TEST_NODE']),os.environ['SUMOU_STANDARD_TEST_NODE_SHA'],
         os.environ['SUMOU_STANDARD_TEST_NODE_VERSION'],isolated_test=True)
@@ -266,7 +266,7 @@ def main():
                     post_backup=recover();assert post_backup['status']=='LOCAL_POST_PCSID_ENCRYPTED_COPY_VERIFIED'
                     q=backup/state.name/(request+'.pcsid.response.quarantine');saved=q.read_bytes();q.write_bytes(saved+b' ');refused(recover);q.write_bytes(saved)
                 print('PASS distinct post-PCSID backup protected cloned token and exact PCSID/three-check evidence; altered PCSID raw held, LUKS/memlock mocked only')
-            # Offline Node CLI: same protected seller and exact prior suite.
+            # Offline Node CLI/verified native bridge: same protected seller and exact prior suite.
             prior=json.loads((state/(request+'.std-suite.quarantine')).read_text())
             script=pathlib.Path(__file__).resolve().parent.parent/'simulation-clearance-document.mjs'
             schema=pathlib.Path(os.environ['SUMOU_STANDARD_TEST_RUNTIME'])/'schemas'
@@ -275,7 +275,12 @@ def main():
                 proc=subprocess.run([str(node),str(script),str(schema),action],input=json.dumps(value).encode(),capture_output=True,timeout=30)
                 assert proc.returncode==0, 'offline Node clearance fixture failed'
                 return json.loads(proc.stdout)
-            candidate=js('build',{'seller':seller,'priorSuite':prior})
+            if native_outcome is None:candidate=js('build',{'seller':seller,'priorSuite':prior})
+            else:
+                import simulation_clearance_operator as op
+                # Verify actual pinned native bridge build with fixture owner.
+                with patch.object(runtime,'_verify',side_effect=verify_test_owner), patch.object(op,'_safe',side_effect=lambda p,**kw: __import__('simulation_standard_runtime')._safe(p,owner=uid,directory=kw.get('directory',False))):
+                    candidate=op._node(runtime,'build',{'seller':seller,'priorSuite':prior})
             d=candidate['document'];assert d['icv']==4 and d['pih']==prior['documents'][-1]['invoiceHash']
             original=base64.b64decode(d['invoice']).decode('utf-8')
             issue=dt.datetime.fromisoformat(d['issueDate']+'T'+d['issueTime']+'+03:00').astimezone(dt.timezone.utc).isoformat().replace('+00:00','Z')
@@ -301,6 +306,62 @@ def main():
             assert classify_clearance(Observation(429,True,b'{}'))[0]['classification']=='SIMULATION_CLEARANCE_UNKNOWN_HOLD'
             assert classify_clearance(Observation(208,True,response(202).raw))[0]['classification']=='SIMULATION_CLEARANCE_UNKNOWN_HOLD'
             assert classify_clearance(Observation(200,True,b'{"clearedInvoice":"x","clearedInvoice":"y"}'))[0]['classification']=='SIMULATION_CLEARANCE_UNKNOWN_HOLD'
+            if native_outcome is not None:
+                import simulation_clearance_operator as op
+                portal=root/'portal.json';portal.write_bytes(_json({'environment':'simulation','status':'ACTIVE','egsSha256':SHA(scope.egs.encode('ascii')),'certificateSha256':expected_pcsid['certificateSha256'],'observedAtUtc':dt.datetime.now(dt.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),'source':'FATOORA_SIMULATION_PORTAL','evidenceSha256':'f'*64}));portal.chmod(0o600)
+                portal_bytes=portal.read_bytes();portal_sha=SHA(portal_bytes);native_calls=[];native_confirms=[]
+                actual_safe=op._safe
+                def local_safe(p,*,directory=False,owner=0):
+                    if p==portal:return actual_safe(p,owner=uid)
+                    if directory and p in portal.parents:return p # fixture ownership only
+                    return actual_safe(p,directory=directory,owner=uid)
+                anchor.isolated_test=False
+                # Native preflight uses real protected state and exact native
+                # journal; only native host ownership/mount evidence mocked.
+                def native_exchange(wire,_):
+                    assert wire.path==CLEARANCE_PATH and wire.headers['Clearance-Status']=='1' and 'OTP' not in wire.headers
+                    expected_token=base64.b64encode(base64.b64encode(issued)).decode()
+                    assert wire.headers['Authorization']=='Basic '+base64.b64encode((expected_token+':SYNTHETIC_PCSID_SECRET').encode()).decode()
+                    assert json.loads(wire.body)=={k:d[k] for k in ('invoice','invoiceHash','uuid')}
+                    native_calls.append(1)
+                    if native_outcome=='unknown':raise TimeoutError('synthetic network timeout')
+                    if native_outcome=='reject':return Observation(400,True,json.dumps(rejected).encode())
+                    return response(202 if native_outcome=='warning' else 200)
+                actual_node=op._node
+                def fixed_candidate(r,action,value):
+                    # Actual pinned builder already used immediately above for
+                    # this fixture; verify/associate run native bridge itself.
+                    if action=='build':return candidate
+                    return actual_node(r,action,value)
+                def run(*,expected=expected_pcsid,backup_sha=digest,proof_sha=portal_sha):
+                    return op._candidate(host,operator,anc,backup,initial,runtime,seller,SHA(_json(seller)),expected_checks=checks,expected_pcsid=expected,expected_post_csid_backup_sha='b'*64,expected_post_compliance_backup_sha='c'*64,expected_post_pcsid_backup_sha=backup_sha,portal_file=portal,portal_sha=proof_sha)
+                with ExitStack() as stack:
+                    for key,value in [('_windows_security',None),('_system_tls_preflight',None),('_no_core_and_lock_memory',None),('_host',(provider,scope,request,profile,state)),('DispatchAnchor',anchor),('verify_post_pcsid_recovery',post_backup),('verify_recovery_image',(None,None,None,receipt))]:stack.enter_context(patch('simulation_clearance_operator.'+key,return_value=value))
+                    stack.enter_context(patch.object(runtime,'_verify',side_effect=verify_test_owner))
+                    stack.enter_context(patch.object(op,'_safe',side_effect=local_safe))
+                    stack.enter_context(patch.object(op,'_node',side_effect=fixed_candidate))
+                    stack.enter_context(patch.object(op,'_operator_confirmation',side_effect=lambda:native_confirms.append(1)))
+                    stack.enter_context(patch.object(op,'_exchange',side_effect=native_exchange))
+                    refused(lambda:run(expected={**expected_pcsid,'certificateSha256':'d'*64}));refused(lambda:run(backup_sha='e'*64));refused(lambda:run(proof_sha='1'*64))
+                    for changed in ({'status':'REVOKED'},{'egsSha256':'2'*64},{'observedAtUtc':'2000-01-01T00:00:00Z'},{'environment':'production'}):
+                        bad={**json.loads(portal_bytes),**changed};portal.write_bytes(_json(bad));refused(lambda:run(proof_sha=SHA(portal.read_bytes())))
+                    portal.write_bytes(portal_bytes);assert not native_calls and not native_confirms
+                    got=run();assert native_calls==[1] and native_confirms==[1]
+                    labels={'success':'SIMULATION_CLEARANCE_RESPONSE_CANDIDATE_HOLD','warning':'SIMULATION_CLEARANCE_WARNING_CANDIDATE_HOLD','reject':'SIMULATION_CLEARANCE_REJECTION_CANDIDATE_HOLD','unknown':'SIMULATION_CLEARANCE_UNKNOWN_HOLD'}
+                    assert got['classification']==labels[native_outcome],got
+                    assert all(got[k] is False for k in ('officialClearanceVerified','authoritySignatureVerified','independentIssuerTrustVerified','productionEnabled','permitsFinalization','customerDeliveryEnabled','reportingFallbackEnabled','accountingPosted'))
+                    refused(run);assert native_calls==[1] and native_confirms==[1]
+                    with sqlite3.connect(journal.path) as db:
+                        for table in ('clearance_native_intent','clearance_native_dispatch','clearance_native_observation'):
+                            assert db.execute(f'SELECT COUNT(*) FROM {table}').fetchone()==(1,)
+                            for stmt in (f'UPDATE {table} SET request_id=request_id',f'DELETE FROM {table}',f'INSERT OR REPLACE INTO {table} SELECT * FROM {table}'):
+                                refused(lambda:db.execute(stmt));db.rollback()
+                    if native_outcome in ('success','warning'):
+                        assert (state/(request+'.clearance-native-xml.quarantine')).read_bytes()==xml
+                        assert (state/(request+'.clearance-native-qr.quarantine')).read_bytes()==qr.encode()
+                    assert 'SYNTHETIC_PCSID_SECRET' not in json.dumps(got)
+                print('PASS native single-shot '+native_outcome+'; exact protected PCSID/backup, active portal digest/freshness/binding, immutable quarantine and no repeat, all trust/finalization flags false')
+                continue
             calls=[];confirms=[]
             def sender(wire):
                 assert wire.path==CLEARANCE_PATH and wire.headers['Clearance-Status']=='1' and 'OTP' not in wire.headers
