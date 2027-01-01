@@ -56,7 +56,7 @@ const password='UI-test-Sumou-2026';
    return {count:S.payments.filter(x=>x.kind==='in').length,id:pmt.id,amount:pmt.amount,memo:pmt.memo,paid:i.paidTrade,oldReversed:!!old?.reversedBy,open:avState('payin').open,title:document.querySelector('#app .od-title h1')?.textContent,tb:Math.round(tb*100)};},ids);
   assert.equal(fixed.count,1,'still one receipt');assert.equal(fixed.amount,900);assert.equal(fixed.memo,'Bank advice corrected');
   assert.equal(fixed.paid,900,'invoice paid amount follows the correction');assert.ok(fixed.oldReversed,'original entry reversed');
-  assert.notEqual(fixed.id,ids.rc,'corrected receipt has a new number');assert.equal(fixed.open,fixed.id,'window follows the corrected receipt');
+  assert.equal(fixed.id,ids.rc,'from 2027 the corrected receipt keeps its number');assert.equal(fixed.open,fixed.id,'window follows the corrected receipt');
   assert.equal(fixed.title,fixed.id);assert.equal(fixed.tb,0,'ledger balanced');
   assert.equal(await flush(p),null,'correction accepted by the server');
   /* a wrong amount shows the reason in the panel and changes nothing */

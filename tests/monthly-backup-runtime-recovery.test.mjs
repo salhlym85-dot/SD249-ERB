@@ -28,6 +28,8 @@ async function browserPage(browser,surface,cookie,host){
   }catch{await route.abort();}
  });
  if(typeof context.routeWebSocket==='function')await context.routeWebSocket('**/*',ws=>ws.close());
+ /* The sample books are 2025 (closed) and 2026 (current), so the page clock stays in December 2026. */
+ await context.clock.install({time:new Date('2026-12-15T09:00:00Z')});
  const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));page.on('dialog',d=>d.dismiss());
  await page.goto('/');await page.waitForFunction(()=>window.ERPCloud?.state?.lastLocal&&typeof rptData==='function',{timeout:60000});
  return {page,context,errors};

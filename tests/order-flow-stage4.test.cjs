@@ -14,7 +14,8 @@ const PNG=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42
 (async()=>{
  await new Promise(d=>server.listen(0,'127.0.0.1',d));const base='http://127.0.0.1:'+server.address().port;
  const b=await chromium.launch({headless:true,executablePath:process.env.CHROME_PATH});const errors=[],dialogs=[];
- const p=await (await b.newContext({baseURL:base,viewport:{width:1440,height:1000}})).newPage();p.on('pageerror',e=>errors.push(e.message));p.on('dialog',d=>{dialogs.push(d.message());d.accept();});
+ /* Sample days reach the middle of the month, so the page clock is moved to at least the 25th: the ERP rightly refuses to bill future work. */
+ const day25=new Date();day25.setUTCDate(Math.max(25,day25.getUTCDate()));const bx=await b.newContext({baseURL:base,viewport:{width:1440,height:1000}});await bx.clock.install({time:day25});const p=await bx.newPage();p.on('pageerror',e=>errors.push(e.message));p.on('dialog',d=>{dialogs.push(d.message());d.accept();});
  const flush=()=>p.evaluate(async()=>{await new Promise(r=>{const t=setInterval(()=>{if(!ERPCloud.state.pending&&!ERPCloud.state.sending){clearInterval(t);r();}},50);});return ERPCloud.state.conflict?.error||null;});
  const toast=()=>p.evaluate(()=>document.getElementById('toast')?.textContent||'');
  const openPo=id=>p.evaluate(id=>{go('po','purchase');poOpen(id);},id);

@@ -91,7 +91,7 @@ const Y=new Date().getFullYear()-1;
  const read=await api('years/'+Y);
  assert.equal(read.status,200);assert.ok(read.body.collections.invoices.some(x=>x.id===log.A));
  await p.reload();await p.waitForFunction(()=>window.ERPCloud?.state?.lastLocal&&typeof VIEWS!=='undefined');
- await p.evaluate(Y=>{createInvoice({direct:true,customerId:'c1',date:(Y+1)+'-03-01',lines:[{desc:'After archive',account:'4100',cat:'S',qty:1,price:100}]});save();},Y);
+ await p.evaluate(Y=>{createInvoice({direct:true,customerId:'c1',date:today(),lines:[{desc:'After archive',account:'4100',cat:'S',qty:1,price:100}]});save();},Y);
  await settle();
  assert.equal(await p.evaluate(()=>!!ERPCloud.state.conflict),false,'normal saves pass the integrity guard after archiving');
  const list=await api('years');assert.equal(list.body.years[0].stored,true);

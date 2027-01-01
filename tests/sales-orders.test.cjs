@@ -8,7 +8,8 @@ const {server}=require(repo+'/server/server');const {chromium}=require(process.e
 (async()=>{
  await new Promise(d=>server.listen(0,'127.0.0.1',d));const base='http://127.0.0.1:'+server.address().port;
  const b=await chromium.launch({headless:true,executablePath:process.env.CHROME_PATH});
- const p=await (await b.newContext({baseURL:base,viewport:{width:1440,height:1000}})).newPage();
+ /* Sample days reach the middle of the month, so the page clock is moved to at least the 25th: the ERP rightly refuses to bill future work. */
+ const day25=new Date();day25.setUTCDate(Math.max(25,day25.getUTCDate()));const bx=await b.newContext({baseURL:base,viewport:{width:1440,height:1000}});await bx.clock.install({time:day25});const p=await bx.newPage();
  const errors=[];p.on('pageerror',e=>errors.push(e.message));p.on('dialog',d=>d.accept());
  await p.request.fetch('/api/setup',{method:'POST',data:{username:'admin',name:'Finance Admin',password:'UI-test-Sumou-2026'},headers:{'X-ERP':'1'}});
  const seed=JSON.parse(fs.readFileSync(repo+'/seed/empty-company.json','utf8'));

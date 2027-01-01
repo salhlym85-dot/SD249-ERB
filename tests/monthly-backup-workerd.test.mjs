@@ -80,8 +80,9 @@ try{
  console.log('PASS actual Workerd encrypted capture, budget rollback, SHA-256 and AES-GCM decrypt all rows, password absence, idempotence and revision retained');
  const sched=(await api('monthly-backup/status','GET',undefined,admin)).body;
  const run=await fetch(base.replace(/api\/$/,'')+'alarm-at',{method:'POST',headers:{'Content-Type':'application/json','x-test-token':token},body:JSON.stringify({now:Date.parse(sched.nextCutoff)+1000})});
- assert.equal(run.status,200);const alarmResult=await run.json();assert.ok(alarmResult.alarm>Date.parse(sched.nextCutoff));assert.equal(alarmResult.status.pendingDelivery,1);
- assert.equal((await delivery('status')).body.pendingDelivery,1);
+ assert.equal(run.status,200);const alarmResult=await run.json();assert.ok(alarmResult.alarm>Date.parse(sched.nextCutoff));/* December 2026 was captured above; a later cutoff captures its own month as a second package. */
+ const packages=new Date(Date.parse(sched.nextCutoff)+10800000-1000).toISOString().slice(0,7)==='2026-12'?1:2;assert.equal(alarmResult.status.pendingDelivery,packages);
+ assert.equal((await delivery('status')).body.pendingDelivery,packages);
  const verification=Verify.verify(Buffer.from(JSON.stringify(m)),{expectedHash:result.body.manifestHash,privateKey,readPart:i=>encryptedParts.get(i),readPinned:i=>sealedPins.get(i)});
  const receipt={status:verification.status,manifestHash:result.body.manifestHash,parts:verification.parts,pins:verification.pins,rows:verification.rows,receiptHash:createHash('sha256').update(JSON.stringify(verification)).digest('hex')};
  assert.equal((await delivery(m.month+'/ack','POST',receipt)).status,403);
