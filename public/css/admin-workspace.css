@@ -4,8 +4,8 @@
   body{font-size:14px;line-height:1.55}
   header{background:#fff;color:var(--navy);border-bottom:1px solid var(--line);box-shadow:0 3px 20px #17384e0a;position:sticky;top:0;z-index:10;padding:13px clamp(14px,3vw,40px)}
   .admin-brand{display:flex;align-items:center;gap:14px;min-width:0}
-  .admin-logo{width:104px;height:44px;position:relative;overflow:hidden;flex:none}
-  .admin-logo img{position:absolute;width:160px;height:160px;left:-28px;top:-58px}
+  .admin-logo{width:96px;height:44px;position:relative;overflow:hidden;flex:none}
+  .admin-logo img{position:absolute;width:141px;height:141px;left:-23px;top:-49px}
   .admin-brand strong{font-size:15px;border-inline-start:1px solid var(--line);padding-inline-start:13px;line-height:1.3;letter-spacing:.015em}
   header nav{gap:8px}
   header nav #who{font-size:12px;font-weight:650;color:#405969;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -48,7 +48,7 @@
   #msg.error{border-color:#edb9b5}
   @media(max-width:740px){
     header{position:static;gap:9px;padding:11px 14px}header nav{width:100%;justify-content:flex-end}
-    .admin-logo{width:81px;height:34px}.admin-logo img{width:124px;height:124px;left:-21px;top:-45px}
+    .admin-logo{width:74px;height:34px}.admin-logo img{width:106px;height:106px;left:-16px;top:-37px}
     .admin-brand strong{font-size:13px}
     .tabs button{flex:0 0 auto;padding:9px 11px;font-size:12px}
     .tabs{overflow-x:auto;flex-wrap:nowrap}
