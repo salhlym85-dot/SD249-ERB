@@ -91,11 +91,11 @@ function actTitle(e){
   }
   if(s==='invoices'){
     const pay=f.payments||[];
-    const line=x=>x.type==='payment_reversed'?actT(`Reversed receipt ${x.voucher} of ${actMoney(x.amount)}`,`عكس سند القبض ${x.voucher} بمبلغ ${actMoney(x.amount)}`):actT(`Recorded receipt ${x.voucher} of ${actMoney(x.amount)}`,`سجّل سند القبض ${x.voucher} بمبلغ ${actMoney(x.amount)}`);
+    const line=x=>x.type==='payment_changed'?actT(`Changed receipt ${x.voucher} from ${actMoney(x.from)} to ${actMoney(x.amount)}`,`عدّل سند القبض ${x.voucher} من ${actMoney(x.from)} إلى ${actMoney(x.amount)}`):x.type==='payment_reversed'?actT(`Reversed receipt ${x.voucher} of ${actMoney(x.amount)}`,`عكس سند القبض ${x.voucher} بمبلغ ${actMoney(x.amount)}`):actT(`Recorded receipt ${x.voucher} of ${actMoney(x.amount)}`,`سجّل سند القبض ${x.voucher} بمبلغ ${actMoney(x.amount)}`);
     const bal=f.before!=null?actT(`; balance ${actMoney(f.before)} → ${actMoney(f.after)}`,`، والمتبقي من ${actMoney(f.before)} إلى ${actMoney(f.after)}`):'';
     switch(f.act){
       case 'created':return actT(`Issued and posted the invoice (${actMoney(f.total)})`,`أصدر الفاتورة ورحّلها (${actMoney(f.total)})`);
-      case 'payment':case 'paid':case 'payment_reversed':return pay.map(line).join(actT('; ','، '))+bal;
+      case 'payment':case 'paid':case 'payment_reversed':case 'payment_changed':return pay.map(line).join(actT('; ','، '))+bal;
       case 'credit_note':return (f.creditNotes||[]).map(c=>actT(`Credit note ${c.cn} (${actMoney(c.amount)}) linked`,`رُبط الإشعار الدائن ${c.cn} (${actMoney(c.amount)})`)).join('; ');
       case 'files':return (e.changes||[]).map(c=>actChange(c,s)).join(actT('; ','، '));
       case 'deleted':return actT('Deleted the invoice','حذف الفاتورة');
@@ -219,7 +219,7 @@ function actEvents(section,docId,ref){
 }
 const actType=e=>e.act||e.facts?.act||(e.legacy?'earlier':e.action==='Created'?'created':e.action==='Deleted'?'deleted':'updated');
 const ACT_TYPES={created:['Created','إنشاء'],edited:['Edited','تعديل'],approved:['Approved','اعتماد'],signed:['Signed','توقيع'],signature_cancelled:['Signature cancelled','إلغاء التوقيع'],po_linked:['PO linked','ربط أمر شراء'],po_unlinked:['PO unlinked','فك الربط'],
-  payment:['Receipt','تحصيل'],paid:['Fully paid','سداد كامل'],payment_reversed:['Receipt reversed','عكس تحصيل'],credit_note:['Credit note','إشعار دائن'],duplicated:['Copy','نسخة'],archived:['Archived','أرشفة'],restored:['Restored','استعادة'],deleted:['Deleted','حذف'],
+  payment:['Receipt','تحصيل'],paid:['Fully paid','سداد كامل'],payment_reversed:['Receipt reversed','عكس تحصيل'],payment_changed:['Receipt changed','تعديل تحصيل'],credit_note:['Credit note','إشعار دائن'],duplicated:['Copy','نسخة'],archived:['Archived','أرشفة'],restored:['Restored','استعادة'],deleted:['Deleted','حذف'],
   print_requested:['Print requested','طلب طباعة'],files:['Files','الملفات'],submitted:['Submitted for review','إرسال للمراجعة'],confirmed:['Confirmed','تأكيد'],returned_to_draft:['Back to draft','إعادة إلى مسودة'],cancelled:['Cancelled','إلغاء'],sales_order:['Sales order','أمر بيع'],customer_po:['Customer PO','أمر شراء العميل'],revised:['New revision','مراجعة جديدة'],delivered:['Delivered','تسليم'],supplier_added:['Supplier invited','دعوة مورد'],supplier_removed:['Supplier removed','إزالة مورد'],prices:['Supplier prices','أسعار الموردين'],ordered:['Ordered','طلب شراء'],rejected:['Rejected','رفض'],rfq:['Sent for quotes','طلب عروض'],po_raised:['Purchase order','أمر شراء'],pod:['Proof of delivery','إثبات التسليم'],status:['Status','الحالة'],invoiced:['Invoiced','فوترة'],sales_order_cancelled:['Sales order cancelled','إلغاء أمر بيع'],attachment:['Original','الأصل'],mail_prepared:['Mail prepared','تجهيز بريد'],updated:['Updated','تحديث'],earlier:['Earlier entry','قيد سابق'],correspondence:['Correspondence','مراسلات']};
 function actRows(section,docId,ref,rec){
   const key=section+'|'+docId,f=actUi.filters.get(key)||{},shown=actUi.shown.get(key)||ACT_PAGE;

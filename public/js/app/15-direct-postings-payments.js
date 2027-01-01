@@ -326,14 +326,18 @@ function recordPartnerPayment(kind,d){
   const ref=String(d.memo||'').trim();
   if(ref&&(S.payments||[]).some(p=>p.kind===kind&&p.partnerId===partnerId&&String(p.memo||'')===ref&&p.amount===amt&&p.date===d.date)) throw new Error(`A ${isIn?'receipt':'payment'} with reference "${ref}", the same amount and date already exists`);
   const keepNo=String(d.keepNo||'').trim();
-  if(keepNo&&(S.journal.some(j=>j.id===keepNo)||(S.payments||[]).some(p=>p.id===keepNo))) throw new Error(`Number ${keepNo} is already used`);
+  // A corrected payment keeps its number, so its reversed first entry still holds that number after a reset to draft. The same
+  // customer or vendor may post it again under that number; the new entry gets its own reference and the history stays.
+  const held=keepNo?S.journal.find(j=>j.id===keepNo):null;
+  const corrected=!!held&&!!held.reversedBy&&held.source===(isIn?'RCPT':'PAY')&&held.lines.some(l=>l.partner===partnerId);
+  if(keepNo&&((held&&!corrected)||(S.payments||[]).some(p=>p.id===keepNo))) throw new Error(`Number ${keepNo} is already used`);
   const no=keepNo||nextJournalId(isIn?'RCPT':'PAY',d.date,jr.code);
   const memo=`${isIn?'Customer receipt':'Supplier payment'} ${no} – ${partner.name}${String(d.memo||'').trim()?' – '+String(d.memo).trim():''}`;
   const allocated=r2(alloc.reduce((n,a)=>n+a.amount,0));
   const lines=isIn
     ? [{account:d.account,debit:amt},...(allocated>0?[{account:'1200',credit:allocated,partner:partnerId}]:[]),...(advance>0?[{account:'2290',credit:advance,partner:partnerId}]:[])]
     : [...alloc.flatMap(a=>{const b=S.bills.find(x=>x.id===a.doc.id); return a.amount>0?(b?payableLines(b,a.amount):[{account:'2000',debit:a.amount,partner:partnerId}]):[];}),...(advance>0?[{account:'1450',debit:advance,partner:partnerId}]:[]),{account:d.account,credit:amt}];
-  const je=post(d.date,memo,lines,isIn?'RCPT':'PAY',jr.code,keepNo);
+  const je=post(d.date,memo,lines,isIn?'RCPT':'PAY',jr.code,corrected?docJournalId(d.date,keepNo,'EDIT'):keepNo);
   alloc.forEach(({doc,amount})=>{
     if(isIn){
       const inv=S.invoices.find(i=>i.id===doc.id);
