@@ -58,8 +58,8 @@ const password='UI-test-Sumou-2026';
  await p.evaluate(pid=>{openPayEdit(pid);const f=document.createElement('form');f.innerHTML=`<input name="date" value="${today()}"><input name="amount" value="40"><input name="journal" value="${bankJournals()[0].code}"><input name="memo" value="Customer paid less">`;savePayEdit({preventDefault(){},target:f},'in');},pay);await settle(p);
  assert.equal(await conflict(p),null);
  await open(p,ids.b);
- // From 2027 the corrected receipt keeps its number, so the log shows the net change (115 to 40 = 75). Wording under review.
- await p.locator('.act-panel',{hasText:/Reversed receipt RCV-\S+ of 75\.00 SAR; balance 0\.00 SAR → 75\.00 SAR/}).waitFor();
+ // From 2027 the corrected receipt keeps its number, so the log shows one line with the old and new amount.
+ await p.locator('.act-panel',{hasText:/Changed receipt RCV-\S+ from 115\.00 SAR to 40\.00 SAR; balance 0\.00 SAR → 75\.00 SAR/}).waitFor();
  console.log('PASS receipt reversal with balance before and after');
 
  // Mail: invalid address makes no attempt; two deliberate attempts kept; a repeated attempt id stored once.

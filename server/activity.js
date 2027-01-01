@@ -69,13 +69,20 @@ function invoiceEvents(old,next,emit){
  const cna=new Set(arr(old.creditNotes).map(c=>c.id));
  const touched=new Map();const add=(id,item)=>{if(!touched.has(id))touched.set(id,[]);touched.get(id).push(item);};
  // Receipts allocated to invoices: new, increased, reversed.
+ // A corrected receipt keeps its number: one line with the old and new amount, not a reversal of the difference.
+ const changed=new Set();
+ for(const [id,p] of pb){
+  const prior=pa.get(id);if(p?.kind!=='in'||!prior||!p.jeId||prior.jeId===p.jeId)continue;
+  const before=new Map(allocations(prior).map(x=>[x.docId,num(x.amount)]));
+  for(const x of allocations(p)){const was=before.get(x.docId)||0,now=num(x.amount);if(was>0.004&&now>0.004&&Math.abs(now-was)>0.004){changed.add(id+'|'+x.docId);add(x.docId,{type:'payment_changed',voucher:p.no||p.id,payId:p.id,from:r2(was),amount:r2(now),date:p.date||''});}}
+ }
  for(const [id,p] of pb){
   if(p?.kind!=='in')continue;const before=new Map(allocations(pa.get(id)).map(x=>[x.docId,num(x.amount)]));
-  for(const x of allocations(p)){const was=before.get(x.docId)||0;if(r2(num(x.amount)-was)>0.004)add(x.docId,{type:'payment',voucher:p.no||p.id,payId:p.id,amount:r2(num(x.amount)-was),date:p.date||''});}
+  for(const x of allocations(p)){if(changed.has(id+'|'+x.docId))continue;const was=before.get(x.docId)||0;if(r2(num(x.amount)-was)>0.004)add(x.docId,{type:'payment',voucher:p.no||p.id,payId:p.id,amount:r2(num(x.amount)-was),date:p.date||''});}
  }
  for(const [id,p] of pa){
   if(p?.kind!=='in')continue;const now=pb.get(id),after=new Map(allocations(now).map(x=>[x.docId,num(x.amount)]));
-  for(const x of allocations(p)){const left=after.get(x.docId)||0;if(r2(num(x.amount)-left)>0.004)add(x.docId,{type:'payment_reversed',voucher:p.no||p.id,payId:p.id,amount:r2(num(x.amount)-left),reason:now?.reversalReason||now?.reason||''});}
+  for(const x of allocations(p)){if(changed.has(id+'|'+x.docId))continue;const left=after.get(x.docId)||0;if(r2(num(x.amount)-left)>0.004)add(x.docId,{type:'payment_reversed',voucher:p.no||p.id,payId:p.id,amount:r2(num(x.amount)-left),reason:now?.reversalReason||now?.reason||''});}
  }
  for(const c of arr(next.creditNotes))if(!cna.has(c.id)){const inv=arr(next.invoices).find(i=>i.no===c.origIrn||i.creditedBy===c.id);if(inv)add(inv.id,{type:'credit_note',cn:c.no||c.id,cnId:c.id,amount:r2(c.total),reason:safeValue(c.reason)});}
  // Files attached to or removed from an invoice, with the slot they belong to.
@@ -94,9 +101,9 @@ function invoiceEvents(old,next,emit){
    for(const k of ['date','due','note','terms','custPoNo','customerId'])if(!same(a[k],b[k]))changes.push({f:k,from:safeValue(a[k]),to:safeValue(b[k])});
    if(!same(a.creditedBy,b.creditedBy)&&b.creditedBy)facts.credited=true;
   }
-  const pays=links.filter(x=>x.type==='payment'),revs=links.filter(x=>x.type==='payment_reversed'),cns=links.filter(x=>x.type==='credit_note'),files=links.filter(x=>/^file_/.test(x.type));
+  const pays=links.filter(x=>x.type==='payment'),revs=links.filter(x=>x.type==='payment_reversed'),cns=links.filter(x=>x.type==='credit_note'),edits=links.filter(x=>x.type==='payment_changed'),files=links.filter(x=>/^file_/.test(x.type));
   for(const f of files)changes.push(f.type==='file_added'?{f:'file_added',to:f.name,slot:f.slot}:{f:'file_removed',from:f.name,slot:f.slot});
-  if(pays.length||revs.length){facts.act=facts.act||(revs.length?'payment_reversed':due(b,next)<=0.005?'paid':'payment');facts.before=due(a,old);facts.after=due(b,next);facts.payments=[...pays,...revs].map(x=>({...x,amount:r2(x.amount)}));}
+  if(pays.length||revs.length||edits.length){facts.act=facts.act||(edits.length?'payment_changed':revs.length?'payment_reversed':due(b,next)<=0.005?'paid':'payment');facts.before=due(a,old);facts.after=due(b,next);facts.payments=[...edits,...pays,...revs].map(x=>({...x,amount:r2(x.amount)}));}
   if(cns.length){facts.act=facts.act||'credit_note';facts.creditNotes=cns;}
   if(files.length&&!facts.act&&changes.length===files.length)facts.act='files';
   if(!facts.act)facts.act=changes.length?'edited':'updated';
