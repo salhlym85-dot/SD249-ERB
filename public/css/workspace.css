@@ -25,8 +25,8 @@
   .workspace-chrome{position:sticky;top:0;z-index:50;min-width:0;background:#fff;box-shadow:0 4px 16px #13364b0b}
   .workspace-identity{display:flex;align-items:center;gap:16px;justify-content:space-between;padding:12px clamp(16px,2.5vw,34px);border-bottom:1px solid #e5ebef;min-height:66px}
   .workspace-brand{display:flex;align-items:center;gap:14px;min-width:0;color:var(--sumou-navy)}
-  .workspace-logo{width:104px;height:44px;position:relative;overflow:hidden;flex:none}
-  .workspace-logo img{position:absolute;width:160px;height:160px;max-width:none;left:-28px;top:-58px}
+  .workspace-logo{width:96px;height:44px;position:relative;overflow:hidden;flex:none}
+  .workspace-logo img{position:absolute;width:141px;height:141px;max-width:none;left:-23px;top:-49px}
   .workspace-brand-text{border-left:1px solid var(--line);padding-left:14px;display:grid;line-height:1.25}
   .workspace-brand-text strong{font-size:15px;font-weight:750;letter-spacing:-.015em}
   .workspace-brand-text small{font-size:10px;letter-spacing:.12em;font-weight:650;color:var(--mute);margin-top:4px;text-transform:uppercase}
@@ -214,8 +214,8 @@
     .workspace-chrome{position:relative}
     .workspace-identity{gap:8px;padding:9px 13px;min-height:60px;align-items:flex-start;flex-wrap:wrap}
     .workspace-brand{gap:8px}
-    .workspace-logo{width:81px;height:34px}
-    .workspace-logo img{width:124px;height:124px;left:-21px;top:-45px}
+    .workspace-logo{width:74px;height:34px}
+    .workspace-logo img{width:106px;height:106px;left:-16px;top:-37px}
     .workspace-brand-text{padding-left:8px}
     .workspace-brand-text strong{font-size:13px}
     .workspace-brand-text small{font-size:9px}
