@@ -21,6 +21,8 @@ const password='UI-test-Sumou-2027';
   S.salesOrders=[{id:'so1',no:'SO-2027-0001',customerId:c,date:today(),status:'confirmed',kind:'service',cpoNo:'PO-77',lines:[{id:'l1',desc:'Mobile crane',unit:'HR',qty:260,price:100,cat:'S',invoicedQty:0,account:'4010'}],net:0,vat:0,total:0}];save();return c;});
  await settle();
  const form=kind=>p.locator(`#app form[data-es=${kind}]`);
+ // Totals redraw on the next screen frame, so wait for the figure.
+ const total=(kind,text)=>form(kind).locator('.es-tots').getByText(text).first().waitFor();
  const open=async()=>{await p.evaluate(()=>{go('inv','sales');toggleNew('inv');});await form('dinv').waitFor();};
  const fill=async()=>{const f=form('dinv');await f.locator('[name=customerId]').evaluate((s,c)=>{s.value=c;},customer);await f.locator('.ld').first().fill('Site service');await f.locator('.lq').first().fill('2');await f.locator('.lp').first().fill('500');await f.locator('.es-c-acc select').first().selectOption('4010');};
 
@@ -28,14 +30,14 @@ const password='UI-test-Sumou-2027';
  assert.equal(await p.locator('#app form.es-form').count(),1,'one invoice form');
  assert.ok(await p.locator('[data-inv-no-so]').isVisible(),'notice when no order is linked');
  assert.doesNotMatch(await p.locator('#app').innerText(),/direct/i);
- await fill();assert.match(await form('dinv').locator('.es-tots').innerText(),/1,150\.00/);
+ await fill();await total('dinv',/1,150\.00/);
  await form('dinv').locator('button[value=finalize]').click();await p.waitForFunction(()=>S.invoices.length===1);await settle();
  assert.equal(await p.evaluate(()=>S.invoices[0].total),1150);
  assert.equal(await p.locator('#app form.es-form').count(),0,'screen closes after posting');
 
  await open();await p.selectOption('#app select[data-inv-so]','so1');await form('inv').waitFor();
  assert.equal(await p.locator('#app form.es-form').count(),1);assert.equal(await p.locator('[data-inv-no-so]').count(),0);
- assert.match(await form('inv').locator('.es-tots').innerText(),/29,900\.00/);
+ await total('inv',/29,900\.00/);
  await p.waitForTimeout(400);assert.equal(await form('inv').locator('.st-tools').count(),0,'no list toolbar inside the form');
  await p.selectOption('#app select[onchange^="pickDoc"]','');await form('dinv').waitFor();
  assert.equal(await p.locator('#app form.es-form').count(),1,'back to no order');
