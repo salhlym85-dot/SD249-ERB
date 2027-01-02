@@ -919,7 +919,7 @@ function addItem(d,existing){
   if(!name) throw new Error('Item name is required');
   const type=d.type==='material'?'material':'rental';
   if(existing&&existing.type!==type&&S.stockMoves?.some(m=>m.itemId===existing.id))throw Error(ERPText.language==='ar'?'لا يمكن تغيير نوع صنف له حركات مخزون':'Cannot change type after stock movements');
-  if(type==='rental'&&existing?.type!=='rental')d={...d,price:0,cost:0,inventoryAccount:'',minStock:0,reorderQty:0,trackLot:false,trackSerial:false};
+  if(type==='rental'&&existing?.type!=='rental'&&!d.keepRates)d={...d,price:0,cost:0,inventoryAccount:'',minStock:0,reorderQty:0,trackLot:false,trackSerial:false};
   const pick=(k,types,label)=>{
     const v=String(d[k]||'').trim(); if(!v) return '';
     const a=acc(v);
@@ -939,8 +939,10 @@ function addItem(d,existing){
   const cat=d.cat||'S'; if(!CAT[cat]) throw new Error('Choose a VAT category');
   const reason=String(d.reason||'').trim();
   if(cat!=='S'&&!/^VATEX-[A-Z0-9-]+/.test(reason)) throw new Error('Non-standard VAT category needs a VATEX exemption code');
-  const price=r2(Number(d.price)||0); if(price<0) throw new Error('Price cannot be negative');
-  const cost=r2(Number(d.cost)||0); if(cost<0) throw new Error('Standard cost cannot be negative');
+  // Equipment prices keep six decimals, so 10,000 a month divided into hours comes back as exactly 10,000.
+  const money=type==='rental'||d.keepRates?r6:r2;
+  const price=money(Number(d.price)||0); if(price<0) throw new Error('Price cannot be negative');
+  const cost=money(Number(d.cost)||0); if(cost<0) throw new Error('Standard cost cannot be negative');
   const barcode=String(d.barcode||'').trim();
   if(barcode&&S.items.some(i=>String(i.barcode||'')===barcode&&(!existing||i.id!==existing.id))) throw new Error(`Barcode ${barcode} is already used by another product`);
   const minStock=Math.max(0,Number(d.minStock)||0), reorderQty=Math.max(0,Number(d.reorderQty)||0);

@@ -1,0 +1,271 @@
+/* New item / service screen (68-product-screen.js): the approved design's styles, scoped to it. */
+.erp-workspace #app .pds button,.erp-workspace #app .pds .btn{font:inherit;font-weight:600;cursor:pointer;border:1px solid var(--sumou-navy);background:var(--sumou-navy);color:#fff;border-radius:5px;min-height:34px;padding:5px 14px}
+.erp-workspace #app .pds button:hover{background:#16335a}
+.erp-workspace #app .pds .ghost{background:#fff;color:var(--sumou-navy);border-color:#c4cdd8}
+.erp-workspace #app .pds .ghost:hover{background:#eaf0f6}
+.erp-workspace #app .pds button:disabled{opacity:.45;cursor:default}
+.erp-workspace #app .pds :focus-visible{outline:2px solid var(--sumou-orange);outline-offset:2px}
+.erp-workspace #app .pds input,.erp-workspace #app .pds select,.erp-workspace #app .pds textarea{font:inherit;color:inherit;border:1px solid #c4cdd8;border-radius:5px;padding:6px 10px;background:#fff}
+.erp-workspace #app .pds .top{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:12px;margin-bottom:12px;min-height:44px}
+.erp-workspace #app .pds .lead{display:flex;align-items:center;gap:12px}
+.erp-workspace #app .pds .path{display:grid;line-height:1.35}
+.erp-workspace #app .pds .path a{color:#15578c;font-weight:600;text-decoration:none}
+.erp-workspace #app .pds .path a:hover{text-decoration:underline}
+.erp-workspace #app .pds .lh{font-size:21px;margin:0;color:var(--sumou-navy)}
+.erp-workspace #app .pds .smart{display:flex}
+.erp-workspace #app .pds .smart button{border-radius:0;margin-inline-start:-1px}
+.erp-workspace #app .pds .smart button:first-child{border-start-start-radius:5px;border-end-start-radius:5px}
+.erp-workspace #app .pds .smart button:last-child{border-start-end-radius:5px;border-end-end-radius:5px}
+.erp-workspace #app .pds .pager{display:flex;gap:6px;align-items:center;justify-content:flex-end;font-variant-numeric:tabular-nums}
+.erp-workspace #app .pds .pager button{padding:2px 12px;font-size:18px}
+.erp-workspace #app .pds .card,.erp-workspace #app .pds .od-actions,.erp-workspace #app .pds .od-chatter{background:#fff;border:1px solid var(--line);border-radius:8px}
+.erp-workspace #app .pds .flat{padding:4px 12px}
+.erp-workspace #app .pds .od-actions{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding:8px 10px;margin-bottom:10px}
+.erp-workspace #app .pds .od-btns{display:flex;gap:6px;flex-wrap:wrap}
+.erp-workspace #app .pds .od-steps{display:flex;list-style:none;margin:0;padding:0;font-size:13px}
+.erp-workspace #app .pds .od-steps li{padding:7px 18px 7px 20px;background:#eef1f5;color:#5d6b7e;clip-path:polygon(0 0,calc(100% - 10px) 0,100% 50%,calc(100% - 10px) 100%,0 100%,10px 50%);margin-inline-start:-6px}
+[dir=rtl] .erp-workspace #app .pds .od-steps li{clip-path:polygon(10px 0,100% 0,calc(100% - 10px) 50%,100% 100%,10px 100%,0 50%)}
+.erp-workspace #app .pds .od-steps .done{color:#17703f}
+.erp-workspace #app .pds .od-steps .cur{background:var(--sumou-navy);color:#fff;font-weight:650}
+.erp-workspace #app .pds .od-sheet{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:14px;align-items:start}
+.erp-workspace #app .pds .od-form{padding:20px 26px 26px;min-width:0}
+.erp-workspace #app .pds .od-title{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.erp-workspace #app .pds .od-title h1{font-size:28px;margin:0;color:var(--sumou-navy)}
+.erp-workspace #app .pds .od-chatter{padding:16px}
+.erp-workspace #app .pds .od-tabs{display:flex;border-bottom:1px solid var(--line)}
+.erp-workspace #app .pds .od-tabs button{background:none;color:#44546a;border:1px solid transparent;border-bottom:0;border-radius:0;padding:10px 16px;margin-bottom:-1px}
+.erp-workspace #app .pds .od-tabs .on{border-color:var(--line);background:#fff;color:var(--ink);box-shadow:inset 0 3px 0 var(--sumou-orange)}
+.erp-workspace #app .pds .od-tab-body{padding-top:14px}
+.erp-workspace #app .pds .od-table{width:100%;border-collapse:collapse;font-size:13.5px}
+.erp-workspace #app .pds .od-table th{text-align:start;padding:9px 10px;border-bottom:1.5px solid #c3ccd7;white-space:nowrap}
+.erp-workspace #app .pds .od-table td{padding:8px 10px;border-bottom:1px solid #e8ecf1}
+.erp-workspace #app .pds .od-table .n{text-align:end;font-variant-numeric:tabular-nums;white-space:nowrap}
+.erp-workspace #app .pds .tot td{font-weight:700;color:var(--sumou-navy)}
+.erp-workspace #app .pds .list tbody tr{cursor:pointer}
+.erp-workspace #app .pds .list tbody tr:hover td{background:#f4f7fb}
+.erp-workspace #app .pds .day{display:flex;align-items:center;gap:10px;color:var(--mute);font-size:12.5px;margin:16px 0 10px}
+.erp-workspace #app .pds .day:before,.erp-workspace #app .pds .day:after{content:"";flex:1;border-top:1px solid var(--line)}
+.erp-workspace #app .pds .od-log{list-style:none;margin:0;padding:0;display:grid;gap:14px}
+.erp-workspace #app .pds .od-log li{display:flex;gap:10px;font-size:13px;overflow-wrap:anywhere}
+.erp-workspace #app .pds .od-log small{color:var(--mute)}
+.erp-workspace #app .pds .av{width:30px;height:30px;flex:none;display:grid;place-items:center;border-radius:6px;background:#f47a20;color:#0b2342;font-weight:700}
+.erp-workspace #app .pds .od-chatter .od-btns{flex-wrap:nowrap;gap:5px}
+.erp-workspace #app .pds .od-chatter .od-btns button{padding:5px 9px;font-size:13px;white-space:nowrap}
+.erp-workspace #app .pds .comp{display:grid;gap:8px;margin-top:10px;justify-items:start}
+.erp-workspace #app .pds .comp textarea{width:100%}
+.erp-workspace #app .pds .slip{margin-top:14px;padding-top:14px;border-top:1px solid var(--line);display:grid;gap:6px;justify-items:start;font-size:12.5px;overflow-wrap:anywhere}
+.erp-workspace #app .pds .slip .btn{display:inline-flex;align-items:center;font-size:13.5px}
+@media(max-width:1000px){
+.erp-workspace #app .pds .od-sheet{grid-template-columns:1fr}
+}
+@media(max-width:640px){
+.erp-workspace #app .pds .top{grid-template-columns:1fr auto}
+.erp-workspace #app .pds .top .smart:empty,.erp-workspace #app .pds .top .pager:empty{display:none}
+.erp-workspace #app .pds .smart{grid-column:1/-1;grid-row:2}
+.erp-workspace #app .pds .od-form{padding:16px 14px}
+.erp-workspace #app .pds .od-title h1{font-size:23px}
+.erp-workspace #app .pds .od-steps li{padding-inline:14px}
+}
+.erp-workspace #app .pds .cpw-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 40px;margin:18px 0 22px}
+.erp-workspace #app .pds .cpw-f{display:grid;grid-template-columns:150px minmax(0,1fr);gap:12px;align-items:start;padding:5px 0}
+.erp-workspace #app .pds .cpw-f>label{font-size:13.5px;font-weight:600;color:#44546a;padding-top:9px;margin:0}
+.erp-workspace #app .pds .cpw-f em{color:#b3261e;font-style:normal}
+.erp-workspace #app .pds .cpw-f input:not([type=radio]),.erp-workspace #app .pds .cpw-f select{width:100%;box-sizing:border-box;min-height:38px;margin:0}
+.erp-workspace #app .pds .cpw-f small{display:block;color:#b3261e;font-size:12px}
+.erp-workspace #app .pds .cpw-f small:not(:empty){margin-top:4px}
+.erp-workspace #app .pds .cpw-f.bad input,.erp-workspace #app .pds .cpw-f.bad select{border-color:#b3261e}
+.erp-workspace #app .pds .cpw-ro{padding-top:9px;font-size:14px;color:var(--ink,#16243b);overflow-wrap:anywhere}
+.erp-workspace #app .pds .cpw-money{display:flex;align-items:center;gap:10px}
+.erp-workspace #app .pds .cpw-money i{font-style:normal;color:var(--mute);font-weight:600}
+.erp-workspace #app .pds .cpw-money input{font-size:18px;font-weight:700;color:var(--sumou-navy,#0b2342);font-variant-numeric:tabular-nums}
+@media (max-width:900px){
+.erp-workspace #app .pds .cpw-grid{grid-template-columns:1fr}
+}
+@media (max-width:640px){
+.erp-workspace #app .pds .cpw-f{grid-template-columns:1fr;gap:4px}
+.erp-workspace #app .pds .cpw-f>label{padding-top:2px}
+.erp-workspace #app .pds .cpw-ro,.erp-workspace #app .pds .cpw-radio{padding-top:0}
+.erp-workspace #app .pds .cpw-f input:not([type=radio]),.erp-workspace #app .pds .cpw-f select{min-height:44px;font-size:16px}
+.erp-workspace #app .pds .cpw-table thead{display:none}
+.erp-workspace #app .pds .cpw-table tr{display:grid;grid-template-columns:28px 1fr auto;gap:2px 8px;padding:10px 0;border-bottom:1px solid var(--line,#dde3ea)}
+.erp-workspace #app .pds .cpw-table td{border:0;padding:2px 4px;background:none!important}
+.erp-workspace #app .pds .cpw-table td:nth-child(3),.erp-workspace #app .pds .cpw-table td:nth-child(7){display:none}
+.erp-workspace #app .pds .cpw-table td:nth-child(1){grid-row:1/3}
+.erp-workspace #app .pds .cpw-table td:nth-child(4){grid-column:2;grid-row:2;font-size:12px}
+.erp-workspace #app .pds .cpw-table td:nth-child(5){grid-column:3;grid-row:1}
+.erp-workspace #app .pds .cpw-table td:nth-child(6){grid-column:3;grid-row:2}
+}
+.erp-workspace #app .pds .seg{display:inline-flex;border:1px solid var(--sumou-navy);border-radius:6px;overflow:hidden}
+.erp-workspace #app .pds .seg button{border:0;border-radius:0;background:#fff;color:var(--sumou-navy);padding:6px 18px}
+.erp-workspace #app .pds .seg button:hover{background:#eaf0f6}
+.erp-workspace #app .pds .seg .on,.erp-workspace #app .pds .seg .on:hover{background:var(--sumou-navy);color:#fff}
+.erp-workspace #app .pds .add{background:none;border:0;color:#15578c;padding:8px 4px}
+.erp-workspace #app .pds .add:hover{background:none;text-decoration:underline}
+.erp-workspace #app .pds .card{background:#fff}
+.erp-workspace #app .pds .od-form{padding:20px 26px 26px}
+.erp-workspace #app .pds .lead2{display:grid;grid-template-columns:2fr 2fr 1.3fr;gap:16px 24px;margin:18px 0 22px}
+.erp-workspace #app .pds .v>label{display:block;font-size:13.5px;font-weight:600;color:#44546a;margin-bottom:5px}
+.erp-workspace #app .pds .v em{color:#b3261e;font-style:normal}
+.erp-workspace #app .pds .v input{width:100%;min-height:42px;font-size:16px;font-weight:600}
+.erp-workspace #app .pds .v small{display:block;color:#b3261e;font-size:12.5px}
+.erp-workspace #app .pds .v.bad input{border-color:#b3261e}
+.erp-workspace #app .pds .code{min-height:42px;display:flex;align-items:center;padding:0 12px;border-radius:5px;background:#f4f7fb;color:#44546a;font-weight:600}
+.erp-workspace #app .pds .cpw-f .tip{color:var(--mute);margin-top:4px}
+.erp-workspace #app .pds .od-tab-body .cpw-grid{margin:4px 0 0}
+.erp-workspace #app .pds .od-title{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
+.erp-workspace #app .pds .od-title h1{font-size:28px;margin:0;color:var(--sumou-navy)}
+.erp-workspace #app .pds .eqv{display:grid;gap:4px;max-width:260px}
+.erp-workspace #app .pds .eqv span{display:flex;gap:6px}
+.erp-workspace #app .pds .eqv i{font-style:normal;color:var(--mute)}
+.erp-workspace #app .pds .eqv b{margin-inline-start:auto;font-variant-numeric:tabular-nums}
+.erp-workspace #app .pds .cnt[hidden]{display:none!important}
+.erp-workspace #app .pds .cnt{display:inline-block;margin-inline-start:7px;border-radius:99px;padding:0 8px;font-size:12px;background:#fff1de;color:#92480a}
+.erp-workspace #app .pds .cnt.e{background:#fbe3e1;color:#b3261e}
+.erp-workspace #app .pds .h{font-size:15px;margin:22px 0 6px;color:var(--sumou-navy)}
+.erp-workspace #app .pds .h:first-child{margin-top:4px}
+.erp-workspace #app .pds .hp{margin:0 0 12px;color:var(--mute);font-size:13px}
+.erp-workspace #app .pds .un{display:grid;gap:8px;max-width:600px}
+.erp-workspace #app .pds .ur{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr) 46px 40px;gap:10px;align-items:center}
+.erp-workspace #app .pds .ur input{width:100%;min-height:38px}
+.erp-workspace #app .pds .ur .x{background:none;border:0;color:#5d6b7e;min-height:38px;padding:0}
+.erp-workspace #app .pds .ur .x:hover{color:#b3261e}
+.erp-workspace #app .pds .ur small{grid-column:1/-1;color:#b3261e;font-size:12.5px}
+.erp-workspace #app .pds .ur small:empty{display:none}
+.erp-workspace #app .pds .ur .bad{border-color:#b3261e}
+.erp-workspace #app .pds .sw{display:flex;gap:10px;align-items:flex-start;padding:8px 0;font-weight:600;color:#44546a}
+.erp-workspace #app .pds .sw input{width:18px;height:18px;margin:2px 0 0;flex:none;accent-color:var(--sumou-navy)}
+.erp-workspace #app .pds .sw span{display:block;font-weight:400;font-size:12.5px;color:var(--mute)}
+@media(max-width:900px){
+.erp-workspace #app .pds .lead2{grid-template-columns:1fr}
+}
+@media(max-width:640px){
+.erp-workspace #app .pds .od-form{padding:16px 14px}
+.erp-workspace #app .pds .od-title h1{font-size:23px}
+.erp-workspace #app .pds .seg{width:100%}
+.erp-workspace #app .pds .seg button{flex:1;padding:8px 6px}
+.erp-workspace #app .pds .od-tabs button{padding:10px 9px}
+.erp-workspace #app .pds .v input{min-height:44px}
+.erp-workspace #app .pds .ur input{font-size:16px;min-height:44px}
+}
+.erp-workspace #app .pds .top{grid-template-columns:1fr auto 1fr!important}
+.erp-workspace #app .pds .top:after{content:""}
+.erp-workspace #app .pds .smart{flex-wrap:wrap}
+.erp-workspace #app .pds .smart button{display:grid;text-align:start;line-height:1.3;padding:5px 16px;min-width:104px;font-size:13px}
+.erp-workspace #app .pds .smart b{color:#15578c;font-variant-numeric:tabular-nums}
+.erp-workspace #app .pds .hd{display:grid;grid-template-columns:minmax(0,1fr) 112px;gap:24px;margin-bottom:20px}
+.erp-workspace #app .pds .hd .k{font-weight:650;color:#44546a}
+.erp-workspace #app .pds .nm{display:flex;gap:10px;align-items:center}
+.erp-workspace #app .pds .star{background:none!important;border:0;padding:0;min-height:44px;width:38px;font-size:30px;line-height:1;color:#a4afbd}
+.erp-workspace #app .pds .star.on{color:#d9820b}
+.erp-workspace #app .pds .nm input{flex:1;min-width:0;font-size:25px;font-weight:700;color:var(--sumou-navy);border-color:transparent;border-bottom-color:#c4cdd8;border-radius:0;padding:4px 2px;min-height:46px}
+.erp-workspace #app .pds .ar input{width:100%;font-size:17px;font-weight:600;border-color:transparent;border-bottom-color:#c4cdd8;border-radius:0;padding:4px 2px;min-height:40px}
+.erp-workspace #app .pds .nm input:focus,.erp-workspace #app .pds .ar input:focus{border-bottom-color:var(--sumou-orange);outline:0;box-shadow:0 1px 0 var(--sumou-orange)}
+.erp-workspace #app .pds .ar{margin-inline-start:48px}
+.erp-workspace #app .pds .hd .er{display:block;color:#b3261e;font-size:12.5px;margin-inline-start:48px}
+.erp-workspace #app .pds .ck{width:18px;height:18px;accent-color:var(--sumou-navy)}
+.erp-workspace #app .pds .ph{width:112px;height:112px;border:1px dashed #a4afbd;border-radius:8px;display:grid;place-items:center;text-align:center;color:var(--mute);cursor:pointer;overflow:hidden;font-size:12.5px;font-weight:600;background:#f7f9fb}
+.erp-workspace #app .pds .ph:hover{border-color:var(--sumou-orange)}
+.erp-workspace #app .pds .ph:focus-within{outline:2px solid var(--sumou-orange);outline-offset:2px}
+.erp-workspace #app .pds .ph img{width:100%;height:100%;object-fit:cover}
+.erp-workspace #app .pds .ph input{position:absolute;opacity:0;width:1px;height:1px}
+.erp-workspace #app .pds .ph svg{display:block;margin:0 auto 4px}
+.erp-workspace #app .pds .od-tabs{flex-wrap:wrap}
+.erp-workspace #app .pds .od-tab-body{padding-top:16px}
+.erp-workspace #app .pds .pp{display:flex;align-items:center;gap:9px}
+.erp-workspace #app .pds .pp input{flex:1;min-width:0;width:auto}
+.erp-workspace #app .pds .pp span{color:var(--mute);white-space:nowrap}
+.erp-workspace #app .pds .seg.sm button{padding:6px 12px}
+.erp-workspace #app .pds .note2{margin-top:22px;border-top:1px solid var(--line);padding-top:14px}
+.erp-workspace #app .pds .note2 label{font-weight:650;color:var(--sumou-navy);display:block;margin-bottom:6px}
+.erp-workspace #app .pds textarea.w{width:100%;min-height:76px;resize:vertical}
+.erp-workspace #app .pds .pt{width:100%;max-width:560px;border-collapse:collapse}
+.erp-workspace #app .pds .pt th{text-align:start;color:#44546a;font-size:13px;background:#f4f7fb}
+.erp-workspace #app .pds .pt th,.erp-workspace #app .pds .pt td{padding:10px 12px;border-bottom:1px solid #e8ecf1}
+.erp-workspace #app .pds .pt .n{text-align:end;font-variant-numeric:tabular-nums}
+.erp-workspace #app .pds .pt tr.m td{font-weight:700}
+.erp-workspace #app .pds .fl{list-style:none;margin:0 0 12px;padding:0;max-width:600px}
+.erp-workspace #app .pds .fl li{display:flex;justify-content:space-between;gap:10px;align-items:center;border-bottom:1px solid #e8ecf1;padding:6px 0;overflow-wrap:anywhere}
+.erp-workspace #app .pds .fl button{background:none;border:0;color:#5d6b7e}
+.erp-workspace #app .pds .fl button:hover{background:none;color:#b3261e}
+.erp-workspace #app .pds .up{display:inline-flex;align-items:center;cursor:pointer}
+.erp-workspace #app .pds .up input{position:absolute;opacity:0;width:1px;height:1px}
+.erp-workspace #app .pds .cpw-f input.ck{width:18px;min-height:0;height:18px;margin:0;vertical-align:-3px}
+.erp-workspace #app .pds .od-chatter button:disabled{cursor:not-allowed}
+@media(max-width:900px){
+.erp-workspace #app .pds .top{grid-template-columns:1fr!important}
+.erp-workspace #app .pds .top:after{display:none}
+}
+@media(max-width:640px){
+.erp-workspace #app .pds .hd{grid-template-columns:minmax(0,1fr) 84px;gap:12px}
+.erp-workspace #app .pds .ph{width:84px;height:84px}
+.erp-workspace #app .pds .nm input{font-size:17px}
+.erp-workspace #app .pds .star{width:28px;font-size:26px}
+.erp-workspace #app .pds .nm{gap:5px}
+.erp-workspace #app .pds .ar input{font-size:16px}
+.erp-workspace #app .pds .ar,.erp-workspace #app .pds .hd .er{margin-inline-start:0}
+.erp-workspace #app .pds .smart{display:grid;grid-template-columns:1fr 1fr}
+.erp-workspace #app .pds .smart button,.erp-workspace #app .pds .smart button:first-child,.erp-workspace #app .pds .smart button:last-child{border-radius:0;min-width:0}
+.erp-workspace #app .pds .od-chatter .od-btns button{padding:5px 8px}
+}
+.erp-workspace #app .pds .vt{width:100%;border-collapse:collapse;table-layout:fixed}
+.erp-workspace #app .pds .vt th{text-align:start;color:#44546a;font-size:13px;background:#f4f7fb;padding:10px 8px}
+.erp-workspace #app .pds .vt td{padding:7px 8px;border-bottom:1px solid #e8ecf1;vertical-align:middle}
+.erp-workspace #app .pds .vt .n,.erp-workspace #app .pds .vt .n input{text-align:end}
+.erp-workspace #app .pds .vt input,.erp-workspace #app .pds .vt select{width:100%;min-width:0;min-height:38px}
+.erp-workspace #app .pds .vt .bad{border-color:#b3261e}
+.erp-workspace #app .pds .vt tr.has td{border-bottom:0}
+.erp-workspace #app .pds .vt tr.sub td{padding:0 8px 9px;font-size:12.5px;color:var(--mute)}
+.erp-workspace #app .pds .vt tr.sub .w1{color:#8a4b00}
+.erp-workspace #app .pds .vt tr.sub .e1{color:#b3261e;display:block}
+.erp-workspace #app .pds .vt .mv{display:flex;justify-content:flex-end}
+.erp-workspace #app .pds .vt .mv button{background:none;border:0;color:#5d6b7e;padding:0;width:32px;min-height:38px}
+.erp-workspace #app .pds .vt .mv button:hover{color:#b3261e}
+.erp-workspace #app .pds .vt .mv .up1:hover{color:#15578c}
+.erp-workspace #app .pds .vt .mv svg{display:block;margin:auto}
+.erp-workspace #app .pds .bsec{margin-top:26px}
+.erp-workspace #app .pds .bsec h3{font-size:14px;color:var(--sumou-navy);border-bottom:1px solid var(--line);padding-bottom:8px;margin:0 0 12px}
+.erp-workspace #app .pds .rd{display:grid;gap:10px}
+.erp-workspace #app .pds .rd label{display:flex;gap:9px;align-items:center}
+.erp-workspace #app .pds .rd input{width:18px;height:18px;min-height:0!important;accent-color:var(--sumou-navy);margin:0}
+.erp-workspace #app .pds .rd small,.erp-workspace #app .pds .bsec .tip{color:var(--mute)}
+.erp-workspace #app .pds .bsec textarea+label{margin-top:12px}
+.erp-workspace #app .pds .bsec .dl{display:block;font-size:13px;font-weight:600;color:#44546a;margin-bottom:5px}
+@media(max-width:1240px){
+.erp-workspace #app .pds .vt,.erp-workspace #app .pds .vt tbody{display:block}
+.erp-workspace #app .pds .vt colgroup,.erp-workspace #app .pds .vt thead{display:none}
+.erp-workspace #app .pds .vt tr{display:grid;grid-template-columns:1fr 1.4fr 1.2fr .6fr 1.1fr 64px;gap:10px 12px;padding:12px 0;border-bottom:1px solid #e8ecf1}
+.erp-workspace #app .pds .vt tr.has{border:0;padding-bottom:4px}
+.erp-workspace #app .pds .vt td{display:block;padding:0;border:0}
+.erp-workspace #app .pds .vt td[data-l]:before{content:attr(data-l);display:block;font-size:13px;font-weight:600;color:#44546a;margin-bottom:4px;text-align:start}
+.erp-workspace #app .pds .vt td.wide{grid-column:1/-1}
+.erp-workspace #app .pds .vt tr.sub{display:block;padding:0 0 10px}
+.erp-workspace #app .pds .vt tr.sub td{padding:0}
+.erp-workspace #app .pds .vt input,.erp-workspace #app .pds .vt select{min-height:44px;font-size:16px}
+.erp-workspace #app .pds .vt .n input{text-align:start}
+.erp-workspace #app .pds .vt td.cur{align-self:end;min-height:44px;text-align:start}
+.erp-workspace #app .pds .vt td.cur:before{margin-bottom:12px!important}
+.erp-workspace #app .pds .vt td.mv{align-self:end}
+}
+@media(max-width:640px){
+.erp-workspace #app .pds .vt tr{grid-template-columns:1fr 1fr}
+}
+
+/* Fitted into the ERP's page. */
+.erp-workspace #app .pds{color:#16243b;font-size:14px;line-height:1.5}
+.erp-workspace #app .pds .od-form{display:block}
+.erp-workspace #app .pds .top{margin-bottom:12px}
+.erp-workspace #app .pds .od-head{margin:0;gap:8px;flex-wrap:wrap}
+.erp-workspace #app .pds fieldset{border:0;padding:0;margin:0;min-width:0}
+.erp-workspace #app .pds .hd .star{box-shadow:none}
+.erp-workspace #app .pds .cpw-f label,.erp-workspace #app .pds .v label{margin:0}
+.erp-workspace #app .pds .cpw-f>label{display:block}
+.erp-workspace #app .pds label.sw{display:flex;flex-direction:row}
+.erp-workspace #app .pds label.ph{display:grid}
+.erp-workspace #app .pds label.up{display:inline-flex;width:auto}
+.erp-workspace #app .pds .up input,.erp-workspace #app .pds .ph input{position:absolute;opacity:0;width:1px;height:1px;min-height:0}
+.erp-workspace #app .pds .pt-wrap{overflow-x:auto}
+.erp-workspace #app .pds .od-actions .od-btns{flex-wrap:wrap}
+.erp-workspace #app .pds [hidden]{display:none!important}
+.erp-workspace #app .pds .nm input,.erp-workspace #app .pds .ar input{border:0!important;border-bottom:1px solid #c4cdd8!important;border-radius:0!important;box-shadow:none;background:transparent}
+.erp-workspace #app .pds .nm input:focus,.erp-workspace #app .pds .ar input:focus{border-bottom-color:#f47a20!important;box-shadow:0 1px 0 #f47a20}
+.erp-workspace #app .pds .od-tabs button.on{border:1px solid #dde3ea;border-bottom:0;box-shadow:inset 0 3px 0 #f47a20;background:#fff}

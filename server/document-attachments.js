@@ -10,6 +10,8 @@ const collections={
  invAttachments:['invoices','invId'],
  // Sales order, purchase order and supplier timesheet files (update file, 24 Dec 2026).
  soAttachments:['salesOrders','soId'],
+ // Product photo and documents (product screen, 2 Jan 2027).
+ itemAttachments:['items','itemId'],
  activityAttachments:['salesActivities','activityId'],
  poAttachments:['purchaseOrders','poId'],
  stsAttachments:['supplierTimesheets','stsId'],

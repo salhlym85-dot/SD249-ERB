@@ -5,7 +5,7 @@ const modules={
  accounting:{label:'Accounting & ledger',ar:'المحاسبة والقيود',keys:'coa journals journal jeDrafts jeDraft recurringJournals periodCloses accountReviews lineTags costCenters projects budgets retiredAccounts bankRecons partyRecons partyTxRecons balConfirmations balConfSettings cashForecastAssumptions assets payments paymentDrafts payAttachments advanceApplications advanceRefunds taxable vat fyStart fyEnd'},
  sales:{label:'Sales & CRM',ar:'المبيعات والعملاء',keys:'customers leads salesActivities activityAttachments quotations customerPos salesOrders customerTimesheets invoices invoiceDrafts directInvoiceDrafts creditNoteDrafts creditNotes deliveryNotes custPrices g1Drivers g1Vehicles invAttachments soAttachments icv lastHash'},
  purchase:{label:'Purchasing & suppliers',ar:'المشتريات والموردون',keys:'suppliers purchaseOrders rfqs poReceipts bills billDrafts billAttachments poAttachments stsAttachments supplierTimesheets purchaseRequests payRequests'},
- inventory:{label:'Inventory & products',ar:'المخزون والمنتجات',keys:'items warehouses invSettings stockMoves stockLots stockSerials stockDocs stockSeq'},
+ inventory:{label:'Inventory & products',ar:'المخزون والمنتجات',keys:'items itemAttachments warehouses invSettings stockMoves stockLots stockSerials stockDocs stockSeq'},
  rental:{label:'Equipment rental',ar:'تأجير المعدات',keys:'fleet contracts logs'},
  hr:{label:'HR & payroll',ar:'الموارد البشرية والرواتب',keys:'employees employeeDocs leaves attendance payrolls salarySlips employeeLoans employeeExpenses eosSettlements gosiRules hrNotices'},
  calendar:{label:'Calendar',ar:'التقويم',keys:'calendarEvents calendarFired'},
