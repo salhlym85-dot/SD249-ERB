@@ -151,3 +151,6 @@
 .erp-workspace #app .es-form .es-table th{text-align:start}
 @media(max-width:760px){.erp-workspace #app .es-form .es-table tr:first-child{display:none}}
 @media(max-width:760px){.erp-workspace #app .es-form .es-table td{text-align:start!important}.erp-workspace #app .es-form .es-table td input{text-align:start}}
+/* iPhone gives date boxes their own width and they ran past the card (owner's screenshot, 2 Jan 2027). */
+@media(max-width:760px){.erp-workspace #app .es-form input[type=date]{-webkit-appearance:none;appearance:none;display:block;width:100%;min-width:0;max-width:100%;box-sizing:border-box;min-height:44px}
+.erp-workspace #app .es-form input[type=date]::-webkit-date-and-time-value{text-align:start;margin:0}}
