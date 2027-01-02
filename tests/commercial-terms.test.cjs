@@ -110,6 +110,9 @@ async function main(){
     await form.locator('#qtL .lu').nth(1).fill('Crew & shift');
     const saved=page.waitForResponse(res=>res.url()===origin+'/api/data'&&res.request().method()==='PATCH');
     await form.getByRole('button',{name:'Save as draft'}).click();
+    // Say why, if the save never reaches the server.
+    await saved.catch(async e=>{console.error('save state',JSON.stringify(await page.evaluate(()=>{const f=document.querySelector('form[onsubmit="return saveQT(event)"]');
+      return {formOpen:!!f,invalid:f?[...f.elements].filter(x=>x.willValidate&&!x.validity.valid).map(x=>[x.name||x.className,x.value,x.validationMessage]):[],toast:document.getElementById('toast')?.innerText,quotations:S.quotations.length,sync:{pending:ERPCloud.state.pending,sending:ERPCloud.state.sending,conflict:ERPCloud.state.conflict?.error||null}};})));throw e;});
     assert.equal((await saved).status(),200);
     state=(await request('data','GET',null,cookie)).data.data;
     const newest=state.quotations.at(-1);
