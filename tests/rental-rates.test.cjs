@@ -98,7 +98,7 @@ const password='UI-test-Sumou-2026';
   assert.deepEqual(made,[[135,'day',1350,10,0],[149,'',0,0,0],[115.3846,'',0,0,30000],[90,'week',5400,60,0]]);
   await p.evaluate(()=>{go('qt','sales');qtNew();});
   const qf=p.locator('form[onsubmit="return saveQT(event)"]'),ql=qf.locator('#qtL .line').first();
-  await qf.locator('[name=customerId]').selectOption('c1');await qf.locator('[name=qkind]').selectOption('EQ');
+  await qf.locator('[name=customerId]').selectOption('c1');await qf.locator('.es-seg button[data-value=EQ]').click();
   await ql.locator('.lmc').selectOption('u1');await ql.locator('.lrb').selectOption('week');await ql.locator('.lmr').fill('7200');
   assert.deepEqual([await ql.locator('.lp').inputValue(),await ql.locator('.lq').inputValue(),await ql.locator('.lrh').inputValue()],['120','60','60']);
   await ql.locator('.lq').fill('75');await ql.locator('.lmr').fill('6000');assert.deepEqual([await ql.locator('.lp').inputValue(),await ql.locator('.lq').inputValue()],['100','75'],'a typed quantity stays');

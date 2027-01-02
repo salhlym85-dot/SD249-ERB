@@ -40,7 +40,7 @@ const PNG=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42
   /* ---- quotation: machine and monthly rate ---- */
   await p.evaluate(()=>{go('qt','sales');qtNew();});
   const qf=p.locator('form[onsubmit="return saveQT(event)"]');await qf.waitFor();
-  await qf.locator('[name=customerId]').selectOption('c1');await qf.locator('[name=qkind]').selectOption('EQ');
+  await qf.locator('[name=customerId]').selectOption('c1');await qf.locator('.es-seg button[data-value=EQ]').click();
   const row=qf.locator('#qtL .line').first();
   await row.locator('.lmc').selectOption('u1');
   const filled=await row.evaluate(r=>({desc:r.querySelector('.ld').value,unit:r.querySelector('.lu').value,price:r.querySelector('.lp').value,qty:r.querySelector('.lq').value,month:r.querySelector('.lmr').value,account:r.querySelector('.la').value}));

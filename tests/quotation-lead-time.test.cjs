@@ -57,10 +57,10 @@ const password='UI-test-Sumou-2026';
   await p.locator('.act-panel').getByText('View details').first().click();await p.locator('.act-panel',{hasText:'Lead time'}).waitFor();
   await edit();assert.equal(await form.locator('.llt').first().inputValue(),'2 weeks');
   // The box belongs to material quotations only; equipment quotations do not show it.
-  const box=form.locator('.llt').first(),kind=form.locator('select[name=qkind]');
+  const box=form.locator('.llt').first(),kind=v=>form.locator('.es-seg button[data-value='+v+']').click();
   assert.equal(await box.isVisible(),true,'material form shows it');
-  await kind.selectOption('EQ');assert.equal(await box.isVisible(),false,'equipment form hides it');
-  await kind.selectOption('MT');assert.equal(await box.isVisible(),true);
+  await kind('EQ');assert.equal(await box.isVisible(),false,'equipment form hides it');
+  await kind('MT');assert.equal(await box.isVisible(),true);
   assert.deepEqual(errors,[]);
   console.log('PASS quotation lead time and optional Brand / Lead time columns');
  }finally{await b.close();server.close();}
