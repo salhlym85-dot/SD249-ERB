@@ -114,6 +114,7 @@ const password='UI-test-Sumou-2027';
  await p.setViewportSize({width:390,height:800});
  for(const lang of ['en','ar']){await p.evaluate(l=>localStorage.setItem('sumou-erp-language',l),lang);await p.reload();await p.waitForFunction(()=>window.ERPCloud?.state?.lastLocal&&typeof VIEWS!=='undefined');
   await open('old-mt');for(const t of ['gen','sales','prices','buy','units','acc','docs']){await tab(t);await p.waitForTimeout(100);assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+1),`${lang} ${t}: no sideways scroll`);}}
+ assert.deepEqual(await p.locator('#pdRoot .od-actions button').evaluateAll(b=>b.map(x=>x.offsetParent!==null)),[true,true,true,true,true,true],'every action is reachable on a phone');
  console.log('PASS phone, English and Arabic');
  assert.deepEqual(errors,[]);
  }finally{await b.close();server.close();}

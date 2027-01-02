@@ -269,3 +269,5 @@
 .erp-workspace #app .pds .nm input,.erp-workspace #app .pds .ar input{border:0!important;border-bottom:1px solid #c4cdd8!important;border-radius:0!important;box-shadow:none;background:transparent}
 .erp-workspace #app .pds .nm input:focus,.erp-workspace #app .pds .ar input:focus{border-bottom-color:#f47a20!important;box-shadow:0 1px 0 #f47a20}
 .erp-workspace #app .pds .od-tabs button.on{border:1px solid #dde3ea;border-bottom:0;box-shadow:inset 0 3px 0 #f47a20;background:#fff}
+/* The record windows fold extra buttons behind "More" on phones; this screen has none, so all stay in view. */
+.erp-workspace #app .pds .od-actions .od-btns>button{display:inline-flex!important;align-items:center}
