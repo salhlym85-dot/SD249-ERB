@@ -141,3 +141,13 @@
 .erp-workspace #app form.es-form :is(.es-table,.es-grid) input[type=number]::-webkit-inner-spin-button,.erp-workspace #app form.es-form :is(.es-table,.es-grid) input[type=number]::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
 .erp-workspace #app form.es-form label.es-f[hidden]{display:none!important}
 .erp-workspace #app form.es-form .es-table .rent-line[hidden],.erp-workspace #app form.es-form .es-grid .lf-machine[hidden]{display:none!important}
+
+/* ---- new invoice (69-invoice-screen.js) ---- */
+.erp-workspace #app .es-card[hidden]{display:none}
+.erp-workspace #app .es-form .es-sub-title{margin:0;font-size:15px}
+.erp-workspace #app .es-form .inv-extra{display:flex;flex-wrap:wrap;gap:8px;align-items:end;border:1px solid #dde3ea;border-radius:8px;padding:10px;margin:8px 0}
+.erp-workspace #app .es-form .inv-extra label{flex:1 1 150px;margin:0;min-width:0}
+.erp-workspace #app .es-card label.es-pick{display:block;max-width:620px;margin:14px 0}
+.erp-workspace #app .es-form .es-table th{text-align:start}
+@media(max-width:760px){.erp-workspace #app .es-form .es-table tr:first-child{display:none}}
+@media(max-width:760px){.erp-workspace #app .es-form .es-table td{text-align:start!important}.erp-workspace #app .es-form .es-table td input{text-align:start}}
