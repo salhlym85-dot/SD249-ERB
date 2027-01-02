@@ -2024,6 +2024,7 @@ New customer PO = أمر شراء عميل جديد
 Valid to (optional) = ساري حتى (اختياري)
 Activity = النشاط
 Reference / notes = المرجع / الملاحظات
+Planned execution start = بدء التنفيذ المخطط
 Conditions = الشروط
 Customer accepted the documented terms = وافق العميل على الشروط الموثقة
 Arabic (optional) = بالعربية (اختياري)
