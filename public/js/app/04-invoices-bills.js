@@ -32,6 +32,23 @@ function invPoConfirmed(d){
   if(String(d.custPoNo||'').trim()||S.customerPos.find(p=>p.id===so.cpoId)?.custPoNo||so.cpoNo||invLastPo(so))return true;
   return confirm(ERPText.language==='ar'?'لا يوجد رقم أمر شراء العميل على هذه الفاتورة. هل تريد إصدارها بدونه؟':'This invoice has no customer PO number. Issue it without one?');
 }
+// One sales account for equipment and one for materials, when chosen in Sales & purchase controls. Equipment: a
+// machine or equipment product, mobilization, and everything else on an equipment rental order. Materials: a material
+// product, and the other lines of a material order (transport). A typed line on a direct invoice keeps its own
+// account. Only the sales account changes; cost and stock do not.
+function invSalesAccounts(so,picked,extra,direct){
+  const cfg=g1Cfg();if(!cfg.equipmentAccount&&!cfg.materialAccount)return;
+  const rental=!direct&&(so.kind==='service'||wfOrderType(so)==='rental');
+  const kind=l=>{const p=prodOf(l.itemId);if(p?.type==='material')return 'materialAccount';
+    if(p||l.unitId||/^MOB \/ DEMOB/.test(l.desc||''))return 'equipmentAccount';
+    return direct?'':rental?'equipmentAccount':'materialAccount';};
+  for(const l of [...picked,...extra]){
+    const code=cfg[kind(l)];if(!code)continue;
+    const a=acc(code);
+    if(!a||a.active===false||a.type!=='revenue')throw new Error(ERPText.language==='ar'?`حساب المبيعات ${code} المختار في ضوابط المبيعات غير متاح. اختر حساب إيراد نشطاً.`:`Sales account ${code}, chosen in Sales & purchase controls, is not available. Choose an active revenue account.`);
+    l.account=a.code;
+  }
+}
 function planInvoice(d){
   requireCompany();
   if(d.direct&&!g1Cfg().allowDirectInvoice)throw Error('Direct customer invoicing is disabled in company controls');
@@ -111,6 +128,8 @@ function planInvoice(d){
   Object.entries(cogs).forEach(([k,v])=>{const [ex,inv]=k.split('|'); cogsLines.push({account:ex,debit:v},{account:inv,credit:v});});
   const subtype=buyer.vatNo?'standard':'simplified';
   if(subtype==='standard'&&!validVat(buyer.vatNo)) throw new Error('Customer VAT number is invalid');
+  // The company's sales accounts for equipment and materials, when chosen (owner, 2 Jan 2027).
+  invSalesAccounts(so,picked,extra,!!d.direct);
   const c=calcLines([...picked,...extra]);
   const retPct=Math.min(100,Math.max(0,Number(d.retPct)||0));
   const ret=r2(c.total*retPct/100);
