@@ -23,9 +23,9 @@ const password='UI-test-Sumou-2026',OUT=process.env.UI_OUTPUT||'';
   const settingsBefore=await p.evaluate(()=>JSON.stringify(qtCfg().materialTerms||QT_MT_TERMS));
   await p.evaluate(()=>{go('qt','sales');ui.newOpen.qt=true;render();});
   const f=p.locator('form[onsubmit="return saveQT(event)"]');await f.waitFor();
-  await f.locator('[name=customerId]').selectOption('c1');await f.locator('[name=payTerms]').selectOption('45D');await f.locator('[name=qkind]').selectOption('MT');
+  await f.locator('[name=customerId]').selectOption('c1');await f.locator('[name=payTerms]').selectOption('45D');await f.locator('.es-seg button[data-value=MT]').click();
   await p.evaluate(()=>{addLine('qtL');const r=document.getElementById('qtL').lastElementChild;r.querySelector('.ld').value='Steel plate';r.querySelector('.la').value='4100';r.querySelector('.lq').value=2;r.querySelector('.lp').value=500;});
-  const panel=p.locator('#qtTermsEd .qte');await panel.locator('summary').click();
+  const panel=p.locator('#qtTermsEd .qte');await f.getByRole('tab',{name:/^Terms and conditions/}).click();
   assert.equal(await panel.locator('.qte-row').count(),11,'the eleven material clauses are listed');
   // Leave out "Returns and Cancellation"; change "Inspection and Claims" to three days.
   await panel.locator('.qte-row[data-qte="returns and cancellation"] input[type=checkbox]').uncheck();
@@ -57,6 +57,7 @@ const password='UI-test-Sumou-2026',OUT=process.env.UI_OUTPUT||'';
   assert.match(await p.locator('#qtTermsEd .qte-row[data-qte="inspection and claims"] .qte-text').innerText(),/three \(3\)/);
   assert.match(await p.locator('form[onsubmit="return saveQT(event)"] [name=conditions]').inputValue(),/Food: Operator meals/);
   // Standard text again for the inspection clause.
+  await p.getByRole('tab',{name:/^Terms and conditions/}).click();
   await p.locator('#qtTermsEd .qte-row[data-qte="inspection and claims"] [data-qte-reset]').click();
   await p.locator('form[onsubmit="return saveQT(event)"] button[value=draft]').click();await p.waitForTimeout(300);assert.equal(await flush(),null);
   assert.deepEqual(await p.evaluate(id=>Object.keys(S.quotations.find(x=>x.id===id).termEdits||{}),q.id),['returns and cancellation']);

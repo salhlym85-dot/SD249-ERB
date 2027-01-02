@@ -45,7 +45,7 @@ const {server}=require('../server/server');
  await page.locator('select[name=customerId]').selectOption('demo-customer');
  await page.locator('#qtL .ld').fill('Test equipment rental');
  await page.locator('#qtL .lq').fill('2');await page.locator('#qtL .lp').fill('100');
- await page.locator('#qtL .la').selectOption('4100');await page.locator('form[onsubmit="return saveQT(event)"] [name=payTerms]').selectOption('30D');
+ await page.getByRole('button',{name:/^Columns/}).click();await page.getByRole('checkbox',{name:'Account'}).check();await page.locator('#qtL .la').selectOption('4100');await page.locator('form[onsubmit="return saveQT(event)"] [name=payTerms]').selectOption('30D');
  await page.getByRole('button',{name:'+ Add line',exact:true}).click();
  assert.equal(await page.locator('#qtL .line-editor').count(),2);
  await page.locator('#qtL .line-remove').last().click();assert.equal(await page.locator('#qtL .line-editor').count(),1);

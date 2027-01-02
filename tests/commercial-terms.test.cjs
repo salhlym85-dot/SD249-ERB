@@ -95,7 +95,7 @@ async function main(){
     await page.getByRole('button',{name:'New',exact:true}).click();
     const form=page.locator('form[onsubmit="return saveQT(event)"]');
     await form.locator('select[name=customerId]').selectOption('buyer');
-    await form.locator('select[name=qkind]').selectOption('MT');
+    await form.locator('.es-seg button[data-value=MT]').click();
     await form.locator('select[name=payTerms]').selectOption('IMMEDIATE');
     assert.match(await form.locator('[data-payment-preview]').innerText(),/immediately upon receipt/);
     await form.locator('#qtL .ld').first().fill('Material fixture');

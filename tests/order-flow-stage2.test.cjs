@@ -33,7 +33,7 @@ const password='UI-test-Sumou-2026';
   await p.locator('#app [data-so-new]').click();
   const f=p.locator('#wfOrderForm');await f.waitFor();await f.locator('[name=kind]').selectOption('materials');
   await f.locator('[name=customerId]').selectOption('c1');
-  const qid=await p.evaluate(()=>S.quotations[0].id);await f.locator('[name=quotationLink]').selectOption(qid);
+  const qid=await p.evaluate(()=>S.quotations[0].id);await f.getByRole('tab',{name:'Linked documents'}).click();await f.locator('[name=quotationLink]').selectOption(qid);
   await p.evaluate(()=>{const tb=document.querySelector('#wfLines');tb.innerHTML=wfRow({desc:'Crane hire',itemId:'r1',unit:'HR',qty:100,price:100,account:'4000',cat:'S'},'so')+wfRow({desc:'Steel plate',itemId:'m1',unit:'EA',qty:10,price:1000,account:'4100',cat:'S'},'so');});
   await f.locator('button[type=submit]').click();await p.waitForTimeout(300);
   const so=await p.evaluate(()=>{const s=S.salesOrders.at(-1);return {id:s.id,no:s.no,cpo:s.cpoId||'',qid:s.quotationId,rent:s.lines[0].id,mat:s.lines[1].id};});
