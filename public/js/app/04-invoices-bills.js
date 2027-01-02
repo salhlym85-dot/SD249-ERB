@@ -294,6 +294,14 @@ function planBill(d){
       debit=stkCheckAccount(inventory,['asset'],'Inventory');payable=a.payable||payable;
       stock={stockCost:true,stockQty:q4(l.qty*uomFactor(p,l.unit))};
     }
+    // One cost account for equipment hired from vendors, when chosen in Sales & purchase controls (owner, 2 Jan 2027).
+    // Equipment: a machine or equipment product, or any non-material line of an equipment purchase order.
+    const costCode=g1Cfg().equipmentCostAccount;
+    if(costCode&&a?.type!=='material'&&(l.unitId||a||!d.direct&&['service','equipment'].includes(po.kind))){
+      const cost=acc(costCode);
+      if(!cost||cost.active===false||cost.type!=='expense')throw new Error(ERPText.language==='ar'?`حساب تكلفة المعدات ${costCode} المختار في ضوابط المبيعات غير متاح. اختر حساب مصروف نشطاً.`:`Equipment cost account ${costCode}, chosen in Sales & purchase controls, is not available. Choose an active expense account.`);
+      debit=cost.code;
+    }
     if(!debit) throw new Error(`Line "${l.desc}": choose an expense account on the line or set one on the product`);
     return {...l,...stock,account:debit,payable};
   });
