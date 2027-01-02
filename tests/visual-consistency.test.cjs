@@ -52,7 +52,7 @@ const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
     }
     await route('sctl');
     const fields=await page.locator('form.g1-controls').evaluate(f=>Array.from(f.elements).map(e=>e.name).filter(Boolean));
-    assert.deepEqual(fields.sort(),['minMargin','maxDisc','creditMode','deliveredOnly','receivedOnly','billFileRequired','allowDirectSO','allowDirectInvoice','allowDirectBill','nonStock','costGuard','if_fileMB','if_files','if_totalMB'].sort());
+    assert.deepEqual(fields.sort(),['minMargin','maxDisc','creditMode','deliveredOnly','receivedOnly','billFileRequired','allowDirectSO','allowDirectInvoice','allowDirectBill','nonStock','costGuard','equipmentAccount','materialAccount','equipmentCostAccount','if_fileMB','if_files','if_totalMB'].sort());
     assert.equal(await page.locator('.g1-control-group').count(),4);
     const groupLayout=await page.locator('form.g1-controls').evaluate(f=>({
       columns:getComputedStyle(f).gridTemplateColumns.split(' ').length,

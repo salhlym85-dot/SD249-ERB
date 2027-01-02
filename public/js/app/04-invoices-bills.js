@@ -32,6 +32,23 @@ function invPoConfirmed(d){
   if(String(d.custPoNo||'').trim()||S.customerPos.find(p=>p.id===so.cpoId)?.custPoNo||so.cpoNo||invLastPo(so))return true;
   return confirm(ERPText.language==='ar'?'لا يوجد رقم أمر شراء العميل على هذه الفاتورة. هل تريد إصدارها بدونه؟':'This invoice has no customer PO number. Issue it without one?');
 }
+// One sales account for equipment and one for materials, when chosen in Sales & purchase controls. Equipment: a
+// machine or equipment product, mobilization, and everything else on an equipment rental order. Materials: a material
+// product, and the other lines of a material order (transport). A typed line on a direct invoice keeps its own
+// account. Only the sales account changes; cost and stock do not.
+function invSalesAccounts(so,picked,extra,direct){
+  const cfg=g1Cfg();if(!cfg.equipmentAccount&&!cfg.materialAccount)return;
+  const rental=!direct&&(so.kind==='service'||wfOrderType(so)==='rental');
+  const kind=l=>{const p=prodOf(l.itemId);if(p?.type==='material')return 'materialAccount';
+    if(p||l.unitId||/^MOB \/ DEMOB/.test(l.desc||''))return 'equipmentAccount';
+    return direct?'':rental?'equipmentAccount':'materialAccount';};
+  for(const l of [...picked,...extra]){
+    const code=cfg[kind(l)];if(!code)continue;
+    const a=acc(code);
+    if(!a||a.active===false||a.type!=='revenue')throw new Error(ERPText.language==='ar'?`حساب المبيعات ${code} المختار في ضوابط المبيعات غير متاح. اختر حساب إيراد نشطاً.`:`Sales account ${code}, chosen in Sales & purchase controls, is not available. Choose an active revenue account.`);
+    l.account=a.code;
+  }
+}
 function planInvoice(d){
   requireCompany();
   if(d.direct&&!g1Cfg().allowDirectInvoice)throw Error('Direct customer invoicing is disabled in company controls');
@@ -111,6 +128,8 @@ function planInvoice(d){
   Object.entries(cogs).forEach(([k,v])=>{const [ex,inv]=k.split('|'); cogsLines.push({account:ex,debit:v},{account:inv,credit:v});});
   const subtype=buyer.vatNo?'standard':'simplified';
   if(subtype==='standard'&&!validVat(buyer.vatNo)) throw new Error('Customer VAT number is invalid');
+  // The company's sales accounts for equipment and materials, when chosen (owner, 2 Jan 2027).
+  invSalesAccounts(so,picked,extra,!!d.direct);
   const c=calcLines([...picked,...extra]);
   const retPct=Math.min(100,Math.max(0,Number(d.retPct)||0));
   const ret=r2(c.total*retPct/100);
@@ -274,6 +293,14 @@ function planBill(d){
       if(!inventory||!a.expense) throw new Error(`${p.name}: set an inventory account and a cost of sales account on the product`);
       debit=stkCheckAccount(inventory,['asset'],'Inventory');payable=a.payable||payable;
       stock={stockCost:true,stockQty:q4(l.qty*uomFactor(p,l.unit))};
+    }
+    // One cost account for equipment hired from vendors, when chosen in Sales & purchase controls (owner, 2 Jan 2027).
+    // Equipment: a machine or equipment product, or any non-material line of an equipment purchase order.
+    const costCode=g1Cfg().equipmentCostAccount;
+    if(costCode&&a?.type!=='material'&&(l.unitId||a||!d.direct&&['service','equipment'].includes(po.kind))){
+      const cost=acc(costCode);
+      if(!cost||cost.active===false||cost.type!=='expense')throw new Error(ERPText.language==='ar'?`حساب تكلفة المعدات ${costCode} المختار في ضوابط المبيعات غير متاح. اختر حساب مصروف نشطاً.`:`Equipment cost account ${costCode}, chosen in Sales & purchase controls, is not available. Choose an active expense account.`);
+      debit=cost.code;
     }
     if(!debit) throw new Error(`Line "${l.desc}": choose an expense account on the line or set one on the product`);
     return {...l,...stock,account:debit,payable};
