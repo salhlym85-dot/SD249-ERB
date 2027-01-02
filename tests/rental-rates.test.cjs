@@ -43,8 +43,11 @@ const password='UI-test-Sumou-2026';
   assert.deepEqual(await p.evaluate(()=>{const u=unitById('u1');return [u.vendorRate,u.vendorBasis,u.dayRate,u.supplierId];}),[1100,'day',1500,'s1']);
   await p.evaluate(()=>{const u=unitById('u3');addUnit({...u,vendorRate:900},u);});
   assert.equal(await p.evaluate(()=>'vendorRate' in unitById('u3')),false,'a company machine has no vendor price');
-  await p.evaluate(()=>{go('eqtypes','rental');avOpen('items','r1');prEdit('r1');});
-  await p.locator('#itemForm [name=defaultVendorId]').selectOption('s2');await p.locator('#itemForm button:not([type])').click();
+  await p.evaluate(()=>{go('eqtypes','rental');avOpen('items','r1');});
+  // The default vendor is the first vendor price line on the product screen; equipment needs a sales price.
+  if(!await p.inputValue('#f-rate'))await p.fill('#f-rate','100');
+  await p.evaluate(()=>pdGo('buy'));await p.locator('#pdRoot .vt input[list=l-vend]').first().fill(await p.evaluate(()=>S.suppliers.find(x=>x.id==='s2').name));
+  await p.getByRole('button',{name:'Save product',exact:true}).click();
   assert.equal(await flush(),null);assert.equal(await p.evaluate(()=>prodOf('r1').defaultVendorId),'s2');
 
   /* ---- direct sales order: day, week, custom and hourly rates ---- */

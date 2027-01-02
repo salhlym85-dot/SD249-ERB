@@ -29,7 +29,7 @@ const password='UI-test-Sumou-2026';
  assert.ok((await p.request.fetch('/api/users',{method:'POST',data:{username:'reader',name:'Reader',role:'viewer',password},headers:{'X-ERP':'1'}})).ok());
  await p.goto('/');await p.waitForFunction(()=>window.ERPCloud?.state?.lastLocal&&typeof VIEWS!=='undefined');
  // Products lists materials; equipment types are under Equipment rental (24 Dec 2026).
- const open=async id=>{await p.evaluate(id=>{const it=S.items.find(x=>x.id===id);if(it?.type==='rental')go('eqtypes','rental');else go('items','sales');avOpen('items',id);},id);await p.locator('#app .od-title h1').waitFor();};
+ const open=async id=>{await p.evaluate(id=>{const it=S.items.find(x=>x.id===id);if(it?.type==='rental')go('eqtypes','rental');else go('items','sales');avDirty=null;avOpen('items',id);},id);await p.locator('#pdRoot #f-nameEn').waitFor();};
 
  // List.
  await p.evaluate(()=>go('items','sales'));
@@ -46,6 +46,7 @@ const password='UI-test-Sumou-2026';
 
  // Record: sales orders and machines.
  await open('i1');
+ await p.locator('.od-tabs button',{hasText:'Sales orders'}).click();
  assert.match((await p.locator('.od-form').innerText()).replace(/\s+/g,' '),/Used in 1 sales orders\. SO-00001 Gulf Cranes/);
  await p.locator('.od-tabs button',{hasText:'Machines'}).click();assert.match(await p.locator('.od-tab-body').innerText(),/CR-1\s+ABC 1234/);
  if(OUT)await p.screenshot({path:path.join(OUT,'pr-open.png'),fullPage:true});
@@ -53,14 +54,13 @@ const password='UI-test-Sumou-2026';
 
  // Edit: discard writes nothing; save logs the field change.
  const before=await p.evaluate(()=>[JSON.stringify(S.items),ERPCloud.state.rev]);
- await p.locator('.od-btns button',{hasText:'Edit'}).click();
- assert.ok(await p.locator('#itemForm [name=price]').isHidden());await p.locator('#itemForm [name=name]').fill('Discard test');
+ await p.locator('.od-tabs button',{hasText:'General Information'}).click();
+ await p.locator('#f-nameEn').fill('Discard test');
  await p.locator('.od-btns button',{hasText:'Discard'}).click();
  assert.deepEqual(await p.evaluate(()=>[JSON.stringify(S.items),ERPCloud.state.rev]),before,'discard writes nothing');
- await p.locator('.od-btns button',{hasText:'Edit'}).click();
- await p.locator('#itemForm [name=name]').fill('Mobile crane 60T');
- await p.locator('#itemForm button:not([type=button])').first().click();await settle(p);assert.equal(await conflict(p),null);
- await p.locator('#app .od-title h1').waitFor();
+ await p.locator('#f-nameEn').fill('Mobile crane 60T');
+ await p.getByRole('button',{name:'Save product',exact:true}).click();await p.waitForTimeout(300);await settle(p);assert.equal(await conflict(p),null);
+ await p.locator('#pdRoot #f-nameEn').waitFor();
  const ev=await p.evaluate(()=>S.audit.filter(e=>e.section==='items'&&e.docId==='i1').at(-1));
  assert.equal(ev.facts.act,'edited');assert.ok(ev.changes.some(c=>c.f==='name'&&c.from==='Mobile crane 50T'&&c.to==='Mobile crane 60T'));
  await p.locator('.act-panel',{hasText:'Edited the product'}).waitFor();
@@ -97,11 +97,12 @@ const password='UI-test-Sumou-2026';
 
  // Read-only user and mobile.
  const R=await session('reader');await R.login();
- await R.p.evaluate(()=>{go('items','sales');avOpen('items','i1');});await R.p.locator('#app .od-title h1').waitFor();
- assert.equal((await R.p.locator('.od-btns').innerText()).trim(),'','no changing actions for read-only');
+ await R.p.evaluate(()=>{go('items','sales');avOpen('items','i1');});await R.p.locator('#pdRoot #f-nameEn').waitFor();
+ assert.equal(await R.p.locator('#pdRoot .od-actions button').count(),0,'no changing actions for read-only');
+ assert.ok(await R.p.locator('#f-nameEn').isDisabled());
  const M=await session('faisal',{width:390,height:800});await M.login();
  await M.p.evaluate(()=>localStorage.setItem('sumou-erp-language','ar'));await M.p.reload();await M.p.waitForFunction(()=>window.ERPCloud?.state?.lastLocal&&typeof VIEWS!=='undefined');
- await M.p.evaluate(()=>{go('items','sales');avOpen('items','i1');});await M.p.locator('#app .od-title h1').waitFor();await M.p.waitForTimeout(300);
+ await M.p.evaluate(()=>{go('items','sales');avOpen('items','i1');});await M.p.locator('#pdRoot #f-nameEn').waitFor();await M.p.waitForTimeout(300);
  assert.ok(await M.p.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+1),'no sideways scroll');
  if(OUT)await M.p.screenshot({path:path.join(OUT,'pr-mobile-ar.png'),fullPage:true});
  console.log('PASS read-only user and mobile');
