@@ -107,7 +107,7 @@ function vSalesOrdersList(base){
   const from=rows.length?soUi.page*SO_PAGE+1:0,to=soUi.page*SO_PAGE+slice.length;
   let form=(draft.wfEdit||ui.wfDirect?wfOrderForm('so',soArr('salesOrders').find(x=>x.id===draft.wfEdit)):'')+(typeof g1SoPOCard==='function'?g1SoPOCard():'')+(typeof wfRelatedCard==='function'?wfRelatedCard():'');
   if(showing('so')&&!draft.wfEdit&&!ui.wfDirect)form=base();
-  if(form)return `<div class="od-head"><button onclick="ui.newOpen.so=false;ui.wfDirect=false;ui.g1po=null;draft.wfEdit='';draft.wfRelated=null;render()">← ${soT('Sales Orders','أوامر البيع')}</button>${showing('so')&&!ui.wfDirect&&!draft.wfEdit&&g1Cfg().allowDirectSO&&erpModuleWrite('sales')?'<button class="ghost" onclick="wfDirectSO()">'+ERPText.text('New direct sales order')+'</button>':''}</div>${form}`;
+  if(form)return `<div class="od-head"><button onclick="ui.newOpen.so=false;ui.wfDirect=false;ui.g1po=null;draft.wfEdit='';draft.wfRelated=null;render()">← ${soT('Sales Orders','أوامر البيع')}</button>${showing('so')&&!ui.wfDirect&&!draft.wfEdit&&g1Cfg().allowDirectSO&&erpModuleWrite('sales')?'<button class="ghost" onclick="wfDirectSO()">'+ERPText.text('No customer PO')+'</button>':''}</div>${form}`;
   const line=s=>{
     const person=soPerson(s),acts=typeof saCount==='function'?saCount('soId',s.id):0;
     return `<tr class="so-row" tabindex="0" data-so="${esc(s.id)}" onclick="soOpen('${esc(s.id)}')" onkeydown="if(event.key==='Enter')soOpen('${esc(s.id)}')">
