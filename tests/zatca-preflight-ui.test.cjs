@@ -102,7 +102,7 @@ const {server}=require('../server/server');
  await go('inv');await page.locator('[data-av="dd:D1"]').click();const chk=page.locator('[data-zatca-id=D1]');await chk.waitFor();await chk.click();
  await page.getByRole('dialog',{name:'ZATCA draft validation'}).waitFor();assert.match(await page.getByRole('dialog').innerText(),/Actual supply date is required/);await page.getByRole('button',{name:'Close',exact:true}).click();
  await page.locator('button[onclick="editDirectInvDraft(\'D1\')"]').click();
- const draft=page.locator('form[onsubmit="return saveInvDirect(event)"]');await draft.waitFor();await draft.getByText('Phase 2 draft validation',{exact:true}).click();
+ const draft=page.locator('form[onsubmit="return saveInvDirect(event)"]');await draft.waitFor();await draft.getByRole('tab',{name:'Other details'}).click();await draft.getByText('Phase 2 draft validation',{exact:true}).click();
  await draft.locator('[name=zatca_transaction]').selectOption('standard');await draft.locator('[name=zatca_supplyDate]').fill('2026-12-28');
  await draft.getByRole('button',{name:'Save as draft',exact:true}).click();await idle();
  d=(await api('data','GET',undefined,admin)).body.data;assert.equal(d.directInvoiceDrafts[0].zatcaDraft.supplyDate,'2026-12-28');assert.equal(d.invoices.length,0);assert.equal(d.journal.length,0);
